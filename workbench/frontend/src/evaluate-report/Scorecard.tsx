@@ -91,10 +91,16 @@ function Header({
         </h2>
         {sub && <p className="ev-sub">{sub}</p>}
         <p className="ev-meta">
-          Test set <code>{report.dataset.id}</code>
-          {` \u00b7 ${cases} ${cases === 1 ? 'case' : 'cases'}`}
-          {repeats > 0 &&
-            ` \u00d7 ${repeats} ${repeats === 1 ? 'repeat' : 'repeats'}`}
+          {quickCheck ? (
+            `${cases} ${cases === 1 ? 'question' : 'questions'} attempted`
+          ) : (
+            <>
+              Test set <code>{report.dataset.id}</code>
+              {` \u00b7 ${cases} ${cases === 1 ? 'case' : 'cases'}`}
+              {repeats > 0 &&
+                ` \u00d7 ${repeats} ${repeats === 1 ? 'repeat' : 'repeats'}`}
+            </>
+          )}
           {` \u00b7 ${dateLabel(report.created_at)}`}
         </p>
         <div className="ev-tags">
@@ -103,7 +109,7 @@ function Header({
           {isSampleReport(report.experiment_id) && (
             <span className="ev-tag ev-tag-caution">Sample data</span>
           )}
-          <ConfidenceBadge confidence={confidence} />
+          {!quickCheck && <ConfidenceBadge confidence={confidence} />}
         </div>
         {originNote && <p className="ev-quiet">{originNote}</p>}
         {setups.length > 1 && (
@@ -158,7 +164,21 @@ function Tiles({
   quickCheck: boolean
 }) {
   const list = tiles(subject.result, subject.comparison)
-  const partial = list.some((item) => item.value === null)
+  const outcomes = quickCheck ? quickCheckOutcomes(subject) : []
+  const checked = outcomes.filter((outcome) => outcome.checked)
+  const unchecked = new Map<string, number>()
+  for (const outcome of outcomes) {
+    if (!outcome.checked)
+      unchecked.set(outcome.status, (unchecked.get(outcome.status) ?? 0) + 1)
+  }
+  const uncheckedNote = Array.from(
+    unchecked,
+    ([status, count]) =>
+      `${count} ${status === 'Content filter' ? 'blocked' : status.toLowerCase()}`,
+  ).join(' · ')
+  const partial = list.some(
+    (item) => item.value === null && (!quickCheck || item.key !== 'quality'),
+  )
   return (
     <section aria-label="Quality, speed and cost">
       <KpiRow>
@@ -189,23 +209,31 @@ function Tiles({
                   : 'lime'
             }
             value={
-              item.value ?? (
-                <span
-                  className="ev-missing"
-                  title="This report has no value for it"
-                >
-                  {NOT_MEASURED}
-                </span>
-              )
+              quickCheck && item.key === 'quality'
+                ? checked.filter((outcome) => !outcome.reason).length
+                : (item.value ?? (
+                    <span
+                      className="ev-missing"
+                      title="This report has no value for it"
+                    >
+                      {NOT_MEASURED}
+                    </span>
+                  ))
             }
             unit={
               quickCheck && item.key === 'quality'
-                ? `of ${subject.result?.case_count ?? 0} attempted`
+                ? checked.length
+                  ? `of ${checked.length} checked`
+                  : 'answers checked'
                 : item.unit
             }
             note={
-              quickCheck && item.key === 'speed'
-                ? 'Measured for returned answers'
+              quickCheck
+                ? item.key === 'speed'
+                  ? 'Measured for checked answers'
+                  : item.key === 'quality'
+                    ? uncheckedNote
+                    : item.note
                 : item.note
             }
             caption={item.delta}
@@ -419,25 +447,43 @@ function quickCheckStatus(reason: string | undefined) {
   if (reason === 'the agent gave no complete answer') return 'Incomplete reply'
   if (reason === 'the agent could not be reached') return 'Request failed'
   if (reason === 'the answer was empty') return 'Empty answer'
+  if (
+    reason ===
+    "the reply hit Quick Check's output limit before any answer text was returned"
+  )
+    return 'Output limit'
   return 'Did not match'
 }
 
+function quickCheckOutcomes({ result }: Subject) {
+  return (result?.case_measurements ?? []).map((item) => {
+    const reason = result?.failed_cases.find(
+      (failure) => failure.case_id === item.case_id,
+    )?.reason
+    const status = quickCheckStatus(reason)
+    return {
+      item,
+      reason,
+      status,
+      checked: status === 'Passed' || status === 'Did not match',
+    }
+  })
+}
+
 function QuickCheckCases({ subject }: { subject: Subject }) {
-  const result = subject.result
+  const outcomes = quickCheckOutcomes(subject)
   return (
     <section aria-labelledby="ev-quick-cases">
       <h3 id="ev-quick-cases">Question outcomes</h3>
       <p className="ev-quiet">
         Answer present checks for a reply. Answer contains checks for literal
-        text, not correctness. A blocked or incomplete request is not an answer
-        mismatch. The Lab does not retain question or answer text.
+        text, not correctness. Only returned answers are checked. When a reply
+        hits the output limit, the check uses only the text it received. The Lab
+        does not retain question or answer text.
       </p>
-      {result?.case_measurements?.length ? (
+      {outcomes.length ? (
         <ol className="ev-cases">
-          {result.case_measurements.map((item, index) => {
-            const reason = result.failed_cases.find(
-              (failure) => failure.case_id === item.case_id,
-            )?.reason
+          {outcomes.map(({ item, reason, status, checked }, index) => {
             const measurements = [
               item.latency_s == null
                 ? 'Reply time unavailable'
@@ -457,14 +503,22 @@ function QuickCheckCases({ subject }: { subject: Subject }) {
                     <span className="ev-case-id">Question {index + 1}</span>
                     <span className="ev-case-kind">{item.category}</span>
                     <span
-                      className={`ev-status${reason ? ' ev-status-blocked' : ''}`}
+                      className={`ev-status${status === 'Did not match' ? '' : ' ev-status-blocked'}`}
                     >
-                      {quickCheckStatus(reason)}
+                      {checked && item.output_limited
+                        ? `${status} · Output limit`
+                        : status}
                     </span>
                   </summary>
                   <div className="ev-case-body">
                     <p>{measurements}</p>
                     <p>{tokens}</p>
+                    {checked && item.output_limited && (
+                      <p>
+                        Hit Quick Check's output limit. Only the returned text
+                        was checked.
+                      </p>
+                    )}
                     {reason && <p>{reason}</p>}
                   </div>
                 </details>

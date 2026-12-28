@@ -68,23 +68,30 @@ for (const mode of ['light', 'dark']) {
     result.dataset = {
       id: 'lab-custom-run-1',
       fingerprint: null,
-      case_count: 1,
-      categories: { 'Answer contains': 1 },
+      case_count: timedOut ? 1 : 2,
+      categories: timedOut
+        ? { 'Answer contains': 1 }
+        : { 'Answer contains': 1, 'Answer present': 1 },
     }
     result.results = [
       {
         config_id: marker,
         repeats: 1,
-        case_count: 1,
-        pass_rate: { mean: 0, min: 0, max: 0, per_repeat: [0] },
-        category_pass_rates: { 'Answer contains': 0 },
+        case_count: result.dataset.case_count,
+        pass_rate: timedOut
+          ? null
+          : { mean: 1, min: 1, max: 1, per_repeat: [1] },
+        category_pass_rates: {
+          'Answer contains': timedOut ? null : 1,
+          ...(!timedOut && { 'Answer present': null }),
+        },
         judge_score: null,
         latency_s: timedOut
           ? null
           : { p50: 2.4, p95: 2.4, first_reply_p50: null },
         cold_start_s: null,
-        tokens: timedOut ? null : { input_mean: 1200, output_mean: 100 },
-        cost_per_100_conversations_usd: timedOut ? null : 0.064,
+        tokens: timedOut ? null : { input_mean: 1200, output_mean: 4096 },
+        cost_per_100_conversations_usd: timedOut ? null : 0.70336,
         case_measurements: [
           {
             case_id: 'your-question-1',
@@ -92,32 +99,45 @@ for (const mode of ['light', 'dark']) {
             repeat: 1,
             latency_s: timedOut ? null : 2.4,
             input_tokens: timedOut ? null : 1200,
-            output_tokens: timedOut ? null : 100,
-            cost_usd: timedOut ? null : 0.00064,
+            output_tokens: timedOut ? null : 4096,
+            cost_usd: timedOut ? null : 0.0070336,
+            ...(!timedOut && { output_limited: true }),
           },
         ],
         failed_cases: [
           {
-            case_id: 'your-question-1',
-            category: 'Answer contains',
+            case_id: timedOut ? 'your-question-1' : 'your-question-2',
+            category: timedOut ? 'Answer contains' : 'Answer present',
             repeat: 1,
             reason: timedOut
               ? 'the agent did not answer in time'
-              : 'the expected point was not found',
+              : blockedByFilter,
           },
         ],
         router_picks: null,
       },
     ]
+    if (!timedOut)
+      result.results[0].case_measurements?.push({
+        case_id: 'your-question-2',
+        category: 'Answer present',
+        repeat: 1,
+        latency_s: null,
+        input_tokens: null,
+        output_tokens: null,
+        cost_usd: null,
+      })
     result.notes = [
-      'Checks used: answer contains (literal text): 1; answer present: 0.',
+      `Checks used: answer contains (literal text): ${timedOut ? 0 : 1}; answer present: 0.`,
     ]
     const active = run({
       agent: target,
       testSetId: 'custom',
-      progress: { done: 1, total: 2 },
+      progress: { done: timedOut ? 1 : 2, total: 3 },
       capUsd: 1,
-      spentUsd: 0.00064,
+      spentUsd: timedOut ? null : 0.0070336,
+      unknownCostQuestions: timedOut ? 1 : 0,
+      unknownCostEstimateUsd: timedOut ? 0.00775 : 0,
     })
     const mock = await openEvaluateView(page, {
       foundryAgents: [
@@ -143,7 +163,9 @@ for (const mode of ['light', 'dark']) {
     await expect(page.getByRole('radio')).toHaveCount(0)
     await page
       .getByLabel('Your own test questions')
-      .fill('Where can I find the sample itinerary?\nWhat should I bring?')
+      .fill(
+        'Where can I find the sample itinerary?\nWhat should I bring?\nWhen does it start?',
+      )
     await page
       .getByLabel('Expected point for question 1 (optional)')
       .fill('itinerary')
@@ -156,7 +178,7 @@ for (const mode of ['light', 'dark']) {
     ).toBeVisible()
     await expect(
       page.getByRole('progressbar', { name: 'Test cases checked' }),
-    ).toHaveAttribute('value', '1')
+    ).toHaveAttribute('value', timedOut ? '1' : '2')
     await shot(page, testInfo, `quick-check-running-${mode}`)
     await page.route('**/api/evaluate/runs/run-1/stop', async (route) => {
       mock.stops++
@@ -174,18 +196,38 @@ for (const mode of ['light', 'dark']) {
       page.getByRole('heading', { name: 'sample-travel@2', exact: true }),
     ).toBeVisible()
     await expect(
+      page.getByText(
+        timedOut ? /1 question attempted/ : /2 questions attempted/,
+      ),
+    ).toBeVisible()
+    await expect(
       page.getByText('Answer contains', { exact: true }).first(),
     ).toBeVisible()
-    const outcome = page.getByText(timedOut ? 'Timed out' : 'Did not match', {
-      exact: true,
-    })
+    const quality = page
+      .getByRole('listitem')
+      .filter({ hasText: 'Checks passed' })
+    await expect(quality).toContainText(
+      timedOut ? 'answers checked' : 'of 1 checked',
+    )
+    await expect(quality).toContainText(timedOut ? '1 timed out' : '1 blocked')
+    await expect(quality.locator('.ev-tile-value')).toHaveText(
+      timedOut ? '0' : '1',
+    )
+    const outcome = page.getByText(
+      timedOut ? 'Timed out' : 'Passed · Output limit',
+      { exact: true },
+    )
     await expect(outcome).toBeVisible()
     await outcome.click()
+    if (!timedOut)
+      await expect(
+        page.getByText(/Only the returned text was checked/),
+      ).toBeVisible()
     await expect(
       page.getByText(
         timedOut
           ? 'Token counts unavailable'
-          : 'Reported tokens: 1,200 input, 100 output',
+          : 'Reported tokens: 1,200 input, 4,096 output',
       ),
     ).toBeVisible()
     await expect(
@@ -211,6 +253,7 @@ for (const mode of ['light', 'dark']) {
             expectedPoint: 'itinerary',
           },
           'What should I bring?',
+          'When does it start?',
         ],
       },
     ])

@@ -204,13 +204,18 @@ def _case_measurements(entries, where, repeats, case_count):
         if not repeat or key in seen:
             raise ReportError(f"{spot} must identify a unique case and positive repeat")
         seen.add(key)
-        rows.append({
+        measurement = {
             "case_id": case_id, "category": category, "repeat": repeat,
             "latency_s": _nullable(_number, entry.get("latency_s"), f"{spot}.latency_s"),
             "input_tokens": _nullable(_count, entry.get("input_tokens"), f"{spot}.input_tokens", 1_000_000_000),
             "output_tokens": _nullable(_count, entry.get("output_tokens"), f"{spot}.output_tokens", 1_000_000_000),
             "cost_usd": _nullable(_number, entry.get("cost_usd"), f"{spot}.cost_usd"),
-        })
+        }
+        if "output_limited" in entry:
+            if not isinstance(entry["output_limited"], bool):
+                raise ReportError(f"{spot}.output_limited must be a boolean")
+            measurement["output_limited"] = entry["output_limited"]
+        rows.append(measurement)
     return rows
 
 

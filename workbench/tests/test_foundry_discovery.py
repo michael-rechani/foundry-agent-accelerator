@@ -84,8 +84,9 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         def respond(request):
             requests.append(json.loads(request.content))
             return httpx.Response(200, json={
-                "id": "resp-example", "status": "completed", "model": "gpt-4.1-mini",
-                "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                "id": "resp-example", "status": "incomplete", "model": "gpt-4.1-mini",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "incomplete",
                             "content": [{"type": "output_text", "text": "Example answer", "annotations": []}]}],
                 "usage": {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220},
             })
@@ -93,10 +94,11 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         async with AsyncOpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
                                http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
             self.project.get_openai_client.return_value = client
-            status, text, usage = await self.gateway.quick_check_agent("travel", "2", "Example question?",
-                                                                       max_output_tokens=500)
-        self.assertEqual((status, text, usage["reported_model"]), ("completed", "Example answer", "gpt-4.1-mini"))
+            status, text, usage, reason = await self.gateway.quick_check_agent(
+                "travel", "2", "Example question?", max_output_tokens=4096)
+        self.assertEqual((status, reason, text, usage["reported_model"]),
+                         ("incomplete", "max_output_tokens", "Example answer", "gpt-4.1-mini"))
         self.assertEqual(requests, [{
-            "input": "Example question?", "store": False, "max_output_tokens": 500,
+            "input": "Example question?", "store": False, "max_output_tokens": 4096,
             "agent_reference": {"type": "agent_reference", "name": "travel", "version": "2"},
         }])

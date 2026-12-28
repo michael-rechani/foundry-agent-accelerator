@@ -30,16 +30,19 @@ pinned execution and model-price guarantees for hosted runtimes.
 
 Review the token-cost estimate before starting. The Lab uses the model deployment
 reported by the selected version and refuses a start with `no_list_price` when that
-deployment cannot be priced from the built-in list. A completed answer without priceable
-usage stops further questions. Agent-managed tool charges are not included; the cap is not
+deployment cannot be priced from the built-in list. A returned response without priceable
+usage stops further questions. The estimate includes up to 4,096 output tokens per call,
+including reasoning tokens. Agent-managed tool charges are not included; the cap is not
 a hard provider-side billing limit. Stop prevents later questions and keeps completed
 outcomes; an in-flight question may already have incurred cost.
 
 The scorecard reads **Quick Check — indicative**, names `agent@version`, and describes
 the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
 Neither check measures correctness or readiness to ship. The per-question view distinguishes
-text mismatches, content filters, incomplete replies, timeouts and request failures. A
-failure to get a reply is not evidence that an answer was wrong. The Lab can show measured
+text mismatches, content filters, incomplete replies, timeouts and request failures. Only
+answers that could be checked count toward the pass rate. If a reply hits the output limit,
+the Lab checks any text that was returned and flags it as partial; without text it records
+the output limit separately and continues, subject to the usual run caps. The Lab can show measured
 reply time and estimated cost from reported tokens; it does not inspect tool actions or
 internal traces. Questions, expected text and
 replies are not saved in Lab reports or logs. These guarantees do not cover an agent's

@@ -62,6 +62,7 @@ MAX_BODY_BYTES = 131072
 # The estimate assumes a typical call. The cap counts measured cost, and this guess only where a cost is unknown.
 CALL_INPUT_TOKENS = 3000
 CALL_OUTPUT_TOKENS = 500
+FOUNDRY_OUTPUT_TOKENS = 4096
 LIKELY_CALLS_WITH_TOOLS = 2
 MAX_CALLS_PER_TURN = MAX_TOOL_ROUNDS + 1
 BUSY_RETRIES = 3
@@ -78,6 +79,9 @@ DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
 ACTIVE = frozenset({"queued", "running"})
 
 BLOCKED_REASON = "blocked by the platform content filter; the agent did not answer"
+OUTPUT_LIMIT_REASON = "the reply hit Quick Check's output limit before any answer text was returned"
+INCOMPLETE_REASON = "the agent gave no complete answer"
+EMPTY_ANSWER_REASON = "the answer was empty"
 BLOCKED_LIMIT = (
     "A question the platform's content filter rejected is not a pass and not an agent failure: the agent never "
     "answered it. It is listed in the failed cases as blocked and counts as not passed in the pass rate, so read "
@@ -175,7 +179,7 @@ def run_cost(prices, deployment, records, *, require_reported_model=False):
     return total
 
 
-def estimate(prices, deployment, turns, uses_tools):
+def estimate(prices, deployment, turns, uses_tools, *, foundry=False):
     """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price."""
     likely_calls = turns * (LIKELY_CALLS_WITH_TOOLS if uses_tools else 1)
     most_calls = turns * (MAX_CALLS_PER_TURN if uses_tools else 1)
@@ -188,7 +192,8 @@ def estimate(prices, deployment, turns, uses_tools):
         rates, fee = ([rate] if rate else []), 0.0
     result = {"calls": likely_calls, "callsAtMost": most_calls, "usdLikely": None, "usdAtMost": None}
     if rates:
-        costs = [token_cost(rate, CALL_INPUT_TOKENS, 0, CALL_OUTPUT_TOKENS) + fee for rate in rates]
+        output_tokens = FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS
+        costs = [token_cost(rate, CALL_INPUT_TOKENS, 0, output_tokens) + fee for rate in rates]
         result["usdLikely"] = round(statistics.mean(costs) * likely_calls, 4)
         result["usdAtMost"] = round(max(costs) * most_calls, 4)
     return result
@@ -324,6 +329,7 @@ class Outcome:
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost: float | None = None
+    output_limited: bool = False
 
 
 @dataclass
@@ -408,17 +414,19 @@ def build_report(run, prices, dataset_version):
     if not outcomes:
         return None
     attempted = len(outcomes)
-    rate = sum(outcome.passed for outcome in outcomes) / attempted
-    by_category = Counter(outcome.category for outcome in outcomes)
-    passed_by_category = Counter(outcome.category for outcome in outcomes if outcome.passed)
+    foundry = run.agent.get("foundry")
     answered = [outcome for outcome in outcomes if outcome.answered]
+    scored = answered if foundry else outcomes
+    rate = sum(outcome.passed for outcome in scored) / len(scored) if scored else None
+    by_category = Counter(outcome.category for outcome in outcomes)
+    scored_by_category = Counter(outcome.category for outcome in scored)
+    passed_by_category = Counter(outcome.category for outcome in scored if outcome.passed)
     times = [outcome.seconds for outcome in answered if outcome.seconds is not None]
     tokens = [outcome for outcome in answered if outcome.input_tokens is not None and outcome.output_tokens is not None]
     costs = [outcome.cost for outcome in answered]
     blocked = sum(outcome.blocked for outcome in outcomes)
     checked = run.test_set.id != CUSTOM and run.test_set.id != SAMPLES
     tool_names = sorted(run.agent.get("tools") or {})[:30]
-    foundry = run.agent.get("foundry")
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
     notes = [
         "Run in this Lab. It is saved with the Lab's other runs and is not one of the committed reference reports.",
@@ -434,7 +442,9 @@ def build_report(run, prices, dataset_version):
     if blocked:
         notes.append(
             f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent did not "
-            "answer them. They are not passes and are counted as not passed in the pass rate, but they are not agent failures.")
+            "answer them. "
+            + ("They are not included in the check rate." if foundry else
+               "They are not passes and are counted as not passed in the pass rate, but they are not agent failures."))
     limits = [
         "Answers are scored by fixed checks, with no judge model."
         if checked else "These questions are checked only for an answer: the agent replied. Nothing here checks that "
@@ -445,6 +455,9 @@ def build_report(run, prices, dataset_version):
     ]
     if foundry and run.uses_tools:
         limits.append("Agent-managed tools may have their own costs. Those are not included in this estimate.")
+    if foundry and any(outcome.output_limited for outcome in outcomes):
+        limits.append("Replies that hit Quick Check's output limit are checked only on the text returned. "
+                      "If no text was returned, there is no answer to check.")
     answered_cases = {outcome.case_id for outcome in answered}
     if run.test_set.id == CUSTOM:
         points = sum(bool(case.get("expected_point")) for case in run.cases if case["id"] in answered_cases)
@@ -464,7 +477,7 @@ def build_report(run, prices, dataset_version):
         limits[0] = "No answers were available to check."
     if any(cost is None for cost in costs) or not answered:
         limits.append("The cost could not be worked out for every answer, so cost per 100 conversations is not shown.")
-    if blocked:
+    if blocked and not foundry:
         limits.append(BLOCKED_LIMIT)
     report = {
         "schema_version": 1,
@@ -491,8 +504,9 @@ def build_report(run, prices, dataset_version):
             "config_id": config_id,
             "repeats": 1,
             "case_count": attempted,
-            "pass_rate": {"mean": rate, "min": rate, "max": rate, "per_repeat": [rate]},
-            "category_pass_rates": {name: passed_by_category[name] / count for name, count in by_category.items()},
+            "pass_rate": {"mean": rate, "min": rate, "max": rate, "per_repeat": [rate]} if rate is not None else None,
+            "category_pass_rates": {name: passed_by_category[name] / scored_by_category[name]
+                                    if scored_by_category[name] else None for name in by_category},
             "judge_score": None,
             "latency_s": {"p50": percentile(times, 0.5), "p95": percentile(times, 0.95), "first_reply_p50": None}
             if times else None,
@@ -504,7 +518,8 @@ def build_report(run, prices, dataset_version):
             "case_measurements": [
                 {"case_id": outcome.case_id, "category": outcome.category, "repeat": 1,
                  "latency_s": outcome.seconds, "input_tokens": outcome.input_tokens,
-                 "output_tokens": outcome.output_tokens, "cost_usd": outcome.cost}
+                 "output_tokens": outcome.output_tokens, "cost_usd": outcome.cost,
+                 **({"output_limited": True} if outcome.output_limited else {})}
                 for outcome in outcomes
             ],
             "failed_cases": [
@@ -522,12 +537,17 @@ def build_report(run, prices, dataset_version):
     return validate_report(report)
 
 
-def headline(report, state):
-    result = report["results"][0]
-    parts = [f"{round(result['pass_rate']['mean'] * 100)}% passed", f"{result['case_count']} questions"]
+def headline(run):
+    result = run.report["results"][0]
+    if run.agent.get("foundry"):
+        checked = sum(outcome.answered for outcome in run.outcomes)
+        passed = sum(outcome.passed for outcome in run.outcomes)
+        parts = [f"{passed} of {checked} checked" if checked else "No answers checked"]
+    else:
+        parts = [f"{round(result['pass_rate']['mean'] * 100)}% passed", f"{result['case_count']} questions"]
     cost = result["cost_per_100_conversations_usd"]
     parts.append("cost unknown" if cost is None else f"${cost:.2f} per 100 conversations")
-    if state == "stopped":
+    if run.state == "stopped":
         parts.append("stopped early")
     return " · ".join(parts)
 
@@ -718,7 +738,7 @@ class LabEvaluations:
         return agent["uses_tools"] if agent.get("foundry") else self.uses_tools(agent)
 
     def estimate_for(self, agent, turns):
-        return estimate(self.prices, self.deployment(agent), turns, self.has_tools(agent))
+        return estimate(self.prices, self.deployment(agent), turns, self.has_tools(agent), foundry=agent.get("foundry"))
 
     async def test_sets(self, request: Request, agent: str = ""):
         if (denied := self.allowed(request)) is not None:
@@ -872,28 +892,38 @@ class LabEvaluations:
     async def foundry_turn(self, agent, prompt):
         if self.foundry_budgets is not None:
             wait = self.foundry_budgets.try_admit(
-                agent["model"], None, estimated_tokens=estimate_input_tokens(prompt) + CALL_OUTPUT_TOKENS)
+                agent["model"], None, estimated_tokens=estimate_input_tokens(prompt) + FOUNDRY_OUTPUT_TOKENS)
             if wait:
                 raise ModelBudgetWait(wait)
         started = time.monotonic()
         async with asyncio.timeout(self.settings.timeout):
-            status, text, usage = await self.project_gateway().quick_check_agent(
-                agent["agent"], agent["version"], prompt, max_output_tokens=CALL_OUTPUT_TOKENS)
-        if status != "completed":
+            status, text, usage, incomplete_reason = await self.project_gateway().quick_check_agent(
+                agent["agent"], agent["version"], prompt, max_output_tokens=FOUNDRY_OUTPUT_TOKENS)
+        if status not in ("completed", "incomplete"):
             raise EvaluationTurnFailed("incomplete")
+        output_limited = status == "incomplete" and incomplete_reason == "max_output_tokens"
+        no_answer = ""
+        if status == "incomplete" and not output_limited:
+            no_answer = INCOMPLETE_REASON
+        elif not text.strip():
+            no_answer = OUTPUT_LIMIT_REASON if output_limited else EMPTY_ANSWER_REASON
         return {"text": text, "receipts": [], "elapsed_s": time.monotonic() - started,
-                "usage": [usage], "deployment": agent["model"]}
+                "usage": [usage], "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited}
 
     def judge(self, run, case, reply):
         text = reply["text"]
-        if case.get("expected_point"):
+        no_answer = reply.get("no_answer")
+        if no_answer:
+            passed, failures = False, []
+        elif case.get("expected_point"):
             passed = bool(text.strip()) and case["expected_point"].casefold() in text.casefold()
             failures = [] if passed else ["empty answer" if not text.strip() else "expected point not found"]
         elif case["checks"] is None:
             passed, failures = (True, []) if text.strip() else (False, ["empty answer"])
         else:
             passed, failures = score(case, text, reply["receipts"])
-        return Outcome(case["id"], case["category"], passed, "" if passed else plain_reasons(failures), answered=True,
+        return Outcome(case["id"], case["category"], passed, no_answer or ("" if passed else plain_reasons(failures)),
+                       answered=not no_answer, output_limited=reply.get("output_limited", False),
                        seconds=reply["elapsed_s"], input_tokens=summed(reply["usage"], "input_tokens"),
                        output_tokens=summed(reply["usage"], "output_tokens"),
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
@@ -905,7 +935,7 @@ class LabEvaluations:
         charge = None
         asking = False
         # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case.
-        worst_case = estimate(self.prices, run.deployment, 1, run.uses_tools)["usdAtMost"]
+        worst_case = estimate(self.prices, run.deployment, 1, run.uses_tools, foundry=run.agent.get("foundry"))["usdAtMost"]
         try:
             for case in run.cases:
                 if run.counted_usd + worst_case > run.cap_usd:
@@ -941,7 +971,7 @@ class LabEvaluations:
                     run.outcomes.append(outcome)
                 run.add_cost(outcome.cost, worst_case)
                 charge, asking = None, False
-                if run.agent.get("foundry") and outcome.answered and outcome.cost is None:
+                if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:
                     run.stop_reason = "unpriced_usage"
                     break
                 if run.counted_usd >= run.cap_usd:
@@ -974,7 +1004,7 @@ class LabEvaluations:
         if isinstance(problem, TimeoutError):
             reason = "the agent did not answer in time"
         elif isinstance(problem, EvaluationTurnFailed):
-            reason = "the agent gave no complete answer"
+            reason = INCOMPLETE_REASON
         else:
             reason = "the agent could not be reached"
         return Outcome(case["id"], case["category"], False, reason), False
@@ -1045,7 +1075,7 @@ class LabEvaluations:
                 "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error,
-                "headline": headline(run.report, run.state) if run.report else None}
+                "headline": headline(run) if run.report else None}
 
     def save(self, run):
         try:

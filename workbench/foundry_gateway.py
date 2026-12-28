@@ -373,7 +373,8 @@ class FoundryGateway:
         )
         if response_content_filtered(response):
             raise ContentFilterBlocked()
-        return response.status, _response_text(response, response.output), usage_record(response, agent_name=name)
+        return (response.status, _response_text(response, response.output), usage_record(response, agent_name=name),
+                _field(response.incomplete_details, "reason"))
 
     def _direct_model_client(self, *, timeout):
         """Return the Responses client for direct model calls (library preview and auto-route triage).
