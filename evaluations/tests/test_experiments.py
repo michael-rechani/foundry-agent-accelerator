@@ -24,11 +24,11 @@ import experiments_stats as stats
 import experiments_verdict as verdict
 import library_runs as lr
 import scorecards
-from test_foundry_evaluators import FakeEvals, Result
-from test_library_runs import ENDPOINT, FakeClock, FakeFoundry
-from test_library_runs import message as reply
+from tests.test_foundry_evaluators import FakeEvals, Result
+from tests.test_library_runs import ENDPOINT, FakeClock, FakeFoundry
+from tests.test_library_runs import message as reply
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 EVIDENCE = HERE / "evidence"
 LIBRARY_EVIDENCE = [EVIDENCE / name for name in
                     ("library-acceptance.jsonl", "library-acceptance-metrics.jsonl", "library-repeat.jsonl")]
