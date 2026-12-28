@@ -1,9 +1,10 @@
 # Run the next experiments on the private runner
 
-Do not run these from CI or from outside the Foundry private network. Use the
-approved Linux runner VM and a checkout of the reviewed commit staged through
-the [private runner artifact channel](private-deployment.md). Use synthetic
-data only. The runs do not publish agents or change network access.
+This runbook is for maintainers running approved live experiments on the
+private Linux runner. Do not run these from CI or from outside the Foundry
+private network. Stage a checkout of the reviewed commit through the
+[private runner artifact channel](private-deployment.md). Use example inputs
+only. The runs do not publish agents or change network access.
 
 | Work | Scope | `experiments.py plan`: likely / upper estimate | Run caps |
 | --- | --- | --- | --- |

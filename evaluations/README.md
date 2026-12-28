@@ -1,4 +1,4 @@
-# Synthetic review evaluations
+# Review evaluations with example data
 
 [Home](../README.md) / Evaluations
 
@@ -11,13 +11,13 @@ results.
 > [!IMPORTANT]
 > Running [the CLI](run.py) without `--run` is offline and needs only Python.
 > Live mode requires `--run --approve-billable-run --authorize-content-capture`
-> and approval for billable calls and synthetic content retention. It
+> and approval for billable calls and retention of example content. It
 > creates and retains a custom evaluator, an evaluation, and a run in your
 > Foundry project. No live evaluation has been run as part of these changes, so
 > there are no captured quality or cost results here. Project tracing is
 > connected separately through the
 > [private monitoring root](../terraform/monitoring/README.md) and has been
-> verified with metadata-only synthetic requests, but no evaluation run has been
+> verified with metadata-only example requests, but no evaluation run has been
 > correlated with its traces.
 
 In this guide, SDK means the pinned Azure AI Projects and OpenAI client
@@ -61,7 +61,7 @@ python -m unittest discover -s hosted-agents -p 'test_bundle.py' -v
 
 Without the evaluation dependencies, the real SDK contract tests are skipped.
 With the pinned dependencies, [test_sdk_contract.py](tests/test_sdk_contract.py)
-uses real SDK serialization with **in-memory transports and fake credentials**,
+uses real SDK serialization with **in-memory transports and placeholder credentials**,
 not Azure. These offline tests need no deployment, credential acquisition,
 endpoint invocation, cloud mutation, or live grading. A green offline run
 isn't evidence of model performance or a production-ready demo.
@@ -128,7 +128,7 @@ python evaluations\foundry_evaluators.py --template customer-support-escalation 
   5-conversation run with 4 evaluators is about 12 agent calls and 20 judge
   calls. The run prints the tokens it used, and the plan's token count is a
   guess. The Foundry evaluation service keeps the run and its content, so use
-  only synthetic data, and add `--delete-after` to remove the evaluation when
+  only example data, and add `--delete-after` to remove the evaluation when
   it's done. **Measured on the private Lab project:** 2 conversations of
   `customer-support-escalation` with 4 evaluators used about 9,400 agent tokens
   and 8 `gpt-5-mini` judge calls of 46,445 tokens in total (about $0.03). The
@@ -209,7 +209,7 @@ python evaluations\continuous_evaluation.py rule delete --agent NAME            
   still documents the Azure AI Projects `client.evals` workflow, but this
   repository has not live-validated Foundry's service-specific endpoint after
   that date. Verify current Foundry support before enabling these preview
-  commands. Results stay in the Foundry project, so use synthetic data.
+  commands. Results stay in the Foundry project, so use example data.
 
 ### Scheduled red teaming
 

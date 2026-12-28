@@ -1,5 +1,18 @@
 # Extended dataset results and failure triage (#755)
 
+## Current status
+
+**Merged:** [#884](https://github.com/michael-rechani/foundry-agent-accelerator/pull/884) requires an actionable request before Auto-Route dispatches;
+[#887](https://github.com/michael-rechani/foundry-agent-accelerator/pull/887) bases verdicts on paired cases;
+[#888](https://github.com/michael-rechani/foundry-agent-accelerator/pull/888) adds checkpoints so interrupted runs can resume.
+
+**Pending:** [#882](https://github.com/michael-rechani/foundry-agent-accelerator/pull/882),
+[#883](https://github.com/michael-rechani/foundry-agent-accelerator/pull/883), and
+[#885](https://github.com/michael-rechani/foundry-agent-accelerator/pull/885) are waiting for re-recorded answers.
+Fresh live validation has not been done; the numbers below are historical.
+
+## Recorded runs
+
 The five `*-extended-v1` datasets were run live once each on the private runner
 in December 2026. Each run used the router default, one repeat, and the Lab's
 deterministic checks with no judge. The reports are in

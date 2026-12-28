@@ -9,7 +9,7 @@
 | **See it in 5 minutes** | Open the [interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) or browse the [four sample agents](use-case-library.md). |
 | **Present a demo** | Use the [demo checklist and scripts](demos.md). |
 | **Deploy to Azure** | Follow [zero to your first agent reply](zero-to-first-reply.md), with the [fresh-install runbook](lab-deployment.md) for each stage. |
-| **Extend or evaluate** | [Create a baseline agent](agent-creation.md) or start with the [offline evaluations](../evaluations/README.md). |
+| **Extend or evaluate** | [Create a baseline agent](agent-creation.md), start with [offline evaluations](../evaluations/README.md), or compare settings with [Experiments](experiments.md). |
 
 **Names used in these guides:** the repository is **Foundry Agent Accelerator**.
 Its browser app is the **Foundry Agent Lab** ("the Lab"). The app's code is in
@@ -85,7 +85,8 @@ For developers extending agents, running evaluations, or customizing the platfor
 | [Evaluations: test cases, live runs, and tracing](evaluations.md) | Review acceptance test cases, staging/cost/retention for live runs, SDK contract, comparison rules, and tracing. |
 | [Lab evaluations](lab-evaluations.md) | Compare saved reports and understand the separate opt-ins for live runs and durable storage. |
 | [Agent Optimizer](agent-optimizer.md) | Improve hosted-agent instructions and model selection behind a review gate. |
-| [Experiments](experiments.md) | Compare agent settings side by side (quality, speed, cost, safety) and get a regression verdict against a baseline. |
+| [Experiments](experiments.md) | Compare quality, speed, cost, and safety against a baseline. Reports without paired case evidence give a descriptive comparison only. |
+| [Private experiment runbook](experiments-private-runs.md) | Run approved live batches on the private runner, plan around shutdowns, and resume interrupted runs. |
 | [Experiments on your own agent](experiments-own-agents.md) | Compare versions of a deployed agent, or two versions of its instructions. |
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths outside the core demo. |
@@ -118,7 +119,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **The Lab** | The **Foundry Agent Lab**: the browser app in [`workbench/`](../workbench/). The repository as a whole is **Foundry Agent Accelerator**. |
 | **Prebuilt agents** | Flagship/baseline agents published from [`hosted-agents/`](../hosted-agents/) (see [agent names](#agent-names)). |
 | **Created agents** | Custom agents published from **Agent library** > **Design in plain English** (`/#build`), listed under **Agent library** > **Published** (`/#created`). |
-| **Auto-Route** | Optional routing (**Let the Lab choose**): dispatches `direct` to one specialist, fans out `multi` across 2–3 specialists, or asks a `clarify` question with chips. |
+| **Auto-Route** | Optional routing (**Let the Lab choose**): dispatches actionable work to one specialist (`direct`) or distinct tasks to 2–3 specialists (`multi`); asks a clarifying question with chips (`clarify`) when needed. |
 | **Coordinator** | Optional multi-agent reference pattern where a hosted coordinator calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)); retired in the live Lab. |
 | **Specialist** | One of the four flagship agents dispatched directly by **Auto-Route** (or called as a tool by an optional coordinator). |
 | **Platform infrastructure** | Shared Azure resources in [`terraform/`](../terraform/); Lab, Bastion, monitoring, runner, and identity use separate roots and state. |

@@ -15,6 +15,8 @@ and the committed price file. They are not a new evaluator framework.
 
 Everything runs from `evaluations/experiments.py`. **Only `run --live` costs
 money, and it needs approval** (see [Cost and approval rules](#cost-and-approval-rules)).
+Maintainers running approved live batches should use the
+[private runner runbook](experiments-private-runs.md) for shutdown cutoffs and resuming runs.
 
 To check one agent from the Lab itself, with no command line, see
 [Evaluate an agent from the Lab](lab-evaluations.md). Those runs appear beside the committed reports,
@@ -176,7 +178,7 @@ safety. Review the report's thresholds and evidence before relying on it.
 Existing threshold options such as `--max-cost-increase-pct` still apply.
 Without `--gate`, `compare` keeps its informational exit behavior.
 
-The repository's Validate workflow runs synthetic fixture tests for the gate
+The repository's Validate workflow runs fixture tests for the gate
 and validates committed report contracts offline. It does not generate fresh
 model results or require every historical demo report to pass a release gate.
 Any new live evidence still needs separate approval outside CI.
@@ -467,7 +469,7 @@ points for comparable scores; it is off by default.
 
 The judge must be a priced, regular model deployment; built-in evaluators
 reject `model-router`. The caller needs **Foundry User at account scope**.
-Use synthetic inputs only: Foundry retains the evaluation and its inline text.
+Use example inputs only: Foundry retains the evaluation and its inline text.
 See [Evaluations](evaluations.md) and the
 [judge smoke definition](../evaluations/experiments/definitions/live-support-judge-smoke.json).
 The [private runner runbook](experiments-private-runs.md) gives the capped
