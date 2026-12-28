@@ -5,9 +5,24 @@ import { parseReport, type ExperimentReport } from './experiments.ts'
 export type EvaluateAgent = {
   id: string
   label: string
-  kind: 'library' | 'own' | 'imported'
+  kind: 'library' | 'own' | 'imported' | 'foundry'
   testSetIds: string[]
 }
+
+type FoundryKind = 'prompt' | 'hosted' | 'unsupported'
+export type FoundryAgent = {
+  name: string
+  kind: FoundryKind
+  latestVersion: string
+}
+export type FoundryVersion = {
+  version: string
+  kind: FoundryKind
+  model: string | null
+}
+
+export const foundryTarget = (name: string, version: string) =>
+  `foundry:${name}@${version}`
 
 // Dollars are null when the model has no list price.
 export type Estimate = {
@@ -122,6 +137,31 @@ export function parseEvaluateAgents(value: unknown): EvaluateAgent[] {
       testSetIds: Array.isArray(item.testSetIds)
         ? item.testSetIds.filter((id): id is string => typeof id === 'string')
         : [],
+    }
+  })
+}
+
+const foundryKind = (value: unknown): FoundryKind =>
+  value === 'prompt' || value === 'hosted' ? value : 'unsupported'
+
+export function parseFoundryAgents(value: unknown): FoundryAgent[] {
+  return list(value, 'The Foundry agent list').map((item) => {
+    if (!isObject(item)) fail('A Foundry agent')
+    return {
+      name: text(item.name, 'A Foundry agent name'),
+      kind: foundryKind(item.kind),
+      latestVersion: optionalText(item.latestVersion),
+    }
+  })
+}
+
+export function parseFoundryVersions(value: unknown): FoundryVersion[] {
+  return list(value, 'The Foundry version list').map((item) => {
+    if (!isObject(item)) fail('A Foundry version')
+    return {
+      version: text(item.version, 'A Foundry version'),
+      kind: foundryKind(item.kind),
+      model: optionalText(item.model) || null,
     }
   })
 }

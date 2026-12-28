@@ -3,6 +3,7 @@ import { CircleCheck } from 'lucide-react'
 import {
   NOT_MEASURED,
   dateLabel,
+  dollars,
   isSampleReport,
   modeWords,
   percent,
@@ -30,6 +31,7 @@ import {
   agentName,
   caseOutcomes,
   confidenceFor,
+  isBlockedReason,
   latencyRows,
   modelSegments,
   originLabels,
@@ -48,6 +50,8 @@ import {
 import { ReportPanels } from './ReportPanels'
 
 const FIRST_CASES = 6
+const isQuickCheck = (report: ExperimentReport) =>
+  report.baseline_config_id === 'foundry-quick-check'
 
 function Header({
   report,
@@ -68,6 +72,7 @@ function Header({
 }) {
   const { setup, comparison, result } = subject
   const setupId = useId()
+  const quickCheck = isQuickCheck(report)
   const readiness = readinessFor(comparison?.verdict)
   const confidence = confidenceFor(report, result)
   const compared = setup.id !== subject.reference.id
@@ -80,14 +85,22 @@ function Header({
     <header className="ev-header">
       <div className="ev-title">
         <h2 id="ev-scorecard-title">
-          {agentName(setup, agentLabels, report.title)}
+          {quickCheck
+            ? setup.label
+            : agentName(setup, agentLabels, report.title)}
         </h2>
         {sub && <p className="ev-sub">{sub}</p>}
         <p className="ev-meta">
-          Test set <code>{report.dataset.id}</code>
-          {` \u00b7 ${cases} ${cases === 1 ? 'case' : 'cases'}`}
-          {repeats > 0 &&
-            ` \u00d7 ${repeats} ${repeats === 1 ? 'repeat' : 'repeats'}`}
+          {quickCheck ? (
+            `${cases} ${cases === 1 ? 'question' : 'questions'} attempted`
+          ) : (
+            <>
+              Test set <code>{report.dataset.id}</code>
+              {` \u00b7 ${cases} ${cases === 1 ? 'case' : 'cases'}`}
+              {repeats > 0 &&
+                ` \u00d7 ${repeats} ${repeats === 1 ? 'repeat' : 'repeats'}`}
+            </>
+          )}
           {` \u00b7 ${dateLabel(report.created_at)}`}
         </p>
         <div className="ev-tags">
@@ -96,7 +109,7 @@ function Header({
           {isSampleReport(report.experiment_id) && (
             <span className="ev-tag ev-tag-caution">Sample data</span>
           )}
-          <ConfidenceBadge confidence={confidence} />
+          {!quickCheck && <ConfidenceBadge confidence={confidence} />}
         </div>
         {originNote && <p className="ev-quiet">{originNote}</p>}
         {setups.length > 1 && (
@@ -116,26 +129,56 @@ function Header({
           </label>
         )}
       </div>
-      <div className={`ev-readiness ev-readiness-${readiness}`}>
-        <p className="ev-readiness-label">{readinessLabels[readiness]}</p>
-        <p className="ev-readiness-text">
-          {readinessSentence(readiness, compared)}
-        </p>
-        {comparison && comparison.reasons.length > 0 && (
-          <ul className="ev-reasons">
-            {comparison.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {quickCheck ? (
+        <div className="ev-readiness">
+          <p className="ev-readiness-label">Quick Check — indicative</p>
+          <p className="ev-readiness-text">
+            A small live check, not a release decision. Review the outcomes
+            below. Investigate missing answers before changing the agent.
+          </p>
+        </div>
+      ) : (
+        <div className={`ev-readiness ev-readiness-${readiness}`}>
+          <p className="ev-readiness-label">{readinessLabels[readiness]}</p>
+          <p className="ev-readiness-text">
+            {readinessSentence(readiness, compared)}
+          </p>
+          {comparison && comparison.reasons.length > 0 && (
+            <ul className="ev-reasons">
+              {comparison.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </header>
   )
 }
 
-function Tiles({ subject }: { subject: Subject }) {
+function Tiles({
+  subject,
+  quickCheck,
+}: {
+  subject: Subject
+  quickCheck: boolean
+}) {
   const list = tiles(subject.result, subject.comparison)
-  const partial = list.some((item) => item.value === null)
+  const outcomes = quickCheck ? quickCheckOutcomes(subject) : []
+  const checked = outcomes.filter((outcome) => outcome.checked)
+  const unchecked = new Map<string, number>()
+  for (const outcome of outcomes) {
+    if (!outcome.checked)
+      unchecked.set(outcome.status, (unchecked.get(outcome.status) ?? 0) + 1)
+  }
+  const uncheckedNote = Array.from(
+    unchecked,
+    ([status, count]) =>
+      `${count} ${status === 'Content filter' ? 'blocked' : status.toLowerCase()}`,
+  ).join(' · ')
+  const partial = list.some(
+    (item) => item.value === null && (!quickCheck || item.key !== 'quality'),
+  )
   return (
     <section aria-label="Quality, speed and cost">
       <KpiRow>
@@ -149,7 +192,15 @@ function Tiles({ subject }: { subject: Subject }) {
                   ? 'speed'
                   : 'cost'
             }
-            label={item.label}
+            label={
+              quickCheck
+                ? {
+                    quality: 'Checks passed',
+                    speed: 'Reply time',
+                    cost: 'Estimated token cost',
+                  }[item.key]
+                : item.label
+            }
             tone={
               item.key === 'quality'
                 ? 'teal'
@@ -158,17 +209,33 @@ function Tiles({ subject }: { subject: Subject }) {
                   : 'lime'
             }
             value={
-              item.value ?? (
-                <span
-                  className="ev-missing"
-                  title="This report has no value for it"
-                >
-                  {NOT_MEASURED}
-                </span>
-              )
+              quickCheck && item.key === 'quality'
+                ? checked.filter((outcome) => !outcome.reason).length
+                : (item.value ?? (
+                    <span
+                      className="ev-missing"
+                      title="This report has no value for it"
+                    >
+                      {NOT_MEASURED}
+                    </span>
+                  ))
             }
-            unit={item.unit}
-            note={item.note}
+            unit={
+              quickCheck && item.key === 'quality'
+                ? checked.length
+                  ? `of ${checked.length} checked`
+                  : 'answers checked'
+                : item.unit
+            }
+            note={
+              quickCheck
+                ? item.key === 'speed'
+                  ? 'Measured for checked answers'
+                  : item.key === 'quality'
+                    ? uncheckedNote
+                    : item.note
+                : item.note
+            }
             caption={item.delta}
             pill={
               item.pill && (
@@ -373,6 +440,101 @@ function passedDetail(total: number) {
   return `${total.toLocaleString('en-US')} ${total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
 }
 
+function quickCheckStatus(reason: string | undefined) {
+  if (!reason) return 'Passed'
+  if (isBlockedReason(reason)) return 'Content filter'
+  if (reason === 'the agent did not answer in time') return 'Timed out'
+  if (reason === 'the agent gave no complete answer') return 'Incomplete reply'
+  if (reason === 'the agent could not be reached') return 'Request failed'
+  if (reason === 'the answer was empty') return 'Empty answer'
+  if (
+    reason ===
+    "the reply hit Quick Check's output limit before any answer text was returned"
+  )
+    return 'Output limit'
+  return 'Did not match'
+}
+
+function quickCheckOutcomes({ result }: Subject) {
+  return (result?.case_measurements ?? []).map((item) => {
+    const reason = result?.failed_cases.find(
+      (failure) => failure.case_id === item.case_id,
+    )?.reason
+    const status = quickCheckStatus(reason)
+    return {
+      item,
+      reason,
+      status,
+      checked: status === 'Passed' || status === 'Did not match',
+    }
+  })
+}
+
+function QuickCheckCases({ subject }: { subject: Subject }) {
+  const outcomes = quickCheckOutcomes(subject)
+  return (
+    <section aria-labelledby="ev-quick-cases">
+      <h3 id="ev-quick-cases">Question outcomes</h3>
+      <p className="ev-quiet">
+        Answer present checks for a reply. Answer contains checks for literal
+        text, not correctness. Only returned answers are checked. When a reply
+        hits the output limit, the check uses only the text it received. The Lab
+        does not retain question or answer text.
+      </p>
+      {outcomes.length ? (
+        <ol className="ev-cases">
+          {outcomes.map(({ item, reason, status, checked }, index) => {
+            const measurements = [
+              item.latency_s == null
+                ? 'Reply time unavailable'
+                : `${seconds(item.latency_s)} measured`,
+              item.cost_usd == null
+                ? 'Cost unavailable'
+                : `${dollars(item.cost_usd)} estimated`,
+            ].join(' · ')
+            const tokens =
+              item.input_tokens == null || item.output_tokens == null
+                ? 'Token counts unavailable'
+                : `Reported tokens: ${item.input_tokens.toLocaleString()} input, ${item.output_tokens.toLocaleString()} output`
+            return (
+              <li key={item.case_id}>
+                <details className="ev-case">
+                  <summary>
+                    <span className="ev-case-id">Question {index + 1}</span>
+                    <span className="ev-case-kind">{item.category}</span>
+                    <span
+                      className={`ev-status${status === 'Did not match' ? '' : ' ev-status-blocked'}`}
+                    >
+                      {checked && item.output_limited
+                        ? `${status} · Output limit`
+                        : status}
+                    </span>
+                  </summary>
+                  <div className="ev-case-body">
+                    <p>{measurements}</p>
+                    <p>{tokens}</p>
+                    {checked && item.output_limited && (
+                      <p>
+                        Hit Quick Check's output limit. Only the returned text
+                        was checked.
+                      </p>
+                    )}
+                    {reason && <p>{reason}</p>}
+                  </div>
+                </details>
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
+        <p className="ev-quiet">
+          Per-question measurements are unavailable for this report.
+        </p>
+      )}
+    </section>
+  )
+}
+
 function Cases({ subject }: { subject: Subject }) {
   const [all, setAll] = useState(false)
   const outcomes = caseOutcomes(subject.result?.failed_cases ?? [])
@@ -459,6 +621,7 @@ export function Scorecard({
   onSetup: (id: string) => void
 }) {
   const subject = subjectOf(report, setupId)
+  const quickCheck = isQuickCheck(report)
   const setups = report.configs.filter(
     (config) => config.id !== subject.reference.id,
   )
@@ -480,18 +643,24 @@ export function Scorecard({
         setups={setups}
         onSetup={onSetup}
       />
-      <Tiles subject={subject} />
-      <section className="ev-charts" aria-label="Charts">
-        <PassRateTrend report={report} subject={subject} />
-        <ReplyTime subject={subject} />
-        <Kinds
-          rows={kinds}
-          compared={subject.comparison !== null}
-          wide={!hasModels}
-        />
-        <ModelsAnswered subject={subject} />
-      </section>
-      <Cases subject={subject} />
+      <Tiles subject={subject} quickCheck={quickCheck} />
+      {quickCheck ? (
+        <QuickCheckCases subject={subject} />
+      ) : (
+        <>
+          <section className="ev-charts" aria-label="Charts">
+            <PassRateTrend report={report} subject={subject} />
+            <ReplyTime subject={subject} />
+            <Kinds
+              rows={kinds}
+              compared={subject.comparison !== null}
+              wide={!hasModels}
+            />
+            <ModelsAnswered subject={subject} />
+          </section>
+          <Cases subject={subject} />
+        </>
+      )}
       <ReportPanels report={report} subject={subject} kinds={kinds} />
     </article>
   )

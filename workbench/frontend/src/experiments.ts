@@ -45,6 +45,7 @@ export type CaseMeasurement = {
   input_tokens: number | null
   output_tokens: number | null
   cost_usd: number | null
+  output_limited?: boolean
 }
 
 export type ExperimentResult = {
@@ -281,6 +282,7 @@ function parseCaseMeasurement(value: unknown): CaseMeasurement {
         ? null
         : count(value.output_tokens, 'Output tokens'),
     cost_usd: cost != null && cost >= 0 ? cost : null,
+    ...(value.output_limited === true ? { output_limited: true } : {}),
   }
 }
 

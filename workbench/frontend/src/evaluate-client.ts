@@ -4,6 +4,8 @@ import {
   isFinal,
   knownProblem,
   parseEvaluateAgents,
+  parseFoundryAgents,
+  parseFoundryVersions,
   parseRun,
   parseRunStarted,
   parseSavedRuns,
@@ -135,6 +137,22 @@ export const useEvaluateAgents = (needed: boolean): Loaded<EvaluateAgent[]> =>
     'agents',
     parseEvaluateAgents,
     'The agents did not load.',
+  )
+
+export const useFoundryAgents = (needed: boolean) =>
+  useLoaded(
+    needed ? 'foundry-agents' : null,
+    'agents?source=foundry',
+    parseFoundryAgents,
+    'Foundry agents did not load. Try again.',
+  )
+
+export const useFoundryVersions = (agent: string) =>
+  useLoaded(
+    agent || null,
+    `agents?source=foundry&agent=${encodeURIComponent(agent)}`,
+    parseFoundryVersions,
+    'Foundry versions did not load. Try again.',
   )
 
 export const useEvaluateStatus = (needed: boolean): Loaded<EvaluateStatus> =>
