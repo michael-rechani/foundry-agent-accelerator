@@ -231,16 +231,20 @@ export type SetupMetrics = {
   noPasses: boolean
 }
 
-// The cost of the answered conversations divided by the ones that passed. A result's cost per 100
-// conversations is the mean cost of an answered conversation (benchmark_core.results.build_result).
+// The report's recorded cost per passed task (benchmark_core.results.build_result), null kept as null.
+// Only reports from before that field existed get it rebuilt: the cost of the answered conversations
+// divided by the ones that passed, where cost per 100 conversations is the mean cost of an answered one.
 export function costPerSuccess(
   costPer100: number | null,
   counts: Partial<Record<string, number>> | undefined,
+  recorded?: number | null,
 ) {
+  const passed = counts?.passed ?? 0
+  const answered = passed + (counts?.failed_check ?? 0)
+  const noPasses = !!counts && !passed && answered > 0
+  if (recorded !== undefined) return { value: recorded, noPasses }
   if (costPer100 === null || !counts) return { value: null, noPasses: false }
-  const passed = counts.passed ?? 0
-  const answered = passed + (counts.failed_check ?? 0)
-  if (!passed) return { value: null, noPasses: answered > 0 }
+  if (!passed) return { value: null, noPasses }
   return { value: ((costPer100 / 100) * answered) / passed, noPasses: false }
 }
 
@@ -249,7 +253,13 @@ export function setupMetrics(report: ExperimentReport): SetupMetrics[] {
     const result = resultFor(report, config.id)
     const evidence = passEvidence(report, result)
     const cost = result?.cost_per_100_conversations_usd ?? null
-    const perSuccess = costPerSuccess(cost, result?.outcome_counts)
+    const perSuccess = costPerSuccess(
+      cost,
+      result?.outcome_counts,
+      result && 'cost_per_successful_task_usd' in result
+        ? (result.cost_per_successful_task_usd ?? null)
+        : undefined,
+    )
     return {
       id: config.id,
       label: config.label,
@@ -371,10 +381,16 @@ export function caseFlips(
     }
     if (from === to) continue
     const kind = from === 'passed' ? 'regressed' : 'fixed'
+    // Show a scored attempt on each side; never an error or unchecked attempt as the evidence.
     const pick = (list: number[], passed: boolean) =>
-      list.find(
-        (index) => (row.cells[index].outcome === 'passed') === passed,
-      ) ?? list[0]
+      list.find((index) => {
+        const outcome = row.cells[index].outcome
+        return (
+          outcome !== 'not_checked' &&
+          !isHeatmapError(outcome) &&
+          (outcome === 'passed') === passed
+        )
+      }) ?? list[0]
     flips.push({
       row,
       kind,

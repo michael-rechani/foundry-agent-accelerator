@@ -8,6 +8,7 @@ same rules the Analyze step serves, so the two can't disagree. Nothing here call
 import hashlib
 import re
 
+import scoring_contract
 import verdict_rules
 
 MIN_RUNS = 2
@@ -46,11 +47,21 @@ def run_summary(report):
     }
 
 
+def _quick_check(report):
+    # The recorded scoring mode decides; reports saved before it existed fall back to the setup id and runner, the
+    # way experiment_report validates them.
+    modes = {result.get("scoring_mode") for result in report["results"]}
+    if scoring_contract.QUICK_CHECK_MODE in modes or any(config["id"] == QUICK_CHECK_CONFIG
+                                                         for config in report["configs"]):
+        return True
+    return modes == {None} and scoring_contract.legacy_quick_check(report)
+
+
 def _own_problem(report):
     """Why this report can't be part of any comparison, or None."""
     if len(report["configs"]) != 1 or len(report["results"]) != 1:
         return "This report already compares several setups. Open it on Analyze to see its own comparison."
-    if report["configs"][0]["id"] == QUICK_CHECK_CONFIG:
+    if _quick_check(report):
         return ("Quick Check runs leave blocked and unanswered questions out of their check rate, so they can't be "
                 "judged against other runs.")
     if report.get("evidence_class") in UNMEASURED_EVIDENCE:
@@ -93,6 +104,8 @@ def match_problems(reports):
                         "aren't measured alike.")
     if len({report.get("evidence_class") for report in reports}) > 1:
         problems.append("These runs hold different kinds of evidence, so their numbers aren't measured alike.")
+    if len({result.get("scoring_mode") for report in reports for result in report["results"]}) > 1:
+        problems.append("These runs were scored differently, so their pass rates aren't measured alike.")
     return problems
 
 

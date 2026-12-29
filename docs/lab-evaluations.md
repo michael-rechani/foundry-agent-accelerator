@@ -567,7 +567,8 @@ A comparison shows:
 
 - **Results by run.** The pass rate with its 95% Wilson interval (request errors are left out, as on the scorecard),
   reply time p50 and p95, estimated cost per 100 conversations, and estimated cost per passed task. Cost per passed
-  task is the cost of the answered conversations divided by the ones that passed.
+  task is the one the report recorded; for reports saved before it was recorded, it's rebuilt as the cost of the
+  answered conversations divided by the ones that passed.
 - **Changes against the baseline.** Delta chips for pass rate, reply time and cost, and the verdict: **Within limits**
   (no regression was found, which is not proof that a run is better), **Regression** or **Inconclusive**. The paired
   case-bootstrap interval is shown when the case rows can be paired, and it is widened (Bonferroni) when more than one

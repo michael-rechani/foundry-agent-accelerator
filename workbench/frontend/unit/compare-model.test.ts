@@ -125,6 +125,28 @@ describe('compare results', () => {
     })
   })
 
+  it('uses the recorded cost per passed task and rebuilds it only for older reports', () => {
+    const data = structuredClone(fixture.matched)
+    const [first, second] = data.report.results
+    first.cost_per_successful_task_usd = 0.0042
+    second.cost_per_successful_task_usd = null
+    const { report } = parseCompareResponse(data) as ReturnType<typeof matched>
+    const [baseline, candidate] = setupMetrics(report)
+    assert.equal(baseline.costPerSuccess, 0.0042)
+    assert.equal(candidate.costPerSuccess, null)
+    const legacy = structuredClone(fixture.matched)
+    delete legacy.report.results[0].cost_per_successful_task_usd
+    const old = parseCompareResponse(legacy) as ReturnType<typeof matched>
+    const result = legacy.report.results[0]
+    const counts = result.outcome_counts
+    assert.equal(
+      setupMetrics(old.report)[0].costPerSuccess,
+      ((result.cost_per_100_conversations_usd / 100) *
+        (counts.passed + counts.failed_check)) /
+        counts.passed,
+    )
+  })
+
   it('takes verdicts from the server and never names a winner', () => {
     const three = matched('three')
     const rows = deltaRows(three.report, three.paired)
@@ -183,6 +205,30 @@ describe('compare results', () => {
       regressed.row.cells[regressed.candidateColumn].outcome,
       'failed_check',
     )
+  })
+
+  it('shows a scored failure, never an error, as a flip’s evidence', () => {
+    const data = structuredClone(fixture.matched)
+    const result = data.report.results[1]
+    result.failed_cases = result.failed_cases.map(
+      (item: { case_id: string; repeat: number; outcome: string }) =>
+        item.case_id === 'case-1' && item.repeat === 1
+          ? { ...item, outcome: 'error_timeout' }
+          : item,
+    )
+    result.outcome_counts = {
+      ...result.outcome_counts,
+      failed_check: result.outcome_counts.failed_check - 1,
+      error_timeout: 1,
+    }
+    const { report } = parseCompareResponse(data) as ReturnType<typeof matched>
+    const flip = caseFlips(
+      report,
+      'lab-run-support-v1',
+      'lab-run-support-v2',
+    ).flips.find((item) => item.row.caseId === 'case-1')
+    assert.equal(flip?.kind, 'regressed')
+    assert.equal(flip?.row.cells[flip.candidateColumn].outcome, 'failed_check')
   })
 
   it('counts cases with only errors apart instead of calling them flips', () => {

@@ -20,7 +20,8 @@ CASES = [(f"case-{index}", "grounded" if index % 2 else "injection") for index i
 
 
 def run(run_id, failed=(), *, repeats=1, dataset="lab-library-support", fingerprint="abc123", label="Support agent",
-        seconds=1.0, cost=0.001, created="2025-06-01T10:00:00Z", errors=(), config_id="this-agent"):
+        seconds=1.0, cost=0.001, created="2025-06-01T10:00:00Z", errors=(), config_id="this-agent", scoring_mode=None,
+        provenance=None):
     """A checked single-setup report, the shape a saved Lab run has. `failed` and `errors` name failing cases."""
     attempts = []
     for repeat in range(1, repeats + 1):
@@ -33,7 +34,7 @@ def run(run_id, failed=(), *, repeats=1, dataset="lab-library-support", fingerpr
                 seconds=None if error else seconds, input_tokens=None if error else 100,
                 output_tokens=None if error else 20, cost_usd=None if error else cost,
                 outcome="error_timeout" if error else None))
-    result, _ = build_result(config_id, attempts)
+    result, _ = build_result(config_id, attempts, scoring_mode=scoring_mode)
     report = {
         "schema_version": 1, "experiment_id": run_id, "title": f"{label}: run in this Lab", "created_at": created,
         "mode": "live", "notes": [], "limits": [f"Limit for {run_id}."],
@@ -44,6 +45,7 @@ def run(run_id, failed=(), *, repeats=1, dataset="lab-library-support", fingerpr
                      "reasoning_effort": None, "instructions_version": None, "tools": [], "snapshots": None,
                      "idle_timeout_minutes": None}],
         "results": [result], "comparisons": [], "evidence_class": "live_measured",
+        **({"provenance": provenance} if provenance else {}),
     }
     return {**validate_report(report), "origin": "lab"}
 
@@ -116,6 +118,19 @@ class MatchingTests(unittest.TestCase):
         transcribed = {**run("t"), "evidence_class": "transcribed"}
         self.assertIn("not measured", experiment_compare.run_summary(transcribed)["unavailable"])
         self.assertIsNone(experiment_compare.run_summary(run("a"))["unavailable"])
+
+    def test_a_quick_check_is_refused_by_its_scoring_mode_whatever_its_setup_id(self):
+        suite = {"dataset": "suite-returns-v2", "fingerprint": "f00d"}
+        quick = run("q", scoring_mode="quick_check", **suite)
+        self.assertIn("Quick Check", experiment_compare.run_summary(quick)["unavailable"])
+        found = experiment_compare.compare([run("a", **suite), quick], "a")
+        self.assertEqual(found["status"], "mismatch")
+        self.assertIn("Quick Check", found["reasons"][0])
+        lab = {"built_with_commit": None, "built_with_dirty_tree": None, "model_revision": None,
+               "models_reported": None, "runner": "Lab Evaluate page"}
+        legacy = run("l", provenance=lab, **suite)
+        self.assertIn("Quick Check", experiment_compare.run_summary(legacy)["unavailable"])
+        self.assertEqual(experiment_compare.match_problems([run("a", **suite), run("b", **suite)]), [])
 
 
 class VerdictTests(unittest.TestCase):

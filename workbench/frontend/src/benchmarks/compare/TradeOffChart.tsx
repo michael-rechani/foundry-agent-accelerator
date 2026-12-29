@@ -222,8 +222,8 @@ export function TradeOffChart({ rows }: { rows: SetupMetrics[] }) {
       )}
       <figcaption>
         <ul className="cmp-tradeoff-key">
-          {plotted.map(({ row, shape }, index) => (
-            <li key={row.id} className={`cmp-point-${index % shapes.length}`}>
+          {plotted.map(({ row, shape }) => (
+            <li key={row.id} className={`cmp-point-${shapes.indexOf(shape)}`}>
               <LegendShape shape={shape} /> {describe(row)}
             </li>
           ))}
