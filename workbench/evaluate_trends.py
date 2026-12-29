@@ -49,7 +49,9 @@ RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}\Z")
 INSTRUCTIONS_VERSION = re.compile(r"sha256:[0-9a-f]{12}\Z")
 DATASET_FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
-TEST_SET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
+TEST_SET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\Z")
+# A saved suite version's dataset ID (benchmark_suites.DOCUMENT_ID): runs of the same version are comparable.
+SUITE_DATASET_ID = re.compile(r"suite-[0-9a-f]{32}-v[0-9]{1,6}\Z")
 AGENT_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\Z")
 BLOCKED_REASON = re.compile(r"blocked by the platform content filter", re.IGNORECASE)
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -176,6 +178,16 @@ def milliseconds(seconds):
 def custom_test_set(run_id):
     """Custom Lab runs are standalone, identified by run id rather than by private question text."""
     return run_id.replace("lab-run-", "custom-", 1)
+
+
+def lab_test_set(test_set, run_id, dataset_id=None):
+    """The Trends test set of a Lab run: a saved suite's versioned dataset ID, so runs of one suite version compare;
+    the run's own ID for unsaved custom questions; otherwise `test_set` unchanged."""
+    if isinstance(dataset_id, str) and SUITE_DATASET_ID.fullmatch(dataset_id):
+        return dataset_id
+    if test_set == "custom" or (isinstance(dataset_id, str) and dataset_id.startswith("lab-custom-")):
+        return custom_test_set(run_id)
+    return test_set
 
 
 def describe_saved_run(meta):
@@ -321,10 +333,9 @@ class ReportTrendSource:
             has_report = origin != "lab" or (
                 bool(description) and named.get("outcome") not in ("queued", "running")
             )
-            if origin == "lab" and (
-                named.get("test_set") == "custom" or report["dataset"]["id"].startswith("lab-custom-")
-            ):
-                named["test_set"] = custom_test_set(report["experiment_id"])
+            if origin == "lab":
+                named["test_set"] = lab_test_set(named.get("test_set"), report["experiment_id"],
+                                                 report["dataset"]["id"])
             found.extend(points_from_report(report, origin, **named, has_report=has_report))
         return found
 
@@ -356,7 +367,7 @@ def logged_point(row):
     errored = _count(row.get("Errored"))
     return TrendPoint(
         run_id=run_id, finished_at=finished, agent=agent,
-        test_set=custom_test_set(run_id) if test_set == "custom" else test_set, origin="lab",
+        test_set=lab_test_set(test_set, run_id), origin="lab",
         cases=attempted or 0,
         planned_cases=planned if planned is not None else (attempted if outcome == "done" else None),
         completion=run_completion(attempted, planned, outcome),

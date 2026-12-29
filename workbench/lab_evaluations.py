@@ -46,7 +46,9 @@ from request_guard import RateGate, RequestRejected, is_content_filter_error, re
 from usage_limits import Denial, caller_key
 import evaluate_trends
 import scoring_contract
-from benchmark_core import datasets, pricing, quick_check, runner
+from benchmark_core import datasets, pricing, quick_check, runner, suites
+import benchmark_suites
+from benchmark_suites import SignInRequired, SuitesUnavailable
 from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, is_router  # noqa: F401
 from benchmark_core.quick_check import HostedModelMismatch
 from benchmark_core.results import Attempt, build_result
@@ -109,6 +111,10 @@ MESSAGES = {
     "not_found": "That run was not found.",
     "evaluation_store_unavailable": "Saved evaluation reports are temporarily unavailable.",
     "forbidden": "Only the person who started a run can stop it.",
+    "suite_not_found": "That saved suite was not found. It may have expired or been deleted. Choose it again.",
+    "suites_unavailable": "Saved suites are temporarily unavailable. Try again later.",
+    "entra_signin_required": "Sign in to run a saved suite.",
+    "suite_changed": "That saved suite changed since you chose it. Choose it again to see its current questions.",
     "request_not_allowed": "That request was not allowed.",
     "foundry_permission_missing": ("The Lab's managed identity doesn't have permission to read agents in the connected "
                                    "project. Ask your Lab admin or the project owner to give it the Foundry User role "
@@ -372,6 +378,8 @@ class Run:
     saving: bool = False
     in_flight: bool = False
     checkpoint_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The saved suite version a run asked: {suiteId, version, fingerprint}, never its questions or name.
+    suite: dict | None = None
 
     @property
     def progress(self):
@@ -445,6 +453,9 @@ def build_report(run, prices, dataset_version):
     if not outcomes:
         return None
     tool_names = sorted(run.agent.get("tools") or {})[:30]
+    suite = getattr(run, "suite", None)
+    suite_note = (f"Questions from saved suite {suite['suiteId']} version {suite['version']} "
+                  f"(fingerprint {suite['fingerprint']}).") if suite else None
     if run.agent.get("foundry"):
         # Quick Check's rules are shared with the command line: benchmark_core.quick_check.
         return validate_report(quick_check.report(
@@ -453,10 +464,12 @@ def build_report(run, prices, dataset_version):
             created_at=run.finished_at or now_iso(),
             origin_note="Run in this Lab. It is saved with the Lab's other runs and is not one of the committed "
                         "reference reports.",
-            dataset_id=f"lab-custom-{run.run_id}", price_file="The Lab's built-in price list",
+            dataset_id=f"{suite['suiteId']}-v{suite['version']}" if suite else f"lab-custom-{run.run_id}",
+            dataset_fingerprint=suite["fingerprint"] if suite else None,
+            price_file="The Lab's built-in price list",
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
-            extra_notes=[run.agent["evidence_note"]] if run.agent.get("evidence_note") else (),
+            extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
             runner=LAB_RUNNER))
     attempted = len(outcomes)
     foundry = False
@@ -475,6 +488,8 @@ def build_report(run, prices, dataset_version):
         "Run in this Lab. It is saved with the Lab's other runs and is not one of the committed reference reports.",
         f"{attempted} of {len(run.cases)} questions were asked, one conversation each, one time.",
     ]
+    if suite_note:
+        notes.append(suite_note)
     if run.stop_reason:
         notes.append(stop_message(run.stop_reason))
     if run.agent.get("evidence_note"):
@@ -543,9 +558,11 @@ def build_report(run, prices, dataset_version):
         "mode": "live",
         "notes": notes,
         "dataset": {
-            "id": f"lab-custom-{run.run_id}" if run.test_set.id == CUSTOM
+            "id": f"{suite['suiteId']}-v{suite['version']}" if suite
+            else f"lab-custom-{run.run_id}" if run.test_set.id == CUSTOM
             else f"lab-{run.test_set.id}-{template_of(run.agent)}"[:120],
-            "fingerprint": None if run.test_set.id == CUSTOM else hashlib.sha256(json.dumps(
+            "fingerprint": suite["fingerprint"] if suite else None if run.test_set.id == CUSTOM
+            else hashlib.sha256(json.dumps(
                 [dataset_version, [case["id"] for case in run.cases]]).encode()).hexdigest()[:16],
             "case_count": attempted,
             "categories": dict(by_category),
@@ -704,13 +721,14 @@ class LabEvaluations:
 
     def __init__(self, settings, *, list_agents, resolve_agent, turn, deployment_for, uses_tools, limits,
                  directory=None, sleep=asyncio.sleep, telemetry=None, reference_directory=None, trend_log=None,
-                 durable_store=None, foundry_gateway=None, foundry_budgets=None):
+                 durable_store=None, foundry_gateway=None, foundry_budgets=None, suites=None):
         self.settings = settings
         self.list_agents, self.resolve_agent, self.turn = list_agents, resolve_agent, turn
         self.deployment_for, self.uses_tools, self.limits, self.sleep = deployment_for, uses_tools, limits, sleep
         self.telemetry = telemetry
         self.foundry_gateway = foundry_gateway
         self.foundry_budgets = foundry_budgets
+        self.suites = suites
         self.cases_file = load_json(CASES_PATH)
         self.prices = load_json(PRICES_PATH)
         self.directory = runs_directory(settings, directory)
@@ -898,7 +916,7 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid")
         except (ValueError, UnicodeError):
             return self.fail(request, 400, "invalid")
-        if (not isinstance(data, dict) or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource"}
+        if (not isinstance(data, dict) or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource", "suite"}
                 or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)):
             return self.fail(request, 400, "invalid")
         if data["agent"] == IMPORTED:
@@ -922,14 +940,33 @@ class LabEvaluations:
         if chosen is None:
             return self.fail(request, 400, "invalid")
         cases = chosen.cases
-        if chosen.needs_questions:
+        caller = self.caller(request)
+        suite = None
+        if "suite" in data:
+            reference = data["suite"]
+            if (not chosen.needs_questions or "customQuestions" in data or not isinstance(reference, dict)
+                    or set(reference) != {"id", "version", "fingerprint"} or not isinstance(reference["id"], str)
+                    or type(reference["version"]) is not int or not isinstance(reference["fingerprint"], str)
+                    or not benchmark_suites.FINGERPRINT.fullmatch(reference["fingerprint"])):
+                return self.fail(request, 400, "invalid")
+            try:
+                suite = None if self.suites is None else await self.suites.find(request, reference["id"], reference["version"])
+            except SignInRequired:
+                return self.fail(request, 403, "entra_signin_required")
+            except SuitesUnavailable:
+                return self.fail(request, 503, "suites_unavailable")
+            if suite is None:
+                return self.fail(request, 404, "suite_not_found")
+            if suite["fingerprint"] != reference["fingerprint"]:
+                return self.fail(request, 409, "suite_changed")
+            cases = custom_cases(suites.quick_check_questions(suite["cases"]), foundry=agent.get("foundry", False))
+        elif chosen.needs_questions:
             questions = self.valid_questions(data.get("customQuestions"))
             if questions is None:
                 return self.fail(request, 400, "invalid")
             cases = custom_cases(questions, foundry=agent.get("foundry", False))
         elif "customQuestions" in data:
             return self.fail(request, 400, "invalid")
-        caller = self.caller(request)
         if not self.write_gate.try_admit():
             return self.fail(request, 429, "busy", retry_after=30)
         active = self.active_runs()
@@ -954,7 +991,8 @@ class LabEvaluations:
                 else MESSAGES["over_budget"]))
         run = Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
                   agent=agent, label=agent["label"], test_set=chosen, cases=cases, caller=caller, cap_usd=cap,
-                  started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent))
+                  started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent),
+                  suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")})
         self.runs[run.run_id] = run
         try:
             meta = self.meta(run)
@@ -1132,7 +1170,10 @@ class LabEvaluations:
             return
         try:
             for point in evaluate_trends.points_from_report(
-                    run.report, "lab", agent=run.agent["id"], test_set=run.test_set.id,
+                    run.report, "lab", agent=run.agent["id"],
+                    # A saved suite is named by its versioned ID so Trends compares its runs; unsaved custom
+                    # questions stay "custom" here (a metric label) and become one test set per run when read back.
+                    test_set=run.report["dataset"]["id"] if run.suite else run.test_set.id,
                     planned_cases=len(run.cases), outcome=run.state):
                 self.telemetry.record_evaluation_run(
                     run_id=point.run_id, agent=point.agent, test_set=point.test_set, cases=point.cases,
@@ -1163,7 +1204,7 @@ class LabEvaluations:
                 "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error,
-                "headline": headline(run) if run.report else None}
+                "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {})
 
     @staticmethod
     def log_save_failure(run, problem):
@@ -1372,6 +1413,8 @@ class LabEvaluations:
                                                   "testSetLabel", "inFlight") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
+        if meta.get("suite"):
+            result["suite"] = meta["suite"]
         if report is not None:
             result["report"] = report
         return result

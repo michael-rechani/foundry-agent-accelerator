@@ -814,6 +814,10 @@ resource "azurerm_container_app" "this" {
           var.lab_evaluation_durable_storage_enabled ? {
             WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER = azurerm_cosmosdb_sql_container.evaluation_runs[0].name
           } : {},
+          var.benchmark_suites_enabled ? {
+            WORKBENCH_BENCHMARK_SUITES_ENABLED = "true"
+            WORKBENCH_BENCHMARK_SUITE_TTL_DAYS = tostring(var.benchmark_suite_ttl_days)
+          } : {},
           var.trends_log_analytics_workspace_resource_id != null ? {
             WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID = data.azapi_resource.trends_workspace[0].output.properties.customerId
           } : {},

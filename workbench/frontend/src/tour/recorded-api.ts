@@ -70,6 +70,18 @@ export function recordedResponse(
       })),
     })
   }
+  if (method === 'GET' && path === '/api/benchmark-suites')
+    return Response.json({
+      enabled: false,
+      ttlDays: 30,
+      suites: [],
+      limits: {
+        maxCases: 50,
+        maxCharacters: 1000,
+        maxBytes: 262144,
+        maxSuites: 50,
+      },
+    })
   if (method === 'GET' && path === '/api/evaluate/agents?source=foundry')
     return Response.json(
       {
