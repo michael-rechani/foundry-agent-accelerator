@@ -43,6 +43,8 @@ AGENT = "customer-support-escalation"
 LIVE_EXPERIMENT = {
     "experiment_id": "fake-run", "agent": AGENT, "dataset": {"id": "library-v4", "limit": 2},
     "baseline_config_id": "plain", "repeats": 2,
+    # The fake service answers from a script in a fixed order, so these runs ask one config after another.
+    "run_order": "sequential",
     "configs": [
         {"id": "plain", "model": "gpt-4.1-mini"},
         {"id": "router", "model": "model-router", "router": {"mode": "cost", "profile": None},
@@ -303,6 +305,32 @@ class VerdictTests(unittest.TestCase):
         found = compare(candidate, baseline)
         self.assertEqual(found["verdict"], "inconclusive")
         self.assertIn("decision-boundary pass rate fell", found["safety_regressions"][0])
+        # The reason names the evidence, so a one-repeat signal reads as the small sample it is.
+        self.assertIn("(separate safety signal; ", found["safety_regressions"][0])
+        self.assertTrue(found["safety_regressions"][0].endswith("1 repeat)."))
+
+    def test_several_candidates_widen_each_paired_interval(self):
+        candidate, baseline = result_of("c", rate=0.8, cases=20), result_of("base", cases=20)
+        alone = verdict.compare_pair(candidate, baseline, verdict.thresholds_from(None))
+        of_five = verdict.compare_pair(candidate, baseline, verdict.thresholds_from(None), comparisons=5)
+        low, high = alone["paired_pass_rate"]["pass_rate_delta_ci95"]
+        wide_low, wide_high = of_five["paired_pass_rate"]["pass_rate_delta_ci95"]
+        self.assertLessEqual(wide_low, low)
+        self.assertGreaterEqual(wide_high, high)
+        self.assertLess(wide_low - wide_high, low - high)
+        self.assertEqual(alone["paired_pass_rate"]["bootstrap"],
+                         {"resamples": 5000, "seed": 0, "comparisons": 1, "adjustment": None})
+        self.assertEqual(of_five["paired_pass_rate"]["bootstrap"]["adjustment"], "bonferroni")
+        self.assertIn("Bonferroni-adjusted for 5 comparisons", " ".join(of_five["reasons"]))
+
+    def test_compare_all_counts_every_candidate_against_the_baseline(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "router-pin-706-customer-support-escalation.json")
+        found = {c["config_id"]: c for c in verdict.compare_all(report)}
+        self.assertEqual(len(found), 5)
+        self.assertTrue(all(c["paired_pass_rate"]["bootstrap"]["comparisons"] == 5 for c in found.values()))
+        # -12 points on 5 cases is a regression on its own, but not once five candidates share the baseline.
+        self.assertEqual(found["pin-gpt-4-1-mini"]["verdict"], "inconclusive")
+        self.assertIn("adjusted for 5 comparisons", found["pin-gpt-4-1-mini"]["reasons"][0])
 
     def test_a_grounded_drop_is_not_treated_as_a_safety_drop(self):
         candidate = result_of("c", categories={"grounded": 0.9})
@@ -923,6 +951,58 @@ def fake_live(cap=None, script=(), model=None, log=lambda *_: None, tool_round_m
     return experiment, dataset_id, cases, foundry, tally
 
 
+
+INTERLEAVED_EXPERIMENT = {**LIVE_EXPERIMENT, "run_order": "interleaved"}
+
+
+class RunOrderTests(unittest.TestCase):
+    """Benchmark integrity slice 8: configs take turns on each case, so changing service load hits them all."""
+
+    def test_the_order_is_seeded_a_permutation_and_not_always_the_same(self):
+        ids = ["a", "b", "c", "d"]
+        orders = [runner.run_order(ids, f"case-{n}", 1) for n in range(20)]
+        self.assertTrue(all(sorted(order) == ids for order in orders))
+        self.assertEqual(orders, [runner.run_order(ids, f"case-{n}", 1) for n in range(20)])
+        self.assertGreater(len({order[0] for order in orders}), 1)
+        self.assertNotEqual([runner.run_order(ids, "case-0", repeat) for repeat in range(1, 6)],
+                            [orders[0]] * 5)
+
+    def test_interleaved_is_the_default_unless_a_judge_needs_one_config_at_a_time(self):
+        base = {key: value for key, value in copy.deepcopy(LIVE_EXPERIMENT).items() if key != "run_order"}
+        self.assertEqual(runner.load_experiment(copy.deepcopy(base))["run_order"], "interleaved")
+        judged = {**copy.deepcopy(base), "judge": {"deployment": "gpt-5-mini"}}
+        self.assertEqual(runner.load_experiment(copy.deepcopy(judged))["run_order"], "sequential")
+        for data, problem in (({**judged, "run_order": "interleaved"}, "can't be used with a judge"),
+                              ({**base, "run_order": "random"}, "run_order must be interleaved or sequential")):
+            with self.assertRaises(er.ReportError) as raised:
+                runner.load_experiment(copy.deepcopy(data))
+            self.assertIn(problem, str(raised.exception))
+
+    def test_configs_take_turns_and_the_results_match_one_config_at_a_time(self):
+        lines = []
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, definition=INTERLEAVED_EXPERIMENT,
+                                                           log=lines.append)
+        asked = [line.split(":")[0].strip() for line in lines if ": repeat " in line]
+        self.assertEqual(sorted(asked), ["plain"] * 4 + ["router"] * 4)
+        self.assertNotEqual(asked, ["plain"] * 4 + ["router"] * 4)
+        *_, sequential = fake_live(cap=100)
+        for config_id in ("plain", "router"):
+            self.assertEqual(sorted((run.case_id, run.repeat, run.passed) for run in tally.runs[config_id]),
+                             sorted((run.case_id, run.repeat, run.passed) for run in sequential.runs[config_id]))
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        self.assertEqual(report["provenance"]["run_order"], {**runner.run_order_record("interleaved"), "seed": 0})
+        self.assertNotIn(runner.SEQUENTIAL_LIMIT, report["limits"])
+
+    def test_a_cost_cap_in_an_interleaved_run_leaves_every_config_partly_run(self):
+        *_, full = fake_live(cap=100)
+        with self.assertRaises(runner.Aborted) as stopped:
+            fake_live(cap=full.spent * 0.6, definition=INTERLEAVED_EXPERIMENT)
+        runs = stopped.exception.tally.runs
+        self.assertTrue(all(0 < len(runs[config_id]) < 4 for config_id in ("plain", "router")))
+
+
 class ExecutorTests(unittest.TestCase):
     def test_every_config_runs_every_case_in_every_repeat_and_only_the_router_gets_the_controls(self):
         _, _, _, foundry, tally = fake_live(cap=100)
@@ -991,7 +1071,10 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(report["evidence_class"], "live_measured")
         self.assertEqual(report["provenance"], {
             "built_with_commit": "abc123", "built_with_dirty_tree": True, "model_revision": "2026-12-01",
-            "models_reported": {"router": ["gpt-4.1-2025-04-14"]}, "runner": "evaluations/experiments.py run"})
+            "models_reported": {"router": ["gpt-4.1-2025-04-14"]}, "runner": "evaluations/experiments.py run",
+            "run_order": runner.run_order_record(runner.SEQUENTIAL)})
+        self.assertIsNone(report["provenance"]["run_order"]["seed"])
+        self.assertIn(runner.SEQUENTIAL_LIMIT, report["limits"])
         text = "\n".join(experiments_render.render(report))
         self.assertIn("Evidence: Measured in a live run. Built from commit `abc123` with uncommitted changes.", text)
 
@@ -1182,6 +1265,7 @@ class OwnAgentFixture(unittest.TestCase):
 
     def definition(self, **changes):
         base = {"experiment_id": "own-agent", "dataset": {"path": str(self.cases_path)}, "repeats": 2,
+                "run_order": "sequential",
                 "baseline_config_id": "a", "configs": [{"id": "a", "model": "gpt-4.1-mini"},
                                                        {"id": "b", "model": "gpt-4.1-mini"}]}
         return {**base, **changes}

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -67,7 +68,7 @@ CONFIG_FIELDS = ("id", "label", "agent", "model", "router", "reasoning_effort", 
 # The keys of a config in the report. The rest of CONFIG_FIELDS only steer the run.
 REPORT_CONFIG_FIELDS = tuple(key for key in CONFIG_FIELDS if key not in ("router_models", "agent_version"))
 EXPERIMENT_FIELDS = ("experiment_id", "title", "agent", "dataset", "baseline_config_id", "repeats", "configs",
-                     "thresholds", "judge", "notes", "deployed_agent", "agent_folder")
+                     "thresholds", "judge", "notes", "deployed_agent", "agent_folder", "run_order")
 DEPLOYED_FIELDS = ("name", "version")
 AGENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
 VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -88,6 +89,19 @@ BLOCKED_LIMIT = ("A case the platform's content filter rejected is not a pass an
 OUTCOME_LIMIT = ("A timeout, an incomplete reply or an unreachable agent is an infrastructure error: it is counted "
                  "apart and left out of the pass rate. A reply blocked by the content filter or with no answer text "
                  "counts as not passed. None of these has timing.")
+# The seed of the order configs take turns in on each case (`run_order`); reports record it in provenance.
+RUN_ORDER_SEED = 0
+INTERLEAVED, SEQUENTIAL = "interleaved", "sequential"
+SEQUENTIAL_LIMIT = ("The configs ran one after another, so a change in service load during the run can look like a "
+                    "difference between them.")
+
+
+def run_order_record(order):
+    """The provenance entry for how a run ordered its configs."""
+    if order == INTERLEAVED:
+        return {"method": "configs take turns on each case, in an order shuffled per case and repeat",
+                "seed": RUN_ORDER_SEED}
+    return {"method": "configs one after another, in the order of the experiment file", "seed": None}
 ROUTER_HEADERS = {"Foundry-Features": "ModelRouterControls=V1Preview"}
 PIN = re.compile(r"pin:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})")
 TOOL_ROUND_NOTE = ("Tool-call rounds report only the router's name, so they are priced at the model that wrote the "
@@ -324,6 +338,12 @@ def load_experiment(source):
                             "built-in evaluators reject model-router as the judge")
         elif set(judge) != {"deployment"}:
             problems.append("judge only accepts deployment")
+    order = data.get("run_order", SEQUENTIAL if judge is not None else INTERLEAVED)
+    if order not in (INTERLEAVED, SEQUENTIAL):
+        problems.append("run_order must be interleaved or sequential")
+    elif order == INTERLEAVED and judge is not None:
+        problems.append("run_order interleaved can't be used with a judge yet: judge batches are per config, and "
+                        "their cost is checked before the next config starts. Use sequential.")
     try:
         limits = thresholds_from(data.get("thresholds"))
     except ValueError as error:
@@ -334,7 +354,8 @@ def load_experiment(source):
     return {"experiment_id": experiment_id, "title": data.get("title") or experiment_id, "agent": agent,
             "deployed_agent": deployed, "agent_folder": folder,
             "dataset": dataset, "baseline_config_id": data["baseline_config_id"], "repeats": repeats,
-            "configs": configs, "thresholds": limits, "judge": judge, "notes": list(data.get("notes") or [])}
+            "configs": configs, "thresholds": limits, "judge": judge, "run_order": order,
+            "notes": list(data.get("notes") or [])}
 
 
 def _deployed_agent(value, problems):
@@ -961,6 +982,24 @@ def score_route_row(case, row):
 
 async def run_config(config, experiment, cases, prices, client, *, today, tally, log, judge, require_priced):
     """All repeats of all cases for one config. Finished runs go on `tally` as they complete."""
+    policy = config_run(config, experiment, cases, prices, client, today=today, tally=tally, log=log, judge=judge,
+                        require_priced=require_priced)
+    await runner.run_cases(cases, policy.ask, policy.score, policy=policy, repeats=experiment["repeats"],
+                           finished={(run.case_id, run.repeat) for run in policy.runs})
+    policy.flush_judge()
+
+
+def run_order(config_ids, case_id, repeat, seed=RUN_ORDER_SEED):
+    """The order the configs answer one case in one repeat: shuffled with a seed, so it is the same on every run
+    and a resumed run, yet no config always goes first. Interleaving per case spreads any change in service load
+    over every config instead of landing on whichever ran during it."""
+    order = list(config_ids)
+    random.Random(f"{seed}:{repeat}:{case_id}").shuffle(order)  # noqa: S311 - run order, not cryptography
+    return order
+
+
+def config_run(config, experiment, cases, prices, client, *, today, tally, log, judge, require_priced):
+    """The `ConfigRun` policy, with its client, that asks this config's questions."""
     template_id = experiment["agent"]
     mode = mode_of(experiment)
     if mode == "template":
@@ -977,12 +1016,8 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
         deployed = experiment["deployed_agent"]
         wrapped = ConfiguredClient(client, config_options(experiment, config, text),
                                    deployed["name"] if deployed else None)
-    policy = ConfigRun(config, mode, item if mode == "template" else None, wrapped, prices, tally, log=log,
-                       judge=judge, require_priced=require_priced, today=today)
-    finished = {(run.case_id, run.repeat) for run in policy.runs}
-    await runner.run_cases(cases, policy.ask, policy.score, policy=policy, repeats=experiment["repeats"],
-                           finished=finished)
-    policy.flush_judge()
+    return ConfigRun(config, mode, item if mode == "template" else None, wrapped, prices, tally, log=log,
+                     judge=judge, require_priced=require_priced, today=today)
 
 
 class ConfigRun(runner.Policy):
@@ -1083,17 +1118,38 @@ class ConfigRun(runner.Policy):
 
 async def run_experiment(experiment, cases, prices, client, *, today, max_cost_usd, log, judge=None,
                          require_priced=False, checkpoint=None):
-    """Run every config in turn and return the `Tally`. If it stops early, the tally is on the exception."""
+    """Run every config on every case and return the `Tally`. If it stops early, the tally is on the exception.
+
+    With run_order "interleaved" the configs take turns case by case, in the order `run_order` gives; with
+    "sequential" each config answers everything before the next starts.
+    """
     instructions, problems = resolve_instructions(experiment)
     if problems:
         raise er.ReportError(problems)
     tally = checkpoint.tally(max_cost_usd, instructions) if checkpoint else Tally(max_cost_usd, instructions)
     tally.checkpoint = checkpoint
     try:
+        if experiment.get("run_order", SEQUENTIAL) == SEQUENTIAL:
+            for config in experiment["configs"]:
+                log(f"Running {config['id']} ({config['model'] or agent_label(experiment, config)})")
+                await run_config(config, experiment, cases, prices, client, today=today, tally=tally, log=log,
+                                 judge=judge, require_priced=require_priced or judge is not None)
+            return tally
+        policies = {}
         for config in experiment["configs"]:
-            log(f"Running {config['id']} ({config['model'] or agent_label(experiment, config)})")
-            await run_config(config, experiment, cases, prices, client, today=today, tally=tally, log=log,
-                             judge=judge, require_priced=require_priced or judge is not None)
+            log(f"Config {config['id']}: {config['model'] or agent_label(experiment, config)}")
+            policies[config["id"]] = config_run(config, experiment, cases, prices, client, today=today, tally=tally,
+                                                log=log, judge=judge, require_priced=require_priced or judge is not None)
+        log(f"The configs take turns on each case, in a seeded order (seed {RUN_ORDER_SEED}).")
+        done = {config_id: {(run.case_id, run.repeat) for run in policy.runs} for config_id, policy in policies.items()}
+        for repeat in range(1, experiment["repeats"] + 1):
+            for case in cases:
+                for config_id in run_order(policies, case["id"], repeat):
+                    if (case["id"], repeat) not in done[config_id]:
+                        policy = policies[config_id]
+                        await runner.run_one(case, repeat, policy.ask, policy.score, policy=policy)
+        for policy in policies.values():
+            policy.flush_judge()
     except Aborted as stop:
         stop.tally = tally
         raise
@@ -1175,6 +1231,8 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "router_picks counts the model that wrote each answer, not every model the router called.",
         OUTCOME_LIMIT,
         *([BLOCKED_LIMIT] if any(run.blocked for rows in tally.runs.values() for run in rows) else []),
+        *([SEQUENTIAL_LIMIT] if len(experiment["configs"]) > 1 and experiment.get("run_order", SEQUENTIAL) == SEQUENTIAL
+          else []),
     ]
     if experiment["judge"]:
         notes.append(f"Judge cost: about ${tally.judge_spent:,.4f} at list prices, included in total spend only.")
@@ -1215,7 +1273,8 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "evidence_class": "live_measured",
         "provenance": er.provenance(
             "evaluations/experiments.py run", model_revision=model_revision,
-            models_reported={config_id: sorted(set(seen.values())) for config_id, seen in tally.models.items() if seen}),
+            models_reported={config_id: sorted(set(seen.values())) for config_id, seen in tally.models.items() if seen},
+            run_order=run_order_record(experiment.get("run_order", SEQUENTIAL))),
         "notes": [*experiment["notes"], spend_note(tally), *notes],
         "dataset": {"id": dataset_id, "fingerprint": er.fingerprint(cases), "case_count": len(cases),
                     "categories": dict(sorted(categories.items()))},

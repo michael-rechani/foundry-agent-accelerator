@@ -23,7 +23,8 @@
         "built_with_dirty_tree": {"type": ["boolean", "null"], "description": "True when that checkout had uncommitted changes."},
         "model_revision": {"type": ["string", "null"], "description": "The model revision the operator stated for the run (not verified)."},
         "models_reported": {"type": ["object", "null"], "additionalProperties": {"type": "array", "items": {"type": "string"}}, "description": "Per config, the model names the service reported in its responses."},
-        "runner": {"type": ["string", "null"]}
+        "runner": {"type": ["string", "null"]},
+        "run_order": {"type": "object", "required": ["method", "seed"], "properties": {"method": {"type": "string"}, "seed": {"type": ["integer", "null"]}}, "description": "How a live run ordered its configs: interleaved (taking turns on each case in a seeded order, so a change in service load doesn't land on one config) or sequential (seed null)."}
       }
     },
     "notes": {"type": "array", "items": {"type": "string"}},
@@ -232,6 +233,17 @@
         "safety_category_deltas": {
           "type": "object",
           "additionalProperties": {"type": "number", "minimum": -1, "maximum": 1}
+        },
+        "bootstrap": {
+          "type": "object",
+          "description": "How the interval was made: a percentile bootstrap over paired distinct cases. With more than one candidate against the baseline it is Bonferroni-adjusted for that many comparisons.",
+          "required": ["resamples", "seed", "comparisons", "adjustment"],
+          "properties": {
+            "resamples": {"type": "integer", "minimum": 1},
+            "seed": {"type": "integer"},
+            "comparisons": {"type": "integer", "minimum": 1},
+            "adjustment": {"enum": ["bonferroni", null]}
+          }
         }
       }
     },
