@@ -53,15 +53,22 @@ test('an imported file is previewed with line errors, saved as a suite and run b
   await expect(table).toContainText('Can I return a lamp, a chair, or both?')
   await expect(
     page.getByText(
-      '6 questions, 3 with an expected point. Fingerprint bdb34be3.',
+      '6 questions, 3 with an Answer contains check. Fingerprint bdb34be3.',
     ),
   ).toBeVisible()
   await expect(
     page
       .getByText(
-        'Expected points are case-insensitive literal text fragments, not checks of meaning or correctness.',
+        /expected_point: Words the answer must contain.*for example: 30 days/,
       )
       .first(),
+  ).toBeVisible()
+  await expect(
+    table.getByRole('columnheader', { name: 'Words the answer must contain' }),
+  ).toBeVisible()
+  await expect(table.getByText('Answer contains: “30 days”')).toBeVisible()
+  await expect(
+    table.getByText(/This looks like a description of a good answer/),
   ).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Use without saving' }),
@@ -136,7 +143,7 @@ test('a small import fills the typed questions, other columns are mapped, and sa
     page.getByRole('textbox', { name: 'Your own test questions', exact: true }),
   ).toHaveValue('Where is my order?\nDo you ship abroad?')
   await expect(
-    page.getByLabel('Expected point for question 1 (optional)'),
+    page.getByLabel('Words the answer must contain for question 1 (optional)'),
   ).toHaveValue('tracking')
   await expect(
     page.getByText('Added 2 questions to the form. They are not saved.'),
@@ -147,7 +154,7 @@ test('a small import fills the typed questions, other columns are mapped, and sa
   const mapping = page.getByRole('group', { name: 'Map your columns' })
   await expect(mapping.getByLabel('Question column')).toHaveValue('Prompt')
   await mapping
-    .getByLabel('Expected point column (optional)')
+    .getByLabel('Words the answer must contain column (optional)')
     .selectOption('Answer')
   await page.getByRole('button', { name: 'Preview with these columns' }).click()
   await expect(page.getByText(/Not used: Owner\./)).toBeVisible()
@@ -158,7 +165,7 @@ test('a small import fills the typed questions, other columns are mapped, and sa
 
   const saved = page.getByRole('region', { name: 'Saved suites' })
   await expect(saved).toContainText(
-    'Version 2 · 6 questions · 3 with an expected point · Fingerprint bdb34be3',
+    'Version 2 · 6 questions · 3 with an Answer contains check · Fingerprint bdb34be3',
   )
   await saved.getByRole('button', { name: 'Use Support returns' }).click()
   await expect(
@@ -206,7 +213,9 @@ test('changing a column after the preview hides it, and Save stores the mapping 
     .getByLabel('Upload a file')
     .setInputFiles(file('mapped.csv', 'Prompt,Answer,Owner\n'))
   const mapping = page.getByRole('group', { name: 'Map your columns' })
-  const point = mapping.getByLabel('Expected point column (optional)')
+  const point = mapping.getByLabel(
+    'Words the answer must contain column (optional)',
+  )
   await point.selectOption('Answer')
   await page.getByRole('button', { name: 'Preview with these columns' }).click()
   await expect(

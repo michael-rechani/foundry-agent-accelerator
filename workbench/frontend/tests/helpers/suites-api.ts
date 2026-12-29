@@ -43,7 +43,7 @@ export const previews: Record<string, unknown> = {
       kase('Can I return a lamp, a chair, or both?', 'receipt', {
         topic: 'returns',
       }),
-      kase('How long does delivery take?', 'business days'),
+      kase('How long does delivery take?', 'Explains the delivery time'),
       kase('What is the refund window?', '30 days'),
       kase('Wo ist meine Bestellung?'),
       kase('Can I change my order after it ships?'),

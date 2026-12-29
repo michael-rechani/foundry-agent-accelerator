@@ -249,7 +249,7 @@ def test_sets_for(agent, cases_file):
                         needs_questions=True)]
     if agent.get("simulation"):
         return [TestSet(CUSTOM, "Your own questions",
-                        f"Up to {MAX_CUSTOM_QUESTIONS} questions you write, with an optional expected point.",
+                        f"Up to {MAX_CUSTOM_QUESTIONS} questions you write. You can specify words the answer must contain.",
                         needs_questions=True)]
     standard = standard_cases(cases_file, template_of(agent))
     if standard:
@@ -262,7 +262,7 @@ def test_sets_for(agent, cases_file):
             sets.append(TestSet(SAMPLES, "The agent's examples",
                                 "The example questions the agent comes with. Each is checked only for an answer.", samples))
     sets.append(TestSet(CUSTOM, "Your own questions",
-                        f"Up to {MAX_CUSTOM_QUESTIONS} questions you write, with an optional expected point.",
+                        f"Up to {MAX_CUSTOM_QUESTIONS} questions you write. You can specify words the answer must contain.",
                         needs_questions=True))
     return sets
 

@@ -102,6 +102,10 @@ outcomes; an in-flight question may already have incurred cost.
 
 The scorecard reads **Quick Check — indicative**, names `agent@version`, and describes
 the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
+In **Words the answer must contain**, enter a short phrase the agent should actually say,
+such as `30 days`, not a description like “Describes the refund policy.” The inline
+preview shows what will be checked and warns about description-like text. Leave it blank
+to check only for a reply. Quick Check has no judge-based check.
 Neither check measures correctness or readiness to ship. The per-question view distinguishes
 text mismatches, content filters, incomplete replies, timeouts and request failures. Only
 answers that could be checked count toward the pass rate. If a reply hits the output limit,
@@ -131,7 +135,7 @@ For that smoke test, use the reviewed build in the private Lab with evaluations
 enabled and at least two turns available. Pick a non-latest released version of an
 approved, priced Prompt agent with no tools and a recognizable version-specific
 reply. Send one harmless question and verify the version-specific reply by putting a
-non-sensitive marker in **Expected point**. Confirm the scorecard names the pinned
+non-sensitive marker in **Words the answer must contain**. Confirm the scorecard names the pinned
 version, reports the literal check and shows estimated token cost. If testing Stop live,
 use a second short run and stop while it is active; a call already in flight may be
 billed. Do not create an agent, change permissions or open a public route for this test.
@@ -298,7 +302,7 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
 | --- | --- |
 | `standard` | The reviewed library cases for that kind of agent (`workbench/benchmark_core/data/library-cases.json`), without follow-up cases. Checked by the same fixed rules as the CLI runner. Offered for the four reference agents and for agents made in this Lab from those templates. |
 | `samples` | The agent's own example prompts, for agents without library cases. Checked only for an answer. |
-| `custom` | Up to 5 typed questions, or a [saved suite](#imported-questions-and-saved-suites) of up to 50, each up to 1000 characters, with an optional expected point up to 1000 characters. An expected point is checked as a case-insensitive literal substring, not for meaning or correctness; without one, only the presence of an answer is checked. |
+| `custom` | Up to 5 typed questions, or a [saved suite](#imported-questions-and-saved-suites) of up to 50, each up to 1000 characters. **Words the answer must contain** is optional (up to 1000 characters). **Answer contains** looks for that exact phrase, ignoring capitalization; **Answer present** checks only for a reply when it is blank. Custom questions have no judge-based check. |
 
 Reports identify the checks actually used on answers. They do not include questions, expected points, or replies.
 
@@ -308,7 +312,8 @@ In **Configure**, choose **Your own questions**, then **Import CSV or JSONL** to
 stored until you save it.
 
 - **CSV**: a header row with a `question` column and, optionally, `expected_point` and `metadata.<name>` columns.
-  Any other column names can be mapped to the question and expected-point columns. Save always uses the mapping
+  `expected_point` is **Words the answer must contain**: enter one literal phrase, such as `30 days`, or leave it
+  blank to check only for a reply. Other column names can be mapped in the import form. Save always uses the mapping
   that produced the preview on screen; changing a column hides the preview until you preview again. A row with more or fewer fields
   than the header is refused, not repaired, so put a field that contains a comma in double quotes. UTF-8, with or
   without a byte-order mark.
@@ -319,9 +324,9 @@ stored until you save it.
   that differ only by letter case, within a row or between rows, are refused. The byte limit is set above the
   largest suite the other limits allow in either format, so any suite the Lab exports imports again.
 
-The preview shows every question with its expected point, or lists each problem by line number. Problems never
-quote the file, and no question, expected point or file text is written to the Lab's logs. Expected points stay
-case-insensitive literal text checks, not checks of meaning or correctness.
+The preview shows **Answer contains** with the exact phrase or **Answer present** for each question. It warns if a
+phrase looks like a description, without blocking import or changing how saved suites are scored. Import errors list
+problems by line number without quoting the file. No question, match phrase, or file text is written to the Lab's logs.
 
 Up to 5 single-line questions can go straight into the typed-question form without saving. To keep a file, or to
 run more than 5 questions, name it and choose **Save as suite**:

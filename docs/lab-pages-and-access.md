@@ -45,9 +45,9 @@ Agent library, and Troubleshoot one click away. See the
   Connect discovers agents and released versions in the configured Foundry
   project using the existing read-only discovery API. Choose a supported
   Prompt version and pin it explicitly. Configure keeps that target while you
-  choose cases, expected points, and review the cost. Run starts only after
+  choose cases, enter any words the answer must contain, and review the cost. Run starts only after
   confirmation. Analyze opens that actual run; recorded scorecards remain
-  separately reachable. Target, cases, and expected points stay in memory
+  separately reachable. Target, cases, and literal match phrases stay in memory
   across steps, not in browser storage; reloading discards unsent configuration.
   Compare and Improve explain the upcoming functionality and link to Trends
   and existing scorecards today. The overview shows the latest saved run for

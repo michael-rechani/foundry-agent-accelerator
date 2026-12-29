@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import { Download, FileUp, LoaderCircle, Trash2 } from 'lucide-react'
 import type { OwnQuestions } from '../evaluate'
+import { LiteralCheckPreview } from './LiteralCheckPreview'
+import { literalCheckHelp, literalCheckLabel } from './literal-check'
 import {
   choiceOf,
   deleteSuite,
@@ -81,6 +83,7 @@ export function SuitePanel({
   const nameId = useId()
   const questionColumnId = useId()
   const pointColumnId = useId()
+  const pointColumnHelpId = useId()
   const [list, setList] = useState<SuiteList | null>(null)
   const [listError, setListError] = useState('')
   const [reload, setReload] = useState(0)
@@ -241,10 +244,17 @@ export function SuitePanel({
               Using saved suite “{suite.name}”, version {suite.version}
             </strong>
             {plural(suite.caseCount, 'question')}, {suite.expectedPointCount}{' '}
-            with an expected point. Fingerprint{' '}
+            with an Answer contains check. Fingerprint{' '}
             <code>{shortFingerprint(suite.fingerprint)}</code>. The run report
             names this exact version.
           </p>
+          {suite.expectedPointCount > 0 && (
+            <p className="eval-hint">
+              Answer contains matches the exact words saved in the suite, not
+              descriptions of a good answer. No judge-based check is available
+              for these questions.
+            </p>
+          )}
           <button
             type="button"
             className="eval-secondary"
@@ -309,6 +319,10 @@ export function SuitePanel({
               </code>{' '}
               object per line. Up to {list?.maxCases ?? 50} questions.
             </p>
+            <p id={pointColumnHelpId} className="eval-hint">
+              <code>expected_point</code>: {literalCheckLabel}.{' '}
+              {literalCheckHelp}
+            </p>
           </div>
           {columns.length > 0 && mapping && (
             <fieldset className="suite-mapping">
@@ -332,10 +346,11 @@ export function SuitePanel({
               </div>
               <div className="eval-field">
                 <label htmlFor={pointColumnId}>
-                  Expected point column (optional)
+                  {literalCheckLabel} column (optional)
                 </label>
                 <select
                   id={pointColumnId}
+                  aria-describedby={pointColumnHelpId}
                   value={mapping.expected_point ?? ''}
                   onChange={(event) => {
                     setMapping({
@@ -398,7 +413,7 @@ export function SuitePanel({
             <div className="suite-preview">
               <p role="status">
                 {plural(preview.cases.length, 'question')}, {points} with an
-                expected point. Fingerprint{' '}
+                Answer contains check. Fingerprint{' '}
                 <code>{shortFingerprint(preview.fingerprint)}</code>.
                 {preview.ignoredColumns.length > 0 &&
                   ` Not used: ${preview.ignoredColumns.join(', ')}.`}
@@ -411,7 +426,7 @@ export function SuitePanel({
                     <tr>
                       <th scope="col">#</th>
                       <th scope="col">Question</th>
-                      <th scope="col">Expected point</th>
+                      <th scope="col">{literalCheckLabel}</th>
                       <th scope="col">Metadata</th>
                     </tr>
                   </thead>
@@ -421,9 +436,9 @@ export function SuitePanel({
                         <td>{index + 1}</td>
                         <td>{item.inputs.question}</td>
                         <td>
-                          {item.outputs.expected_point || (
-                            <span className="exp-quiet">Answer present</span>
-                          )}
+                          <LiteralCheckPreview
+                            value={item.outputs.expected_point}
+                          />
                         </td>
                         <td>
                           {Object.entries(item.metadata)
@@ -435,10 +450,6 @@ export function SuitePanel({
                   </tbody>
                 </table>
               </div>
-              <p className="eval-hint">
-                Expected points are case-insensitive literal text fragments, not
-                checks of meaning or correctness.
-              </p>
               <div className="suite-save">
                 {fits ? (
                   <button
@@ -525,8 +536,8 @@ export function SuitePanel({
                       <span className="eval-set-meta">
                         Version {item.version} ·{' '}
                         {plural(item.caseCount, 'question')} ·{' '}
-                        {item.expectedPointCount} with an expected point ·
-                        Fingerprint {shortFingerprint(item.fingerprint)} ·
+                        {item.expectedPointCount} with an Answer contains check
+                        · Fingerprint {shortFingerprint(item.fingerprint)} ·
                         Expires {expiryWords(item.expiresAt)}
                       </span>
                     </div>
