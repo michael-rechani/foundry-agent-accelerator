@@ -560,6 +560,19 @@ run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
         "failed.case.rubric",
         "failed.case.checks.must_include",
         "failed.case.checks.must_include_any",
+        "turns.result.routing.target_labels",
+        "turns.result.timings.specialists.label",
+        "turns.result.sources.title",
+        "turns.result.sources.excerpt",
+        "text",
+        "filename",
+        "columns.question",
+        "columns.expected_point",
+        "customQuestions",
+        "customQuestions.question",
+        "customQuestions.expectedPoint",
+        "agentSource.name",
+        "agentSource.instructions",
       ])
     )
     error_message = "Microsoft_DefaultRuleSet 2.1 must exclude only the Lab's exact free-text JSON request fields and the sign-in session cookie, using Equals within Azure Front Door's exclusion limit."
@@ -585,6 +598,13 @@ run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
           "turns.result.request_id",
           "turns.result.agent",
           "turns.result.receipts.tool",
+          "turns.result.routing.target_agent_ids",
+          "turns.result.sources.url",
+          "format",
+          "agent",
+          "testSetId",
+          "suite.id",
+          "agentSource",
         ])
       )) == 0
     )
