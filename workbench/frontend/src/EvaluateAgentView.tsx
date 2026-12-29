@@ -42,6 +42,7 @@ import {
   usdApprox,
   usdOrUnknown,
   type EvaluateAgent,
+  type EvaluateRun,
   type RunState,
   type TestSet,
   spentWords,
