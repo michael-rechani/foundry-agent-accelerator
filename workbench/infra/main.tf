@@ -446,6 +446,8 @@ locals {
   )
   triage_model                         = var.triage_model != null ? var.triage_model : try(local.platform_outputs.model_router_triage_deployment_name, null)
   platform_preview_encrypted_reasoning = try(local.platform_outputs.model_preview_encrypted_reasoning, {})
+  # The models each router deployment may route to, which bound a routed call's cost in the Lab (#992).
+  router_models = var.router_models != null ? var.router_models : try(tomap(local.platform_outputs.model_router_models), {})
   preview_encrypted_reasoning = merge(
     { for deployment in try(keys(local.platform_preview_encrypted_reasoning), []) :
       deployment => local.platform_preview_encrypted_reasoning[deployment]
@@ -833,6 +835,9 @@ resource "azurerm_container_app" "this" {
           },
           local.triage_model == null || local.triage_model == "" ? {} : {
             WORKBENCH_TRIAGE_MODEL = local.triage_model
+          },
+          length(local.router_models) == 0 ? {} : {
+            WORKBENCH_ROUTER_MODELS = jsonencode(local.router_models)
           },
           length(local.preview_encrypted_reasoning) == 0 ? {} : {
             WORKBENCH_PREVIEW_ENCRYPTED_REASONING = jsonencode(local.preview_encrypted_reasoning)

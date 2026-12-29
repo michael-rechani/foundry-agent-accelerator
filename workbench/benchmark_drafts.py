@@ -154,13 +154,15 @@ def input_token_bound(payload):
     return len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) + FRAMING_TOKENS
 
 
-def worst_case_usd(prices, deployment, input_tokens, output_tokens=DRAFT_OUTPUT_TOKENS):
-    """The most one call could cost at list price, or None when no model it could use has a price."""
+def worst_case_usd(prices, deployment, input_tokens, output_tokens=DRAFT_OUTPUT_TOKENS, candidates=None):
+    """The most one call could cost at list price, or None when a model it could use has no price.
+
+    A router is bounded by the same models a routed call's ceiling uses (`pricing.ceiling_models`): its verified
+    model list when configured (WORKBENCH_ROUTER_MODELS, #992), else every model in the price list."""
     routed = pricing.is_router(deployment)
-    models = pricing.router_candidates(prices) if routed else [deployment]
+    models = pricing.ceiling_models(prices, candidates) if routed else [deployment]
     costs = [pricing.call_cost(prices, model, input_tokens, 0, output_tokens, routed=routed) for model in models]
-    costs = [cost for cost in costs if cost is not None]
-    return max(costs) if costs else None
+    return max(costs) if costs and None not in costs else None
 
 
 def request_payload(prompt):
@@ -256,14 +258,20 @@ class BenchmarkDrafts:
     def deployment(self):
         return self.settings.creation.model_for(self.writer["model_profile"])
 
+    def worst_case(self, deployment, input_tokens):
+        """`worst_case_usd` bounded by the deployment's verified router model list, when configured (#992)."""
+        candidates = pricing.router_models_for(getattr(self.settings, "router_models", None), deployment)
+        return worst_case_usd(self.prices, deployment, input_tokens, candidates=candidates)
+
     def estimate(self):
         """One draft's cost before an agent is chosen: likely, and at most for the largest request the Lab sends."""
         largest = case_prompt("\U0001F600" * MAX_SOURCE_CHARACTERS,
                               {"tools": [{"name": "t" * 64} for _ in range(ESTIMATE_TOOL_NAMES)]})
-        likely = pricing.estimate(self.prices, self.deployment(), 1, output_tokens=DRAFT_OUTPUT_TOKENS)
+        likely = pricing.estimate(self.prices, self.deployment(), 1, output_tokens=DRAFT_OUTPUT_TOKENS,
+                                  candidates=pricing.router_models_for(getattr(self.settings, "router_models", None),
+                                                                       self.deployment()))
         return {"calls": 1, "usdLikely": likely["usdLikely"],
-                "usdAtMost": worst_case_usd(self.prices, self.deployment(),
-                                            input_token_bound(request_payload(largest))),
+                "usdAtMost": self.worst_case(self.deployment(), input_token_bound(request_payload(largest))),
                 "maxOutputTokens": DRAFT_OUTPUT_TOKENS}
 
     def caller(self, request):
@@ -337,7 +345,7 @@ class BenchmarkDrafts:
             return self.fail(request, 400 if problem != "unknown_agent" else 404, problem)
         instructions, tools = found
         prompt = case_prompt(instructions, {"tools": [{"name": name} for name in tools]})
-        if worst_case_usd(self.prices, self.deployment(), input_token_bound(request_payload(prompt))) is None:
+        if self.worst_case(self.deployment(), input_token_bound(request_payload(prompt))) is None:
             return self.fail(request, 409, "no_list_price")
         denial = self.limits.check(caller)
         if denial is not None:
@@ -400,12 +408,12 @@ class BenchmarkDrafts:
                                           input_tokens=estimate_input_tokens(payload))
             if wait:
                 raise ModelBudgetWait(wait)
-            worst = worst_case_usd(self.prices, deployment, input_token_bound(payload))
+            worst = self.worst_case(deployment, input_token_bound(payload))
             if worst is None:
                 raise DraftRefused("no_list_price")
             reservation = self.ledger.reserve(caller, worst, self.allowance)
             if reservation is None:
-                raise DraftRefused("over_budget", worstCaseUsd=round(worst, 6), todayUsd=self.ledger.used(caller),
+                raise DraftRefused("over_budget", worstCaseUsd=pricing.round_up(worst, 6), todayUsd=self.ledger.used(caller),
                                    allowanceUsd=self.allowance)
             held.append(reservation)
 

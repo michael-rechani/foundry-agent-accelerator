@@ -42,6 +42,7 @@ run "null_router_keeps_other_outputs" {
       length(azapi_resource.model_router) == 0 &&
       length(data.azapi_resource.model_router_routing) == 0 &&
       output.model_router_deployment_name == null &&
+      output.model_router_models == null &&
       output.model_deployment_names == ["gpt-4.1", "extra-model"]
     )
     error_message = "An explicitly null Router must leave the fixed-model outputs unchanged."
@@ -112,7 +113,8 @@ run "standard_default_subset" {
   assert {
     condition = (
       [for model in azapi_resource.model_router[0].body.properties.routing.models : model.name] == ["gpt-4.1", "gpt-4.1-mini"] &&
-      output.model_router_deployment_name == "model-router"
+      output.model_router_deployment_name == "model-router" &&
+      output.model_router_models == tolist(["gpt-4.1", "gpt-4.1-mini"])
     )
     error_message = "The standard Router subset must be sent and verified before exposing its output."
   }

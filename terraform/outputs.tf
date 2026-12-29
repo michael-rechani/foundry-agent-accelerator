@@ -49,6 +49,14 @@ output "model_router_deployment_name" {
   value       = var.model_router_deployment == null ? null : module.model_router.model_router_deployment_name
 }
 
+output "model_router_models" {
+  description = "Each verified Model Router deployment's name mapped to the model names Azure confirmed it may route to. The Lab bounds the cost of a routed call by this list (WORKBENCH_ROUTER_MODELS). Empty when no router is enabled."
+  value = merge(
+    var.model_router_deployment == null ? {} : { (module.model_router.model_router_deployment_name) = module.model_router.model_router_models },
+    var.model_router_triage_deployment == null ? {} : { (module.model_router_triage.model_router_deployment_name) = module.model_router_triage.model_router_models },
+  )
+}
+
 output "model_router_triage_deployment_name" {
   description = "Opt-in cost-mode triage Model Router deployment name, or null when not enabled. A successful apply verifies its requested routing configuration through the Azure management API."
   value       = var.model_router_triage_deployment == null ? null : module.model_router_triage.model_router_deployment_name

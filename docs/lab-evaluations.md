@@ -258,6 +258,7 @@ tracked in [#946](https://github.com/michael-rechani/foundry-agent-accelerator/i
 | `WORKBENCH_BENCHMARK_SUITE_TTL_DAYS` | Days each saved suite version is kept, from 1 to 365. Default `30`. |
 | `WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED` | `true` lets a signed-in person keep a run's question and answer text in memory to read in case details. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`; the Lab won't start without it. Unset or `false` keeps it off. See [Keep question and answer text](#keep-question-and-answer-text). |
 | `WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS` | Hours kept text stays in memory, from 1 to 24. Default `24`. |
+| `WORKBENCH_ROUTER_MODELS` | Optional JSON object mapping each Model Router deployment to the model names it may route to, for example `{"model-router": ["gpt-4.1", "gpt-5-mini"]}`. Bounds the cost of a routed call that names no model, and each question's reservation, by the dearest of those instead of the dearest model in the price list. Terraform sets it from the platform's Azure-verified `model_router_models` output, or from `router_models`. Unset means the whole price list. A malformed value stops the Lab from starting. The CLI Quick Check (`evaluations/experiments.py quick`) reads the same variable. A model with no list price makes runs on that router refused with `no_list_price`. |
 | `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
 For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
@@ -268,6 +269,19 @@ lab_evaluations_enabled                = true
 lab_evaluation_cap_usd                 = 1
 lab_evaluation_durable_storage_enabled = true
 ```
+
+The router's model list needs no tfvars when the Lab reads the platform state (`platform_state`): apply the
+platform root (`terraform`) first so it publishes `model_router_models`, then apply the Lab. Without platform state,
+or to override it, set the list yourself. Name only models the router really can pick; a missing one lets a run cost
+more than its cap:
+
+```hcl
+router_models = {
+  "model-router" = ["gpt-4o-mini", "gpt-4.1-nano", "gpt-4.1-mini", "gpt-4.1", "gpt-5-mini", "gpt-5.1", "..."]
+}
+```
+
+`router_models = {}` keeps the whole price list.
 
 Running and durable storage are independent and both default off. Enabling runs uses the existing model deployments
 and daily turn limits. With local files, runs survive a process restart if the directory survives, but not replacement
@@ -317,21 +331,22 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
   report so far.
 - **Cost cap.** A run is refused with `over_budget` when its worst-case estimate is over the cap. While it runs, it
   stops before a question whose worst-case estimate could pass the cap, and stops once the amount counted reaches it.
-  For a model-router deployment, the worst case of a question is priced at the dearest model in the price list,
-  the same model a routed call that names no model is counted at afterwards (below), so a question the cap admits
-  can never be counted dearer than it reserved. The likely figure still averages the models the router picks by
-  default. With the default $1.00 cap, this means a router-backed agent with tools can be refused even for one
-  Foundry Quick Check question (each reserves about $1.18); raise the cap or see #992.
+  For a model-router deployment, the worst case of a question is priced at the dearest model the router may
+  route to, the same model a routed call that names no model is counted at afterwards (below), so a question the
+  cap admits can never be counted dearer than it reserved. The models are the router's verified model list
+  (`WORKBENCH_ROUTER_MODELS`, below) when it is configured, else every model in the price list. With the platform's
+  default router list the dearest is `gpt-6-sol`, and a tool-using hosted Quick Check question reserves about
+  $0.24. With the whole price list it is `gpt-6-astra`, about $1.18, which the default $1.00 cap refuses (#992).
   - A model with no list price is refused with `no_list_price`, because the cap can't be enforced. No model call is
     made and no daily turn is used.
   - A question's cost is unknown when its reply has no token counts, reports an unlisted model, fails, or is cut off.
     It counts toward the cap separately from list-price estimates based on reported token usage. Neither figure is
     a billing total.
   - An unknown cost counts at the most its reported tokens can have cost, when they were reported, with all
-    input priced as uncached. A model-router reply that names no model counts at the dearest model in the price
-    list, plus the router fee: the Lab can't read which models a routing deployment may pick, and a deployment's
-    own model list can include dearer models than the default. The question's cost stays unknown. Only the cap
-    counts it.
+    input priced as uncached. A model-router reply that names no model counts at the dearest model the router may
+    route to, plus the router fee: its verified model list when `WORKBENCH_ROUTER_MODELS` lists it, else the
+    dearest model in the price list, because a deployment's own model list can include dearer models than the
+    default. The report note says which. The question's cost stays unknown. Only the cap counts it.
   - A library agent's hosted reply names the agent, not the model, and sums every model call of the question.
     The Lab's hosted runtime therefore lists each call's model and token counts in the reply's `lab_model_calls`
     metadata (names and counts only). It always replaces or removes any value already there, so a caller's own

@@ -192,6 +192,68 @@ run "platform_preview_capabilities_reach_the_lab" {
   }
 }
 
+run "platform_router_models_reach_the_lab" {
+  command = plan
+
+  variables {
+    platform_state = {}
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name = "platform-router"
+        model_router_models          = { "platform-router" = ["gpt-4.1", "gpt-5-mini"] }
+      }
+    }
+  }
+
+  assert {
+    condition = jsonencode(jsondecode(one([
+      for env in azurerm_container_app.this[0].template[0].container[0].env :
+      env.value if env.name == "WORKBENCH_ROUTER_MODELS"
+    ]))) == jsonencode({ "platform-router" = ["gpt-4.1", "gpt-5-mini"] })
+    error_message = "The platform's verified router model lists must be passed to the Lab by deployment name."
+  }
+}
+
+run "an_explicit_empty_router_model_map_passes_nothing" {
+  command = plan
+
+  variables {
+    platform_state = {}
+    router_models  = {}
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name = "platform-router"
+        model_router_models          = { "platform-router" = ["gpt-4.1"] }
+      }
+    }
+  }
+
+  assert {
+    condition = length([
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env if env.name == "WORKBENCH_ROUTER_MODELS"
+    ]) == 0
+    error_message = "router_models = {} must leave the Lab on its whole price list."
+  }
+}
+
+run "reject_an_empty_router_model_list" {
+  command = plan
+
+  variables {
+    router_models = { "model-router" = [] }
+  }
+
+  expect_failures = [var.router_models]
+}
+
 run "operator_preview_capability_override_wins" {
   command = plan
 

@@ -572,6 +572,32 @@ class QuickCheckCliTest(unittest.TestCase):
     def test_lab_agents_are_the_names_the_lab_calls(self):
         self.assertIn("customer-support-escalation-agent", quick.lab_agents())
 
+    def test_a_routers_verified_model_list_bounds_the_cli_reservation_and_ceiling(self):
+        # #992: WORKBENCH_ROUTER_MODELS, as the Lab reads it, bounds an unnamed routed call and the reservation by the
+        # router's own models, so a cap the whole price list would refuse is enough.
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        subset = ["gpt-4.1-mini", "gpt-5-mini"]
+        whole = quick.worst_case(prices, "model-router", 2, True)["usdAtMost"]
+        listed = quick.worst_case(prices, "model-router", 2, True, subset)["usdAtMost"]
+        self.assertLess(listed, whole)
+        cap = str((whole + listed) / 2)
+        argv = ["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
+                "--max-cost-usd", cap, "--endpoint", ENDPOINT, "--output", str(self.output)]
+        project = FakeHostedProject([("", "same"), ("", "same")], model_setting="model-router")
+        code, _, err = run(argv, project)
+        self.assertEqual(code, 2)
+        self.assertIn("over your cap", err)
+        environ = {"WORKBENCH_ROUTER_MODELS": json.dumps({"model-router": subset})}
+        code, out, _ = run(argv, FakeHostedProject([("", "same"), ("", "same")], model_setting="model-router"),
+                           environ)
+        self.assertEqual(code, 0, out)
+        report = self.report()
+        self.assertTrue(any(note.startswith("Spent at most $") for note in report["notes"]))
+        self.assertIn(quick.pricing.LISTED_CEILING, " ".join(report["notes"]))
+        code, _, err = run(argv, project, {"WORKBENCH_ROUTER_MODELS": '{"model-router": []}'})
+        self.assertEqual(code, 2)
+        self.assertIn("WORKBENCH_ROUTER_MODELS must be", err)
+
     def test_a_hosted_session_created_after_its_question_timed_out_is_still_deleted(self):
         project = FakeHostedProject([], create_seconds=0.2)
         code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(3, ("", "", "")), "--live",

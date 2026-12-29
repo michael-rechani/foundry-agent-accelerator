@@ -427,6 +427,17 @@ class LedgerTests(unittest.TestCase):
                          pricing.call_cost(prices, "dear", 1000, 0, 1000, routed=True))
         self.assertIsNone(bd.worst_case_usd({"models": {}}, "unknown", 1000))
 
+    def test_a_routers_draft_is_reserved_at_the_dearest_model_it_may_route_to(self):
+        # #990/#992: the router's default picks aren't a bound. Unlisted, a draft reserves at the dearest model in the
+        # price list; with the router's verified model list, at the dearest on that list. An unpriced one has no bound.
+        prices = {"models": {"cheap": {"input": 1, "cached_input": 1, "output": 1, "routed_by_default": True},
+                             "dear": {"input": 10, "cached_input": 10, "output": 10}},
+                  "routing_fee": {"per_million_input_tokens_usd": 0}}
+        cost = {name: pricing.call_cost(prices, name, 1000, 0, 1000, routed=True) for name in ("cheap", "dear")}
+        self.assertEqual(bd.worst_case_usd(prices, "model-router", 1000, 1000), cost["dear"])
+        self.assertEqual(bd.worst_case_usd(prices, "model-router", 1000, 1000, candidates=["cheap"]), cost["cheap"])
+        self.assertIsNone(bd.worst_case_usd(prices, "model-router", 1000, 1000, candidates=["cheap", "unlisted"]))
+
 
 if __name__ == "__main__":
     unittest.main()

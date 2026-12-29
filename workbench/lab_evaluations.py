@@ -210,12 +210,14 @@ def run_cost(prices, deployment, records, *, require_reported_model=False):
     return pricing.conversation_cost(prices, deployment, records, require_reported_model=require_reported_model)
 
 
-def estimate(prices, deployment, turns, uses_tools, *, foundry=False):
-    """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price."""
+def estimate(prices, deployment, turns, uses_tools, *, foundry=False, candidates=None):
+    """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price.
+    `candidates` are the models a router deployment may route to (WORKBENCH_ROUTER_MODELS), when configured."""
     return pricing.estimate(prices, deployment, turns,
                             likely_calls_per_turn=LIKELY_CALLS_WITH_TOOLS if uses_tools else 1,
                             max_calls_per_turn=MAX_CALLS_PER_TURN if uses_tools else 1,
-                            output_tokens=FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS)
+                            output_tokens=FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS,
+                            candidates=candidates)
 
 @dataclass(frozen=True)
 class TestSet:
@@ -403,6 +405,8 @@ class Run:
     started_at: str
     deployment: str
     uses_tools: bool
+    # The models the run's router deployment may route to (WORKBENCH_ROUTER_MODELS), or None: the whole price list.
+    ceiling_candidates: list | None = None
     state: str = "queued"
     outcomes: list = field(default_factory=list)
     spent_usd: float = 0.0
@@ -531,7 +535,7 @@ def build_report(run, prices, dataset_version):
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
             extra_notes=[note for note in (suite_note, run.agent.get("evidence_note"), quick_check.cost_at_most_note(
-                run.cost_at_most_usd, run.unknown_cost_questions, run.deployment)) if note],
+                run.cost_at_most_usd, run.unknown_cost_questions, run.deployment, run.ceiling_candidates)) if note],
             runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats)
         return validate_report(report) if report is not None else None
     # Only a repeat that asked every question is scored, the rule Quick Check uses, so every question counts the same
@@ -585,7 +589,8 @@ def build_report(run, prices, dataset_version):
     if foundry:
         notes.append(f"Quick Check — indicative: live run against {run.label}. "
                      "This is not a simulation, a benchmark, or a release decision.")
-    bound_note = quick_check.cost_at_most_note(run.cost_at_most_usd, run.unknown_cost_questions, run.deployment)
+    bound_note = quick_check.cost_at_most_note(run.cost_at_most_usd, run.unknown_cost_questions, run.deployment,
+                                               run.ceiling_candidates)
     if bound_note:
         notes.append(bound_note)
     if blocked:
@@ -950,7 +955,8 @@ class LabEvaluations:
     def priced(self, version):
         """The same price rule that refuses a Quick Check start with no_list_price."""
         return bool(version.get("model")) and estimate(
-            self.prices, version["model"], 1, version.get("uses_tools", False), foundry=True)["usdAtMost"] is not None
+            self.prices, version["model"], 1, version.get("uses_tools", False), foundry=True,
+            candidates=self.ceiling_candidates(version["model"]))["usdAtMost"] is not None
 
     def deployment(self, agent):
         return agent["model"] if agent.get("foundry") else self.deployment_for(agent)
@@ -958,8 +964,14 @@ class LabEvaluations:
     def has_tools(self, agent):
         return agent["uses_tools"] if agent.get("foundry") else self.uses_tools(agent)
 
+    def ceiling_candidates(self, deployment):
+        """The models `deployment` may route to, from the router's verified model list, or None (#992)."""
+        return pricing.router_models_for(self.settings.router_models, deployment)
+
     def estimate_for(self, agent, turns):
-        return estimate(self.prices, self.deployment(agent), turns, self.has_tools(agent), foundry=agent.get("foundry"))
+        deployment = self.deployment(agent)
+        return estimate(self.prices, deployment, turns, self.has_tools(agent), foundry=agent.get("foundry"),
+                        candidates=self.ceiling_candidates(deployment))
 
     async def test_sets(self, request: Request, agent: str = ""):
         if (denied := self.allowed(request)) is not None:
@@ -1143,6 +1155,7 @@ class LabEvaluations:
         run = Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
                   agent=agent, label=agent["label"], test_set=chosen, cases=cases, caller=caller, cap_usd=cap,
                   started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent),
+                  ceiling_candidates=self.ceiling_candidates(self.deployment(agent)),
                   suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
                   keep_text=keep_text, repeats=repeats, benchmark=benchmark)
         self.runs[run.run_id] = run
@@ -1218,7 +1231,8 @@ class LabEvaluations:
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
                                      require_reported_model=bool(run.agent.get("foundry"))),
                        cost_at_most=pricing.cost_at_most(self.prices, reply["deployment"], reply["usage"],
-                                                         require_reported_model=bool(run.agent.get("foundry"))),
+                                                         require_reported_model=bool(run.agent.get("foundry")),
+                                                         candidates=self.ceiling_candidates(reply["deployment"])),
                        answered_by=quick_check.answering_model(reply["usage"]),
                        checks=() if no_answer else check_results(case, text, reply["receipts"]),
                        # The Lab runs a library agent's tools itself, so its receipts count every call. A Foundry
@@ -1688,7 +1702,7 @@ class LabRunPolicy(runner.Policy):
         self.started = None
         # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case.
         self.worst_case = estimate(evaluations.prices, run.deployment, 1, run.uses_tools,
-                                   foundry=run.agent.get("foundry"))["usdAtMost"]
+                                   foundry=run.agent.get("foundry"), candidates=run.ceiling_candidates)["usdAtMost"]
 
     async def ask(self, case, repeat):
         if not self.run.in_flight:
