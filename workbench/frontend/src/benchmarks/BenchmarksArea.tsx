@@ -277,14 +277,6 @@ const upcoming = {
     next: 'trends',
     action: 'Open Trends',
   },
-  improve: {
-    title: 'Turn failures into a retest',
-    why: 'Use a specific failed case to decide what to change and whether it helped.',
-    detail:
-      'Turning failed cases into an optimization dataset is not available here yet. Review the evidence before changing your agent or its test cases.',
-    next: 'experiments',
-    action: 'Review scorecards',
-  },
 } as const
 
 type UpcomingStep = keyof typeof upcoming

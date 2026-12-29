@@ -20,6 +20,11 @@ import {
   subjectOf,
   tiles,
 } from '../src/evaluate-report/report-model.ts'
+import {
+  improvementsFor,
+  optimizerTasks,
+  presentationFor,
+} from '../src/benchmarks/benchmark-evidence.ts'
 
 const raw = JSON.parse(
   await readFile(
@@ -155,6 +160,100 @@ const everyFormat = (doc: ReturnType<typeof buildExport>) => [
   toHtml(doc, '.rx-doc{}'),
   exportFileName(doc, 'md'),
 ]
+
+describe('benchmark presenter and Improve evidence', () => {
+  it('only projects safe structured values, even when report text carries names and IDs', () => {
+    const data = quickCheck()
+    data.dataset.categories[SECRETS.kind] = 1
+    data.configs[0].label += `@${SECRETS.subscription}`
+    data.results[0].failed_cases[0].category = SECRETS.kind
+    const model = presentationFor({ report: data, setupId: '', origin: 'lab' })
+    const serialized = JSON.stringify(model)
+    for (const value of Object.values(SECRETS))
+      assert.ok(!serialized.includes(value), `Presenter leaked ${value}`)
+    assert.ok(model.heatmap.some(({ title }) => title === 'Kind 1'))
+    assert.equal(model.quickCheck, true)
+    assert.equal(
+      model.metrics.find(({ key }) => key === 'cost_per_100')?.status,
+      'estimated',
+    )
+  })
+
+  it('separates checked failures from unanswered cases and has no unsupported suggestions', () => {
+    const data = quickCheck()
+    const evidence = { report: data, setupId: '', origin: 'lab' as const }
+    const [checks, unanswered] = improvementsFor(evidence)
+    assert.equal(checks.destination, 'design')
+    assert.match(checks.evidence, /One answer did not pass/)
+    assert.match(unanswered.evidence, /Timed out: 1/)
+    assert.equal(unanswered.destination, 'configuration')
+    data.evidence_class = 'illustrative'
+    assert.deepEqual(improvementsFor(evidence), [])
+    data.evidence_class = 'live_measured'
+    data.results[0].failed_cases = []
+    data.results[0].outcome_counts = undefined
+    assert.deepEqual(improvementsFor(evidence), [])
+  })
+
+  it('exports only a measured, checked failure with its own submitted criterion', () => {
+    const data = quickCheck()
+    const evidence = { report: data, setupId: '', origin: 'lab' as const }
+    data.results[0].failed_cases[0].case_id = 'your-question-1'
+    data.results[0].failed_cases[1].case_id = 'your-question-2'
+    assert.deepEqual(optimizerTasks(evidence, []), [])
+    assert.deepEqual(
+      optimizerTasks(evidence, [
+        {
+          question: 'Does the policy apply?',
+          expectedPoint: 'A receipt is required.',
+        },
+        { question: 'What was the price?', expectedPoint: 'See the receipt.' },
+      ]),
+      [
+        {
+          name: 'your-question-1',
+          query: 'Does the policy apply?',
+          criteria: [
+            { name: 'expected-point', instruction: 'A receipt is required.' },
+          ],
+        },
+      ],
+    )
+  })
+
+  it('only flags paired cost and latency increases above their configured limits', () => {
+    const data = report()
+    data.evidence_class = 'recorded_from_live'
+    const first = data.comparisons[0]
+    const evidence = {
+      report: data,
+      setupId: first.config_id,
+      origin: 'reference' as const,
+    }
+    assert.ok(
+      improvementsFor(evidence).some(
+        ({ title }) => title === 'Investigate higher estimated cost',
+      ),
+    )
+    assert.ok(
+      improvementsFor(evidence).some(
+        ({ title }) => title === 'Investigate higher typical reply time',
+      ),
+    )
+    const other = { ...evidence, setupId: data.comparisons[1].config_id }
+    assert.ok(
+      !improvementsFor(other).some(({ title }) =>
+        title.startsWith('Investigate higher'),
+      ),
+    )
+    data.thresholds = null
+    assert.ok(
+      !improvementsFor(evidence).some(({ title }) =>
+        title.startsWith('Investigate higher'),
+      ),
+    )
+  })
+})
 
 describe('report export redaction', () => {
   it('hides names, people, endpoints and IDs by default in every format', () => {

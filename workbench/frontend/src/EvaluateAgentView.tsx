@@ -14,6 +14,7 @@ import { FoundryReadiness } from './EvaluateCapabilities'
 import type { ImportedBlueprint } from './bundle-import'
 import { crumbs } from './navigation'
 import type { BenchmarkDraft } from './benchmarks/benchmark-draft'
+import type { SubmittedQuestion } from './benchmarks/benchmark-evidence'
 import {
   EvaluateError,
   problemText,
@@ -109,11 +110,13 @@ export function RunPanel({
   agentLabel,
   onBack,
   backLabel = 'Back to Run',
+  onEvidence,
 }: {
   runId: string
   agentLabel: (id: string) => string
   onBack: () => void
   backLabel?: string
+  onEvidence?: (run: EvaluateRun) => void
 }) {
   const { run, error, retry, settle } = useEvaluateRun(runId)
   const [stopping, setStopping] = useState(false)
@@ -121,6 +124,10 @@ export function RunPanel({
   const titleRef = useRef<HTMLHeadingElement>(null)
   const stopRef = useRef<HTMLButtonElement>(null)
   const state = run?.state
+
+  useEffect(() => {
+    if (run?.report && isFinal(run.state)) onEvidence?.(run)
+  }, [run, onEvidence])
 
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true })
@@ -295,6 +302,7 @@ export function EvaluateAgentView({
   stage,
   onContinue,
   onRunOpened,
+  onRunEvidence,
   onSavedRunOpened,
 }: {
   initialAgent?: string
@@ -309,7 +317,8 @@ export function EvaluateAgentView({
   onDraftChange?: (draft: BenchmarkDraft) => void
   stage?: 'configure'
   onContinue?: () => void
-  onRunOpened?: (runId: string) => void
+  onRunOpened?: (runId: string, questions?: SubmittedQuestion[]) => void
+  onRunEvidence?: (run: EvaluateRun) => void
   onSavedRunOpened: (runId: string, target: string) => void
 }) {
   const agentId = useId()
@@ -455,13 +464,14 @@ export function EvaluateAgentView({
     if (!agent || !set || !ready) return
     setStarting(true)
     setStartError('')
+    const submitted = questions.map((question) => ({
+      question,
+      expectedPoint: expectedPoints.get(question)?.trim() ?? '',
+    }))
     void startRun(
       target,
       set.id,
-      questions.map((question) => {
-        const expectedPoint = expectedPoints.get(question)?.trim()
-        return expectedPoint ? { question, expectedPoint } : question
-      }),
+      submitted.map((item) => (item.expectedPoint ? item : item.question)),
       agent.kind === 'imported' && importedBlueprint
         ? {
             name: importedBlueprint.spec.name,
@@ -471,7 +481,7 @@ export function EvaluateAgentView({
     )
       .then((id) => {
         setRunId(id)
-        onRunOpened?.(id)
+        onRunOpened?.(id, own ? submitted : undefined)
       })
       .catch((problem) => {
         setStartError(
@@ -496,7 +506,12 @@ export function EvaluateAgentView({
         </p>
       </div>
       {runId ? (
-        <RunPanel runId={runId} agentLabel={labelFor} onBack={back} />
+        <RunPanel
+          runId={runId}
+          agentLabel={labelFor}
+          onBack={back}
+          onEvidence={onRunEvidence}
+        />
       ) : (
         <>
           {status.value && !status.value.enabled && (

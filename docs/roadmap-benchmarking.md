@@ -212,6 +212,17 @@ browser check. There are no mobile checks, per repo policy.
 
 **S18 ([#913](https://github.com/michael-rechani/foundry-agent-accelerator/issues/913)). Presentation mode and Improve hand-off**: a benchmark presentation view (large type, redaction on, hidden IDs, step-through of scorecard → compare → heatmap). "Improve" turns failed cases into an optimisation dataset (`optimizer_dataset.py`) and opens the design loop with the failures attached. Depends on S10, S13. Size M.
 
+In the Lab, open a finished run or recorded scorecard and select **Presenter
+view**. Use Left and Right Arrow to move between slides and Escape to exit.
+The briefing hides identifiers and free text, distinguishes measured results
+from estimates, and treats Quick Check as indicative, not a release decision.
+**Improve** carries only findings supported by the selected report into the
+Agent Designer. For custom checks started in this tab, you can explicitly
+download optimizer JSONL for checked failures that have an expected point.
+That file contains the submitted questions; it is not saved or sent anywhere
+by the Lab. Saved reports cannot recover question text. This workflow is not
+part of the public, recorded tour.
+
 ### Order, parallelism and gates
 
 ```
