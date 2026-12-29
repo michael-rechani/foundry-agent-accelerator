@@ -16,7 +16,7 @@ import type { VoiceConfig } from '../src/voice/voice-types'
 const defaultVoiceConfig: VoiceConfig = {
   enabled: true,
   live_available: false,
-  reason: 'voice_live_not_configured',
+  reason: 'not_enabled',
   api_version: '2026-07-15',
   model: 'gpt-realtime-2.1',
   sample_rate_hz: 24000,
@@ -59,6 +59,12 @@ async function openVoiceStudio(
       return respond(
         labConfig({
           reviews_enabled: false,
+          agent_availability: {
+            enabled_agent_ids: ['customer-support-escalation'],
+            storage_available: true,
+            can_manage: false,
+            requires_operator_key: false,
+          },
           ...(options.agents ? { agents: options.agents } : {}),
         }),
       )
@@ -96,16 +102,16 @@ test('opens Voice Live from the Agent library, switches agents, and fits desktop
     page.getByRole('navigation', { name: 'Breadcrumb' }),
   ).toContainText('ChatVoice Live')
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Voice Live Studio' }),
+    page.getByRole('heading', { level: 1, name: 'Voice Call Practice' }),
   ).toBeVisible()
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
     'Practice mode',
   )
   await expect(page.locator('.voice-header-copy')).toContainText(
-    'Live voice is not enabled here.',
+    'separate from which agents are enabled for Chat',
   )
   await expect(
-    page.getByRole('button', { name: 'Start live mic call' }),
+    page.getByRole('button', { name: 'Live mic unavailable' }),
   ).toBeDisabled()
   await expect(
     page.getByRole('button', { name: /Customer Support/ }),
@@ -149,7 +155,7 @@ for (const live of [false, true]) {
       voiceConfig: {
         ...defaultVoiceConfig,
         live_available: live,
-        reason: live ? null : 'voice_live_not_configured',
+        reason: live ? null : 'not_enabled',
       },
     })
     await expect(page.locator('.voice-agent-strip')).toHaveAttribute(
@@ -159,17 +165,29 @@ for (const live of [false, true]) {
     await expect(page.getByTestId('voice-availability-badge')).toHaveText(
       live ? 'Live Foundry Voice' : 'Practice mode',
     )
-    await expect(
-      page.getByText('Live voice is not enabled here.', { exact: false }),
-    ).toHaveCount(live ? 0 : 1)
-    if (live)
+    if (live) {
       await expect(
         page.getByRole('button', { name: 'Start live mic call' }),
       ).toBeEnabled()
-    else
       await expect(
-        page.getByRole('button', { name: 'Start live mic call' }),
+        page.getByRole('heading', { name: 'Voice Live Studio' }),
+      ).toBeVisible()
+    } else {
+      await expect(
+        page.getByRole('button', { name: 'Live mic unavailable' }),
       ).toBeDisabled()
+      await expect(
+        page.getByRole('link', {
+          name: 'voice_live_enabled = true in Terraform',
+        }),
+      ).toHaveAttribute('href', /#voice-practice-and-live-calls$/)
+      await expect(
+        page.getByRole('button', { name: 'Play sample call' }),
+      ).toBeEnabled()
+      await expect(
+        page.getByRole('button', { name: 'End call' }),
+      ).toBeDisabled()
+    }
     expect(sockets).toEqual([])
     expect(microphoneAttempts).toEqual([])
   })
@@ -303,7 +321,8 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
   await expect(page.getByLabel('Live checks')).toContainText(
     'Sample record found',
   )
-  await expect(page.getByLabel('Live checks')).toContainText('88 ms')
+  await expect(page.getByLabel('Live checks')).toContainText('Practice')
+  await expect(page.getByLabel('Live checks')).not.toContainText('88 ms')
   await page.getByLabel('Live checks').getByText('Inputs & result').click()
   await expect(page.getByLabel('Live checks')).toContainText(
     '"breach_hours": 6',
@@ -702,9 +721,13 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
     'Practice mode',
   )
+  const firstSuggestion = await page
+    .locator('.voice-sample-chip')
+    .first()
+    .innerText()
   await page.getByRole('button', { name: 'Play sample call' }).click()
   await expect(page.getByLabel('Live transcript')).toContainText(
-    'Northwind Logistics',
+    firstSuggestion,
     { timeout: 8000 },
   )
   await expect(page.getByLabel('Live transcript')).toContainText(
@@ -715,15 +738,51 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
     'lookup_support_account',
     { timeout: 8000 },
   )
+  const checks = page.getByLabel('Live checks')
+  await expect(checks.locator('.voice-receipt-duration')).toHaveText(
+    Array(4).fill('Practice'),
+  )
+  await expect(checks).toContainText(
+    'Calculated time open from 2027-05-14 02:00 UTC',
+  )
+  await expect(checks).toContainText(
+    'Calculated time open from 2027-05-14 03:30 UTC',
+  )
   await expect(page.getByLabel('Draft handoff note')).toContainText(
     'Unsent draft — review before sending',
     { timeout: 10000 },
   )
 })
 
-test('shows Live Foundry Voice badge and enables Start live mic call when live_available is true', async ({
+test('enables the live microphone control and shows measured live check timings', async ({
   page,
 }) => {
+  await page.routeWebSocket(/\/api\/voice\/session.*mode=live/, (ws) => {
+    ws.onMessage((raw) => {
+      if (JSON.parse(String(raw)).type !== 'text.send') return
+      ws.send(
+        JSON.stringify({
+          type: 'session.ready',
+          session_id: 'vs-live',
+          mode: 'live',
+          template_id: 'customer-support-escalation',
+          voice: 'en-US-Ava:DragonHDLatestNeural',
+          model: 'gpt-realtime-2.1',
+          sample_rate_hz: 24000,
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'tool.receipt',
+          call_id: 'live-elapsed',
+          name: 'calculate_sla_elapsed',
+          arguments: { opened_at: '03:30 UTC', checked_at: '09:30 UTC' },
+          status: 'ok',
+          duration_ms: 42,
+        }),
+      )
+    })
+  })
   await openVoiceStudio(page, {
     voiceConfig: {
       ...defaultVoiceConfig,
@@ -737,6 +796,13 @@ test('shows Live Foundry Voice badge and enables Start live mic call when live_a
   await expect(
     page.getByRole('button', { name: 'Start live mic call' }),
   ).toBeEnabled()
+  await page
+    .getByLabel("Type what you'd say")
+    .fill('How long has it been open?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  const checks = page.getByLabel('Live checks')
+  await expect(checks).toContainText('Calculated time open from 03:30 UTC')
+  await expect(checks.locator('.voice-receipt-duration')).toHaveText('42 ms')
 })
 
 test('disables live waveform and typing cursor animations under prefers-reduced-motion', async ({
@@ -838,18 +904,20 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
           type: 'tool.receipt',
           call_id: 'tc-docs-2',
           name: 'calculate_sla_elapsed',
-          arguments: {
-            customer_start: '02:00 UTC',
-            monitoring_start: '03:30 UTC',
-            checked_at: '09:30 UTC',
-          },
-          output: {
-            customer_elapsed: '7h 30m',
-            monitoring_elapsed: '6h 00m',
-            timestamp_conflict: true,
-          },
+          arguments: { opened_at: '02:00 UTC', checked_at: '09:30 UTC' },
+          output: { hours_and_minutes: '7h 30m' },
           status: 'ok',
           duration_ms: 19,
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'tool.receipt',
+          call_id: 'tc-docs-3',
+          name: 'calculate_sla_elapsed',
+          arguments: { opened_at: '03:30 UTC', checked_at: '09:30 UTC' },
+          output: { hours_and_minutes: '6h 00m' },
+          status: 'ok',
         }),
       )
       ws.send(
@@ -893,7 +961,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
         {
           ...defaultVoiceConfig.agents[0],
           sample_utterances: [
-            'Our ERP export stalled at 02:00 UTC — check SLA and who approves a $750 credit.',
+            'Hi, this is Priya Nair at Northwind Logistics. Our nightly ERP export has been stalled since 02:00 UTC, our renewal is next quarter, and we need a $750 credit and a fix time today.',
             'Does Northwind’s renewal risk require escalating to Dana Brooks and VP CS?',
           ],
         },

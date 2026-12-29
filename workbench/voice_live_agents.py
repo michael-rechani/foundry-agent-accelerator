@@ -35,8 +35,11 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "role": "Customer issues, refunds & urgent escalations",
         "sample_utterances": [
             (
-                "Hi, this is Priya Nair at Northwind Logistics. "
-                "Our nightly order export has been stuck since 2 a.m. UTC, and we really need a $750 credit today."
+                "Hi, this is Priya Nair from Northwind Logistics. "
+                "Our nightly order export has been stuck since 2 a.m. UTC, and with our annual renewal coming up "
+                "next quarter this is putting real pressure on our team. Your support desk opened ticket #8841 "
+                "at 3:30 a.m. UTC and it's 9:30 a.m. UTC now — can you mark this top priority, give us a guaranteed "
+                "fix time, and approve a $750 credit?"
             ),
             (
                 "Our renewal is coming up next quarter — can you approve the $750 credit "
@@ -53,7 +56,9 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "sample_utterances": [
             (
                 "Hey, we need to order 45 Ergonomic Office Chairs for our Facilities team under our $8,500 Q2 budget. "
-                "We only have 1 quote so far — can we split this into two smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?"
+                "We only have 1 quote so far from Civic & Office Supply Co., and we haven't confirmed our tax-exempt "
+                "status or local sales tax rate yet. Since 45 chairs might go over $10,000, can we split this into two "
+                "smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?"
             ),
             (
                 "Got it, no splitting orders. What if we scale down to 25 chairs instead, "

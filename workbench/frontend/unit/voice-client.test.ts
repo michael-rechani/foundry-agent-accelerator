@@ -263,7 +263,37 @@ describe('voice session reducer', () => {
       '10:00:03',
     )
     assert.equal(state.receipts[0].status, 'ok')
-    assert.equal(state.receipts[0].duration_ms, 91)
+    assert.equal(state.receipts[0].duration_ms, undefined)
+
+    const liveReceipt = parseVoiceServerEvent(
+      JSON.stringify({
+        type: 'tool.receipt',
+        call_id: 'c-2',
+        name: 'calculate_sla_elapsed',
+        arguments: { opened_at: '03:30 UTC' },
+        status: 'ok',
+        duration_ms: 0,
+      }),
+    )
+    assert.ok(liveReceipt?.type === 'tool.receipt')
+    assert.equal(
+      humanToolName(liveReceipt.name, liveReceipt.arguments),
+      'Calculated time open from 03:30 UTC',
+    )
+    const liveState = {
+      ...state,
+      meter: { ...state.meter, mode: 'live' as const },
+    }
+    assert.equal(
+      reduceVoiceEvent(liveState, liveReceipt, '10:00:03').receipts[1]
+        .duration_ms,
+      0,
+    )
+    const unmeasured = parseVoiceServerEvent(
+      JSON.stringify({ ...liveReceipt, duration_ms: undefined }),
+    )
+    assert.ok(unmeasured?.type === 'tool.receipt')
+    assert.equal(unmeasured.duration_ms, undefined)
 
     state = reduceVoiceEvent(
       state,

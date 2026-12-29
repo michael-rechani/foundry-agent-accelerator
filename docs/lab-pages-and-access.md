@@ -82,7 +82,7 @@ Lab remembers your toggle choice in this browser.
 | Benchmarks | **Performance & pricing** (`/#benchmarks/pricing`) | Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
 | Agent library | **Agents** (`/#library`) | One list of the four flagship specialists, **Let the Lab choose** (Auto-Route), and published agents. **Available to try** means catalog availability, not measured runtime health. Use **Try example** or **Chat**, and expand **More actions** for other supported actions. **New agent** opens **Design in plain English**. |
 | Chat | **Chat** (`/#chat`) | Chat with an [enabled flagship or Lab-published agent](lab-conversations.md#choose-which-agents-can-answer-in-chat), or use **Let the Lab choose** (**Auto-Route**) when at least two standalone specialists are enabled. Auto-Route uses lightweight intent triage over a bounded excerpt (`<= 400` chars): `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists with merged receipts, or a conversational `clarify` reply with one-tap specialist chips. Click **Try example** in the **Agent library** to fill the composer without sending, inspect **How I got this** (verified tool receipts and direct Foundry trace links), rate answers with thumbs, or explicitly **Save** / **Export**. |
-| Chat | **Voice Live** (`/#voice`) | Bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session` when live voice is configured. Otherwise the badge says **Practice mode** and explains live voice is not enabled here; this does not imply a local-only deployment. Supports **Customer Support** and **Purchasing & Orders**, tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards. Opening the page starts no microphone or session. |
+| Chat | **Voice Live** (`/#voice`) | [Practice or live voice calls](#voice-practice-and-live-calls) with **Customer Support** or **Purchasing & Orders**. Practice uses example data and no microphone. Opening the page starts no microphone or session. |
 | Agent library | **Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix). Draft blueprints or drag-and-drop / **Import** an exported `.agent-bundle.zip` or `.foundry-agent.json` to inspect revisions (`Imported`, `v1`, `v2`, …), view field/line diffs, test template-matched drafts on sample cases, publish directly to Foundry (Hosted Agent or zero-container native Foundry Prompt Agent), or re-export. |
 | Agent library | **Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. |
 | Agent library | **Published** (`/#created`) | Inspect real `lab-demo-...` Foundry agents published from this Lab, track live upload/provisioning/routing status, resume interrupted setups, open ready agents in **Chat**, or delete them after confirmation. |
@@ -140,12 +140,6 @@ instead of demonstrating them all.
 | [Document Assistant](demos.md#form-field-extraction) | **Available** | `document-intake` (Native Foundry Prompt Agent, Chat): grounded policy/handbook Q&A and verbatim field extraction with exact citations, explicit blank (`null`) missing values, and zero external tools. |
 | [Purchasing & Orders](demos.md#purchasing-and-orders) | **Available** | `purchasing-order-assistant` (Hosted Agent, MCP-backed, Chat & **Voice Live** at `/#voice`): catalog pricing, bulk discounts, budget overruns, anti-split-order refusal, 3-quote bid checks, and `UNSENT DRAFT` purchase request. |
 
-For hands-free spoken demonstrations (or zero-credential practice calls), open
-**Agent library** > **Voice** (`/#voice`) on **Customer Support** or
-**Purchasing & Orders**. To check live service health or walk through private
-Azure networking and traffic flows with zero model calls, open sidebar
-**Troubleshoot** (`/#architecture`).
-
 All four flagship templates sit in the **Cross-sector** (`cross-sector`) group
 and carry `"availability": "focus"` (**Featured agent**): **Customer Support**
 (`customer-support-escalation`), **Finance & Billing**
@@ -171,6 +165,26 @@ blue actions are shared across **Evaluate**, **Agent library**,
 Playwright covers desktop workflows. The Python backend uses FastAPI,
 Pydantic validation, and async Azure SDKs for Foundry and Cosmos DB. To build or
 test the UI, see the [frontend guide](../workbench/frontend/README.md).
+
+## Voice practice and live calls
+
+Open **Chat** > **Voice Live**, or choose **Voice** in the library for
+**Customer Support** or **Purchasing & Orders**. Voice uses a separate demo
+catalog and runtime, so a Voice demo can be available even when its deployed
+agent is disabled for Chat.
+
+When live voice is unavailable, the page opens as **Voice Call Practice**.
+Choose **Play sample call** to read an example, turn on **Read replies aloud**
+to hear the agent, or type a turn without using your microphone. The first
+**Try saying** suggestion is the sample
+caller's opening line. Practice results are marked **Practice**, not timed.
+Customer Support's elapsed-time checks name the start time used in each check.
+Drafts are for review only; the Lab does not send them.
+
+Local preview is practice-only. For a deployed Lab, an admin can opt in by
+setting `voice_live_enabled = true` in the Lab's
+[Terraform configuration](../workbench/infra/main.tf). It defaults to `false`.
+Live calls can incur model charges; opening the page alone does not start one.
 
 ## Access
 

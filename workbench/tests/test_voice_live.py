@@ -544,6 +544,7 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
 
     def test_simulated_support_escalation_executes_real_local_tools(self):
         client, _ = self._build_client()
+        support = client.get("/api/voice/config").json()["agents"][0]
         events: list[dict] = []
         with client.websocket_connect(
             f"{self.WS_URL}?template_id=customer-support-escalation",
@@ -565,6 +566,8 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
                     break
             ws.send_json({"type": "session.close"})
 
+        caller = next(e for e in events if e["type"] == "transcript.user")
+        self.assertEqual(caller["text"], support["sample_utterances"][0])
         receipts = [e for e in events if e["type"] == "tool.receipt"]
         self.assertEqual(
             [r["name"] for r in receipts],
@@ -627,6 +630,7 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
 
     def test_simulated_purchasing_executes_catalog_policy_and_quote_checks(self):
         client, _ = self._build_client()
+        purchasing = client.get("/api/voice/config").json()["agents"][1]
         events: list[dict] = []
         with client.websocket_connect(
             f"{self.WS_URL}?template_id=purchasing-order-assistant&mode=simulate",
@@ -643,6 +647,8 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
                     break
             ws.send_json({"type": "session.close"})
 
+        caller = next(e for e in events if e["type"] == "transcript.user")
+        self.assertEqual(caller["text"], purchasing["sample_utterances"][0])
         receipts = [e for e in events if e["type"] == "tool.receipt"]
         self.assertEqual(
             [r["name"] for r in receipts],

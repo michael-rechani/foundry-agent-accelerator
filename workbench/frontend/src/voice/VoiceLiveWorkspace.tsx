@@ -135,7 +135,8 @@ export function VoiceLiveWorkspace({
   const callModeRef = useRef<VoiceMode | null>(callMode)
   const interruptingRef = useRef(false)
   const turnInputRef = useRef<HTMLInputElement | null>(null)
-  const transcriptEndRef = useRef<HTMLDivElement | null>(null)
+  const transcriptRef = useRef<HTMLDivElement | null>(null)
+  const followTranscriptRef = useRef(true)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectedTemplateIdRef = useRef(initialAgent.template_id)
 
@@ -200,8 +201,10 @@ export function VoiceLiveWorkspace({
   }, [session.active])
 
   useEffect(() => {
-    if (session.transcript.length === 0) return
-    transcriptEndRef.current?.scrollIntoView({ block: 'nearest' })
+    const transcript = transcriptRef.current
+    if (transcript && followTranscriptRef.current) {
+      transcript.scrollTop = transcript.scrollHeight
+    }
   }, [session.transcript])
 
   useEffect(() => {
@@ -282,6 +285,7 @@ export function VoiceLiveWorkspace({
     options?: { captureMic?: boolean },
   ) {
     teardownConnection()
+    followTranscriptRef.current = true
     setDraftCopied(false)
     setCallSeconds(0)
     setCallMode(mode)
@@ -435,6 +439,8 @@ export function VoiceLiveWorkspace({
     teardownConnection()
     setCallMode(null)
     setCallSeconds(0)
+    setTypedTurn('')
+    followTranscriptRef.current = true
     setDraftCopied(false)
     selectedTemplateIdRef.current = nextProfile.template_id
     setSelectedTemplateId(nextProfile.template_id)
@@ -444,7 +450,7 @@ export function VoiceLiveWorkspace({
 
   function sendSpokenTurn(text: string) {
     const trimmed = text.trim()
-    if (!trimmed) return
+    if (!trimmed || !canSendTurn) return
     setTypedTurn('')
     if (session.active && connectionRef.current) {
       // The practice-mode server runs one turn at a time; end the running one before starting another.
@@ -492,8 +498,16 @@ export function VoiceLiveWorkspace({
     }
   }
 
-  const canStartLive = config.live_available && !session.active
-  const canStartSim = !session.active
+  const voiceReady = !configLoading && config.enabled
+  const canStartLive = voiceReady && config.live_available && !session.active
+  const canStartSim =
+    voiceReady && profile.simulated_script_available && !session.active
+  const canSendTurn =
+    voiceReady &&
+    (!session.active || (session.connected && !session.interrupting))
+  const liveUnavailable = !config.live_available
+  const availabilityDocs =
+    'https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/lab-pages-and-access.md#voice-practice-and-live-calls'
   const canInterrupt = canInterruptVoice(session, speechActive || pcmActive)
   const isPulsing =
     audioLevel <= 0.02 &&
@@ -523,20 +537,24 @@ export function VoiceLiveWorkspace({
       'draft handoff note'
 
   return (
-    <main className="secondary-view voice-studio">
+    <main
+      className={`secondary-view voice-studio${liveUnavailable ? ' is-practice' : ''}`}
+    >
       <div className="voice-studio-inner">
         <header className="voice-header">
           <div className="voice-header-copy">
-            <h1>Voice Live Studio</h1>
+            <h1>
+              {liveUnavailable ? 'Voice Call Practice' : 'Voice Live Studio'}
+            </h1>
             <p>
-              Talk to an agent in real time, or play a sample call to see live
-              checks and handoff notes. Use example data. No connection to your
-              systems.
+              {liveUnavailable
+                ? 'Play a sample call or type what you’d say to explore example checks and handoff notes. No microphone or connection to your systems.'
+                : 'Talk to an agent in real time, or play a sample call to see live checks and handoff notes. Use example data. No connection to your systems.'}
             </p>
-            {!configLoading && !config.live_available && (
+            {liveUnavailable && (
               <p>
-                Live voice is not enabled here. Play a practice call without
-                using your microphone.
+                These are Voice demos, separate from which agents are enabled
+                for Chat.
               </p>
             )}
           </div>
@@ -614,15 +632,22 @@ export function VoiceLiveWorkspace({
                     : 'voice-btn voice-btn-secondary'
                 }
                 disabled={!canStartLive}
+                aria-describedby={
+                  liveUnavailable ? 'voice-unavailable-note' : undefined
+                }
                 title={
                   config.live_available
                     ? 'Start a live voice call using your microphone'
-                    : 'Live voice isn\u2019t connected here — click Play sample call to try a walkthrough.'
+                    : undefined
                 }
                 onClick={() => startSession('live')}
               >
                 <PhoneCall size={16} aria-hidden="true" />
-                <span>Start live mic call</span>
+                <span>
+                  {liveUnavailable
+                    ? 'Live mic unavailable'
+                    : 'Start live mic call'}
+                </span>
               </button>
 
               <button
@@ -752,6 +777,27 @@ export function VoiceLiveWorkspace({
             </div>
           </div>
 
+          {liveUnavailable && (
+            <p id="voice-unavailable-note" className="voice-availability-note">
+              {configLoading ? (
+                'Checking whether live microphone calls are available.'
+              ) : (
+                <>
+                  {!config.enabled
+                    ? 'Voice calls are turned off in this Lab. '
+                    : config.reason === 'local_preview'
+                      ? 'Local preview supports practice calls only. '
+                      : 'Live voice is not enabled in this Lab. '}
+                  For a deployed Lab, an admin can opt in by setting{' '}
+                  <a href={availabilityDocs}>
+                    <code>voice_live_enabled = true</code> in Terraform
+                  </a>
+                  .
+                </>
+              )}
+            </p>
+          )}
+
           <form className="voice-turn-form" onSubmit={handleTurnSubmit}>
             <label htmlFor="voice-turn-input" className="visually-hidden">
               Type what you&apos;d say
@@ -761,6 +807,7 @@ export function VoiceLiveWorkspace({
               ref={turnInputRef}
               type="text"
               className="voice-turn-input"
+              disabled={!config.enabled}
               placeholder="Type what you'd say to test without a microphone…"
               value={typedTurn}
               onChange={(event) => setTypedTurn(event.currentTarget.value)}
@@ -768,7 +815,7 @@ export function VoiceLiveWorkspace({
             <button
               type="submit"
               className="voice-btn voice-btn-primary"
-              disabled={!typedTurn.trim()}
+              disabled={!typedTurn.trim() || !canSendTurn}
             >
               <SendHorizontal size={15} aria-hidden="true" />
               <span>Send</span>
@@ -783,6 +830,7 @@ export function VoiceLiveWorkspace({
                   key={utterance}
                   type="button"
                   className="voice-sample-chip"
+                  disabled={!config.enabled || (session.active && !canSendTurn)}
                   title={
                     session.active
                       ? `Send: ${utterance}`
@@ -846,12 +894,20 @@ export function VoiceLiveWorkspace({
               className="voice-panel-body voice-transcript-body"
               role="log"
               aria-live="polite"
+              ref={transcriptRef}
+              onScroll={(event) => {
+                const { scrollHeight, scrollTop, clientHeight } =
+                  event.currentTarget
+                followTranscriptRef.current =
+                  scrollHeight - scrollTop - clientHeight <= 8
+              }}
             >
               {session.transcript.length === 0 ? (
                 <div className="voice-empty-state">
                   <strong>Ready when you are</strong>
-                  Start a live mic call, play a sample call, or type what
-                  you&apos;d say above.
+                  {liveUnavailable
+                    ? 'Play a sample call or type what you’d say above.'
+                    : 'Start a live mic call, play a sample call, or type what you’d say above.'}
                 </div>
               ) : (
                 <ol className="voice-transcript-list">
@@ -881,7 +937,6 @@ export function VoiceLiveWorkspace({
                   ))}
                 </ol>
               )}
-              <div ref={transcriptEndRef} />
             </div>
           </section>
 
@@ -913,7 +968,7 @@ export function VoiceLiveWorkspace({
                       >
                         <div className="voice-receipt-head">
                           <span className="voice-receipt-name">
-                            {humanToolName(receipt.name)}
+                            {humanToolName(receipt.name, receipt.arguments)}
                             <code className="hood-only"> ({receipt.name})</code>
                           </span>
                           <span
@@ -944,9 +999,13 @@ export function VoiceLiveWorkspace({
                               </>
                             )}
                           </span>
-                          {receipt.duration_ms !== undefined && (
+                          {receipt.status !== 'running' && (
                             <span className="voice-receipt-duration">
-                              {receipt.duration_ms} ms
+                              {session.meter.mode === 'simulate'
+                                ? 'Practice'
+                                : receipt.duration_ms === undefined
+                                  ? 'Not measured'
+                                  : `${receipt.duration_ms} ms`}
                             </span>
                           )}
                         </div>
