@@ -206,9 +206,25 @@ for (const mode of ['light', 'dark']) {
       .fill(
         'Where can I find the sample itinerary?\nWhat should I bring?\nWhen does it start?',
       )
-    await page
-      .getByLabel('Expected point for question 1 (optional)')
-      .fill('itinerary')
+    const phrase = page.getByLabel(
+      'Words the answer must contain for question 1 (optional)',
+    )
+    await expect(phrase).toHaveAccessibleDescription(/for example: 30 days/)
+    await expect(
+      page
+        .getByText('Answer present: checks only that the agent replies.')
+        .first(),
+    ).toBeVisible()
+    await phrase.fill('Describes the document types it supports')
+    await expect(
+      page.getByText(/This looks like a description of a good answer/),
+    ).toContainText('No judge-based check is available')
+    expect(mock.starts).toHaveLength(0)
+    await phrase.fill('itinerary')
+    await expect(page.getByText('Answer contains: “itinerary”')).toBeVisible()
+    await expect(
+      page.getByText(/This looks like a description of a good answer/),
+    ).toHaveCount(0)
     const startCheck = page.getByRole('button', { name: 'Start Quick Check' })
     await expect(startCheck).toBeEnabled()
     await shot(page, testInfo, `quick-check-picker-${mode}`)
@@ -614,7 +630,7 @@ test('an imported blueprint can be selected as an instructions-only test', async
   ).toBeVisible()
   await page.getByLabel('Your own test questions').fill('What is missing?')
   await page
-    .getByLabel('Expected point for question 1 (optional)')
+    .getByLabel('Words the answer must contain for question 1 (optional)')
     .fill('receipts')
   await start(page).click()
   await expect.poll(() => mock.starts.length).toBe(1)
@@ -681,7 +697,7 @@ test('1000px setup keeps long custom questions editable without clipping the pag
     'Review the fictional request and explain missing evidence. '.repeat(16)
   await box.fill(question)
   const expectedPoint = page.getByLabel(
-    'Expected point for question 1 (optional)',
+    'Words the answer must contain for question 1 (optional)',
   )
   for (const property of ['background-color', 'border-radius', 'font-size']) {
     const value = await box.evaluate(
@@ -691,10 +707,8 @@ test('1000px setup keeps long custom questions editable without clipping the pag
     await expect(expectedPoint).toHaveCSS(property, value)
   }
   await box.press('Tab')
-  await expect(
-    page.getByLabel('Expected point for question 1 (optional)'),
-  ).toBeFocused()
-  await page.getByLabel('Expected point for question 1 (optional)').press('Tab')
+  await expect(expectedPoint).toBeFocused()
+  await expectedPoint.press('Tab')
   await expect(start(page)).toBeFocused()
   await expect(box).toHaveValue(question)
   await expect(start(page)).toBeEnabled()
@@ -827,9 +841,15 @@ test('your own questions are priced one by one and sent with the run', async ({
   await expect(page.getByText('About 4 calls').first()).toBeVisible()
   await expect(page.getByText('About $0.04')).toBeVisible()
   await expect(page.getByText('$0.20', { exact: true })).toBeVisible()
-  await page
-    .getByLabel('Expected point for question 1 (optional)')
-    .fill('refund policy')
+  const phrase = page.getByLabel(
+    'Words the answer must contain for question 1 (optional)',
+  )
+  await phrase.fill('Explains the refund policy')
+  await expect(
+    page.getByText(/This looks like a description of a good answer/),
+  ).toBeVisible()
+  await phrase.fill('refund policy')
+  await expect(page.getByText('Answer contains: “refund policy”')).toBeVisible()
   await shot(page, testInfo, '01b-own-questions')
   await start(page).click()
   await expect.poll(() => mock.starts.length).toBe(1)

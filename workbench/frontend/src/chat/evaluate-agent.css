@@ -101,6 +101,11 @@
   font-size: 12px;
   line-height: 1.5;
 }
+.literal-check-phrase {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .eval-hint-bad {
   color: var(--danger-fg);
 }

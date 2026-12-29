@@ -132,7 +132,7 @@ use the Lab API from an approved network:
    a cost estimate.
 3. `POST /api/evaluate/runs` with
    `{"agent": "endpoint:<id>", "testSetId": "custom", "customQuestions": [...]}` starts the run
-   (up to 5 questions, each with an optional expected point).
+   (up to 5 questions, each with an optional **Words the answer must contain** field).
 4. `GET /api/evaluate/runs/<runId>` shows progress and, when it finishes, the report.
 
 Running must be enabled (`WORKBENCH_LAB_EVALUATIONS_ENABLED=true`) and the usual per-run cost cap
@@ -152,7 +152,8 @@ and daily turn budget apply.
   not passed in the pass rate. Read the pass rate with the failure reasons.
 - Throttling (HTTP 429) is retried with the endpoint's `Retry-After`, up to three times, then the
   run stops as busy. Two unreachable questions in a row stop the run.
-- Expected points are literal text matches, not a check of meaning.
+- **Answer contains** looks for the exact phrase, such as `30 days`, ignoring capitalization. Leave
+  **Words the answer must contain** blank to check only for a reply. There is no judge-based check.
 
 ## Threats and how the adapter handles them
 
@@ -179,7 +180,7 @@ Do this only with approval for the endpoint trial, the network path and any role
 2. Grant the Lab identity the endpoint app role, or Key Vault Secrets User on one secret.
 3. Set both environment variables and restart the Lab revision. Check the Lab starts.
 4. `GET /api/evaluate/endpoints` lists the endpoint with no URL.
-5. Run one harmless question with a non-sensitive expected point. Confirm the report title, the
+5. Run one harmless question with a non-sensitive phrase in **Words the answer must contain**. Confirm the report title, the
    customer endpoint note, latency, and tokens or "cost unknown".
 6. Temporarily lower `timeout_seconds` to 1 against a slow call, or use a wrong secret, and confirm
    the failure reason is reported as an endpoint failure, not a wrong answer.

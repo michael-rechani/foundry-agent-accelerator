@@ -17,6 +17,8 @@ import type { BenchmarkDraft } from './benchmarks/benchmark-draft'
 import type { SubmittedQuestion } from './benchmarks/benchmark-evidence'
 import { RunProgress } from './benchmarks/RunProgress'
 import { SuitePanel } from './benchmarks/SuitePanel'
+import { LiteralCheckPreview } from './benchmarks/LiteralCheckPreview'
+import { literalCheckHelp, literalCheckLabel } from './benchmarks/literal-check'
 import type { SuiteChoice } from './benchmarks/suites'
 import {
   EvaluateError,
@@ -843,17 +845,27 @@ export function EvaluateAgentView({
                           className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
                         >
                           {questionIssue ||
-                            `Up to ${own.max} questions, one on each line. ${questions.length} added. Without an expected point, the Lab only checks for an answer.`}
+                            `Up to ${own.max} questions, one on each line. ${questions.length} added.`}
                         </p>
                       </div>
+                      {questions.length > 0 && (
+                        <p
+                          id={`${questionsId}-literal-help`}
+                          className="eval-hint"
+                        >
+                          {literalCheckHelp}
+                        </p>
+                      )}
                       {questions.slice(0, own.max).map((question, index) => (
                         <div className="eval-field" key={question}>
                           <label htmlFor={`${questionsId}-point-${index}`}>
-                            Expected point for question {index + 1} (optional)
+                            {literalCheckLabel} for question {index + 1}{' '}
+                            (optional)
                           </label>
                           <input
                             type="text"
                             id={`${questionsId}-point-${index}`}
+                            aria-describedby={`${questionsId}-literal-help ${questionsId}-preview-${index}`}
                             value={expectedPoints.get(question) ?? ''}
                             maxLength={own.maxCharacters}
                             onChange={(event) => {
@@ -863,14 +875,12 @@ export function EvaluateAgentView({
                               )
                             }}
                           />
+                          <LiteralCheckPreview
+                            id={`${questionsId}-preview-${index}`}
+                            value={expectedPoints.get(question) ?? ''}
+                          />
                         </div>
                       ))}
-                      {questions.length > 0 && (
-                        <p className="eval-hint">
-                          Expected points are case-insensitive literal text
-                          fragments, not checks of meaning or correctness.
-                        </p>
-                      )}
                     </>
                   )}
                 </section>

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { looksLikeAnswerDescription } from '../src/benchmarks/literal-check.ts'
+
+describe('looksLikeAnswerDescription', () => {
+  it('flags description verbs near the start, regardless of casing and punctuation', () => {
+    for (const phrase of [
+      'Describes the document types it supports',
+      'The answer EXPLAINS eligibility',
+      '“Mentions receipts”',
+    ]) {
+      assert.equal(looksLikeAnswerDescription(phrase), true, phrase)
+    }
+  })
+
+  it('flags a long phrase without a description verb', () => {
+    assert.equal(
+      looksLikeAnswerDescription(
+        'The refund period for all standard orders is thirty calendar days',
+      ),
+      true,
+    )
+  })
+
+  it('leaves blank fields, short phrases, and partial verb matches alone', () => {
+    for (const phrase of [
+      '  ',
+      '30 days',
+      'PDF and Word',
+      'listserv settings',
+      'policy summary',
+    ]) {
+      assert.equal(looksLikeAnswerDescription(phrase), false, phrase)
+    }
+  })
+})

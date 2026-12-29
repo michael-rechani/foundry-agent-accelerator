@@ -224,7 +224,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
     await questions.fill('What is the refund policy?\nWhen should I escalate?')
     await page
-      .getByLabel('Expected point for question 1 (optional)')
+      .getByLabel('Words the answer must contain for question 1 (optional)')
       .fill('Refunds require a receipt.')
     await docsScreenshot(
       page,
@@ -308,7 +308,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       'What is the refund policy?\nWhen should I escalate?',
     )
     await expect(
-      page.getByLabel('Expected point for question 1 (optional)'),
+      page.getByLabel(
+        'Words the answer must contain for question 1 (optional)',
+      ),
     ).toHaveValue('Refunds require a receipt.')
     await page
       .getByLabel('Agent', { exact: true })
