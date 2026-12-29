@@ -270,9 +270,15 @@ def command_import(args):
     output = Path(args.output) if args.output else er.report_path(report["experiment_id"])
     er.write_report(report, output, overwrite=args.overwrite)
     say(f"Wrote {output}")
+    prefix = limits_prefix(report)
     for comparison in report["comparisons"]:
-        say(f"  {comparison['config_id']} vs {comparison['vs']}: {comparison['verdict']}")
+        say(f"  {prefix}{comparison['config_id']} vs {comparison['vs']}: {comparison['verdict']}")
     return 0
+
+
+def limits_prefix(report):
+    """The label in front of each verdict line when the report's numbers were not measured, else nothing."""
+    return f"{er.LIMITS_READING}: " if er.is_unmeasured(report) else ""
 
 
 def command_compare(args):
@@ -283,8 +289,9 @@ def command_compare(args):
         say(f"Wrote {args.output or args.report}")
     labels = {config["id"]: config["label"] for config in updated["configs"]}
     say(f"Baseline: {labels[updated['baseline_config_id']]}")
+    prefix = limits_prefix(updated)
     for comparison in updated["comparisons"]:
-        say(f"{labels[comparison['config_id']]}: {comparison['verdict']}")
+        say(f"{prefix}{labels[comparison['config_id']]}: {comparison['verdict']}")
         for reason in comparison["reasons"]:
             say(f"  {reason}")
     changed = [after["config_id"] for before, after in zip(report["comparisons"], updated["comparisons"], strict=False)
@@ -293,8 +300,8 @@ def command_compare(args):
         say("")
         say("These differ from the stored comparisons. Add --write to save them.")
     if args.gate:
-        evidence = updated.get("evidence_class")
-        if evidence is None or evidence in er.UNMEASURED_EVIDENCE:
+        if er.is_unmeasured(updated):
+            evidence = updated.get("evidence_class")
             what = f"is {evidence}, not measured by this tool" if evidence else "is not recorded"
             say(f"Gate failed: the report's evidence {what}, so it can't pass a gate.", error=True)
             return 1

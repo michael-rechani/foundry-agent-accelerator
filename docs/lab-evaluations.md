@@ -168,9 +168,11 @@ rate, reply time and estimated cost move over time. `agent` is optional and `day
 `400 invalid`.
 
 Each point is `{runId, finishedAt, agent, testSet, origin, cases, passRate, typicalReplyMs, slowReplyMs, costPer100,
-blocked}`. `origin` is `lab` for a saved Lab run and `reference` for a committed report. The numbers come from the
-same readers as the scorecard, so they match it. A value that a run does not have stays `null`; Trends does not
-fill it in. `agents` lists every agent with a point in the window, ignoring the `agent` filter. `source` is `lab`
+blocked}`. `origin` is `lab` for a saved Lab run and `reference` for a committed report. A reference report
+whose numbers were not measured (`evidence_class` `transcribed` or `illustrative`, or no class at all) gives no
+points. The numbers come from the same readers as the scorecard, so they match it. A value that a run does not have
+stays `null`; Trends does not fill it in. `agents` lists every agent with a point in the window, ignoring the `agent`
+filter. `source` is `lab`
 unless the optional log reader below answered, when it is `telemetry`.
 
 Custom runs each get a separate test set in Trends, including older saved or logged runs. Even identical questions

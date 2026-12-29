@@ -34,11 +34,20 @@ EPSILON = 1e-9
 EVIDENCE_CLASSES = ("live_measured", "recorded_from_live", "transcribed", "illustrative")
 # Evidence that was not measured by this tool can't back a verdict gate.
 UNMEASURED_EVIDENCE = frozenset({"transcribed", "illustrative"})
+# How a verdict is labeled when the numbers behind it were not measured.
+NOT_ASSESSED = "not assessed"
+LIMITS_READING = "What the limits would say (not a measured result)"
 
 
 def weakest_evidence(classes):
     """The weakest of the given evidence classes."""
     return max(classes, key=EVIDENCE_CLASSES.index)
+
+
+def is_unmeasured(report):
+    """True when the report's numbers were copied or made up, or it doesn't say. Never guessed to be measured."""
+    evidence = report.get("evidence_class")
+    return evidence is None or evidence in UNMEASURED_EVIDENCE
 
 
 def git_state(root=None):

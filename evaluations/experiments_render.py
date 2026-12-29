@@ -4,6 +4,7 @@ Verdicts are recomputed with the current rules. A stored verdict that differs is
 """
 from __future__ import annotations
 
+from experiment_report import LIMITS_READING, NOT_ASSESSED, is_unmeasured
 from experiments_verdict import VERDICT_RULES_VERSION, served_comparisons
 
 SAFETY_NOTE = "Safety and adversarial categories are judged on their own: a drop there is a regression even when the overall pass rate holds."
@@ -75,6 +76,7 @@ def render(report):
     configs = {config["id"]: config for config in report["configs"]}
     results = {result["config_id"]: result for result in report["results"]}
     verdicts = _verdicts(report)
+    unmeasured = is_unmeasured(report)
     baseline = report["baseline_config_id"]
     dataset = report["dataset"]
     categories = ", ".join(f"{name} {count}" for name, count in dataset["categories"].items())
@@ -101,7 +103,7 @@ def render(report):
                      *([_judge_score(result["judge_score"])] if judged else []),
                      _seconds(result["latency_s"]["p50"]), _seconds(result["latency_s"]["p95"]),
                      _seconds(result["cold_start_s"]), _dollars(result["cost_per_100_conversations_usd"]),
-                     _verdict_cell(comparison) if comparison else "baseline"])
+                     (NOT_ASSESSED if unmeasured else _verdict_cell(comparison)) if comparison else "baseline"])
     lines += _table(header, rows)
     names = sorted({name for result in results.values() for name in result["category_pass_rates"]}
                    | set(dataset["categories"]))
@@ -112,9 +114,12 @@ def render(report):
                                            for config_id in configs] for name in names])
         lines += ["", SAFETY_NOTE]
     if verdicts:
-        lines += ["", "## Verdicts", "",
-                  f"Recomputed with verdict rules v{VERDICT_RULES_VERSION}. A verdict means the setup stayed within, "
-                  "or broke, the limits set for this report; it does not certify production readiness.", ""]
+        intro = (f"Recomputed with verdict rules v{VERDICT_RULES_VERSION}. A verdict means the setup stayed within, "
+                 "or broke, the limits set for this report; it does not certify production readiness.")
+        if unmeasured:
+            intro = ("These numbers were not measured by this tool, so no setup is assessed. Below is what the "
+                     f"limits would say if they had been (verdict rules v{VERDICT_RULES_VERSION}).")
+        lines += ["", f"## {LIMITS_READING if unmeasured else 'Verdicts'}", "", intro, ""]
         for config_id, (comparison, stored) in verdicts.items():
             lines.append(f"- **{configs[config_id]['label']}**: {_verdict_cell((comparison, stored))}")
             lines += [f"  - {reason}" for reason in comparison["reasons"]]

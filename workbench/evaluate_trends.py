@@ -22,6 +22,8 @@ import time
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from experiments_api import UNMEASURED_EVIDENCE
+
 LOGGER = logging.getLogger("uvicorn.error")
 
 WORKSPACE_ENV = "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
@@ -153,9 +155,21 @@ def run_completion(attempted, planned, outcome) -> Literal["complete", "partial"
     return "unknown"
 
 
+def measured_evidence(report, origin):
+    """Whether a report's numbers were measured. Copied or made-up numbers, and a reference report that doesn't say,
+    are never plotted. The Lab writes its own runs live, so a Lab report without a class is a measured one."""
+    evidence = report.get("evidence_class")
+    if evidence is None:
+        return origin == "lab"
+    return evidence not in UNMEASURED_EVIDENCE
+
+
 def points_from_report(report, origin, *, agent=None, test_set=None, planned_cases=None, outcome=None,
                        has_report=False):
-    """The trend points of one checked report: one per result. `agent` and `test_set` override what the report names."""
+    """The trend points of one checked report: one per result. `agent` and `test_set` override what the report names.
+    A report whose numbers were not measured gives none (see measured_evidence)."""
+    if not measured_evidence(report, origin):
+        return []
     configs = {config["id"]: config for config in report["configs"]}
     found = []
     for result in report["results"]:

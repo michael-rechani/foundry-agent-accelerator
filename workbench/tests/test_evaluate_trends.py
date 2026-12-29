@@ -29,7 +29,7 @@ def run_id(day, suffix="abcdef"):
 
 
 def report(experiment_id, created_at, *, agent="document-intake", rate=0.8, p50=1.5, p95=4.0, cost=0.5,
-           cases=5, failed=(), configs=("this-agent",)):
+           cases=5, failed=(), configs=("this-agent",), evidence="live_measured"):
     results = [{
         "config_id": config, "repeats": 1, "case_count": cases,
         "pass_rate": None if rate is None else {"mean": rate, "min": rate, "max": rate},
@@ -40,7 +40,7 @@ def report(experiment_id, created_at, *, agent="document-intake", rate=0.8, p50=
                          for n, reason in enumerate(failed)],
         "router_picks": None,
     } for config in configs]
-    return {
+    document = {
         "schema_version": 1, "experiment_id": experiment_id, "title": "A run", "created_at": created_at,
         "mode": "live", "notes": [], "dataset": {"id": "ref-set", "fingerprint": None, "case_count": cases, "categories": {}},
         "baseline_config_id": configs[0],
@@ -49,6 +49,11 @@ def report(experiment_id, created_at, *, agent="document-intake", rate=0.8, p50=
                      "idle_timeout_minutes": None} for config in configs],
         "results": results, "comparisons": [], "limits": [],
     }
+    if evidence is not None:
+        document["evidence_class"] = evidence
+        if evidence != "live_measured":
+            document["mode"] = "recorded"
+    return document
 
 
 def write(folder, name, document):
@@ -190,6 +195,29 @@ class RouteTests(Harness):
         (self.lab_dir / "reports" / "lab-run-20300612120000-badbad.json").write_text("{not json", encoding="utf-8")
         body = (await self.build().get("/api/evaluate/trends")).json()
         self.assertEqual(len(body["points"]), 1)
+
+    async def test_only_reference_reports_with_measured_evidence_are_plotted(self):
+        for name, evidence in (("live", "live_measured"), ("recorded", "recorded_from_live"),
+                               ("copied", "transcribed"), ("made-up", "illustrative"), ("unsaid", None)):
+            write(self.reference_dir, f"{name}.json", report(name, "2030-06-12T08:00:00+00:00", evidence=evidence))
+        self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00")
+        legacy = report(run_id("0614"), "2030-06-14T12:00:00+00:00", evidence=None)
+        write(self.lab_dir / "reports", f"{run_id('0614')}.json", legacy)
+        points = (await self.build().get("/api/evaluate/trends")).json()["points"]
+        self.assertEqual(sorted(p["runId"] for p in points), sorted(["live", "recorded", run_id("0613"), run_id("0614")]))
+
+
+class CommittedReportTests(unittest.TestCase):
+    def test_the_committed_sample_and_transcribed_reports_give_no_trend_points(self):
+        folder = Path(__file__).resolve().parents[1] / "experiment_reports"
+        plotted = {}
+        for path in sorted(folder.glob("*.json")):
+            checked = lab.validate_report(json.loads(path.read_text(encoding="utf-8")))
+            plotted[path.stem] = (checked["evidence_class"], bool(trends.points_from_report(checked, "reference")))
+        self.assertEqual(plotted["sample-router-vs-fixed"], ("illustrative", False))
+        self.assertEqual(plotted["hosted-router-pin-706"], ("transcribed", False))
+        for name, (evidence, has_points) in plotted.items():
+            self.assertEqual(has_points, evidence not in trends.UNMEASURED_EVIDENCE, name)
 
 
 class MergeTests(Harness):

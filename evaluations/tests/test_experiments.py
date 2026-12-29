@@ -401,12 +401,29 @@ class StoredVerdictTests(unittest.TestCase):
     """The Markdown summary and the CI check both read the current rules and keep the stored verdict for audit."""
 
     def test_render_shows_the_current_verdict_and_names_a_stored_one_that_differs(self):
-        text = "\n".join(experiments_render.render(er.read_json(SAMPLE_REPORT)))
+        text = "\n".join(experiments_render.render({**er.read_json(SAMPLE_REPORT), "evidence_class": "recorded_from_live"}))
         self.assertIn("inconclusive (stored: ok)", text)
         self.assertIn("inconclusive (stored: regression)", text)
+        self.assertIn("## Verdicts", text)
         self.assertIn(f"Recomputed with verdict rules v{verdict.VERDICT_RULES_VERSION}", text)
         self.assertIn("does not certify production readiness", text)
         self.assertIn("differs from the current one", text)
+        self.assertNotIn(er.NOT_ASSESSED, text)
+
+    def test_render_does_not_assess_numbers_that_were_not_measured(self):
+        sample = er.read_json(SAMPLE_REPORT)
+        unsaid = {key: value for key, value in sample.items() if key != "evidence_class"}
+        for report in (sample, {**sample, "evidence_class": "transcribed"}, unsaid):
+            with self.subTest(report.get("evidence_class")):
+                lines = experiments_render.render(report)
+                rows = [line for line in lines if line.startswith("| ") and "(baseline)" not in line
+                        and not line.startswith("| Config") and not line.startswith("| Category")]
+                verdict_cells = [line.rstrip(" |").rsplit("| ", 1)[1] for line in rows if "x 12" in line]
+                self.assertEqual(verdict_cells, [er.NOT_ASSESSED] * 3)
+                text = "\n".join(lines)
+                self.assertIn(f"## {er.LIMITS_READING}", text)
+                self.assertNotIn("## Verdicts", text)
+                self.assertIn("no setup is assessed", text)
 
     def test_render_adds_no_stored_note_when_the_verdicts_agree(self):
         text = "\n".join(experiments_render.render(verdict.recompute(er.read_json(SAMPLE_REPORT))))
@@ -1607,6 +1624,25 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(er.load_report(written)["baseline_config_id"], "router-default")
             self.assertEqual(er.load_report(router)["baseline_config_id"], "pin-gpt-4-1")
+
+    def test_cli_labels_verdicts_of_unmeasured_numbers_as_what_the_limits_would_say(self):
+        label = f"{er.LIMITS_READING}: "
+        with tempfile.TemporaryDirectory() as directory:
+            router = Path(directory) / "router.json"
+            code, text = self.main("import", str(SUMMARIES / "hosted-router-pin-706.json"), "--output", str(router))
+            self.assertEqual(code, 0, text)
+            verdict_lines = [line for line in text.splitlines() if " vs router-default: " in line]
+            self.assertTrue(verdict_lines)
+            self.assertTrue(all(line.strip().startswith(label) for line in verdict_lines), verdict_lines)
+        measured = self.comparison_report()
+        for evidence, labeled in (("recorded_from_live", False), ("transcribed", True), ("illustrative", True)):
+            with self.subTest(evidence):
+                code, text = self.compare_report({**measured, "evidence_class": evidence})
+                self.assertEqual(code, 0, text)
+                verdict_lines = [line for line in text.splitlines() if ": inconclusive" in line or ": ok" in line
+                                 or ": regression" in line]
+                self.assertTrue(verdict_lines)
+                self.assertEqual({line.startswith(label) for line in verdict_lines}, {labeled})
 
     def comparison_report(self, **candidate_changes):
         report = er.load_report(SAMPLE_REPORT)

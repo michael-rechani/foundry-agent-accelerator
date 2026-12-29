@@ -204,7 +204,13 @@ without one.
 
 A pooled report takes the weakest class among its sources. For copied or
 made-up numbers, the Lab shows **Not assessed** with the reason, and keeps what
-the limits would read as a separate, labelled sentence.
+the limits would read as a separate, labeled sentence. The other outputs treat
+them the same way, and so does a report that doesn't state a class:
+
+- `render` puts **not assessed** in the Verdict column and titles the verdict
+  section **What the limits would say (not a measured result)**.
+- `import` and `compare` start each verdict line with that label.
+- Trends doesn't plot these reports.
 
 Reports built by `run` and `import` also carry `provenance`: the commit they
 were built from (`built_with_commit`) and whether the tree had uncommitted

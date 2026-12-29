@@ -40,6 +40,8 @@ MAX_REPEATS = 1000
 ID_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9])){0,79}")
 MODES = frozenset({"recorded", "live", "imported"})
 EVIDENCE_CLASSES = frozenset({"live_measured", "recorded_from_live", "transcribed", "illustrative"})
+# Numbers this tool did not measure: no verdict is shown for them and Trends doesn't plot them.
+UNMEASURED_EVIDENCE = frozenset({"transcribed", "illustrative"})
 VERDICTS = frozenset({"ok", "regression", "inconclusive"})
 UNSAFE_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 TOLERANCE = 1e-9
