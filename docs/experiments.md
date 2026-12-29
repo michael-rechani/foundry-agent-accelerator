@@ -148,6 +148,10 @@ Rules worth knowing:
   missing on either side, the verdict is `inconclusive` and the reason says so.
 - **Quality is shown as a range.** Pass rate is the mean, min and max across
   repeats, not one number.
+- **No readiness or superiority claims.** A verdict says whether a setup stayed
+  within the limits on this sample, not that it is fit to release or better in
+  general. `evaluations/tests/test_claims_lint.py` fails CI when docs, Lab text
+  or reports make such a claim, and suggests evidence-based wording.
 
 Default thresholds (a `null` limit means that dimension is not judged):
 

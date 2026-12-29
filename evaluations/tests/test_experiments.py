@@ -1019,6 +1019,9 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(er.errors(report), [])
         self.assertIsNotNone(report["results"][1]["cost_per_100_conversations_usd"])
         self.assertEqual(report["limits"].count(runner.TOOL_ROUND_NOTE), 1)
+        # The report says how unanswered questions count, in the scoring contract's terms (slice 3).
+        self.assertIn(runner.OUTCOME_LIMIT, report["limits"])
+        self.assertFalse(any("failed run" in limit for limit in report["limits"]))
         # Counted in the spend, so counted against the cap.
         with self.assertRaises(runner.Aborted):
             fake_live(cap=baseline.spent * 0.99, tool_round_model="model-router")
