@@ -448,8 +448,17 @@ with a high-resolution clock (`time.perf_counter`), and a reading no later than
 the send time is recorded as not measured rather than 0. In a streamed reply, an
 `error` event with a content-filter code is a blocked question; a connection
 lost after the stream started, before its final event, is an incomplete answer
-(`error_incomplete`), not an unreachable agent. Timeouts and stops keep their
-classes, and a stopped question closes its stream at once.
+(`error_incomplete`), not an unreachable agent. A timeout while reading an
+open stream is still a timeout (`error_timeout`). Stops keep their class, and a
+stopped question closes its stream at once. A request that fails while it is
+being opened can be sent again under the usual retry rules. Once its stream has
+opened, it never is, because the reply may already be billed. In
+`experiments.py run`, a reply that breaks off or times out mid-stream fails that
+one question as an infrastructure error, which is left out of the pass rate.
+The run then goes on. Its cost is unknown, so it is listed as an unpriced call,
+and `--require-priced` stops the run after it. Reading stops at the reply's
+final event, so a connection lost after that event keeps the finished reply and
+its usage.
 
 ### Reliability
 

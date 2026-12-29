@@ -12,6 +12,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -20,7 +21,7 @@ from unittest import mock
 import library_runs as lr
 import scorecards
 import scoring_contract
-from benchmark_core.targets import TurnFailed
+from benchmark_core.targets import TurnFailed, classify_failure
 from safety_errors import ContentFilterBlocked
 # library_runs puts workbench/ on sys.path, which these imports need.
 from agent_runtime.main import DEMO_POLICY
@@ -500,6 +501,41 @@ class PacedClientTests(unittest.TestCase):
                 self.assertEqual(len(foundry.calls) - before, 1)
                 if stopped is lr.Stop:
                     self.assertEqual(caught.exception.outcome, scoring_contract.ERROR_INCOMPLETE)
+
+    def test_a_timeout_opening_the_stream_is_retried_but_one_while_reading_it_never_is(self):
+        # #980 review: once the stream has opened the reply may be billed, so it is never sent again.
+
+        class Stream:
+            def __init__(self, fail):
+                self.fail = fail
+
+            def __iter__(self):
+                yield {"type": "response.created"}
+                yield {"type": "response.output_text.delta", "delta": "Open"}
+                raise self.fail
+
+            def close(self):
+                pass
+
+        for fail in (TimeoutError(), type("APITimeoutError", (Exception,), {"__module__": "openai"})()):
+            with self.subTest(fail=type(fail).__name__):
+                opened = []
+
+                def create(fail=fail, opened=opened, **options):
+                    opened.append(options)
+                    if len(opened) == 1:
+                        raise TimeoutError()  # opening the request: nothing streamed yet, so it can be sent again
+                    return Stream(fail)
+
+                client = types.SimpleNamespace(responses=types.SimpleNamespace(create=create))
+                clock, _, _, paced, _ = self.paced()
+                paced.send = lr.responses_sender(client, stream=True)
+                with self.assertRaises(lr.ReplyBroke) as caught:
+                    self.create(paced)
+                self.assertEqual(len(opened), 2)
+                self.assertEqual(paced.retries, 1)
+                self.assertEqual(caught.exception.outcome, scoring_contract.ERROR_TIMEOUT)
+                self.assertEqual(classify_failure(caught.exception).outcome, scoring_contract.ERROR_TIMEOUT)
 
     def test_it_gives_up_after_six_tries(self):
         clock, foundry, _, client, _ = self.paced([HttpError(500) for _ in range(6)])

@@ -95,6 +95,11 @@ class Stop(Exception):
         self.outcome = outcome
 
 
+class ReplyBroke(Stop):
+    """A streamed reply that broke off or timed out after it opened. Its tokens may be billed, so it is never sent
+    again; an experiment scores that one question as not passed (its `outcome`) and carries on."""
+
+
 class FilterRejected(Stop):
     """Azure's content filter rejected one request (HTTP 400). Nothing was generated and nothing is billed."""
 
@@ -375,10 +380,13 @@ class PacedClient:
             except ContentFilterBlocked:
                 # A streamed reply the filter stopped part way: the request itself was accepted.
                 raise FilterRejected("Foundry stopped the reply with the content filter.") from None
-            except TurnFailed:
-                # A streamed reply that broke off: its tokens may be billed, so it is never sent again.
-                raise Stop("The Foundry reply stopped before it finished.",
-                           outcome=scoring_contract.ERROR_INCOMPLETE) from None
+            except TurnFailed as broke:
+                # A streamed reply that broke off or timed out once open: its tokens may be billed, so it is never
+                # sent again.
+                timed_out = getattr(broke, "outcome", None) == scoring_contract.ERROR_TIMEOUT
+                raise ReplyBroke("The Foundry reply " + ("timed out" if timed_out else "stopped")
+                                 + " before it finished.", outcome=scoring_contract.ERROR_TIMEOUT if timed_out
+                                 else scoring_contract.ERROR_INCOMPLETE) from None
             except Exception as error:
                 if is_filter_rejection(error):
                     raise FilterRejected(f"Foundry request was rejected by the content filter: {describe(error)}") from None

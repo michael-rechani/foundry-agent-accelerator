@@ -9,17 +9,35 @@ Only a reply that was really streamed has a time to first token. A reply that wa
 or whose first text came back no later than the clock can tell apart (a non-positive reading) has None: not measured,
 never 0. Time it with `CLOCK`, a high-resolution clock; `time.monotonic` ticks only every ~16 ms on Windows. The text
 is never kept here; only the final `Response` is returned.
+
+Once the stream has opened, a failure is never something to send again: the reply may already be billed. A timeout
+while reading is `StreamTimedOut` (still a timeout), a lost connection is TurnFailed("incomplete"). Failures while
+opening the request are raised by the caller's own `create(..., stream=True)` call, before these readers run, and keep
+whatever retry rules the caller has. Reading stops at the first final event, so a transport error after it can't
+discard a finished reply and its usage.
 """
 from __future__ import annotations
 
 import time
 
-from benchmark_core.targets import TurnFailed
+import scoring_contract
+from benchmark_core.targets import TIMEOUT_REASON, TurnFailed
 from safety_errors import CONTENT_FILTER_CODES, ContentFilterBlocked, is_content_filter_error
 
 CLOCK = time.perf_counter
 TEXT_DELTA = "response.output_text.delta"
 FINAL_EVENTS = frozenset({"response.completed", "response.incomplete", "response.failed"})
+
+
+class StreamTimedOut(TurnFailed, TimeoutError):
+    """The reply timed out after its stream opened. It counts as a timeout, but is a TurnFailed so no caller sends
+    the request again."""
+
+    outcome = scoring_contract.ERROR_TIMEOUT
+    plain_reason = TIMEOUT_REASON
+
+    def __init__(self):
+        super().__init__("timeout")
 
 
 def _field(item, name):
@@ -35,13 +53,20 @@ def _filter_coded(event):
     return False
 
 
-def _dropped(problem):
-    """True when `problem` is a lost connection rather than a timeout: the reply started but never finished.
+def _names(problem):
+    # httpx and the OpenAI SDK are matched by class name so this module needs neither installed.
+    return {(cls.__module__.split(".")[0], cls.__name__) for cls in type(problem).__mro__}
 
-    httpx and the OpenAI SDK are matched by class name so this module needs neither installed.
-    """
-    names = {(cls.__module__.split(".")[0], cls.__name__) for cls in type(problem).__mro__}
-    if isinstance(problem, TimeoutError) or {name for _, name in names} & {"TimeoutException", "APITimeoutError"}:
+
+def _timed_out(problem):
+    return isinstance(problem, TimeoutError) or bool({name for _, name in _names(problem)}
+                                                     & {"TimeoutException", "APITimeoutError"})
+
+
+def _dropped(problem):
+    """True when `problem` is a lost connection rather than a timeout: the reply started but never finished."""
+    names = _names(problem)
+    if _timed_out(problem):
         return False
     return (isinstance(problem, ConnectionError) or ("httpx", "TransportError") in names
             or ("openai", "APIConnectionError") in names)
@@ -55,6 +80,7 @@ class StreamTimer:
         self.first_token_seconds = None
         self.text_seen = False
         self.response = None
+        self.done = False
 
     def see(self, event):
         kind = _field(event, "type")
@@ -64,7 +90,7 @@ class StreamTimer:
                 elapsed = self.clock() - self.started
                 self.first_token_seconds = elapsed if elapsed > 0 else None
         elif kind in FINAL_EVENTS:
-            self.response = _field(event, "response")
+            self.response, self.done = _field(event, "response"), True
         elif kind == "error":
             # Nothing in the event is kept: it may quote the question.
             if _filter_coded(event):
@@ -82,13 +108,15 @@ async def read_stream(stream, *, started, clock=None):
     """Read an async event stream to its end; returns `StreamTimer.finish()`. The stream is always closed, also when
     the read is cancelled, so a stopped question doesn't keep its reply streaming.
 
-    A connection lost after the stream started is an incomplete answer, TurnFailed("incomplete"). Timeouts,
-    cancellation and content-filter blocks propagate unchanged.
+    A connection lost after the stream started is an incomplete answer, TurnFailed("incomplete"); a timeout is
+    `StreamTimedOut`. Cancellation and content-filter blocks propagate unchanged. Reading stops at the final event.
     """
     timer = StreamTimer(started, clock)
     try:
         async for event in stream:
             timer.see(event)
+            if timer.done:
+                break
     except Exception as problem:
         _reraise(problem)
     finally:
@@ -105,6 +133,8 @@ def read_stream_sync(stream, *, started, clock=None):
     try:
         for event in stream:
             timer.see(event)
+            if timer.done:
+                break
     except Exception as problem:
         _reraise(problem)
     finally:
@@ -115,6 +145,10 @@ def read_stream_sync(stream, *, started, clock=None):
 
 
 def _reraise(problem):
-    if is_content_filter_error(problem) or isinstance(problem, TurnFailed) or not _dropped(problem):
+    if is_content_filter_error(problem) or isinstance(problem, TurnFailed):
         raise problem
-    raise TurnFailed("incomplete") from None
+    if _timed_out(problem):
+        raise StreamTimedOut() from None
+    if _dropped(problem):
+        raise TurnFailed("incomplete") from None
+    raise problem

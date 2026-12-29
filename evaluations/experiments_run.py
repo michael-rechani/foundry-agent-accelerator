@@ -782,6 +782,11 @@ class ConfiguredClient:
             response = await self.inner.create(**{**options, **self.options})
         except library_runs.FilterRejected:
             raise ContentFilterBlocked("content_filter") from None
+        except library_runs.ReplyBroke:
+            # One reply broke off mid-stream: ConfigRun scores that question by its outcome and goes on. It may be
+            # billed with no usage reported, so it is kept as an unpriced call rather than counted as free.
+            self.calls.append(usage_record(None, agent_name=self.agent_name))
+            raise
         except library_runs.Stop as stop:
             raise Aborted(str(stop), stop.code) from None
         if not self.calls:

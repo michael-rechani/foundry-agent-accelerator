@@ -263,7 +263,7 @@ class StreamingTests(unittest.TestCase):
             self.assertEqual(classify_failure(raised.exception).outcome, scoring_contract.BLOCKED)
             self.assertNotIn("quoted", str(raised.exception))
 
-    def test_a_connection_dropped_mid_stream_is_incomplete_and_timeouts_keep_their_class(self):
+    def test_a_connection_dropped_mid_stream_is_incomplete_and_a_timeout_is_a_timeout_never_sent_again(self):
         request = httpx.Request("POST", "https://example.invalid/openai/v1/responses")
         started = [Event(type="response.created"), Event(type="response.output_text.delta", delta="Open")]
         for dropped in (httpx.RemoteProtocolError("peer closed connection"), httpx.ReadError("reset"),
@@ -271,9 +271,22 @@ class StreamingTests(unittest.TestCase):
             with self.subTest(dropped=type(dropped).__name__), self.assertRaises(TurnFailed) as raised:
                 self.read(started, fail=dropped)
             self.assertEqual(classify_failure(raised.exception).outcome, scoring_contract.ERROR_INCOMPLETE)
-        for kept in (httpx.ReadTimeout("slow"), openai.APITimeoutError(request=request), TimeoutError()):
-            with self.subTest(kept=type(kept).__name__), self.assertRaises(type(kept)):
-                self.read(started, fail=kept)
+        for slow in (httpx.ReadTimeout("slow"), openai.APITimeoutError(request=request), TimeoutError()):
+            # #980 review: a TurnFailed, so no caller retries a reply that may be billed, but still a timeout.
+            with self.subTest(slow=type(slow).__name__), self.assertRaises(streaming.StreamTimedOut) as raised:
+                self.read(started, fail=slow)
+            self.assertIsInstance(raised.exception, (TurnFailed, TimeoutError))
+            self.assertEqual(classify_failure(raised.exception).outcome, scoring_contract.ERROR_TIMEOUT)
+
+    def test_reading_stops_at_the_final_event_so_a_later_break_keeps_the_finished_reply(self):
+        # #980 review: a transport error after response.completed must not discard the Response and its usage.
+        request = httpx.Request("POST", "https://example.invalid/openai/v1/responses")
+        clock, read = self.clock()
+        for late in (httpx.RemoteProtocolError("peer closed connection"), openai.APITimeoutError(request=request)):
+            with self.subTest(late=type(late).__name__):
+                response, first = self.read(self.events(clock), fail=late, clock=read)
+                self.assertIs(response, self.FINAL)
+                self.assertAlmostEqual(first, 0.9)
 
     def test_an_incomplete_final_reply_is_returned_for_the_usual_reading(self):
         clock, read = self.clock()
@@ -307,8 +320,10 @@ class StreamingTests(unittest.TestCase):
         started = [Event(type="response.created"), Event(type="response.output_text.delta", delta="Open")]
         with self.assertRaises(TurnFailed):
             read(started, fail=httpx.RemoteProtocolError("peer closed connection"))
-        with self.assertRaises(httpx.ReadTimeout):
+        with self.assertRaises(streaming.StreamTimedOut):
             read(started, fail=httpx.ReadTimeout("slow"))
+        clock.now = 0.0
+        self.assertIs(read(self.events(clock), fail=httpx.ReadError("late"), clock=reading)[0], self.FINAL)
         with self.assertRaises(ContentFilterBlocked):
             read([*started, Event(type="error", code="content_filter")])
 
