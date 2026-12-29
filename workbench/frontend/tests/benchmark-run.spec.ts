@@ -211,6 +211,15 @@ test('the run type and repeats work from the keyboard', async ({ page }) => {
   await expect(
     page.getByRole('group', { name: 'How to run it' }),
   ).toHaveAccessibleDescription(/15 answers/)
+  // Back to one pass after choosing 5 repeats: a library agent asks once, and the description says so.
+  await repeats.selectOption('5')
+  await onePass(page).check()
+  await expect(
+    page.getByRole('group', { name: 'How to run it' }),
+  ).toHaveAccessibleDescription(
+    'Asks each question once. Choose Benchmark to compare versions.',
+  )
+  await expect(page.getByText('About 10 calls').first()).toBeVisible()
 })
 
 test('the Overview links to setting up a Benchmark', async ({ page }) => {
