@@ -105,6 +105,7 @@ export type RunBody = {
   error?: { code: string; message: string } | null
   keepText?: boolean
   repeats?: number
+  benchmark?: boolean
 }
 
 export const run = (overrides: Partial<RunBody> = {}): RunBody => ({

@@ -107,8 +107,10 @@ export type EvaluateRun = {
   stopNote: string
   // The owner asked to keep this run's question and answer text in memory for a while.
   keepText: boolean
-  // How many times a Quick Check asks each question. 1 for every other run.
+  // How many times a Quick Check or a Benchmark asks each question. 1 for every other run.
   repeats: number
+  // A Benchmark: a fixed test set asked several times and scored the standard way, so it can be compared.
+  benchmark: boolean
 }
 
 export type SavedRun = {
@@ -353,6 +355,7 @@ export function parseRun(value: unknown): EvaluateRun {
     stopNote: optionalText(value.message),
     keepText: value.keepText === true,
     repeats: runRepeats(value.repeats),
+    benchmark: value.benchmark === true,
   }
 }
 
@@ -474,6 +477,8 @@ export function questionsProblem(
 
 // How many times a Quick Check can ask each question; the server allows the same.
 export const MAX_REPEATS = 5
+// A Benchmark asks every question at least this often: the verdict rules need 3 repeats.
+export const BENCHMARK_MIN_REPEATS = 3
 
 // The estimate for what will run: the set as listed, or the person's questions at the per-question price, once for
 // every time each question is asked.
@@ -482,7 +487,17 @@ export function estimateFor(
   questionCount: number,
   repeats = 1,
 ): Estimate {
-  if (!set.own) return set.estimate
+  if (!set.own) {
+    // A fixed test set's listed estimate is for asking it once; a Benchmark asks it several times.
+    const times = (value: number | null) =>
+      value === null ? null : value * repeats
+    return {
+      calls: set.estimate.calls * repeats,
+      callsAtMost: times(set.estimate.callsAtMost),
+      usdLikely: times(set.estimate.usdLikely),
+      usdAtMost: times(set.estimate.usdAtMost),
+    }
+  }
   const { perQuestion } = set.own
   const asked = questionCount * repeats
   const times = (value: number | null) =>

@@ -190,7 +190,9 @@ browser check. There are no mobile checks, per repo policy.
 - **Status:** the Compare step compares 2–4 **saved** runs of one test set and fingerprint (read-only
   `GET /api/comparisons`; see [Compare](lab-evaluations.md#compare)). It reuses `verdict_rules.compare_all`, the
   heatmap drawer, presenter view and redacted export. Starting several targets as one run is
-  [#968](https://github.com/michael-rechani/foundry-agent-accelerator/issues/968).
+  [#968](https://github.com/michael-rechani/foundry-agent-accelerator/issues/968). A **Benchmark run** in the Lab
+  (Standard checks or a saved suite version, 3–5 repeats, standard scoring for any target, Foundry agents included)
+  makes runs a customer starts comparable; see [Benchmark runs](lab-evaluations.md#benchmark-runs).
 - **Goal:** Pick 2–4 targets (agent versions, agents or later model deployments) and the same suite, repeats and cap, then run as one comparison. The results show side-by-side scorecards with **baseline delta chips** (paired interval from `paired_pass_summary`), a quality × latency × cost **trade-off scatter**, and an "inconclusive" state when the guards fail.
 - **Files:** `benchmark_core` multi-config runs; `lab_evaluations.py` API `POST /api/evaluate/comparisons`; FE `benchmarks/compare/**`, `charts/TradeoffScatter.tsx`, `DeltaChip.tsx`.
 - **Backend / FE.** No infra. **Tests:** paired-stats parity with CLI; guard states; Playwright screenshots (conclusive, inconclusive). **Depends on:** S3, S4, S7 (shell), ⛔ integrity (verdict guards). **Risk:** medium. **Size:** L.

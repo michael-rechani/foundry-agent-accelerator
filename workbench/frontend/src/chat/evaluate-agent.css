@@ -188,6 +188,67 @@
   color: var(--muted);
 }
 
+/* One pass or a Benchmark, in the cost step: kept to two lines so Start stays in view. */
+.eval-run-type {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.eval-run-type legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.eval-run-type > .eval-hint {
+  margin: 0;
+}
+.eval-run-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.eval-run-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.eval-run-option input {
+  margin: 0;
+  accent-color: var(--accent-fill);
+}
+.eval-run-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.eval-repeats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.eval-repeats select {
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--ev-card);
+  color: var(--text);
+  font: inherit;
+}
+.eval-run-type-note {
+  margin: 0 0 14px;
+}
+
 /* The cost panel. */
 .eval-figures {
   display: grid;
