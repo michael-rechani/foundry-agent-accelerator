@@ -84,6 +84,10 @@ NO_CACHED_COUNT = "no cached-token count reported"
 BLOCKED_LIMIT = ("A case the platform's content filter rejected is not a pass and not an agent failure: the agent "
                  "never answered it. It is listed in the failed cases as blocked and counts as not passed in the "
                  "pass rate, so read the pass rate with that in mind.")
+# How each kind of unanswered question counts, in the terms of scoring_contract.
+OUTCOME_LIMIT = ("A timeout, an incomplete reply or an unreachable agent is an infrastructure error: it is counted "
+                 "apart and left out of the pass rate. A reply blocked by the content filter or with no answer text "
+                 "counts as not passed. None of these has timing.")
 ROUTER_HEADERS = {"Foundry-Features": "ModelRouterControls=V1Preview"}
 PIN = re.compile(r"pin:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})")
 TOOL_ROUND_NOTE = ("Tool-call rounds report only the router's name, so they are priced at the model that wrote the "
@@ -1169,7 +1173,7 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         *cost_limits,
         f"{len(cases)} cases x {experiment['repeats']} repeats is a small sample; it cannot show small differences.",
         "router_picks counts the model that wrote each answer, not every model the router called.",
-        "A reply that was incomplete or blocked by the content filter counts as a failed run and has no timing.",
+        OUTCOME_LIMIT,
         *([BLOCKED_LIMIT] if any(run.blocked for rows in tally.runs.values() for run in rows) else []),
     ]
     if experiment["judge"]:
