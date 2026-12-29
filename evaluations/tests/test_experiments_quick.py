@@ -1,0 +1,427 @@
+"""Offline tests for `experiments.py quick`. A fake Foundry answers from a script; nothing calls Azure."""
+import asyncio
+import contextlib
+import io
+import json
+import tempfile
+import time
+import types
+import unittest
+from pathlib import Path
+
+from openai.types.responses import Response
+
+import experiment_report as er
+import experiments
+import experiments_quick as quick
+import scoring_contract
+from safety_errors import ContentFilterBlocked
+
+ENDPOINT = "https://contoso.services.ai.azure.com/api/projects/outdoor"
+MODEL = "gpt-4.1-mini"
+SAMPLE = Path(__file__).resolve().parents[1] / "experiments" / "samples" / "quick-check-questions.csv"
+SECRET_QUESTIONS = ("What are the Saturday opening hours?", "Can I return a tent after 20 days?",
+                    "How do I reset my rewards password?", "Do you ship to Canada?", "Who handles damaged orders?")
+SECRET_REPLY = "Our Saturday hours are 9am to 5pm, said the agent"
+
+
+def usage(model=MODEL, tokens=200):
+    return {"input_tokens": tokens, "output_tokens": 50, "cached_tokens": 0, "reported_model": model}
+
+
+class Problem(Exception):
+    def __init__(self, status=None):
+        super().__init__("refused")
+        self.status_code = status
+
+
+class ClientAuthenticationError(Exception):
+    pass
+
+
+class FakeFoundry:
+    """`version` returns `definition`; each `ask` takes the next scripted reply (a tuple, or an exception to raise)."""
+
+    def __init__(self, replies=(), *, kind="prompt", model=MODEL, tools=None, version_error=None):
+        self.replies = list(replies)
+        self.definition = {"version": "2", "definition": {"kind": kind, "model": model, "tools": tools}}
+        self.version_error = version_error
+        self.asked, self.opened = [], []
+
+    @contextlib.contextmanager
+    def open(self, endpoint):
+        self.opened.append(endpoint)
+        yield self
+
+    async def version(self, name, version):
+        if self.version_error:
+            raise self.version_error
+        return quick.quick_check.describe_version(self.definition)
+
+    async def ask(self, name, version, prompt):
+        self.asked.append((name, version))
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+
+class FakeAgents:
+    """The sync SDK's `project.agents` for one hosted agent: sessions start ready and pinned as asked, unless told."""
+
+    def __init__(self, *, served="2", model_setting=MODEL, pinned=None, create_seconds=0):
+        self.definition = {"version": "2", "definition": {
+            "kind": "hosted", "environment_variables": {"FOUNDRY_MODEL_NAME": model_setting} if model_setting else {}}}
+        rules = [{"agent_version": item, "traffic_percentage": 100 // len(served)} for item in served.split(",")]
+        self.record = {"agent_endpoint": {"version_selector": {"version_selection_rules": rules}}}
+        self.pinned, self.create_seconds = pinned, create_seconds
+        self.pins, self.deleted = [], []
+
+    def get_version(self, agent_name, agent_version):
+        return self.definition
+
+    def get(self, name):
+        return self.record
+
+    def create_session(self, name, *, version_indicator):
+        self.pins.append(version_indicator.agent_version)
+        time.sleep(self.create_seconds)  # a slow call keeps running in its thread after the question gives up
+        return {"agent_session_id": f"session-{len(self.pins)}", "status": "active",
+                "version_indicator": {"agent_version": self.pinned or version_indicator.agent_version}}
+
+    def get_session(self, name, session_id):
+        raise AssertionError("sessions start ready in these tests")
+
+    def delete_session(self, name, session_id):
+        self.deleted.append(session_id)
+
+
+class FakeHostedProject:
+    """A project whose OpenAI client returns real `Response` objects, so the CLI's real FoundryClient runs end to end.
+
+    `replies` hold (reported model, session echo) per question: echo "same" names the session asked in, None names
+    none, and any other string names that session instead.
+    """
+
+    def __init__(self, replies, **agents):
+        self.agents = FakeAgents(**agents)
+        self.replies = list(replies)
+        self.requests, self.opened = [], []
+
+    def create(self, **request):
+        self.requests.append(request)
+        model, echo = self.replies.pop(0)
+        session = request["extra_body"]["agent_session_id"] if echo == "same" else echo
+        # construct() builds the typed reply without strict validation, as the OpenAI client does.
+        return Response.construct(**{
+            "id": "resp-example", "status": "completed", "model": model,
+            "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                        "content": [{"type": "output_text", "text": SECRET_REPLY, "annotations": []}]}],
+            "usage": {"input_tokens": 200, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 50,
+                      "total_tokens": 250},
+            **({"agent_session_id": session} if session else {}),
+        })
+
+    @contextlib.contextmanager
+    def get_openai_client(self, *, agent_name, timeout, max_retries):
+        yield types.SimpleNamespace(responses=types.SimpleNamespace(create=self.create))
+
+    @contextlib.contextmanager
+    def open(self, endpoint):
+        self.opened.append(endpoint)
+        yield quick.FoundryClient(self, None)
+
+
+def answered(text, *, model=MODEL, tokens=200):
+    return ("completed", text, usage(model, tokens), None)
+
+
+def run(argv, foundry=None, environ=None):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = experiments.main(["quick", *argv], open_client=foundry.open if foundry else None,
+                                environ={} if environ is None else environ)
+    return code, out.getvalue(), err.getvalue()
+
+
+def questions(count=5, expect=("9am", "", "", "", "")):
+    argv = []
+    for number in range(count):
+        argv += ["--question", SECRET_QUESTIONS[number]]
+        if expect[number]:
+            argv += ["--expect", expect[number]]
+    return argv
+
+
+class QuickCheckCliTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.output = Path(folder.name) / "report.json"
+
+    def live(self, foundry, *extra, count=5, expect=("9am", "", "", "", ""), cap="1"):
+        return run(["--agent", "contoso-support", "--version", "2", *questions(count, expect), "--live",
+                    "--max-cost-usd", cap, "--endpoint", ENDPOINT, "--output", str(self.output), *extra], foundry)
+
+    def report(self):
+        return json.loads(self.output.read_text(encoding="utf-8"))
+
+    def test_plan_is_offline_and_prints_no_question_text(self):
+        foundry = FakeFoundry()
+        code, out, _ = run(["--agent", "contoso-support", "--version", "2", *questions(), "--model", MODEL], foundry)
+        self.assertEqual(code, 0)
+        self.assertEqual(foundry.opened, [])
+        self.assertIn("contoso-support@2", out)
+        self.assertIn("answer contains (literal text): 1; answer present: 4", out)
+        self.assertIn("Nothing was sent", out)
+        for secret in SECRET_QUESTIONS:
+            self.assertNotIn(secret, out)
+
+    def test_sample_questions_file_plans(self):
+        code, out, _ = run(["--agent", "contoso-outdoor-support", "--version", "2", "--questions-file", str(SAMPLE)])
+        self.assertEqual(code, 0)
+        self.assertIn("5 questions", out)
+        self.assertIn("answer contains (literal text): 3; answer present: 2", out)
+
+    def test_arguments_are_refused_in_plain_words(self):
+        cases = {
+            "version": (["--agent", "a"] + questions(1), "Pin the version with --version"),
+            "name": (["--agent", "bad name!", "--version", "1"] + questions(1), "--agent must be"),
+            "none": (["--agent", "a", "--version", "1"], "at least one --question"),
+            "too many": (["--agent", "a", "--version", "1"] + questions(5) + ["--question", "six"], "between 1 and 5"),
+            "long": (["--agent", "a", "--version", "1", "--question", "x" * 1001], "longer than 1000"),
+        }
+        for name, (argv, words) in cases.items():
+            with self.subTest(name):
+                code, _, err = run(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(words, err)
+
+    def test_questions_file_needs_the_documented_header(self):
+        bad = self.output.with_suffix(".csv")
+        bad.write_text("prompt,answer\nhello,hi\n", encoding="utf-8")
+        code, _, err = run(["--agent", "a", "--version", "1", "--questions-file", str(bad)])
+        self.assertEqual(code, 2)
+        self.assertIn("needs a header row with a question column", err)
+
+    def test_questions_file_rows_must_match_the_header(self):
+        bad = self.output.with_suffix(".csv")
+        for name, body in {
+            "unquoted comma": "question,expected_point\nWhat time,9am\nCan I return it, if worn,30 days\n",
+            "short row": "question,expected_point\nWhat time,9am\nCan I return it\n",
+        }.items():
+            with self.subTest(name):
+                bad.write_text(body, encoding="utf-8")
+                code, _, err = run(["--agent", "a", "--version", "1", "--questions-file", str(bad)])
+                self.assertEqual(code, 2)
+                self.assertIn("Line 3 of", err)
+                self.assertIn("double quotes", err)
+                self.assertNotIn("return", err)
+
+    def test_live_is_refused_in_ci_and_without_a_cap(self):
+        foundry = FakeFoundry()
+        code, _, err = run(["--agent", "a", "--version", "1", *questions(1), "--live", "--max-cost-usd", "1",
+                            "--endpoint", ENDPOINT], foundry, environ={"CI": "true"})
+        self.assertEqual(code, 2)
+        self.assertIn("never runs in CI", err)
+        code, _, err = run(["--agent", "a", "--version", "1", *questions(1), "--live", "--endpoint", ENDPOINT], foundry)
+        self.assertEqual(code, 2)
+        self.assertIn("--max-cost-usd", err)
+        self.assertEqual(foundry.opened, [])
+
+    def test_version_problems_stop_before_any_question(self):
+        cases = {
+            "unsupported": (FakeFoundry(kind="workflow"), "can't be pinned by Quick Check", ()),
+            "unpriced": (FakeFoundry(model="no-such-model"), "has no list price", ()),
+            "over cap": (FakeFoundry(), "over your cap", ("--max-cost-usd", "0.0001")),
+            "mismatch": (FakeFoundry(), "uses gpt-4.1-mini, not gpt-5", ("--model", "gpt-5")),
+            "forbidden": (FakeFoundry(version_error=Problem(403)), "Azure AI User role", ()),
+            "signed out": (FakeFoundry(version_error=ClientAuthenticationError()), "Run az login", ()),
+            "missing": (FakeFoundry(version_error=Problem(404)), "no agent contoso-support with version 2", ()),
+        }
+        for name, (foundry, words, extra) in cases.items():
+            with self.subTest(name):
+                code, _, err = self.live(foundry, *extra)
+                self.assertEqual(code, 2)
+                self.assertIn(words, err)
+                self.assertEqual(foundry.asked, [])
+                self.assertFalse(self.output.exists())
+
+    def test_mixed_answers_score_with_the_labs_rules_and_keep_no_text(self):
+        foundry = FakeFoundry([
+            answered(SECRET_REPLY),                                   # expected point "9am" found
+            answered("We accept returns within 30 days."),            # expected point "30 days" missing below
+            answered("   "),                                          # empty answer: unanswered
+            ("incomplete", "Partial answer: 1-2 weeks to Canada", usage(), "max_output_tokens"),
+            ContentFilterBlocked(),
+        ])
+        code, out, _ = self.live(foundry, expect=("9am", "14 days", "", "", ""))
+        self.assertEqual(code, 0)
+        report = self.report()
+        result = report["results"][0]
+        counts = result["outcome_counts"]
+        self.assertEqual(counts[scoring_contract.PASSED], 2)
+        self.assertEqual(counts[scoring_contract.FAILED_CHECK], 1)
+        self.assertEqual(counts[scoring_contract.UNANSWERED], 1)
+        self.assertEqual(counts[scoring_contract.BLOCKED], 1)
+        self.assertEqual(result["config_id"], scoring_contract.QUICK_CHECK_CONFIG)
+        self.assertEqual(report["title"], "contoso-support@2: Quick Check — indicative")
+        self.assertEqual(report["evidence_class"], "live_measured")
+        self.assertEqual(report["provenance"]["runner"], quick.RUNNER)
+        self.assertEqual(report["provenance"]["models_reported"], {scoring_contract.QUICK_CHECK_CONFIG: [MODEL]})
+        self.assertIn("Checks used: answer contains (literal text): 2; answer present: 1.", report["notes"])
+        self.assertTrue(any("output limit" in limit for limit in report["limits"]))
+        self.assertIn("2 of 3 checked", out)
+        er.validate(report)
+        saved = self.output.read_text(encoding="utf-8")
+        for secret in (*SECRET_QUESTIONS, SECRET_REPLY, "30 days", "Partial answer", "9am", "14 days"):
+            self.assertNotIn(secret, saved)
+            self.assertNotIn(secret, out)
+        self.assertEqual(foundry.asked, [("contoso-support", "2")] * 5)
+
+    def test_hosted_version_is_asked_in_pinned_sessions_that_are_deleted(self):
+        project = FakeHostedProject([(MODEL, "same"), (f"{MODEL}-2025-04-14", "same")])
+        code, out, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("9am", "")), "--live",
+                            "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
+        self.assertEqual(code, 0)
+        self.assertIn("hosted, a new pinned session per question", out)
+        self.assertEqual(project.agents.pins, ["2", "2"])
+        self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+        self.assertEqual([request["extra_body"] for request in project.requests],
+                         [{"agent_session_id": "session-1"}, {"agent_session_id": "session-2"}])
+        for request in project.requests:
+            self.assertIs(request["store"], False)
+        report = self.report()
+        self.assertEqual(report["results"][0]["outcome_counts"][scoring_contract.PASSED], 2)
+        self.assertTrue(any("new session pinned to this hosted version" in limit for limit in report["limits"]))
+        self.assertTrue(any("Agent-managed tools" in limit for limit in report["limits"]))
+        self.assertNotIn(SECRET_REPLY, self.output.read_text(encoding="utf-8"))
+
+    def test_hosted_versions_that_cant_be_attributed_are_refused_before_sending(self):
+        plain, tools = (quick.worst_case(quick.datasets.load_json(quick.PRICES_PATH), MODEL, 1, uses)["usdAtMost"]
+                        for uses in (False, True))
+        cases = {
+            "split traffic": ({"served": "1,2"}, "splits its traffic between versions", "1"),
+            "other version": ({"served": "3"}, "sends new sessions to version 3", "1"),
+            "no model setting": ({"model_setting": None}, "doesn't name its model in FOUNDRY_MODEL_NAME", "1"),
+            "budgeted with tools": ({}, "over your cap", f"{(plain + tools) / 2:.8f}"),
+        }
+        for name, (agents, words, cap) in cases.items():
+            with self.subTest(name):
+                project = FakeHostedProject([], **agents)
+                code, _, err = run(["--agent", "contoso-support", "--version", "2", *questions(1, ("",)), "--live",
+                                    "--max-cost-usd", cap, "--endpoint", ENDPOINT, "--output", str(self.output)],
+                                   project)
+                self.assertEqual(code, 2)
+                self.assertIn(words, err)
+                self.assertEqual(project.agents.pins, [])
+                self.assertFalse(self.output.exists())
+
+    def test_hosted_answers_that_cant_be_verified_stop_the_run_and_sessions_are_deleted(self):
+        cases = {
+            "no session echo": ([(MODEL, "same"), (MODEL, None)], {}, ["session-1", "session-2"]),
+            "another session": ([(MODEL, "same"), (MODEL, "session-9")], {}, ["session-1", "session-2", "session-9"]),
+            "another model": ([(MODEL, "same"), ("gpt-4o", "same")], {}, ["session-1", "session-2"]),
+            "pinned elsewhere": ([(MODEL, "same")], {"pinned": "1"}, ["session-1"]),
+        }
+        for name, (replies, agents, deleted) in cases.items():
+            with self.subTest(name):
+                self.output.unlink(missing_ok=True)
+                project = FakeHostedProject(replies, **agents)
+                code, _, err = run(["--agent", "contoso-support", "--version", "2", *questions(3, ("", "", "")),
+                                    "--live", "--max-cost-usd", "1", "--endpoint", ENDPOINT,
+                                    "--output", str(self.output)], project)
+                self.assertEqual(code, 1)
+                self.assertEqual(project.agents.deleted, deleted)
+                if agents:
+                    self.assertFalse(self.output.exists())
+                    self.assertIn(quick.STOP_NOTES["version_unverified"], err)
+                    self.assertEqual(project.requests, [])
+                else:
+                    report = self.report()
+                    self.assertIn(quick.STOP_NOTES["version_unverified"], report["notes"])
+                    self.assertEqual(report["dataset"]["case_count"], 1)
+                    self.assertEqual(report["provenance"]["models_reported"],
+                                     {scoring_contract.QUICK_CHECK_CONFIG: [MODEL]})
+
+    def test_a_hosted_session_created_after_its_question_timed_out_is_still_deleted(self):
+        project = FakeHostedProject([], create_seconds=0.2)
+        code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(3, ("", "", "")), "--live",
+                          "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output),
+                          "--timeout", "0.05"], project)
+        self.assertEqual(code, 1)
+        self.assertIn(quick.STOP_NOTES["unavailable"], self.report()["notes"])
+        self.assertEqual(project.agents.pins, ["2", "2"])
+        self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+        self.assertEqual(project.requests, [])
+
+    def test_a_session_still_being_created_when_the_cli_shuts_down_is_deleted(self):
+        # Stop twice while the session is being made, then let asyncio.run shut down without waiting for the
+        # question: shutdown cancels every task once more, and the slow create keeps running in its thread.
+        project = FakeHostedProject([], create_seconds=0.2)
+
+        async def stop_twice():
+            asking = asyncio.create_task(quick.FoundryClient(project, None).ask_hosted("contoso-support", "2", "Hi?"))
+            await asyncio.sleep(0.05)
+            asking.cancel()
+            await asyncio.sleep(0.01)
+            asking.cancel()
+            await asyncio.sleep(0.01)
+            self.assertFalse(asking.done())
+
+        asyncio.run(stop_twice())
+        self.assertEqual(project.agents.pins, ["2"])
+        self.assertEqual(project.agents.deleted, ["session-1"])
+        self.assertEqual(project.requests, [])
+
+    def test_two_unreachable_answers_in_a_row_stop_the_run(self):
+        foundry = FakeFoundry([answered("fine"), TimeoutError(), Problem(500), answered("never asked")])
+        code, out, _ = self.live(foundry, expect=("", "", "", "", ""))
+        self.assertEqual(code, 1)
+        report = self.report()
+        self.assertIn(quick.STOP_NOTES["unavailable"], report["notes"])
+        self.assertEqual(report["dataset"]["case_count"], 3)
+        self.assertEqual(len(foundry.replies), 1)
+
+    def test_a_refused_sign_in_mid_run_stops_and_keeps_what_was_answered(self):
+        foundry = FakeFoundry([answered("fine"), Problem(403), answered("never asked")])
+        code, _, _ = self.live(foundry, expect=("", "", "", "", ""))
+        self.assertEqual(code, 1)
+        report = self.report()
+        self.assertIn(quick.STOP_NOTES["permission"], report["notes"])
+        self.assertEqual(report["dataset"]["case_count"], 1)
+
+    def test_an_answer_without_priceable_usage_stops_the_run(self):
+        foundry = FakeFoundry([("completed", "fine", {"input_tokens": 10, "output_tokens": 5}, None),
+                               answered("never asked")])
+        code, _, _ = self.live(foundry, expect=("", "", "", "", ""))
+        self.assertEqual(code, 1)
+        report = self.report()
+        self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])
+        self.assertIsNone(report["results"][0]["cost_per_100_conversations_usd"])
+
+    def test_the_cap_stops_the_run_once_spend_reaches_it(self):
+        foundry = FakeFoundry([answered("fine", tokens=5_000_000), answered("never asked")])
+        code, _, _ = self.live(foundry, expect=("", "", "", "", ""))
+        self.assertEqual(code, 1)
+        self.assertIn(quick.STOP_NOTES["cost_cap"], self.report()["notes"])
+
+    def test_stopping_keeps_the_answers_so_far(self):
+        foundry = FakeFoundry([answered("fine"), asyncio.CancelledError()])
+        code, _, _ = self.live(foundry, expect=("", "", "", "", ""))
+        self.assertEqual(code, 1)
+        report = self.report()
+        self.assertIn(quick.STOP_NOTES["user"], report["notes"])
+        self.assertEqual(report["dataset"]["case_count"], 1)
+
+    def test_an_existing_report_is_not_replaced_without_overwrite(self):
+        self.output.write_text("{}", encoding="utf-8")
+        foundry = FakeFoundry([answered("fine")])
+        code, _, err = self.live(foundry, count=1, expect=("",))
+        self.assertEqual(code, 2)
+        self.assertIn("--overwrite", err)
+        self.assertEqual(foundry.opened, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

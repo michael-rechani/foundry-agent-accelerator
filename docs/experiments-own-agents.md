@@ -41,6 +41,9 @@ Everything below works in `plan` and in a dry run without any Azure access. A li
 and needs your approval first because it spends money.
 
 For a quick, capped check from the Lab's own pages, see [Evaluate an agent from the Lab](lab-evaluations.md).
+To run that same Quick Check on one pinned agent version from a terminal, use
+`python evaluations/experiments.py quick --agent NAME --version V --question "..."`; see
+[Quick Check from the command line](lab-evaluations.md#quick-check-from-the-command-line).
 
 ## A deployed agent
 

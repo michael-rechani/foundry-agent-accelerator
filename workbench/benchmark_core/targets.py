@@ -89,3 +89,26 @@ def classify_failure(problem, *, is_blocked=_is_blocked):
     if isinstance(plain, str):
         found = Failure(found.outcome, plain)
     return found
+
+
+def response_text(response, output):
+    """Return response.output_text, or assemble text parts from message output items when blank."""
+    text = getattr(response, "output_text", None) if response is not None else None
+    if isinstance(text, str) and text.strip():
+        return text
+    if isinstance(output, list):
+        parts = []
+        for item in output:
+            if not isinstance(item, dict) or item.get("type") != "message":
+                continue
+            for content in item.get("content") or ():
+                if (
+                    isinstance(content, dict)
+                    and content.get("type") in {"output_text", "text"}
+                    and isinstance(content.get("text"), str)
+                    and content["text"]
+                ):
+                    parts.append(content["text"])
+        if parts:
+            return "".join(parts)
+    return text if isinstance(text, str) else ""

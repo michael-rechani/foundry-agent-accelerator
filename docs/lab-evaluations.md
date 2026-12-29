@@ -123,6 +123,57 @@ version and reports a priced cost, that the Lab deletes the session afterward, a
 another version of the same agent shows "can't run". Hosted calls also bill container
 compute, which the Lab doesn't measure.
 
+### Quick Check from the command line
+
+The same Quick Check runs from a terminal against one pinned Prompt or hosted agent version
+([#902](https://github.com/michael-rechani/foundry-agent-accelerator/issues/902)). Without
+`--live` it only prints the plan and sends nothing:
+
+```bash
+python evaluations/experiments.py quick --agent contoso-outdoor-support --version 2 \
+  --question "What are your Saturday opening hours?" --expect "9am" \
+  --question "Do you ship to Canada?" --model gpt-4.1-mini
+```
+
+Each `--expect` is the literal text the answer to the `--question` before it must contain.
+For up to five questions in a file, pass `--questions-file` with a `question` column and an
+optional `expected_point` column, like the fictional
+[`quick-check-questions.csv`](../evaluations/experiments/samples/quick-check-questions.csv).
+Put any field that contains a comma in double quotes. A row with more or fewer fields than the
+header is refused (by line number, without echoing it) rather than split in the wrong place.
+
+Add `--live --max-cost-usd DOLLARS` to ask the agent. This is billable, never runs in CI, and
+uses your Azure CLI sign-in (`az login`) against `--endpoint` or `FOUNDRY_PROJECT_ENDPOINT`.
+Your sign-in needs a role that can read and call agents in the project, such as Azure AI User.
+Before sending anything, the command reads the version and refuses:
+
+- a version that can't be pinned (neither a Prompt nor a hosted agent),
+- a hosted version its endpoint doesn't route all traffic to, or one that doesn't name its
+  model in `FOUNDRY_MODEL_NAME`,
+- a model with no list price in `workbench/benchmark_core/data/`,
+- a worst case over your cap (a hosted version is budgeted as tool-using), or a model other
+  than `--model` when you give one.
+
+It then asks each question once with `store=False` (nothing is republished). A Prompt agent is
+asked by `agent_reference`. A hosted agent is asked the way the Lab asks it: each question in a
+new session pinned to the version, which is deleted afterwards (with any other session the
+reply names). An answer counts only when the reply names that session and the configured model.
+Otherwise the run stops with the answer unscored, and its cost is still counted. The run also
+stops on the Lab's other rules: the cap, an answer without priceable usage, two unreachable
+answers in a row, a busy model, a refused sign-in, or Ctrl+C. The report covers the
+questions answered so far.
+
+The cases, reply reading, checks, outcomes, notes and limits come from
+`workbench/benchmark_core/quick_check.py`, the code the Lab runs, so the same replies get the
+same outcomes, check rate and cost in both; a parity test checks this. The questions go through
+the shared run loop, `benchmark_core/runner.py`, with the Lab's stop rules. The report is written to `evaluations/results/quick-check/<id>.json`
+(ignored by Git) unless you pass `--output`. It is titled **Quick Check — indicative**, names
+`agent@version`, and records `evidence_class: live_measured` and
+`provenance.runner: evaluations/experiments.py quick`. It holds no question, expected point or
+reply text, and the console prints only outcomes. To see it on the Evaluate page of a local
+Lab, start the Lab with `WORKBENCH_EXPERIMENT_REPORTS_DIR` set to that folder. It is listed
+with the reference reports there, so keep such a folder separate from the committed ones.
+
 ## Settings
 
 | Environment variable | Meaning |
@@ -200,6 +251,7 @@ classifies every failure the same way. Each target plugs in as an `ask(case, rep
 What differs is each caller's `Policy`. The Lab's covers the run cap, the daily budget, a target that stops
 answering, and hosted-version checks. The CLI's covers checkpoints, spend against `--max-cost-usd`, transcripts and
 judge batches.
+Quick Check's rules live in `benchmark_core/quick_check.py` and are used by the Lab and by `experiments.py quick`.
 
 ## API
 
