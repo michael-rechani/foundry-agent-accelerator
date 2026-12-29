@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import experiments_api
+from benchmark_core import datasets, pricing
 from safety_errors import ContentFilterBlocked
 from tests import test_lab_evaluations as lab_tests
 
@@ -43,16 +44,27 @@ def replies():
             ContentFilterBlocked()]
 
 
+def routed_replies():
+    """Four replies through a model router: two models, a date suffix, and one that names only the router."""
+    def usage(model):
+        return {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": model}
+    return [("completed", "Open 9AM to 5pm", usage("gpt-5-mini-2025-08-07"), None),
+            ("completed", "Returns within 30 days", usage("gpt-5.4-nano"), None),
+            ("completed", "Reset it from the sign-in page", usage("gpt-5-mini"), None),
+            ("completed", "Yes, we ship to Canada", usage("model-router-2025-11-18"), None),
+            ("completed", "Never asked", usage("gpt-5-mini"), None)]
+
+
 class FakeFoundry:
-    def __init__(self):
-        self.replies = replies()
+    def __init__(self, model=MODEL, script=replies):
+        self.model, self.replies = model, script()
 
     @contextlib.contextmanager
     def open(self, endpoint):
         yield self
 
     async def version(self, name, version):
-        return {"version": version, "kind": "prompt", "model": MODEL, "uses_tools": False}
+        return {"version": version, "kind": "prompt", "model": self.model, "uses_tools": False}
 
     async def ask(self, name, version, prompt):
         reply = self.replies.pop(0)
@@ -62,9 +74,10 @@ class FakeFoundry:
 
 
 class QuickCheckParityTests(lab_tests.Harness):
-    async def test_command_line_and_lab_score_the_same_replies_the_same(self):
-        gateway = lab_tests.FoundryQuickCheckTests.gateway(self, MODEL)
-        gateway.quick_check_agent.side_effect = replies()
+    async def run_both(self, model, script):
+        """(Lab report, CLI exit code, CLI report, CLI report path) for the same scripted replies."""
+        gateway = lab_tests.FoundryQuickCheckTests.gateway(self, model)
+        gateway.quick_check_agent.side_effect = script()
         client = self.build(foundry_gateway=gateway)
         started = await self.start(client, "foundry:sample@2", "custom", customQuestions=QUESTIONS)
         self.assertEqual(started.status_code, 202, started.text)
@@ -76,9 +89,13 @@ class QuickCheckParityTests(lab_tests.Harness):
             agent="sample", version="2", quick_questions=quick.QuestionList(), questions_file=None, model=None,
             live=True, max_cost_usd=1.0, endpoint=lab_tests.ENDPOINT, timeout=30.0, output=output, overwrite=False)
         args.quick_questions.items = [dict(item) for item in QUESTIONS]
-        code = await asyncio.to_thread(quick.command_quick, args, open_client=FakeFoundry().open, environ={})
+        code = await asyncio.to_thread(quick.command_quick, args, open_client=FakeFoundry(model, script).open,
+                                       environ={})
+        return lab_report, code, json.loads(output.read_text(encoding="utf-8")), output
+
+    async def test_command_line_and_lab_score_the_same_replies_the_same(self):
+        lab_report, code, cli_report, output = await self.run_both(MODEL, replies)
         self.assertEqual(code, 0)
-        cli_report = json.loads(output.read_text(encoding="utf-8"))
 
         lab_result, cli_result = lab_report["results"][0], cli_report["results"][0]
         for key in ("config_id", "outcome_counts", "pass_rate", "category_pass_rates", "failed_cases",
@@ -96,3 +113,31 @@ class QuickCheckParityTests(lab_tests.Harness):
         self.assertEqual(listed["evidence_class"], "live_measured")
         self.assertEqual(listed["provenance"]["runner"], "evaluations/experiments.py quick")
         self.assertNotIn("Saturday", output.read_text(encoding="utf-8"))
+        self.assertIn("Answered by: gpt-4.1-mini (4 of 4).", cli_report["notes"])
+        self.assertEqual(lab_report["provenance"]["models_reported"], {"foundry-quick-check": [MODEL]})
+        self.assertEqual(lab_report["provenance"]["runner"], "Lab Evaluate page")
+        self.assertIsNone(lab_result["router_picks"])
+
+    async def test_a_router_records_which_model_answered_and_prices_it_with_the_router_fee(self):
+        lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies)
+        self.assertEqual(code, 1)  # the reply that named only the router can't be priced, so the run stopped
+        for report in (lab_report, cli_report):
+            result = report["results"][0]
+            self.assertEqual(result["router_picks"], {"gpt-5-mini": 2, "gpt-5.4-nano": 1})
+            self.assertEqual(report["provenance"]["models_reported"],
+                             {"foundry-quick-check": ["gpt-5-mini", "gpt-5.4-nano"]})
+            self.assertIn("Answered by: gpt-5-mini (2 of 4), gpt-5.4-nano (1 of 4), not reported (1 of 4).",
+                          report["notes"])
+            self.assertEqual(result["case_count"], 4)
+            # The answering model's rate plus the router's per-input-token fee; unknown when no model was reported.
+            prices = datasets.load_json(datasets.PRICES_PATH)
+            costs = [item["cost_usd"] for item in result["case_measurements"]]
+            self.assertAlmostEqual(costs[0], pricing.call_cost(prices, "gpt-5-mini", 1200, 0, 100, routed=True), 6)
+            self.assertAlmostEqual(costs[1], pricing.call_cost(prices, "gpt-5.4-nano", 1200, 0, 100, routed=True), 6)
+            self.assertIsNone(costs[3])
+        self.assertEqual(lab_report["results"][0]["router_picks"], cli_report["results"][0]["router_picks"])
+        self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
+        saved = output.read_text(encoding="utf-8")
+        for text in ("Open 9AM", "30 days", "sign-in page", "Canada"):
+            self.assertNotIn(text, saved)
+            self.assertNotIn(text, json.dumps(lab_report))

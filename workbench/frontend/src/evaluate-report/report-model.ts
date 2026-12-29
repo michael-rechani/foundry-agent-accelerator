@@ -479,6 +479,30 @@ export function modelSegments(result: ExperimentResult | null): Segment[] {
   }))
 }
 
+// "gpt-5-mini (2 of 3), not reported (1 of 3)": the models that wrote a Quick Check's answers, as the service
+// reported them. A reply is a question with a measured reply time. A router target has a count for each model;
+// any other target lists the reported names. "Not reported" when no reply named a model, never a guess. Null when
+// no reply came back.
+export function answeredBy(
+  report: Pick<ExperimentReport, 'provenance'>,
+  result: ExperimentResult | null,
+): string | null {
+  const replies = (result?.case_measurements ?? []).filter(
+    (item) => item.latency_s != null,
+  ).length
+  if (!result || !replies) return null
+  const rows = routerRows(result.router_picks)
+  if (rows.length) {
+    const named = rows.reduce((sum, row) => sum + row.count, 0)
+    const parts = rows.map((row) => `${row.model} (${row.count} of ${replies})`)
+    if (replies > named)
+      parts.push(`not reported (${replies - named} of ${replies})`)
+    return parts.join(', ')
+  }
+  const names = report.provenance?.models_reported[result.config_id] ?? []
+  return names.length ? names.join(', ') : 'Not reported'
+}
+
 // The count of each verdict in a report, as parts of one bar.
 export function verdictSegments(
   verdicts: ReportSummary['verdicts'],

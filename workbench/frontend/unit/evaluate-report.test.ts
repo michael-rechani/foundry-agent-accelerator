@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { parseReport } from '../src/experiments.ts'
 import {
   agentName,
+  answeredBy,
   caseHeatmap,
   caseOutcomes,
   confidenceFor,
@@ -615,6 +616,67 @@ describe('chart data', () => {
     )
     assert.equal(picks[0].label, 'gpt-5-mini')
     assert.deepEqual(modelSegments(subjectOf(rows, 'large-fixed').result), [])
+  })
+
+  it('says which model answered a Quick Check, counting a mix and what was not reported', () => {
+    const measured = (latencies: (number | null)[]) =>
+      latencies.map((latency_s, index) => ({
+        case_id: `your-question-${index + 1}`,
+        category: 'Answer present',
+        repeat: 1,
+        latency_s,
+        input_tokens: null,
+        output_tokens: null,
+        cost_usd: null,
+      }))
+    type Result = Parameters<typeof answeredBy>[1]
+    const result = (
+      picks: Record<string, number> | null,
+      latencies: (number | null)[],
+    ) =>
+      ({
+        config_id: 'foundry-quick-check',
+        router_picks: picks,
+        case_measurements: measured(latencies),
+      }) as unknown as Result
+    const provenance = (models: string[]) => ({
+      provenance: {
+        built_with_commit: null,
+        built_with_dirty_tree: null,
+        model_revision: null,
+        models_reported: models.length ? { 'foundry-quick-check': models } : {},
+        runner: null,
+      },
+    })
+    // A router that picked two models and one reply that named none; the blocked question had no reply.
+    assert.equal(
+      answeredBy(
+        provenance(['gpt-5-mini', 'gpt-5.4-nano']),
+        result({ 'gpt-5.4-nano': 1, 'gpt-5-mini': 2 }, [1, 2, 3, 4, null]),
+      ),
+      'gpt-5-mini (2 of 4), gpt-5.4-nano (1 of 4), not reported (1 of 4)',
+    )
+    assert.equal(
+      answeredBy(
+        provenance(['gpt-5-mini']),
+        result({ 'gpt-5-mini': 3 }, [1, 2, 3]),
+      ),
+      'gpt-5-mini (3 of 3)',
+    )
+    // A fixed model lists the reported name; nothing reported is said, never guessed.
+    assert.equal(
+      answeredBy(provenance(['gpt-4.1-mini']), result(null, [1, 2])),
+      'gpt-4.1-mini',
+    )
+    assert.equal(answeredBy(provenance([]), result(null, [1])), 'Not reported')
+    assert.equal(
+      answeredBy({ provenance: null }, result(null, [1])),
+      'Not reported',
+    )
+    assert.equal(
+      answeredBy(provenance(['gpt-4.1-mini']), result(null, [null])),
+      null,
+    )
   })
 
   it('names each verdict in neutral words', () => {

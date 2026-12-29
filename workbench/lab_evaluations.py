@@ -299,6 +299,8 @@ class Outcome:
     cost: float | None = None
     output_limited: bool = False
     error: str = ""
+    # The model that wrote the answer, as the service reported it (a name only), or None when it reported none.
+    answered_by: str | None = None
 
     @property
     def kind(self):
@@ -368,13 +370,17 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
+LAB_RUNNER = "Lab Evaluate page"
+
+
 def attempt_of(outcome):
     """A Lab question's outcome as the engine core's attempt: one case, asked once."""
     reason = BLOCKED_REASON if outcome.blocked else outcome.reason
     return Attempt(case_id=outcome.case_id, category=outcome.category, repeat=1, passed=outcome.passed,
                    failures=() if outcome.passed or not reason else (reason,), seconds=outcome.seconds,
                    input_tokens=outcome.input_tokens, output_tokens=outcome.output_tokens, cost_usd=outcome.cost,
-                   blocked=outcome.blocked, outcome=outcome.kind, output_limited=outcome.output_limited)
+                   blocked=outcome.blocked, outcome=outcome.kind, output_limited=outcome.output_limited,
+                   routed_model=outcome.answered_by)
 
 
 def stop_message(reason):
@@ -416,7 +422,8 @@ def build_report(run, prices, dataset_version):
             dataset_id=f"lab-custom-{run.run_id}", price_file="The Lab's built-in price list",
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
-            extra_notes=[run.agent["evidence_note"]] if run.agent.get("evidence_note") else ()))
+            extra_notes=[run.agent["evidence_note"]] if run.agent.get("evidence_note") else (),
+            runner=LAB_RUNNER))
     attempted = len(outcomes)
     foundry = False
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
@@ -916,7 +923,8 @@ class LabEvaluations:
                        seconds=reply["elapsed_s"], input_tokens=summed(reply["usage"], "input_tokens"),
                        output_tokens=summed(reply["usage"], "output_tokens"),
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
-                                     require_reported_model=bool(run.agent.get("foundry"))))
+                                     require_reported_model=bool(run.agent.get("foundry"))),
+                       answered_by=quick_check.answering_model(reply["usage"]))
 
     async def execute(self, run):
         run.state = "running"

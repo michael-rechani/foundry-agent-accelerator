@@ -31,6 +31,8 @@ ANSWER_CONTAINS, ANSWER_PRESENT = "Answer contains", "Answer present"
 TITLE = "Quick Check — indicative"
 # The hosted-agent setting this repository's publishers use to name the model (agent_publisher.py, hosted-agents).
 HOSTED_MODEL_SETTING = "FOUNDRY_MODEL_NAME"
+# A reported model name's date suffix (gpt-5-mini-2025-08-07), dropped as experiments_run does.
+MODEL_DATE = re.compile(r"-20\d{2}-\d{2}-\d{2}\Z")
 # Control and bidirectional-override characters, refused in questions and expected points.
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 
@@ -137,6 +139,18 @@ def summed(records, key):
     return sum(record[key] for record in records)
 
 
+def answering_model(usage):
+    """The model that wrote the answer: the last call's reported model without its date suffix, or None.
+
+    A router's own name is not an answer model, so a reply that names only the router counts as not reported.
+    Only the model name is read.
+    """
+    names = [MODEL_DATE.sub("", record["reported_model"].strip()) for record in usage
+             if isinstance(record.get("reported_model"), str) and record["reported_model"].strip()
+             and not pricing.is_router(record["reported_model"].strip())]
+    return names[-1] if names else None
+
+
 def judged(case, text, *, no_answer, output_limited, seconds, usage, cost):
     """The attempt for a question that got a reply."""
     if no_answer:
@@ -149,7 +163,7 @@ def judged(case, text, *, no_answer, output_limited, seconds, usage, cost):
     return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=passed,
                    failures=(reason,) if reason else (), seconds=seconds, input_tokens=summed(usage, "input_tokens"),
                    output_tokens=summed(usage, "output_tokens"), cost_usd=cost, outcome=outcome,
-                   output_limited=output_limited)
+                   output_limited=output_limited, routed_model=answering_model(usage))
 
 
 def failed(case, failure):
@@ -157,6 +171,36 @@ def failed(case, failure):
     blocked = failure.outcome == scoring_contract.BLOCKED
     return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=False,
                    failures=(BLOCKED_REASON if blocked else failure.reason,), blocked=blocked, outcome=failure.outcome)
+
+
+def answered_by(attempts):
+    """(replies, {model: replies it wrote}, replies with no model reported). A reply is an attempt that came back."""
+    replies = [attempt for attempt in attempts if attempt.seconds is not None]
+    models = Counter(attempt.routed_model for attempt in replies if attempt.routed_model)
+    return len(replies), dict(sorted(models.items())), len(replies) - sum(models.values())
+
+
+def answered_by_line(attempts):
+    """"Answered by: gpt-5-mini (2 of 3), not reported (1 of 3)", or None when no reply came back."""
+    replies, models, missing = answered_by(attempts)
+    if not replies:
+        return None
+    parts = [f"{model} ({count} of {replies})" for model, count in sorted(models.items(), key=lambda item: -item[1])]
+    if missing:
+        parts.append(f"not reported ({missing} of {replies})")
+    return "Answered by: " + ", ".join(parts) + "."
+
+
+def models_reported(attempts):
+    """`provenance.models_reported` for a Quick Check: the models that wrote its answers, or None when none named one."""
+    _, models, _ = answered_by(attempts)
+    return {CONFIG_ID: sorted(models)} if models else None
+
+
+def provenance(attempts, runner):
+    """The report's provenance: who ran it and which models answered. Build details the caller can't know stay None."""
+    return {"built_with_commit": None, "built_with_dirty_tree": None, "model_revision": None,
+            "models_reported": models_reported(attempts), "runner": runner}
 
 
 def checked_line(attempts):
@@ -167,17 +211,19 @@ def checked_line(attempts):
 
 
 def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_note, dataset_id, price_file,
-           stop_note=None, uses_tools=False, hosted=False, tools=(), extra_notes=()):
+           stop_note=None, uses_tools=False, hosted=False, tools=(), extra_notes=(), runner=None):
     """The experiment-report-format report for the questions asked so far, or None when none were.
 
     `cases` are every case the run meant to ask (with their expected points, which are only counted here). The
-    caller adds evidence_class and provenance if its contract needs them, and validates the result.
+    provenance names `runner` and the models that wrote the answers (never any text). The caller adds evidence_class
+    if its contract needs it, may add build details to provenance, and validates the result.
     """
     attempts = list(attempts)
     if not attempts:
         return None
     attempted = len(attempts)
-    result, _ = build_result(CONFIG_ID, attempts)
+    # router_picks: which model wrote each answer, when the target is a model router.
+    result, _ = build_result(CONFIG_ID, attempts, routed=pricing.is_router(model))
     counts = result["outcome_counts"]
     excluded = scoring_contract.NOT_CHECKED
     scored = scoring_contract.scored(counts, excluded)
@@ -188,6 +234,9 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
     if stop_note:
         notes.append(stop_note)
     notes.extend(extra_notes)
+    answered_line = answered_by_line(attempts)
+    if answered_line:
+        notes.append(answered_line)
     notes.append(f"{TITLE}: live run against {label}. This is not a simulation, a benchmark, or a release decision.")
     if blocked:
         notes.append(f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent "
@@ -242,6 +291,7 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
         "results": [result],
         "comparisons": [],
         "limits": limits,
+        "provenance": provenance(attempts, runner),
         "price_table": {key: prices.get(key) for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")}
         | {"file": price_file},
     }
@@ -251,7 +301,6 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
 # a session pinned to it, and only an answer that names that session counts.
 HOSTED_READY_STATES = frozenset({"active", "idle"})
 SESSION_POLL_SECONDS = 0.5
-MODEL_DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
 
 
 class HostedModelMismatch(Exception):
@@ -280,7 +329,7 @@ def check_hosted_model(prices, configured, usage):
     reported = usage.get("reported_model")
     if not isinstance(reported, str) or not reported:
         return
-    if MODEL_DATE_SUFFIX.sub("", reported.lower()) != MODEL_DATE_SUFFIX.sub("", str(configured or "").lower()):
+    if MODEL_DATE.sub("", reported.lower()) != MODEL_DATE.sub("", str(configured or "").lower()):
         raise HostedModelMismatch(pricing.conversation_cost(prices, None, [usage], require_reported_model=True))
 
 
