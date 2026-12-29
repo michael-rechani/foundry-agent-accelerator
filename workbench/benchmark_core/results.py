@@ -46,6 +46,10 @@ class Attempt:
     agent: str | None = None
     outcome: str | None = None
     output_limited: bool = False
+    # (check name, passed) pairs from scoring_contract.CHECK_NAMES, when each check was recorded on its own.
+    checks: tuple = ()
+    # Tool calls the runner saw for this answer, or None when it can't count them.
+    tool_calls: int | None = None
 
 
 def outcome_of(attempt):
@@ -94,7 +98,9 @@ def case_measurements(attempts):
              **({"first_reply_s": rounded(a.first_reply_seconds, SECONDS)}
                 if a.first_reply_seconds is not None else {}),
              **({"retries": a.retries} if a.retries else {}),
-             **({"output_limited": True} if a.output_limited else {})}
+             **({"output_limited": True} if a.output_limited else {}),
+             **({"checks": [{"check": name, "passed": passed} for name, passed in a.checks]} if a.checks else {}),
+             **({"tool_calls": a.tool_calls} if a.tool_calls is not None else {})}
             for a in sorted(attempts, key=lambda a: (a.repeat, a.case_id))]
 
 

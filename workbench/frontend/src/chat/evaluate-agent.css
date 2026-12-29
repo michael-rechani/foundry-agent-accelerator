@@ -606,3 +606,12 @@
 .eval-ready-text strong {
   color: var(--text);
 }
+.eval-keep-text {
+  display: grid;
+  gap: 4px;
+}
+.eval-keep-text label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

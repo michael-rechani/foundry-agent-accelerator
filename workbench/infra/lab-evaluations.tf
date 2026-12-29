@@ -23,6 +23,32 @@ variable "lab_evaluation_durable_storage_enabled" {
   description = "Provision a dedicated evaluation report container in the existing private Cosmos DB account. This adds billable storage and throughput."
 }
 
+variable "lab_evaluation_text_retention_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Let the signed-in person who runs a Lab check choose to keep its question and answer text so they can read it in the case drill-down. The text is held only in the memory of the replica that ran the check, is visible only to that person, can be deleted, and is dropped after lab_evaluation_text_ttl_hours or on restart. It is never written to storage, reports, exports or logs. Requires lab_evaluations_enabled and Entra sign-in (entra_auth_enabled, not bootstrap_only). Turn on only with approval to keep customer test text in memory."
+  validation {
+    condition     = !var.lab_evaluation_text_retention_enabled || var.lab_evaluations_enabled
+    error_message = "lab_evaluation_text_retention_enabled requires lab_evaluations_enabled."
+  }
+  validation {
+    condition     = !var.lab_evaluation_text_retention_enabled || (var.entra_auth_enabled && !var.bootstrap_only)
+    error_message = "lab_evaluation_text_retention_enabled requires entra_auth_enabled and a full (not bootstrap_only) deployment, so kept text always belongs to one signed-in person."
+  }
+}
+
+variable "lab_evaluation_text_ttl_hours" {
+  type        = number
+  default     = 24
+  nullable    = false
+  description = "Hours kept question and answer text stays in memory before it is dropped. From 1 to 24."
+  validation {
+    condition     = var.lab_evaluation_text_ttl_hours >= 1 && var.lab_evaluation_text_ttl_hours <= 24 && floor(var.lab_evaluation_text_ttl_hours) == var.lab_evaluation_text_ttl_hours
+    error_message = "lab_evaluation_text_ttl_hours must be a whole number from 1 to 24."
+  }
+}
+
 variable "trends_log_analytics_workspace_resource_id" {
   type        = string
   default     = null

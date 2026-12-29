@@ -1,6 +1,15 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
+import { deleteKeptText, readKeptText, type KeptText } from '../evaluate-client'
 import {
   categoryTitles,
+  checkLabels,
   dollars,
   evidenceWords,
   NOT_MEASURED,
@@ -51,12 +60,121 @@ function Mark({ outcome }: { outcome: HeatmapOutcome }) {
   )
 }
 
+type Kept =
+  | { state: 'loading' }
+  | { state: 'ready'; text: KeptText }
+  | { state: 'gone' }
+  | { state: 'deleted' }
+  | { state: 'error' }
+
+// The run owner's kept question and answer text. Nobody else gets it from the Lab, and it never enters the report.
+// It leaves this page's memory at its expiry, like it does on the server.
+const keptExpired = (text: KeptText) =>
+  !(Date.parse(text.expiresAt) > Date.now())
+
+function useKeptText(runId: string) {
+  const [kept, setKept] = useState<Kept>({ state: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!runId) return
+    const abort = new AbortController()
+    readKeptText(runId, abort.signal)
+      .then((text) =>
+        setKept(
+          text && !keptExpired(text)
+            ? { state: 'ready', text }
+            : { state: 'gone' },
+        ),
+      )
+      .catch(() => {
+        if (!abort.signal.aborted) setKept({ state: 'error' })
+      })
+    return () => abort.abort()
+  }, [runId, attempt])
+  const expiresAt = kept.state === 'ready' ? kept.text.expiresAt : ''
+  useEffect(() => {
+    if (!expiresAt) return
+    const timer = window.setTimeout(
+      () => setKept({ state: 'gone' }),
+      Math.max(0, Date.parse(expiresAt) - Date.now()),
+    )
+    return () => window.clearTimeout(timer)
+  }, [expiresAt])
+  const retry = () => {
+    setKept({ state: 'loading' })
+    setAttempt((value) => value + 1)
+  }
+  // Checked again on every render, so a reopened drawer never shows text past its expiry.
+  const current: Kept =
+    kept.state === 'ready' && keptExpired(kept.text) ? { state: 'gone' } : kept
+  return { kept: current, setKept, retry }
+}
+
+function KeptCaseText({
+  caseId,
+  kept,
+  onDelete,
+  onRetry,
+}: {
+  caseId: string
+  kept: Kept
+  onDelete: () => void
+  onRetry: () => void
+}) {
+  if (kept.state === 'loading')
+    return <p className="ev-quiet">Loading your kept text…</p>
+  if (kept.state === 'error')
+    return (
+      <p className="ev-quiet">
+        Your kept text did not load.{' '}
+        <button type="button" className="ev-button" onClick={onRetry}>
+          Try again
+        </button>
+      </p>
+    )
+  if (kept.state === 'deleted')
+    return <p className="ev-quiet">You deleted the kept text for this run.</p>
+  if (kept.state === 'gone')
+    return (
+      <p className="ev-quiet">
+        Text not available. Kept text is shown only to the person who ran the
+        check, and is dropped when it expires, is deleted or the Lab restarts.
+      </p>
+    )
+  const found = kept.text.cases.find((item) => item.caseId === caseId)
+  const until = new Date(kept.text.expiresAt).toLocaleString()
+  return (
+    <>
+      {found ? (
+        <dl className="ev-heat-evidence">
+          <dt>Question</dt>
+          <dd>{found.question ?? 'No question text was kept'}</dd>
+          <dt>Answer</dt>
+          <dd>{found.answer ?? 'No answer came back'}</dd>
+        </dl>
+      ) : (
+        <p className="ev-quiet">No text was kept for this case.</p>
+      )}
+      <p className="ev-quiet ev-heat-kept-note">
+        Only you can see this text. It is kept in memory until {until} and is
+        never saved, exported or shown in presentations.
+      </p>
+      <button type="button" className="ev-button" onClick={onDelete}>
+        Delete kept text
+      </button>
+    </>
+  )
+}
+
 function CaseDrawer({
   row,
   cell,
   column,
   report,
   origin,
+  kept,
+  onDeleteKept,
+  onRetryKept,
   onClose,
 }: {
   row: HeatmapRow
@@ -64,6 +182,9 @@ function CaseDrawer({
   column: HeatmapColumn
   report: ExperimentReport
   origin: ReportOrigin | null
+  kept: Kept | null
+  onDeleteKept: () => void
+  onRetryKept: () => void
   onClose: () => void
 }) {
   const title = useId()
@@ -126,20 +247,43 @@ function CaseDrawer({
           )}
         </dd>
         <dt>Tool calls</dt>
-        <dd>{NOT_MEASURED}</dd>
+        <dd>
+          {measurement?.tool_calls === undefined
+            ? NOT_MEASURED
+            : whole(measurement.tool_calls)}
+        </dd>
       </dl>
       <h4>Checks</h4>
       {cell.reason && <p className="ev-heat-reason">{cell.reason}</p>}
-      <p className="ev-quiet">
-        {outcome === 'passed'
-          ? 'Passed the recorded checks. Individual check results were not recorded.'
-          : 'Individual check results were not recorded.'}
-      </p>
+      {measurement?.checks ? (
+        <ul className="ev-heat-checks">
+          {measurement.checks.map((item) => (
+            <li key={item.check}>
+              <Mark outcome={item.passed ? 'passed' : 'failed_check'} />{' '}
+              {checkLabels[item.check]}:{' '}
+              {item.passed ? 'passed' : 'did not pass'}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="ev-quiet">
+          {outcome === 'passed'
+            ? 'Passed the recorded checks. Individual check results were not recorded.'
+            : 'Individual check results were not recorded.'}
+        </p>
+      )}
       {measurement?.output_limited && (
         <p>The reply reached the output limit.</p>
       )}
       <h4>Question and answer</h4>
-      {text ? (
+      {kept ? (
+        <KeptCaseText
+          caseId={row.caseId}
+          kept={kept}
+          onDelete={onDeleteKept}
+          onRetry={onRetryKept}
+        />
+      ) : text ? (
         <dl className="ev-heat-evidence">
           <dt>Question</dt>
           <dd>{text.question ?? 'Question text not in this report'}</dd>
@@ -169,10 +313,19 @@ function matching(outcome: HeatmapOutcome, filter: Filter) {
 export function FailureHeatmap({
   report,
   origin,
+  keptTextRunId = '',
 }: {
   report: ExperimentReport
   origin: ReportOrigin | null
+  // The Lab run whose owner kept its question and answer text; empty when none was kept.
+  keptTextRunId?: string
 }) {
+  const kept = useKeptText(keptTextRunId)
+  const deleteKept = () => {
+    void deleteKeptText(keptTextRunId)
+      .then(() => kept.setKept({ state: 'deleted' }))
+      .catch(() => kept.setKept({ state: 'error' }))
+  }
   const title = useId()
   const instructions = useId()
   const categoryId = useId()
@@ -401,6 +554,9 @@ export function FailureHeatmap({
           column={columns[selection.column]}
           report={report}
           origin={origin}
+          kept={keptTextRunId ? kept.kept : null}
+          onDeleteKept={deleteKept}
+          onRetryKept={kept.retry}
           onClose={() => setSelection(null)}
         />
       )}

@@ -103,6 +103,7 @@ export type RunBody = {
   message?: string
   report?: unknown
   error?: { code: string; message: string } | null
+  keepText?: boolean
 }
 
 export const run = (overrides: Partial<RunBody> = {}): RunBody => ({
@@ -130,6 +131,8 @@ export type EvaluateMock = {
   polls?: RunBody[]
   stopState?: string
   failAgents?: boolean
+  // What GET /runs/{id}/text answers to the owner; null answers 404 as for anyone else.
+  keptText?: unknown
 }
 
 // Answers every /api/evaluate/ call from the page, so tests never leave the machine.
@@ -139,6 +142,8 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
     stops: 0,
     testSetRequests: [] as string[],
     polled: 0,
+    textReads: 0,
+    textDeletes: 0,
   }
   // Saved suites are off unless a spec turns them on with mockSuites, which is routed after this.
   await page.route('**/api/benchmark-suites', (route) =>
@@ -156,6 +161,7 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
       },
     }),
   )
+  let keptText = options.keptText ?? null
   await page.route('**/api/evaluate/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -194,6 +200,17 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
     if (path.endsWith('/stop')) {
       state.stops++
       return json({ state: options.stopState ?? 'stopped' })
+    }
+    if (path.startsWith('/runs/') && path.endsWith('/text')) {
+      if (method === 'DELETE') {
+        state.textDeletes++
+        keptText = null
+        return json({ deleted: true })
+      }
+      state.textReads++
+      return keptText
+        ? json(keptText)
+        : json({ error: { code: 'not_found', message: 'x' } }, 404)
     }
     if (path.startsWith('/runs/')) {
       const polls = options.polls ?? [run()]

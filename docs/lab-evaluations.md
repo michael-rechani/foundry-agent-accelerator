@@ -208,6 +208,8 @@ tracked in [#946](https://github.com/michael-rechani/foundry-agent-accelerator/i
 | `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER` | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. |
 | `WORKBENCH_BENCHMARK_SUITES_ENABLED` | `true` lets signed-in people save imported questions as named suites shared in the Lab. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`. Unset or `false` keeps saving off; importing and previewing still work. See [Imported questions and saved suites](#imported-questions-and-saved-suites). |
 | `WORKBENCH_BENCHMARK_SUITE_TTL_DAYS` | Days each saved suite version is kept, from 1 to 365. Default `30`. |
+| `WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED` | `true` lets a signed-in person keep a run's question and answer text in memory to read in case details. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`; the Lab won't start without it. Unset or `false` keeps it off. See [Keep question and answer text](#keep-question-and-answer-text). |
+| `WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS` | Hours kept text stays in memory, from 1 to 24. Default `24`. |
 | `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
 For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
@@ -239,6 +241,25 @@ Interrupted runs keep their saved case rows, but never resume sending questions 
 question that was in flight at interruption may not be known. Elapsed time for an orphaned run stops at its last
 saved checkpoint, not when another worker notices the interruption.
 
+### Keep question and answer text
+
+By default the Lab never keeps question or answer text. A Lab admin can let people keep it for their own runs
+([#936](https://github.com/michael-rechani/foundry-agent-accelerator/issues/936)) by setting
+`WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED=true`. In Terraform, set `lab_evaluation_text_retention_enabled` and
+optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hold customer test text in memory.
+
+- **Opt-in per run.** The Run page shows **Keep question and answer text for N hours**, unchecked. Only a person
+  signed in with Microsoft Entra can choose it. A start that asks for it without sign-in is refused with
+  `403 entra_signin_required`, and with `409 text_retention_off` when the Lab setting is off.
+- **Owner only.** Only the person who started the run can read or delete its text, in the case details of the
+  failure heatmap on the Run page. Anyone else, and anyone not signed in, gets the same answer as for a run with no
+  kept text.
+- **Memory only.** The text stays in the memory of the Lab replica that ran the check. It is never written to local
+  files, Cosmos DB, reports, Trends, telemetry or logs, so it never appears in exports, presentation mode or the
+  public tour. With more than one replica, a replica that didn't run the check has no text to show.
+- **Short-lived.** It is dropped after the TTL (at most 24 hours), when the owner chooses **Delete kept text**, or
+  when the Lab restarts or rolls out a new revision. Each answer is kept up to 20,000 characters.
+
 ## Guard rails
 
 - **Pause switch.** A start is refused with `paused` while `WORKBENCH_PAUSED` is `true`.
@@ -258,8 +279,10 @@ saved checkpoint, not when another worker notices the interruption.
 - **Concurrency.** By default, up to three active runs per Lab and one per signed-in caller (`busy`). Without sign-in,
   everyone shares the anonymous caller's quota. Cosmos enforces admission across replicas and records Stop requests so the worker can cancel
   a running case even if another replica receives the request. A busy model is retried a few times, then the run stops.
-- **No text is kept.** Imported instructions, replies, typed questions and expected points are used only during the run. Reports and logs hold counts,
+- **No text is kept by default.** Imported instructions, replies, typed questions and expected points are used only during the run. Reports and logs hold counts,
   timings, costs and plain reasons built from a fixed phrase list. Content-filter rejections are recorded as `blocked`.
+  A signed-in owner can choose to [keep a run's question and answer text](#keep-question-and-answer-text) in memory
+  for a short time.
 - The same request header, origin and model-busy checks as chat apply. Calls go through the Lab's existing gateway and
   private network; nothing new is opened.
 
@@ -367,14 +390,16 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 
 | Route | Result |
 | --- | --- |
-| `GET /api/evaluate/status` | `{enabled, paused, perRunCapUsd, budget: {remainingTurns?}, reason?, foundryProject?}`. `foundryProject` is the connected project's name in the private Lab. |
+| `GET /api/evaluate/status` | `{enabled, paused, perRunCapUsd, budget: {remainingTurns?}, reason?, foundryProject?, keepText?}`. `foundryProject` is the connected project's name in the private Lab. `keepText` is `{ttlHours, signedIn}` only when the Lab lets people keep text. |
 | `GET /api/evaluate/agents` | `[{id, label, kind: "library" \| "own", testSetIds}]` |
 | `GET /api/evaluate/agents?source=foundry` | `[{name, kind, latestVersion}]` for the connected project. |
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model, runnable, blocker, evidence}]` for the selected agent. `blocker` is `{reason, next}` or `null`; `evidence` is `[{id, label, status, detail, next}]` with `status` `available`, `estimated`, `unavailable` or `notApplicable`, and is empty when `runnable` is false. Both discovery reads can return `foundry_permission_missing`, `foundry_identity_unavailable`, `foundry_network_unreachable` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
-| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?, suite?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. `suite` is `{id, version, fingerprint}` of a saved suite in this Lab and replaces `customQuestions` for `custom`; a missing suite returns `404 suite_not_found`, a version whose fingerprint differs returns `409 suite_changed`, and a request without a signed-in person returns `403 entra_signin_required`. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
+| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?, suite?, keepText?}`. `keepText: true` keeps the run's text for its signed-in owner; see [Keep question and answer text](#keep-question-and-answer-text). Custom questions may be strings or `{question, expectedPoint?}` objects. `suite` is `{id, version, fingerprint}` of a saved suite in this Lab and replaces `customQuestions` for `custom`; a missing suite returns `404 suite_not_found`, a version whose fingerprint differs returns `409 suite_changed`, and a request without a signed-in person returns `403 entra_signin_required`. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
 | `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is their worst-case estimate counted toward `capUsd`. `suite` is `{suiteId, version, fingerprint}` when the run asked a saved suite. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the caller who started an active run can stop it. A response can still be `running` while the worker is canceling; keep polling to see its final state. The report covers the completed attempts. |
+| `GET /api/evaluate/runs/{runId}/text` | The owner's kept text, `{runId, expiresAt, cases: [{index, caseId, question, answer}]}`, with `Cache-Control: no-store`. `403 entra_signin_required` without sign-in; `404 not_found` for anyone else, after expiry, after deletion, or when no text was kept. |
+| `DELETE /api/evaluate/runs/{runId}/text` | `{deleted: true}`, or `403 entra_signin_required` / `404 not_found` as above. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
 | `GET /api/benchmark-suites` | `{enabled, ttlDays, limits: {maxCases, maxCharacters, maxBytes, maxSuites}, suites}`. `suites` lists the Lab's newest version of each suite as `{id, name, version, fingerprint, caseCount, expectedPointCount, createdAt, expiresAt, versions, canChange}`, and is empty when saving is off. `canChange` is true when the caller may add a version or delete it. With saving on, every route below except preview returns `403 entra_signin_required` without a signed-in person. |
 | `POST /api/benchmark-suites/preview` | Body `{text, format?: "csv" \| "jsonl", filename?, columns?: {question, expected_point?}}`. Stores nothing. `{format, fingerprint, caseCount, cases, columns, ignoredColumns}`, or `400 invalid_suite` with `problems: [{line, message}]`, `columns` and `needsMapping`. |
@@ -464,10 +489,18 @@ The drawer shows the recorded outcome, failure reason, and available case
 measurements. A request error is named by its recorded kind (timed out,
 incomplete reply, or agent unreachable). Reports don't record whether the agent,
 the evaluator, or the infrastructure caused it, so the drawer says so instead of
-guessing. It does not retrieve question or answer text: Lab runs do not store
-it, and reference text can appear only if the report itself includes recorded
-library evidence. Owner-only retention and richer per-case evidence are tracked
-in [#936](https://github.com/michael-rechani/foundry-agent-accelerator/issues/936).
+guessing.
+
+New Lab reports also record each kind of check an answer was given, such as
+**Contains the expected point** or **Avoids prohibited text**, with passed or
+did not pass. Only fixed check names are kept, never the expected text or what
+the answer said. For Lab agents, the drawer shows the tool calls the Lab saw;
+for Foundry agents, whose tools run out of sight, it shows **Not measured**.
+
+The drawer shows question and answer text only to the person who ran the check,
+and only if they chose to [keep it](#keep-question-and-answer-text). Otherwise
+Lab runs don't store it, and reference text can appear only if the report
+itself includes recorded library evidence.
 
 Each case that did not pass has a **View trace** button that opens the step-by-step
 trace. New Lab reports keep reply time, input and output token counts, and estimated list-price cost for each

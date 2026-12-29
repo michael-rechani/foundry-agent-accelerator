@@ -28,6 +28,7 @@ from intent_router import (
     TRIAGE_TIMEOUT_SECONDS,
     parse_triage_router_models,
 )
+from evaluation_text import DEFAULT_TTL_HOURS as DEFAULT_TEXT_TTL_HOURS, parse_ttl_hours, validate_ttl_hours
 from lab_evaluations import (
     DEFAULT_ACTIVE_RUNS,
     DEFAULT_ACTIVE_RUNS_PER_CALLER,
@@ -180,6 +181,8 @@ class Settings:
     lab_evaluation_runs_dir: str = ""
     benchmark_suites_enabled: bool = False
     benchmark_suite_ttl_days: int = DEFAULT_SUITE_TTL_DAYS
+    lab_evaluation_text_retention_enabled: bool = False
+    lab_evaluation_text_ttl_hours: int = DEFAULT_TEXT_TTL_HOURS
 
     @classmethod
     def from_env(cls):
@@ -256,6 +259,9 @@ class Settings:
         benchmark_suites = os.getenv("WORKBENCH_BENCHMARK_SUITES_ENABLED", "false")
         if benchmark_suites not in {"true", "false"}:
             raise ValueError("WORKBENCH_BENCHMARK_SUITES_ENABLED must be true or false")
+        text_retention = os.getenv("WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED", "false")
+        if text_retention not in {"true", "false"}:
+            raise ValueError("WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED must be true or false")
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -295,7 +301,10 @@ class Settings:
                    "WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER", DEFAULT_ACTIVE_RUNS_PER_CALLER),
                lab_evaluation_runs_dir=os.getenv("WORKBENCH_LAB_EVALUATION_RUNS_DIR", "").strip(),
                benchmark_suites_enabled=benchmark_suites == "true",
-               benchmark_suite_ttl_days=parse_suite_ttl_days(os.getenv("WORKBENCH_BENCHMARK_SUITE_TTL_DAYS")))
+               benchmark_suite_ttl_days=parse_suite_ttl_days(os.getenv("WORKBENCH_BENCHMARK_SUITE_TTL_DAYS")),
+               lab_evaluation_text_retention_enabled=text_retention == "true",
+               lab_evaluation_text_ttl_hours=parse_ttl_hours(
+                   os.getenv("WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"), "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"))
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -338,6 +347,12 @@ class Settings:
             raise ValueError("WORKBENCH_BENCHMARK_SUITES_ENABLED requires WORKBENCH_ENTRA_AUTH_ENABLED=true, so every "
                              "saved suite is tied to a signed-in person")
         validate_suite_ttl_days(self.benchmark_suite_ttl_days)
+        if type(self.lab_evaluation_text_retention_enabled) is not bool:
+            raise ValueError("Lab evaluation text retention must be a boolean")
+        # Kept text belongs to one signed-in person, so it needs Entra sign-in to tell owners apart.
+        if self.lab_evaluation_text_retention_enabled and not self.entra_auth.enabled:
+            raise ValueError("WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED requires WORKBENCH_ENTRA_AUTH_ENABLED=true")
+        validate_ttl_hours(self.lab_evaluation_text_ttl_hours, "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS")
         validate_model_limits(self.model_limits)
         if not isinstance(self.prebuilt_agent_models, dict) or any(
                 not isinstance(agent_id, str) or not NAME.fullmatch(agent_id)

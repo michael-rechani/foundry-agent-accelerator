@@ -295,6 +295,17 @@ def _case_measurements(entries, where, repeats, case_count):
             measurement["first_reply_s"] = _number(entry["first_reply_s"], f"{spot}.first_reply_s")
         if "retries" in entry:
             measurement["retries"] = _count(entry["retries"], f"{spot}.retries", 100)
+        if "checks" in entry:
+            checks = _list(entry["checks"], f"{spot}.checks", len(scoring_contract.CHECK_NAMES))
+            measurement["checks"] = []
+            for position, check in enumerate(checks):
+                check = _object(check, f"{spot}.checks[{position}]")
+                if (set(check) != {"check", "passed"} or check["check"] not in scoring_contract.CHECK_NAMES
+                        or not isinstance(check["passed"], bool)):
+                    raise ReportError(f"{spot}.checks[{position}] must be a known check name with passed true or false")
+                measurement["checks"].append({"check": check["check"], "passed": check["passed"]})
+        if "tool_calls" in entry:
+            measurement["tool_calls"] = _count(entry["tool_calls"], f"{spot}.tool_calls", 1000)
         rows.append(measurement)
     return rows
 

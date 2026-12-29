@@ -6,9 +6,12 @@ import { Scorecard } from './Scorecard'
 export function LabRunReport({
   report,
   agentLabels,
+  keptTextRunId,
 }: {
   report: ExperimentReport
   agentLabels?: Record<string, string>
+  // Set only for a run whose owner kept its text; the Lab still serves the text to that owner alone.
+  keptTextRunId?: string
 }) {
   const [setupId, setSetupId] = useState('')
   return (
@@ -20,6 +23,7 @@ export function LabRunReport({
       originNote="Saved in this Lab. It is not one of the reference reports."
       agentLabels={agentLabels}
       onSetup={setSetupId}
+      keptTextRunId={keptTextRunId}
     />
   )
 }
