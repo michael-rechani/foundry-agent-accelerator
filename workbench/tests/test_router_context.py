@@ -91,10 +91,10 @@ class LabRoutingLogTests(unittest.TestCase):
 
 class RouterMiddlewareTests(unittest.TestCase):
     def test_only_router_deployments_get_the_middleware(self):
-        self.assertEqual(len(router_context.router_chat_middleware("model-router")), 1)
-        self.assertEqual(len(router_context.router_chat_middleware("Model-Router-Triage")), 1)
-        self.assertEqual(router_context.router_chat_middleware("gpt-4.1-mini"), [])
-        self.assertEqual(router_context.router_chat_middleware(None), [])
+        self.assertEqual(len(router_context.router_chat_middleware(True)), 1)
+        self.assertEqual(router_context.router_chat_middleware(False), [])
+        # Only the resolved flag (main.model_is_router) counts, never a deployment name.
+        self.assertEqual(router_context.router_chat_middleware("model-router"), [])
 
     def run_agent(self, session_id, stream=False, collected=None):
         from agent_framework import Agent
@@ -130,7 +130,7 @@ class RouterMiddlewareTests(unittest.TestCase):
                 model="model-router", async_client=AsyncOpenAI(base_url="http://fake.local/v1/", api_key="x", http_client=http),
             )
             agent = Agent(client=client, name="fictional", instructions="Fictional.", default_options={"store": False},
-                          middleware=router_context.router_chat_middleware("model-router"))
+                          middleware=router_context.router_chat_middleware(True))
             if stream:
                 async for _ in agent.run("Secret prompt text", stream=True):
                     pass

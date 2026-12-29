@@ -348,8 +348,18 @@ the Lab's global caps unless you add an explicit `"model-router"` entry to
 Hosted agents on `model-router` send the
 `Foundry-Features: ModelRouterControls=V1Preview` header (router deployments only)
 so the router's adaptive session affinity keeps a conversation on one model while its
-prompt cache is warm, and tool agents allow several independent tool calls in one
-model step (`parallel_tool_calls`). Affinity is a preview feature and best-effort.
+prompt cache is warm. Affinity is a preview feature and best-effort. On a router, tool
+agents ask for one tool call per model step (`parallel_tool_calls` off): when the router
+returns several tool calls at once, it names neither the model nor its routing trace for
+that step, so the Lab can't price it exactly (#985). Agents on any other deployment allow
+several independent tool calls in one step.
+
+"On a router" means the deployment's model, not its name. The Lab and the hosted-agent
+publishers read the deployment and set `FOUNDRY_MODEL_IS_ROUTER` to `true` when its model is
+`model-router`, so a renamed router deployment (say `production-balanced`) is still a router
+and a pinned `gpt-4.1-router-fallback` is not. The header, the routing middleware and the
+one-tool-call rule all follow that flag. Agents published before the flag existed fall back to
+the deployment name starting with `model-router`, the same rule the Lab's pricing uses.
 
 When a demo tool rejects its input (for example a wrong type or an unknown ID), the agent
 returns the reason to the model as `{"status": "failed", "error": "..."}` so it can fix the

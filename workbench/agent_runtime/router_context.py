@@ -299,9 +299,10 @@ def log_lab_routing(response):
         return None
 
 
-def router_chat_middleware(model_name):
-    """Chat middleware that logs the router's choice after each model call; an empty list for other models."""
-    if "router" not in (model_name or "").lower():
+def router_chat_middleware(routed):
+    """Chat middleware that logs the router's choice after each model call (`routed`, main.model_is_router); an
+    empty list for other models."""
+    if routed is not True:
         return []
     from agent_framework import ChatMiddleware
 
