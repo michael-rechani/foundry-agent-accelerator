@@ -224,7 +224,7 @@ class StreamingAskTest(unittest.TestCase):
         with patch.object(streaming, "CLOCK", lambda: clock.now):
             status, text, used, reason, first_token = asyncio.run(
                 self.client(stream, requests).ask("contoso-support", "2", "Hi?"))
-        self.assertEqual((status, text, used["reported_model"], reason), ("completed", SECRET_REPLY, MODEL, None))
+        self.assertEqual((status, text, [record["reported_model"] for record in used], reason), ("completed", SECRET_REPLY, [MODEL], None))
         self.assertAlmostEqual(first_token, 0.35)
         self.assertTrue(requests[0]["stream"])
         self.assertTrue(stream.closed)
@@ -653,6 +653,16 @@ class QuickCheckCliTest(unittest.TestCase):
         report = self.report()
         self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])
         self.assertIsNone(report["results"][0]["cost_per_100_conversations_usd"])
+
+    def test_a_router_pick_with_no_list_price_stops_before_the_next_question(self):
+        # #986: tokens of an unlisted model can be neither priced nor bounded, so the cap can't be kept.
+        foundry = FakeFoundry([answered("fine", model="no-such-model-2026-01-01"), answered("never asked")],
+                              model="model-router")
+        code, _, _ = self.live(foundry, expect=("", "", "", "", ""))
+        self.assertEqual(code, 1)
+        report = self.report()
+        self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])
+        self.assertEqual(len(foundry.asked), 1)
 
     def test_exact_cap_for_one_or_more_questions_uses_unrounded_estimates(self):
         model = "gpt-4.1-nano"

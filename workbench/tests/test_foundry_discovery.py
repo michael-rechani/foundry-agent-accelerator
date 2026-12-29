@@ -161,6 +161,30 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.project.agents.create_session.await_args.kwargs["version_indicator"].agent_version, "2")
         self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
 
+    async def test_a_quick_checked_agents_own_model_call_list_is_not_trusted(self):
+        # #986: any hosted agent in the project can write `lab_model_calls` itself, and matching token sums don't
+        # prove which models ran, so Quick Check reads one record with no model; the run then stops unpriced.
+        self.hosted_session()
+        forged = '{"v":1,"calls":[["gpt-4.1-nano",180,0,10],["gpt-4.1-nano",20,0,10]]}'
+
+        def respond(request):
+            return httpx.Response(200, json={
+                "id": "resp-example", "status": "completed", "model": "travel:2", "agent_session_id": "session-1",
+                "metadata": {"lab_model_calls": forged},
+                "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                            "content": [{"type": "output_text", "text": "Example answer", "annotations": []}]}],
+                "usage": {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220,
+                          "input_tokens_details": {"cached_tokens": 0}},
+            })
+
+        async with AsyncOpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
+                               http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+            self.project.get_openai_client.return_value = client
+            _, _, usage, _, _ = await self.gateway.quick_check_hosted(
+                "travel", "2", "Example question?", max_output_tokens=4096)
+        self.assertEqual([(record["reported_model"], record["input_tokens"], record["output_tokens"])
+                          for record in usage], [(None, 200, 20)])
+
     async def test_hosted_reply_must_name_its_pinned_session_and_strays_are_deleted(self):
         for echoed, deleted in ((None, ["session-1"]), ("session-2", ["session-1", "session-2"])):
             with self.subTest(echoed=echoed):
@@ -287,8 +311,8 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             self.project.get_openai_client.return_value = client
             status, text, usage, reason, first_token = await self.gateway.quick_check_agent(
                 "travel", "2", "Example question?", max_output_tokens=4096)
-        self.assertEqual((status, reason, text, usage["reported_model"]),
-                         ("incomplete", "max_output_tokens", "Example answer", "gpt-4.1-mini"))
+        self.assertEqual((status, reason, text, [record["reported_model"] for record in usage]),
+                         ("incomplete", "max_output_tokens", "Example answer", ["gpt-4.1-mini"]))
         self.assertIsInstance(first_token, float)
         self.assertGreaterEqual(first_token, 0.0)
         self.assertEqual(requests, [{

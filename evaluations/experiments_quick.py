@@ -33,7 +33,7 @@ import scoring_contract
 from benchmark_core import datasets, pricing, quick_check, runner, streaming
 from benchmark_core.targets import response_text
 from foundry_reference import HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
-from library_preview import MAX_TOOL_ROUNDS, usage_record
+from library_preview import MAX_TOOL_ROUNDS, usage_records
 from safety_errors import ContentFilterBlocked, is_content_filter_error, response_content_filtered
 
 RUNNER = "evaluations/experiments.py quick"
@@ -307,7 +307,7 @@ class FoundryClient:
             await stack.aclose()
 
     async def ask(self, name, version, prompt):
-        """(status, text, usage record, incomplete reason, seconds to first token) for one question, like the Lab's
+        """(status, text, usage records, incomplete reason, seconds to first token) for one question, like the Lab's
         quick_check_agent. The reply is streamed so its time to first token is measured (benchmark_core.streaming)."""
         client = await self._async_responses()
         started = streaming.CLOCK()
@@ -322,7 +322,7 @@ class FoundryClient:
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         details = getattr(response, "incomplete_details", None)
-        return (response.status, response_text(response, response.output), usage_record(response, agent_name=name),
+        return (response.status, response_text(response, response.output), usage_records(response, agent_name=name),
                 getattr(details, "reason", None))
 
 
@@ -338,10 +338,11 @@ class Tally:
         """Measured spend plus the worst case of each answer whose cost is unknown, as in the Lab."""
         return self.spent + self.unknown_worst
 
-    def add_cost(self, cost, worst):
+    def add_cost(self, cost, worst, at_most=None):
+        """As the Lab: an unknown cost counts its upper bound from the reported tokens, or else the worst case."""
         if cost is None:
             self.unknown_count += 1
-            self.unknown_worst = self.unknown_count * worst
+            self.unknown_worst += worst if at_most is None else at_most
         else:
             self.spent += cost
 
@@ -375,21 +376,21 @@ class QuickCheckPolicy(runner.Policy):
         if self.hosted:
             quick_check.check_hosted_model(self.prices, self.model, usage)
         no_answer, output_limited = quick_check.read_reply(status, text, incomplete)
-        return {"text": text, "usage": usage, "no_answer": no_answer, "output_limited": output_limited,
+        return {"text": text, "usage": quick_check.usage_list(usage), "no_answer": no_answer, "output_limited": output_limited,
                 "seconds": self.clock() - started, "first_token_s": timing[0] if timing else None}
 
     def score(self, attempt):
         if not attempt.answered:
             return quick_check.failed(attempt.case, attempt.failure, retries=attempt.retries, repeat=attempt.repeat)
         reply = attempt.reply
-        cost = pricing.conversation_cost(self.prices, self.model, [reply["usage"]], require_reported_model=True)
+        cost = pricing.conversation_cost(self.prices, self.model, reply["usage"], require_reported_model=True)
         return quick_check.judged(attempt.case, reply["text"], no_answer=reply["no_answer"],
                                   output_limited=reply["output_limited"], seconds=reply["seconds"],
-                                  usage=[reply["usage"]], cost=cost, first_reply_seconds=reply["first_token_s"],
+                                  usage=reply["usage"], cost=cost, first_reply_seconds=reply["first_token_s"],
                                   retries=attempt.retries, repeat=attempt.repeat)
 
     def before(self, case, repeat):
-        if self.tally.spent + (self.tally.unknown_count + 1) * self.worst > self.cap:
+        if self.tally.counted + self.worst > self.cap:
             return "cost_cap"
         return None
 
@@ -400,7 +401,9 @@ class QuickCheckPolicy(runner.Policy):
         self.unreached = self.unreached + 1 if unreached else 0
         self.asking = False
         tally.attempts.append(scored)
-        tally.add_cost(scored.cost_usd, self.worst)
+        at_most = (pricing.cost_at_most(self.prices, self.model, attempt.reply["usage"], require_reported_model=True)
+                   if attempt.answered else None)
+        tally.add_cost(scored.cost_usd, self.worst, at_most)
         place = sum(item.repeat == scored.repeat for item in tally.attempts)
         where = f"repeat {scored.repeat}, question {place}" if self.repeats > 1 else f"question {place}"
         library_runs.say(f"  {where}: {scored.outcome.replace('_', ' ')}")

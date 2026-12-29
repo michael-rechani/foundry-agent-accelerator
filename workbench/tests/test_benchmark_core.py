@@ -330,6 +330,38 @@ class StreamingTests(unittest.TestCase):
 class PricingTests(unittest.TestCase):
     PRICES = {"models": {"gpt-5.4": {"input": 2.0, "cached_input": 0.5, "output": 8.0}}}
 
+    def test_an_unknown_cost_is_bounded_by_its_reported_tokens(self):
+        # A hosted agent on model-router names the agent, not the model; its cost is unknown but has a ceiling.
+        prices = {"routing_fee": {"per_million_input_tokens_usd": 0.14}, "models": {
+            "cheap": {"input": 0.1, "output": 0.4, "routed_by_default": True},
+            "dear": {"input": 2.0, "cached_input": 0.5, "output": 10.0, "routed_by_default": True},
+            "not-a-default": {"input": 50.0, "output": 50.0}}}
+        hosted = {"input_tokens": 3795, "cached_tokens": 0, "output_tokens": 1016, "reported_model": None}
+        self.assertIsNone(pricing.conversation_cost(prices, "model-router", [hosted]))
+        # #986 review: a deployment's model list is unknown, so the ceiling is the dearest model in the price list,
+        # not the dearest default pick; a known candidate set narrows it.
+        dearest = (3795 * (50.0 + 0.14) + 1016 * 50.0) / 1_000_000
+        self.assertAlmostEqual(pricing.cost_at_most(prices, "model-router", [hosted, hosted]), 2 * dearest, 9)
+        self.assertAlmostEqual(pricing.cost_at_most(prices, "model-router", [hosted], candidates=["cheap", "dear"]),
+                               (3795 * (2.0 + 0.14) + 1016 * 10.0) / 1_000_000, 9)
+        self.assertIsNone(pricing.cost_at_most(prices, "model-router", [hosted], candidates=["dear", "unlisted"]))
+        # Known costs stay exact; a known model with no cached count is priced as if nothing was cached.
+        picked = {**hosted, "reported_model": "cheap"}
+        self.assertEqual(pricing.cost_at_most(prices, "model-router", [picked]),
+                         pricing.conversation_cost(prices, "model-router", [picked]))
+        self.assertAlmostEqual(pricing.cost_at_most(prices, "dear", [{**hosted, "cached_tokens": None}]),
+                               (3795 * 2.0 + 1016 * 10.0) / 1_000_000, 9)
+        # No ceiling without token counts, a price, a router fee, or (when it is required) a reported model.
+        for deployment, record, kwargs in (("model-router", {**hosted, "output_tokens": None}, {}),
+                                           ("model-router", {**hosted, "reported_model": "unlisted"}, {}),
+                                           ("dear", hosted, {"require_reported_model": True}),
+                                           ("model-router", hosted, {"prices": {**prices, "routing_fee": None}})):
+            with self.subTest(deployment=deployment, record=record, kwargs=kwargs):
+                table = kwargs.pop("prices", prices)
+                self.assertIsNone(pricing.cost_at_most(table, deployment, [record], **kwargs))
+        self.assertIsNone(pricing.cost_at_most(prices, "model-router", []))
+
+
     def test_dated_and_four_digit_version_suffixes_find_the_base_price(self):
         for name in ("gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.4-0305"):
             self.assertIsNotNone(pricing.find_rate(self.PRICES["models"], name), name)

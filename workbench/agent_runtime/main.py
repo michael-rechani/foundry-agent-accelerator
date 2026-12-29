@@ -21,7 +21,7 @@ if __package__:
         validate_token_scope,
         wrap_tools_with_mcp,
     )
-    from .router_context import router_chat_middleware
+    from .router_context import install_reply_model_calls, router_chat_middleware
 else:
     from demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
     from mcp_client import (
@@ -36,7 +36,7 @@ else:
         validate_token_scope,
         wrap_tools_with_mcp,
     )
-    from router_context import router_chat_middleware
+    from router_context import install_reply_model_calls, router_chat_middleware
 
 
 # Portable bundles use this marker to identify runtimes that honor the setting.
@@ -681,6 +681,8 @@ def build_server(credential, environment=None, **host_kwargs):
     """
     from agent_framework.foundry import ResponsesHostServer
 
+    # Each reply names the model calls behind it, so the Lab can price a routed turn (router_context).
+    install_reply_model_calls()
     server = ResponsesHostServer(build_agent(credential, environment), **host_kwargs)
 
     @server.after_restore_handler

@@ -23,9 +23,11 @@ import experiments_render
 import experiments_run as runner
 import experiments_stats as stats
 import experiments_verdict as verdict
+import library_preview
 import library_runs as lr
 import scorecards
 import scoring_contract
+from benchmark_core import pricing
 from benchmark_core.targets import TurnFailed
 from tests.test_foundry_evaluators import FakeEvals, Result
 from tests.test_library_runs import ENDPOINT, FakeClock, FakeFoundry, HttpError
@@ -1257,7 +1259,8 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(report["configs"][1]["router"], {"mode": None, "profile": "pin:gpt-4.1"})
 
     def test_a_setup_with_calls_that_have_no_price_shows_no_cost_and_the_report_says_so(self):
-        experiment, dataset_id, cases, _, tally = fake_live(cap=100, model="gpt-9-unpriced-2026-01-01")
+        # Uncapped: a capped run stops on usage it can neither price nor bound (the next test).
+        experiment, dataset_id, cases, _, tally = fake_live(cap=None, model="gpt-9-unpriced-2026-01-01")
         report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
                                      definition_name="fake.json")
         self.assertEqual(er.errors(report), [])
@@ -1295,12 +1298,18 @@ class ExecutorTests(unittest.TestCase):
         text = "\n".join(experiments_render.render(report))
         self.assertIn("Evidence: Measured in a live run. Built from commit `abc123` with uncommitted changes.", text)
 
-    def test_a_model_without_a_price_is_logged_once_and_not_counted_against_the_cap(self):
+    def test_a_routed_model_without_a_price_stops_a_capped_run_and_is_logged_once_otherwise(self):
+        # #986 review: usage with neither a price nor a bound would let the cap be exceeded.
+        with self.assertRaises(runner.Aborted) as stopped:
+            fake_live(cap=100, model="gpt-9-unpriced-2026-01-01")
+        self.assertIn("router: no price for gpt-9-unpriced", str(stopped.exception))
+        self.assertIn("neither priced nor bounded", str(stopped.exception))
+        self.assertEqual(len(stopped.exception.tally.runs["router"]), 1)
         lines = []
-        *_, tally = fake_live(cap=100, model="gpt-9-unpriced-2026-01-01", log=lines.append)
+        *_, tally = fake_live(cap=None, model="gpt-9-unpriced-2026-01-01", log=lines.append)
         notices = [line for line in lines if "no price for gpt-9-unpriced" in line]
         self.assertEqual(len(notices), 1)
-        self.assertIn("not counted", notices[0])
+        self.assertIn("can't be priced or bounded", notices[0])
         self.assertEqual(tally.unpriced["router"], {"no price for gpt-9-unpriced": tally.unpriced_calls()})
 
     def test_a_tool_call_round_that_names_only_the_router_is_priced_at_the_model_that_answered(self):
@@ -1325,6 +1334,16 @@ class ExecutorTests(unittest.TestCase):
         # Counted in the spend, so counted against the cap.
         with self.assertRaises(runner.Aborted):
             fake_live(cap=baseline.spent * 0.99, tool_round_model="model-router")
+        # #986 review: the tool round may have been routed elsewhere, so the cap counts its own ceiling as well.
+        self.assertEqual(baseline.unpriced_at_most, 0)
+        self.assertGreater(tally.unpriced_at_most, 0)
+
+    def test_only_a_pinned_route_lets_a_tool_round_that_names_the_router_count_at_the_answering_model(self):
+        definition = copy.deepcopy(LIVE_EXPERIMENT)
+        definition["configs"][1]["router"] = {"profile": "pin:gpt-4.1-mini"}
+        *_, pinned = fake_live(cap=100, tool_round_model="model-router", definition=definition)
+        self.assertGreater(pinned.substituted["router"], 0)
+        self.assertEqual(pinned.unpriced_at_most, 0)
 
     def test_the_tool_round_sentence_is_left_out_when_no_call_was_priced_that_way(self):
         experiment, dataset_id, cases, _, tally = fake_live(cap=100)
@@ -1348,6 +1367,77 @@ class ExecutorTests(unittest.TestCase):
                             for limit in report["limits"]))
         self.assertNotIn(runner.TOOL_ROUND_NOTE, report["limits"])
 
+    def test_routed_calls_that_name_no_model_count_against_the_cap_at_their_dearest_but_not_as_spend(self):
+        # A hosted agent's reply names the agent, not the routed model. Its cost stays unknown, but the cap counts
+        # its reported tokens at the dearest model the router picks from, plus the fee, instead of ignoring it.
+        lines = []
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, model="model-router", log=lines.append)
+        *_, plain_only = fake_live(cap=100)
+        self.assertGreater(tally.unpriced_at_most, 0)
+        self.assertTrue(any("count against the cap at the most they can have cost" in line for line in lines), lines)
+        # #986 review: with no declared router_models, each call counts at the dearest model in the price list, not
+        # the dearest default pick.
+        dearest = max(pricing.call_cost(PRICES, model, 1, 0, 1, routed=True)
+                      for model in pricing.ceiling_models(PRICES))
+        default = max(pricing.call_cost(PRICES, model, 1, 0, 1, routed=True)
+                      for model in pricing.router_candidates(PRICES))
+        self.assertGreater(dearest, default)
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        spend = next(note for note in report["notes"] if note.startswith("Live run."))
+        self.assertIn(f"The cost cap also counted up to ${tally.unpriced_at_most:,.2f} more for calls that didn't "
+                      "name their own model", spend)
+        self.assertIn("dearest model in the price list", spend)
+        # Not measured spend: the router config adds nothing to it.
+        self.assertAlmostEqual(tally.spent, sum(run.cost_usd or 0 for run in tally.runs["plain"]))
+        self.assertLess(tally.spent, plain_only.spent)
+        with self.assertRaises(runner.Aborted) as stopped:
+            fake_live(cap=tally.spent + tally.unpriced_at_most / 2, model="model-router")
+        self.assertIn("for calls that named no model or no tokens", str(stopped.exception))
+
+    def test_a_deployed_agents_own_model_call_list_is_not_trusted(self):
+        # #986: `deployed_agent` can name any agent in the project, which could write `lab_model_calls` itself, and
+        # token sums matching the reply don't prove which models ran. The call keeps no model and its ceiling.
+        from types import SimpleNamespace
+
+        breakdown = '{"v":1,"calls":[["gpt-4.1-nano-2025-04-14",900,0,40],["gpt-4.1-nano-2025-04-14",1300,256,120]]}'
+
+        class Hosted:
+            async def create(self, **options):
+                return SimpleNamespace(model="customer-support-escalation:3", model_extra={},
+                                       metadata={"lab_model_calls": breakdown},
+                                       usage={"input_tokens": 2200, "output_tokens": 160,
+                                              "input_tokens_details": {"cached_tokens": 256}})
+
+        client = runner.ConfiguredClient(Hosted(), {}, agent_name="customer-support-escalation")
+        asyncio.run(client.create(input="question"))
+        self.assertEqual([(call["reported_model"], call["input_tokens"], call["output_tokens"]) for call in client.calls],
+                         [(None, 2200, 160)])
+        config = {"id": "deployed", "model": "model-router", "deployed": True, "router": {}, "router_models": []}
+        self.assertIsNone(runner._call_cost(PRICES, config, client.calls[0], runner.answering_model(client.calls)))
+        self.assertGreater(runner._routed_ceiling(PRICES, config, client.calls[0]),
+                           pricing.call_cost(PRICES, "gpt-4.1-nano", 2200, 0, 160, routed=True))
+
+    def test_a_declared_router_model_list_bounds_the_ceiling_and_each_call_is_bounded_on_its_own(self):
+        # #986 review: the ceiling uses the experiment's router_models when it declares them, and a call that named no
+        # model is never priced at another call's answering model.
+        listed_definition, unlisted_definition = copy.deepcopy(LIVE_EXPERIMENT), copy.deepcopy(LIVE_EXPERIMENT)
+        listed_definition["configs"][1]["router_models"] = ["gpt-4.1-mini"]
+        unlisted_definition["configs"][1]["router_models"] = []
+        *_, listed = fake_live(cap=100, model="model-router", definition=listed_definition)
+        *_, unlisted = fake_live(cap=100, model="model-router", definition=unlisted_definition)
+        self.assertGreater(listed.unpriced_at_most, 0)
+        self.assertLess(listed.unpriced_at_most, unlisted.unpriced_at_most)
+        config = {"model": "model-router", "deployed": False, "router": {}, "router_models": []}
+        call = {"input_tokens": 3000, "cached_tokens": 0, "output_tokens": 500, "reported_model": "model-router"}
+        ceiling = runner._routed_ceiling(PRICES, config, call)
+        expected = max(pricing.call_cost(PRICES, model, 3000, 0, 500, routed=True)
+                       for model in pricing.ceiling_models(PRICES))
+        self.assertAlmostEqual(ceiling, expected, 9)
+        # GPT-5.4, which no default list includes, is under the ceiling.
+        self.assertGreaterEqual(ceiling, pricing.call_cost(PRICES, "gpt-5.4", 3000, 0, 500, routed=True))
+
     def test_the_answering_model_is_the_last_reported_model_that_is_not_a_router_name(self):
         def calls(*names):
             return [{"reported_model": name} for name in names]
@@ -1365,7 +1455,11 @@ class ExecutorTests(unittest.TestCase):
             return {**record(*args, **kwargs), "cached_tokens": None}
 
         lines = []
-        with mock.patch.object(runner, "usage_record", side_effect=without_cached):
+        def records_without_cached(*args, **kwargs):
+            return [{**record, "cached_tokens": None} for record in library_preview.usage_records(*args, **kwargs)]
+
+        with mock.patch.object(runner, "usage_record", side_effect=without_cached), \
+                mock.patch.object(runner, "usage_records", side_effect=records_without_cached):
             *_, tally = fake_live(cap=100, log=lines.append)
             self.assertGreater(tally.spent, 0)
             self.assertEqual(tally.unpriced["plain"], {runner.NO_CACHED_COUNT: tally.unpriced_calls("plain")})
@@ -1872,7 +1966,8 @@ class CliTests(unittest.TestCase):
     def test_require_priced_stops_before_the_next_conversation_if_the_router_pick_is_unknown(self):
         clock = FakeClock()
         foundry = ModelFoundry(clock)
-        foundry.model = "gpt-unpriced-9"
+        # The router names only itself: bounded for the cap, but its pick (and so its spend) is unknown.
+        foundry.model = "model-router"
 
         @contextlib.contextmanager
         def open_client(endpoint):

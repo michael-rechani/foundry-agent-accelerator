@@ -1016,10 +1016,7 @@ class RunTests(Harness):
     async def test_unknown_costs_count_towards_the_cap_at_their_worst_case(self):
         # Worst case is $0.002 a question. The first reply is measured at $0.005; the rest have no known cost.
         missing_usage = {**reply("answer"), "usage": []}
-        unlisted = reply("answer")
-        unlisted["usage"][0]["reported_model"] = "unlisted-model"
-        for name, unknown in (("no usage", missing_usage), ("unlisted model", unlisted),
-                              ("error", TimeoutError())):
+        for name, unknown in (("no usage", missing_usage), ("error", TimeoutError())):
             with self.subTest(name):
                 turn = AsyncMock(side_effect=[reply("answer", tokens=(12_500, 0)), unknown] + [missing_usage] * 3)
                 client = self.build(turn=turn, cap=0.01)
@@ -1028,6 +1025,17 @@ class RunTests(Harness):
                 self.assertEqual(body["stopReason"], "cost_cap")
                 self.assertEqual(body["spentUsd"], 0.005)
                 self.assertEqual((body["unknownCostQuestions"], body["unknownCostEstimateUsd"]), (2, 0.004))
+
+    async def test_reported_tokens_that_can_be_neither_priced_nor_bounded_stop_the_run(self):
+        # #986 review: a model with no list price has no ceiling, so the cap couldn't hold; stop, as Quick Check does.
+        unlisted = reply("answer")
+        unlisted["usage"][0]["reported_model"] = "unlisted-model"
+        turn = AsyncMock(side_effect=[reply("answer", tokens=(12_500, 0)), unlisted] + [reply("answer")] * 3)
+        client = self.build(turn=turn, cap=1.0)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertEqual((body["state"], body["stopReason"], body["progress"]["done"], turn.await_count),
+                         ("stopped", "unpriced_usage", 2, 2))
+        self.assertEqual((body["spentUsd"], body["unknownCostQuestions"]), (0.005, 1))
 
     async def test_a_run_with_no_measured_cost_reports_it_as_unknown(self):
         turn = AsyncMock(return_value={**reply("answer"), "usage": []})
@@ -1054,6 +1062,69 @@ class RunTests(Harness):
         await client.post(f"/api/evaluate/runs/{run_id}/stop")
         body = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
         self.assertEqual((body["progress"]["done"], body["spentUsd"], body["unknownCostQuestions"]), (0, None, 1))
+
+    async def test_a_hosted_library_agent_on_a_router_counts_its_reported_tokens_at_their_dearest_not_the_estimate(self):
+        # A hosted reply names the agent, not the model the router picked, and sums every model call of the turn.
+        # Its cost stays unknown, but the cap counts what those tokens can have cost at most, not the flat estimate.
+        from types import SimpleNamespace
+
+        import library_preview
+
+        hosted_reply = SimpleNamespace(model="document-intake:3", metadata={}, model_extra={}, usage={
+            "input_tokens": 3795, "output_tokens": 1016, "total_tokens": 4811,
+            "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}})
+        usage = library_preview.usage_record(hosted_reply, agent_name="document-intake")
+        self.assertIsNone(usage["reported_model"])
+
+        async def turn(agent, prompt):
+            return {**reply(answer_for(prompt)), "usage": [dict(usage)], "deployment": "model-router"}
+
+        # Like Customer Support, the agent has tools, so the flat estimate allows several model calls a question.
+        self.agents[0] = {**AGENT, "tools": {"lookup_support_account": {}}}
+        client = self.build(turn=turn, deployment="model-router")
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        asked = body["progress"]["done"]
+        self.assertEqual((body["state"], body["spentUsd"], body["unknownCostQuestions"]), ("done", None, asked))
+        self.assertTrue(all(case["estimatedCostUsd"] is None for case in body["cases"]))
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        # The deployment's model list is unknown, so the ceiling is the dearest model in the price list.
+        dearest = max(pricing.call_cost(prices, model, 3795, 0, 1016, routed=True)
+                      for model in pricing.ceiling_models(prices))
+        self.assertAlmostEqual(body["unknownCostEstimateUsd"], round(asked * dearest, 6), 6)
+
+    async def test_a_hosted_library_agent_that_reports_its_model_calls_is_priced_at_the_models_that_answered(self):
+        # The hosted runtime (agent_runtime/router_context.py) lists each model call in the reply's metadata, names
+        # and counts only, so a routed turn of a library agent is priced exactly: each call at its model, plus the fee.
+        from types import SimpleNamespace
+
+        import library_preview
+        from agent_runtime import router_context
+
+        hosted_reply = SimpleNamespace(
+            model="customer-support-escalation:3", model_extra={},
+            metadata={router_context.MODEL_CALLS_KEY: router_context.model_calls_value(
+                [["gpt-4.1-mini-2025-04-14", 1800, 0, 120], ["gpt-5-mini-2025-08-07", 1995, 1024, 896]])},
+            usage={"input_tokens": 3795, "output_tokens": 1016, "total_tokens": 4811,
+                   "input_tokens_details": {"cached_tokens": 1024}, "output_tokens_details": {"reasoning_tokens": 0}})
+        usage = library_preview.usage_records(hosted_reply, agent_name="customer-support-escalation", lab_runtime=True)
+        self.assertEqual([record["reported_model"] for record in usage],
+                         ["gpt-4.1-mini-2025-04-14", "gpt-5-mini-2025-08-07"])
+
+        async def turn(agent, prompt):
+            return {**reply(answer_for(prompt)), "usage": [dict(record) for record in usage],
+                    "deployment": "model-router"}
+
+        self.agents[0] = {**AGENT, "tools": {"lookup_support_account": {}}}
+        client = self.build(turn=turn, deployment="model-router")
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        asked = body["progress"]["done"]
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        each = (pricing.call_cost(prices, "gpt-4.1-mini", 1800, 0, 120, routed=True)
+                + pricing.call_cost(prices, "gpt-5-mini", 1995, 1024, 896, routed=True))
+        self.assertEqual((body["state"], body["unknownCostQuestions"]), ("done", 0))
+        for case in body["cases"]:
+            self.assertAlmostEqual(case["estimatedCostUsd"], each, 6)
+        self.assertAlmostEqual(body["spentUsd"], asked * each, 4)
 
     async def test_a_busy_model_is_retried_then_the_turn_is_given_back(self):
         waits = []

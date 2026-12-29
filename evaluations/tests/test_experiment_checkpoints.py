@@ -144,6 +144,33 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(er.load_report(self.output)["results"], report["results"])
 
+    def test_a_resume_counts_the_ceilings_the_cap_already_counted(self):
+        # #986: the checkpoint keeps what the cap counted for calls that named no model; a resume must too.
+        self.interrupt()
+        identity, _, _ = self.read_checkpoint()
+        experiment, _, cases, _ = experiments.prepare(self.definition)
+        prices = experiments.load_prices()
+        with runner.open_checkpoint(self.db, identity, resume=True) as checkpoint:
+            tally = checkpoint.tally(None)
+            _, _, _, before = runner.remaining_work(experiment, cases, prices, tally)
+            tally.unpriced_at_most = 5.0 - tally.spent
+            checkpoint.save(tally)
+            tally = checkpoint.tally(None)
+        _, _, _, after = runner.remaining_work(experiment, cases, prices, tally)
+        self.assertAlmostEqual(after - before, tally.unpriced_at_most, 9)
+        code, text, calls = self.go("--resume")  # the cap is $5, and spend plus counted ceilings is $5
+        self.assertEqual(code, 2, text)
+        self.assertIn("the cap counted for calls that named no model", text)
+        self.assertEqual(calls, [])
+
+    def test_the_cap_is_checked_before_each_conversation_is_sent(self):
+        tally = runner.Tally(1.0)
+        tally.unpriced_at_most = 1.0
+        policy = runner.ConfigRun.__new__(runner.ConfigRun)
+        policy.tally, policy.config = tally, {"id": "plain"}
+        with self.assertRaises(runner.Aborted):
+            policy.before({"id": "case-1"}, 1)
+
     def test_in_flight_case_requires_reconciliation_and_is_never_replayed(self):
         self.interrupt("in-flight")
         _, before, pending = self.read_checkpoint()

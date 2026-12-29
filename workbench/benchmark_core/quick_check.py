@@ -452,19 +452,29 @@ def busy_wait(problem, *, uses_tools, now=None):
     return BUSY_WAIT_DEFAULT if hint is None else min(max(hint, low), high)
 
 
+def usage_list(usage):
+    """A reply's usage records as a list: one record, or one per model when a hosted reply carries its runtime's
+    per-call breakdown (library_preview.usage_records)."""
+    return list(usage) if isinstance(usage, (list, tuple)) else [usage]
+
+
 def check_hosted_model(prices, configured, usage):
     """Raise HostedModelMismatch when a hosted reply names a model other than `configured` (case and date aside).
+
+    `usage` is one usage record or a list of them; each is checked.
 
     A reply that names no model passes here: its cost is unknown, so the run's unpriced-usage stop applies instead.
     When `configured` is a model router, the model it picked is the answering model, not a mismatch: the reply is
     priced as that model plus the router fee, and recorded as its pick, as for a Prompt agent behind a router. A reply
     that names only the router counts as not reported and is unpriced.
     """
-    reported = usage.get("reported_model")
-    if not isinstance(reported, str) or not reported or pricing.is_router(configured):
-        return
-    if MODEL_DATE.sub("", reported.lower()) != MODEL_DATE.sub("", str(configured or "").lower()):
-        raise HostedModelMismatch(pricing.conversation_cost(prices, None, [usage], require_reported_model=True))
+    records = usage_list(usage)
+    for record in records:
+        reported = record.get("reported_model")
+        if not isinstance(reported, str) or not reported or pricing.is_router(configured):
+            continue
+        if MODEL_DATE.sub("", reported.lower()) != MODEL_DATE.sub("", str(configured or "").lower()):
+            raise HostedModelMismatch(pricing.conversation_cost(prices, None, records, require_reported_model=True))
 
 
 def _session_id(session):

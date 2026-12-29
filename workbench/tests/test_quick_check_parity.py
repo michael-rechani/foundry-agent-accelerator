@@ -56,6 +56,22 @@ def routed_replies():
             ("completed", "Never asked", usage("gpt-5-mini"), None)]
 
 
+def breakdown_replies():
+    """Hosted-shaped replies that carry their own `lab_model_calls` list adding up to their usage, read the way both
+    gateways read a Quick Check reply (library_preview.usage_records, not as the Lab's own runtime)."""
+    from types import SimpleNamespace
+
+    import library_preview
+
+    def reply(text):
+        response = SimpleNamespace(
+            model="sample:2", model_extra={},
+            metadata={"lab_model_calls": '{"v":1,"calls":[["gpt-4.1-nano",900,0,40],["gpt-4.1-nano",1300,256,120]]}'},
+            usage={"input_tokens": 2200, "output_tokens": 160, "input_tokens_details": {"cached_tokens": 256}})
+        return ("completed", text, library_preview.usage_records(response, agent_name="sample"), None)
+    return [reply("Open 9AM to 5pm"), reply("Returns within 30 days")]
+
+
 def repeated_replies():
     """Two questions asked three times: the first passes every time, the second only in repeats 1 and 3."""
     usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": MODEL}
@@ -122,7 +138,14 @@ class QuickCheckParityTests(lab_tests.Harness):
             repeats=repeats)
         args.quick_questions.items = [dict(item) for item in questions]
         self.said = []
-        with patch.object(quick.library_runs, "say", lambda text, **_: self.said.append(text)):
+        ask_all, self.cli_tally = quick.ask_all, None
+
+        async def keep_tally(*given, **options):
+            self.cli_tally = await ask_all(*given, **options)
+            return self.cli_tally
+
+        with patch.object(quick.library_runs, "say", lambda text, **_: self.said.append(text)), \
+                patch.object(quick, "ask_all", keep_tally):
             code = await asyncio.to_thread(quick.command_quick, args, open_client=FakeFoundry(model, script).open,
                                            environ={})
         cli_report = json.loads(output.read_text(encoding="utf-8")) if output.exists() else None
@@ -216,6 +239,20 @@ class QuickCheckParityTests(lab_tests.Harness):
         self.assertTrue(any(line.startswith("No repeat finished, so nothing was scored and no report was written. "
                                             "Spent about $0.0") for line in self.said), self.said)
 
+    async def test_a_quick_checked_agents_own_model_call_list_is_ignored_and_both_stop_unpriced(self):
+        # #986: a Quick Check target may be any project agent, which could list cheaper models than it used, so its
+        # list isn't trusted: the answer names no model, and both stop before the next question.
+        lab_report, code, cli_report, _ = await self.run_both("model-router", breakdown_replies,
+                                                              questions=QUESTIONS[:2])
+        self.assertEqual(code, 1)
+        for report in (lab_report, cli_report):
+            result = report["results"][0]
+            self.assertEqual(result["case_count"], 1)
+            self.assertIsNone(result["case_measurements"][0]["cost_usd"])
+            self.assertFalse(result["router_picks"])
+        self.assertEqual(self.lab_run["stopReason"], "unpriced_usage")
+        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (1, 1))
+
     async def test_a_router_records_which_model_answered_and_prices_it_with_the_router_fee(self):
         lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies)
         self.assertEqual(code, 1)  # the reply that named only the router can't be priced, so the run stopped
@@ -234,6 +271,13 @@ class QuickCheckParityTests(lab_tests.Harness):
             self.assertAlmostEqual(costs[1], pricing.call_cost(prices, "gpt-5.4-nano", 1200, 0, 100, routed=True), 6)
             self.assertIsNone(costs[3])
         self.assertEqual(lab_report["results"][0]["router_picks"], cli_report["results"][0]["router_picks"])
+        # The reply that named only the router counts against the cap at the dearest model in the price list plus the
+        # fee, from its own tokens, the same on both (the deployment's model list is unknown).
+        dearest = max(pricing.call_cost(prices, model, 1200, 0, 100, routed=True)
+                      for model in pricing.ceiling_models(prices))
+        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (1, 1))
+        self.assertAlmostEqual(self.lab_run["unknownCostEstimateUsd"], round(dearest, 6), 6)
+        self.assertAlmostEqual(self.cli_tally.unknown_worst, dearest, 9)
         self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
         saved = output.read_text(encoding="utf-8")
         for text in ("Open 9AM", "30 days", "sign-in page", "Canada"):
