@@ -17,7 +17,8 @@ VERDICT_RULES_VERSION = 4
 # The paired pass-rate interval: a percentile bootstrap over distinct cases, with a fixed seed so a report can be
 # recomputed exactly. When several candidates are compared with one baseline, each interval is widened
 # (Bonferroni) so that all of them together still cover the true differences 95% of the time; otherwise testing
-# more candidates would make a chance "regression" more likely.
+# more candidates would make a chance pass-rate regression more likely. Only this interval is adjusted: the
+# latency, cost and safety-category checks are not.
 BOOTSTRAP_RESAMPLES = 5000
 BOOTSTRAP_SEED = 0
 

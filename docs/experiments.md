@@ -143,8 +143,10 @@ Rules worth knowing:
 - **More candidates, wider intervals.** When several candidates share one
   baseline, each overall interval is Bonferroni-adjusted for that many
   comparisons (with 5 candidates, the 0.5th and 99.5th percentiles), so testing
-  more setups doesn't make a chance regression more likely. The reason says
-  when an interval is adjusted.
+  more setups doesn't make a chance pass-rate regression more likely. Latency,
+  cost and safety-category checks aren't adjusted, so with more candidates a
+  chance breach of one of those is still more likely. The reason says when an
+  interval is adjusted.
 - **Read the interval in scope.** Pooled rows weight cases equally, not agents
   equally, and also show a slice for each attributed agent. Slice intervals
   are descriptive, not independent gates, and aren't adjusted for the number of
