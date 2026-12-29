@@ -24,6 +24,7 @@ import {
   formatCost,
   formatPercent,
   formatReply,
+  isCharted,
   selectPoints,
   settle,
   testSetLabel,
@@ -48,7 +49,8 @@ export type OpenRun = { runId: string; origin: TrendOrigin; agent: string }
 const origins: { id: OriginFilter; label: string }[] = [
   { id: 'reference', label: 'Reference' },
   { id: 'lab', label: 'Lab' },
-  { id: 'both', label: 'Both' },
+  { id: 'cli', label: 'Command line' },
+  { id: 'both', label: 'All' },
 ]
 
 function Skeleton() {
@@ -170,8 +172,10 @@ function Charts({
   onOpenRun: (run: OpenRun) => void
 }) {
   const points = useMemo(() => selectPoints(data, filters), [data, filters])
-  const mixedTestSets = new Set(points.map((point) => point.testSet)).size > 1
-  const mixedSetups = new Set(points.map(setupKey)).size > 1
+  // Only what the charts draw can mix test sets or setups.
+  const charted = points.filter(isCharted)
+  const mixedTestSets = new Set(charted.map((point) => point.testSet)).size > 1
+  const mixedSetups = new Set(charted.map(setupKey)).size > 1
   const { rows, grouped } = useMemo(() => toRows(points), [points])
   const series = useMemo(() => toSeries(rows), [rows])
   const kpis = useMemo(() => computeKpis(data, filters), [data, filters])
@@ -216,10 +220,7 @@ function Charts({
     return (
       <div className="ev-empty">
         <h2>No runs match these filters</h2>
-        <p>
-          Try a longer range, a different test set, or both reference and Lab
-          runs.
-        </p>
+        <p>Try a longer range, a different test set, or all origins.</p>
       </div>
     )
 
@@ -489,15 +490,16 @@ export function TrendsView({
           </p>
           {data.telemetryStatus === 'not_configured' && (
             <p>
-              Only runs saved in this Lab are shown. Private monitoring isn’t
-              set up, so runs recorded elsewhere won’t appear. The Lab owner can
-              turn it on.
+              Only locally available reports and saved Lab runs are shown.
+              Private monitoring isn’t set up, so runs recorded elsewhere won’t
+              appear. The Lab owner can turn it on.
             </p>
           )}
           {data.telemetryStatus === 'unavailable' && (
             <p>
-              Private monitoring didn’t answer, so only runs saved in this Lab
-              are shown. Check again in a few minutes.
+              Private monitoring didn’t answer, so only locally available
+              reports and saved Lab runs are shown. Check again in a few
+              minutes.
             </p>
           )}
           <div className="tr-empty-actions">
@@ -595,13 +597,14 @@ export function TrendsView({
           )}
           {data.telemetryStatus === 'not_configured' && (
             <p className="tr-asof ev-quiet">
-              Showing runs saved in this Lab. Private monitoring isn’t set up.
+              Showing locally available reports and saved Lab runs. Private
+              monitoring isn’t set up.
             </p>
           )}
           {data.telemetryStatus === 'unavailable' && (
             <p className="tr-asof ev-quiet">
-              Private monitoring didn’t answer, so only runs saved in this Lab
-              are shown.
+              Private monitoring didn’t answer, so only locally available
+              reports and saved Lab runs are shown.
             </p>
           )}
           <Charts

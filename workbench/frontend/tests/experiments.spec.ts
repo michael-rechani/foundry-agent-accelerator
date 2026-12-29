@@ -56,6 +56,8 @@ type Options = {
   // Treat the sample's numbers as recorded from live runs, so its verdicts are shown.
   measured?: boolean
   recordedCase?: boolean
+  // Serve the second report as a command-line Quick Check report.
+  cliSecond?: boolean
 }
 
 async function openEvaluate(page: Page, options: Options = {}) {
@@ -124,6 +126,7 @@ async function openEvaluate(page: Page, options: Options = {}) {
         evidence_class: second.evidence_class,
         verdicts: { ok: 0, regression: 1, inconclusive: 0 },
         agents: [options.secondAgent ?? 'support-triage'],
+        ...(options.cliSecond ? { origin: 'cli' } : {}),
       }
       const first = { ...summary, evidence_class: sample.evidence_class }
       return respond({ reports: options.empty ? [] : [first, other] })
@@ -137,6 +140,7 @@ async function openEvaluate(page: Page, options: Options = {}) {
     if (path === `/api/experiments/${report.experiment_id}`)
       return respond(sample)
     if (path === `/api/experiments/${second.experiment_id}`) {
+      if (options.cliSecond) return respond({ ...second, origin: 'cli' })
       if (!options.plainSecond) return respond(second)
       const {
         thresholds: _thresholds,
@@ -643,6 +647,32 @@ test('Evaluate scorecard stays readable in the dark theme', async ({
   expect(text).not.toBe('rgb(0, 0, 0)')
   await screenshot(page, testInfo, 'experiments-dark.png')
 })
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`a command-line Quick Check report is labeled as its own origin (${colorScheme})`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1000, height: 1000 })
+    await page.emulateMedia({ colorScheme })
+    await openEvaluate(page, { cliSecond: true })
+    await expect(
+      card(page, report.title).getByText('Command-line Quick Check'),
+    ).toHaveCount(0)
+    await expect(scorecard(page).locator('.ev-tag').first()).toHaveText(
+      'Reference report',
+    )
+    const cli = card(page, second.title)
+    await expect(cli.getByText('Command-line Quick Check')).toBeVisible()
+    await cli.click()
+    await expect(cli).toHaveAttribute('aria-current', 'true')
+    await expect(scorecard(page)).toContainText('Command-line Quick Check')
+    await expect(scorecard(page)).toContainText(
+      'It was not recorded through this Lab and is not a reference report.',
+    )
+    await expect(scorecard(page)).not.toContainText(/machine/i)
+    await expect(scorecard(page)).not.toContainText('Reference report')
+    await screenshot(page, testInfo, `cli-origin-${colorScheme}.png`)
+  })
 
 const readDownload = async (page: Page, button: string) => {
   const [file] = await Promise.all([

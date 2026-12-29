@@ -144,8 +144,36 @@ describe('experiment reports', () => {
       ],
     })
     assert.equal(list[0].verdicts.regression, 2)
+    assert.equal(list[0].origin, 'reference')
     assert.throws(() => parseReportList({}), /could not be read/)
     assert.throws(() => parseReportList({ reports: [{ id: 'a' }] }))
+  })
+
+  it('keeps command-line reports apart from reference reports and leaves out Lab runs', () => {
+    const item = {
+      title: 'A',
+      created_at: '2026-07-10T09:30:00Z',
+      mode: 'live',
+      case_count: 2,
+      config_count: 1,
+      verdicts: {},
+    }
+    const list = parseReportList({
+      reports: [
+        { ...item, id: 'cli-run', origin: 'cli' },
+        { ...item, id: 'ref', origin: 'reference' },
+        { ...item, id: 'lab-run', origin: 'lab' },
+        { ...item, id: 'unknown', origin: 'somewhere' },
+      ],
+    })
+    assert.deepEqual(
+      list.map(({ id, origin }) => [id, origin]),
+      [
+        ['cli-run', 'cli'],
+        ['ref', 'reference'],
+        ['unknown', 'reference'],
+      ],
+    )
   })
 
   it('names every category of the sample plainly or falls back to its id', () => {

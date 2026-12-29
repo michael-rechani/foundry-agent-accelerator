@@ -35,7 +35,9 @@ import {
   type ExperimentReport,
   type ExperimentResult,
   type FailedCase,
+  type ListedOrigin,
   type Outcome,
+  type ReportOrigin,
   type ReportSummary,
   type Verdict,
 } from '../experiments.ts'
@@ -138,12 +140,20 @@ export function listReadiness(
   return verdicts.inconclusive > 0 ? 'attention' : 'ready'
 }
 
-export type ReportOrigin = 'lab' | 'reference'
+export type { ReportOrigin }
 
 export const originLabels: Record<ReportOrigin, string> = {
   lab: 'Run in this Lab',
+  cli: 'Command-line Quick Check',
   reference: 'Reference report',
 }
+
+// Said under the title, so a command-line report is never read as a reference or a Lab run.
+export const CLI_ORIGIN_NOTE =
+  'Read from this Lab’s reports folder, where the report names command-line Quick Check as its runner. It was not recorded through this Lab and is not a reference report.'
+
+export const servedOrigin = (report: ExperimentReport): ListedOrigin =>
+  report.origin === 'cli' ? 'cli' : 'reference'
 
 const words = (slug: string) => {
   const spaced = slug.replace(/[-_]+/g, ' ').trim()

@@ -2,7 +2,7 @@
 // Pure functions only, written with erasable TypeScript so `node --test` can import this file directly.
 // Nothing here smooths, fills in or guesses: a value that was not measured stays null from the response to the chart.
 
-export type TrendOrigin = 'lab' | 'reference'
+export type TrendOrigin = 'lab' | 'cli' | 'reference'
 export type RunCompletion = 'complete' | 'partial' | 'unknown'
 export type TrendSource = 'lab' | 'telemetry'
 export type TelemetryStatus = 'not_configured' | 'unavailable' | 'connected'
@@ -121,7 +121,7 @@ function parsePoint(raw: unknown): TrendPoint | null {
     !raw.runId ||
     typeof raw.agent !== 'string' ||
     !raw.agent ||
-    (origin !== 'lab' && origin !== 'reference')
+    (origin !== 'lab' && origin !== 'cli' && origin !== 'reference')
   )
     return null
   const passRate = measure(raw.passRate)
@@ -387,10 +387,16 @@ export const completionLabel = (point: TrendPoint) => {
       : `${point.cases} of ${plural(point.plannedCases, 'case')} attempted`
   return point.completion === 'partial'
     ? `Partial run: ${attempted}`
-    : `Completion unknown: ${attempted}`
+    : point.origin === 'cli'
+      ? // A command-line report records the questions it asked, not how many were planned.
+        `Command-line Quick Check, completion not recorded: ${attempted}`
+      : `Completion unknown: ${attempted}`
 }
 
 const isComplete = (point: TrendPoint) => point.completion === 'complete'
+
+export const isCharted = (point: TrendPoint) =>
+  point.origin !== 'cli' || isComplete(point)
 
 // A pass rate that can be plotted and compared: a complete run that errors didn't leave inconclusive.
 const isReadable = (point: TrendPoint) =>
@@ -484,10 +490,13 @@ function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
 
 // One row per run, or one per day when there are more than GROUP_ABOVE runs, so the chart stays readable.
 // A day's pass rate is weighted by cases; reply times and cost are plain means of the runs that measured them.
+// A command-line run whose completion isn't recorded is never charted: a stopped run would look like a finished
+// one. It stays in the run counts and the list of runs excluded from comparisons.
 export function toRows(
-  points: readonly TrendPoint[],
+  allPoints: readonly TrendPoint[],
   timeZone?: string,
 ): { rows: TrendRow[]; grouped: boolean } {
+  const points = allPoints.filter(isCharted)
   if (points.length > GROUP_ABOVE) {
     const days = new Map<string, TrendPoint[]>()
     for (const point of points) {

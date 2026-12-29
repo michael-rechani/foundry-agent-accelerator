@@ -347,7 +347,7 @@ test.describe('Trends', () => {
     await expect(
       page.getByRole('heading', { name: 'No runs match these filters' }),
     ).toBeVisible()
-    await bar.getByRole('button', { name: 'Both' }).click()
+    await bar.getByRole('button', { name: 'All', exact: true }).click()
     await expect(points(page, 'Pass rate')).toHaveCount(12)
 
     await agent.selectOption('sales-agent')
@@ -441,6 +441,84 @@ test.describe('Trends', () => {
         ),
       )
       .toBe(true)
+  })
+
+  test('keeps command-line runs as their own origin and opens their report', async ({
+    page,
+  }) => {
+    const cli = fixturePoints({ origin: 'cli', runs: 2 }).map((point) => ({
+      ...point,
+      cases: 3,
+      plannedCases: null,
+      completion: 'unknown' as const,
+    }))
+    const state = await openTrends(
+      page,
+      {
+        body: {
+          ...fixtureTrends([...fixturePoints({ runs: 4 }), ...cli]),
+          telemetryStatus: 'not_configured',
+        },
+      },
+      [['quick-check-support-agent-2', '2025-06-27T12:00:00Z']],
+    )
+    const bar = filters(page)
+    await bar.getByRole('button', { name: 'Command line', exact: true }).click()
+    await expect(
+      bar.getByRole('button', { name: 'Command line', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await expect(
+      page.getByText('Showing locally available reports and saved Lab runs.'),
+    ).toBeVisible()
+    await expect(points(page, 'Pass rate')).toHaveCount(0)
+    await expect(
+      points(page, 'Estimated cost per 100 conversations'),
+    ).toHaveCount(0)
+    await expect(tile(page, 'Runs')).toContainText('2')
+    await page.getByText('2 with unknown completion').click()
+    const entries = page.getByText(
+      'Command-line Quick Check, completion not recorded: 3 cases attempted',
+    )
+    await expect(entries).toHaveCount(2)
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: 'Command-line Quick Check, completion not recorded' })
+      .first()
+      .getByRole('button', { name: 'Open the report' })
+      .click()
+    await expect(page).toHaveURL(/#benchmarks\/results$/)
+    await expect
+      .poll(() =>
+        state.paths.some((path) =>
+          /^\/api\/experiments\/quick-check-support-agent-\d$/.test(path),
+        ),
+      )
+      .toBe(true)
+  })
+
+  test('does not warn about mixed charts because of command-line runs it does not draw', async ({
+    page,
+  }) => {
+    const lab = fixturePoints({ origin: 'lab', runs: 3 })
+    const cli = fixturePoints({ origin: 'cli', runs: 2 }).map(
+      (point, index) => ({
+        ...point,
+        testSet: `cli-custom-${index}`,
+        model: `other-model-${index}`,
+        plannedCases: null,
+        completion: 'unknown' as const,
+      }),
+    )
+    await openTrends(page, { body: fixtureTrends([...lab, ...cli]) })
+    await expect(tile(page, 'Runs')).toContainText('5')
+    await expect(points(page, 'Pass rate')).toHaveCount(3)
+    await expect(page.getByText('2 with unknown completion')).toBeVisible()
+    await expect(
+      page.getByText('These charts mix different test sets.'),
+    ).toHaveCount(0)
+    await expect(
+      page.getByText('These charts mix runs with different models'),
+    ).toHaveCount(0)
   })
 
   test('labels a partial run without treating its pass rate as readiness', async ({

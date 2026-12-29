@@ -4,6 +4,7 @@ import { StackedBar } from './charts'
 import {
   listReadiness,
   listReadinessLabels,
+  originLabels,
   verdictSegments,
   type ListReadiness,
 } from './report-model'
@@ -131,6 +132,9 @@ export function ReportList({
                         item.evidence_class,
                       )}
                     />
+                    {item.origin === 'cli' && (
+                      <span className="ev-tag">{originLabels.cli}</span>
+                    )}
                   </span>
                   {!isUnmeasured(item.evidence_class) && (
                     <VerdictBar verdicts={item.verdicts} />

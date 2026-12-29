@@ -1374,7 +1374,7 @@ export default function ChatWorkspace() {
             )}
             onEvaluate={() => setView('evaluate')}
             onOpenRun={({ runId, origin, agent: runAgent }) => {
-              if (origin === 'reference') {
+              if (origin !== 'lab') {
                 setEvaluateRunId('')
                 setEvaluateAgent(runAgent)
                 setEvaluateReportId(reportIdOf(runId))

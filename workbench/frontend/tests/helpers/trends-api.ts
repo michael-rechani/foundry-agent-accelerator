@@ -10,7 +10,7 @@ export type FixturePoint = {
   finishedAt: string
   agent: string
   testSet: string
-  origin: 'lab' | 'reference'
+  origin: 'lab' | 'cli' | 'reference'
   cases: number
   plannedCases: number | null
   completion: 'complete' | 'partial' | 'unknown'
@@ -43,7 +43,7 @@ export type FixtureResponse = {
 type Options = {
   agent?: string
   testSet?: string
-  origin?: 'lab' | 'reference'
+  origin?: 'lab' | 'cli' | 'reference'
   // How many runs, spread evenly over `spanDays` ending a day before the anchor.
   runs?: number
   spanDays?: number
@@ -52,7 +52,12 @@ type Options = {
 }
 
 // Reference runs are <experiment id>:<setup id>; Lab runs are lab-run-<14 digits>-<6 hex>.
-function runIdFor(origin: 'lab' | 'reference', agent: string, index: number) {
+function runIdFor(
+  origin: 'lab' | 'cli' | 'reference',
+  agent: string,
+  index: number,
+) {
+  if (origin === 'cli') return `quick-check-${agent}-${index + 1}`
   if (origin === 'reference')
     return `${agent}-report-${String(index + 1).padStart(3, '0')}:large-fixed`
   const stamp = `202506${String(index + 1).padStart(2, '0')}120000`

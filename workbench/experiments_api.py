@@ -2,7 +2,9 @@
 
 A report is a JSON file made offline by the experiment report generator (schema_version 1). The Lab reads the
 files in one directory that ships in the image (workbench/experiment_reports/) and, apart from those, the runs a
-person started from the Lab itself (see lab_evaluations.py), which it serves with origin "lab". Nothing here calls
+person started from the Lab itself (see lab_evaluations.py), which it serves with origin "lab". When an operator
+points WORKBENCH_EXPERIMENT_REPORTS_DIR at the output of command-line Quick Check, those reports are served with
+origin "cli" (ExperimentReports.origin_of). Nothing here calls
 a model, a gateway or any Azure service, and nothing here writes a file.
 
 The files are treated as untrusted input: each one is size-limited and checked field by field, and only the checked
@@ -32,6 +34,8 @@ LOGGER = logging.getLogger("uvicorn.error")
 
 REPORTS_DIR_ENV = "WORKBENCH_EXPERIMENT_REPORTS_DIR"
 DEFAULT_DIR = Path(__file__).with_name("experiment_reports")
+# The runner that command-line Quick Check (evaluations/experiments_quick.py) writes into a report's provenance.
+CLI_RUNNER = "evaluations/experiments.py quick"
 SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 1_000_000
 MAX_REPORTS = 50
@@ -506,6 +510,21 @@ class ExperimentReports:
         self.directory = Path(directory)
         self.checked = {}
         self.lock = threading.Lock()
+        try:
+            self.committed = self.directory.resolve() == DEFAULT_DIR.resolve()
+        except OSError:
+            self.committed = False
+
+    def origin_of(self, report):
+        """"cli" for a command-line Quick Check report in an operator's folder, else "reference".
+
+        The runner is only read outside the committed folder: a committed report is a reference report whatever its
+        provenance says. The runner is the report's own claim, so the label says only that it names command-line
+        Quick Check and was not recorded through this Lab."""
+        if self.committed:
+            return "reference"
+        provenance = report.get("provenance") or {}
+        return "cli" if provenance.get("runner") == CLI_RUNNER else "reference"
 
     def reports(self):
         try:
@@ -578,8 +597,9 @@ class Experiments:
         return None
 
     def all_reports(self):
-        """Every report with its origin: "reference" for a committed one, "lab" for a run made in this Lab. Newest first."""
-        found = {key: {**report, "origin": "reference"} for key, report in self.store.reports().items()}
+        """Every report with its origin, newest first: "reference" for a committed one, "cli" for a command-line Quick
+        Check report in an operator's folder (ExperimentReports.origin_of), and "lab" for a run made in this Lab."""
+        found = {key: {**report, "origin": self.store.origin_of(report)} for key, report in self.store.reports().items()}
         if self.lab_store is not None:
             for key, report in self.lab_store.reports().items():
                 # A run made in this Lab called the agent live, so its numbers were measured here.
@@ -611,7 +631,7 @@ class Experiments:
                 # Keep committed reports available even if the opt-in Lab store is down.
                 reference = (await asyncio.to_thread(self.store.reports)).get(experiment_id)
                 if reference is not None:
-                    return {**reference, "origin": "reference"}
+                    return {**reference, "origin": self.store.origin_of(reference)}
                 return api_error(request, 503, "evaluation_store_unavailable",
                                  message="Saved evaluation reports are temporarily unavailable.")
         if report is None:

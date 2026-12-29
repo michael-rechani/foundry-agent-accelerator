@@ -193,6 +193,18 @@ describe('filters and ranges', () => {
   it('filters by agent, origin and test set', () => {
     assert.equal(selectPoints(data, filters).length, 10)
     assert.equal(selectPoints(data, { ...filters, origin: 'lab' }).length, 4)
+    const withCli = parseTrends(
+      fixtureTrends([
+        ...both,
+        ...fixturePoints({ agent: 'support-agent', origin: 'cli', runs: 2 }),
+      ]),
+    )
+    assert.equal(selectPoints(withCli, { ...filters, origin: 'cli' }).length, 2)
+    assert.equal(
+      selectPoints(withCli, { ...filters, origin: 'reference' }).length,
+      6,
+    )
+    assert.equal(selectPoints(withCli, filters).length, 12)
     assert.equal(
       selectPoints(data, { ...filters, testSet: 'hard-questions' }).length,
       4,
@@ -361,6 +373,60 @@ describe('rows', () => {
     assert.equal(rows.length, 1)
     assert.equal(rows[0].passRate, null)
     assert.equal(rows[0].costPer100, null)
+  })
+
+  const cliPoints = (runs: number) =>
+    fixturePoints({ origin: 'cli', runs, spanDays: 10 }).map((point) => ({
+      ...point,
+      plannedCases: null,
+      completion: 'unknown' as const,
+      typicalReplyMs: 99_000,
+      slowReplyMs: 99_000,
+      costPer100: 999,
+    }))
+
+  it('never charts a command-line run whose completion is not recorded', () => {
+    const points = parseTrends(
+      fixtureTrends([
+        ...fixturePoints({ runs: 3, spanDays: 10 }),
+        ...cliPoints(2),
+      ]),
+    ).points
+    const { rows, grouped } = toRows(points, UTC)
+    assert.equal(grouped, false)
+    assert.equal(rows.length, 3)
+    assert.ok(rows.every((row) => row.origin !== 'cli'))
+    const series = toSeries(rows)
+    assert.ok(!series.typicalReplyMs.includes(99_000))
+    assert.ok(!series.costPer100.includes(999))
+  })
+
+  it('leaves command-line runs out of daily averages and the grouping threshold', () => {
+    const many = parseTrends(
+      fixtureTrends([
+        ...fixturePoints({ runs: GROUP_ABOVE, spanDays: 10 }),
+        ...cliPoints(5),
+      ]),
+    ).points
+    // Only the runs that can be charted count toward grouping by day.
+    assert.equal(toRows(many, UTC).grouped, false)
+    const over = parseTrends(
+      fixtureTrends([
+        ...fixturePoints({ runs: GROUP_ABOVE + 1, spanDays: 10 }),
+        ...cliPoints(5),
+      ]),
+    ).points
+    const { rows, grouped } = toRows(over, UTC)
+    assert.equal(grouped, true)
+    assert.equal(
+      rows.reduce((sum, row) => sum + row.runs, 0),
+      GROUP_ABOVE + 1,
+    )
+    for (const row of rows) {
+      assert.ok((row.typicalReplyMs ?? 0) < 99_000)
+      assert.ok((row.costPer100 ?? 0) < 999)
+      assert.doesNotMatch(row.detail, /unknown completion/)
+    }
   })
 })
 

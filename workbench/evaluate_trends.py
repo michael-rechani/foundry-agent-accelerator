@@ -3,7 +3,9 @@
 Points come from sources that share one small protocol (`TrendSource`):
 
 * the runs saved in this Lab (origin "lab") and the committed reference reports (origin "reference"). Both are
-  read with the same checked reader the report pages use, so a number here is the number on the scorecard;
+  read with the same checked reader the report pages use, so a number here is the number on the scorecard. A
+  command-line Quick Check report in an operator's reports folder has origin "cli" (experiments_api). It doesn't
+  record how many questions were planned, so its completion is "unknown", never "complete";
 * optionally, the `evaluate.run.completed` events the Lab sends to telemetry (see telemetry.py), read back from a
   Log Analytics workspace. That reader is on only when WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID is set. It has
   a short timeout, and when it fails the answer falls back to the Lab's own runs and says so in `source`.
@@ -314,15 +316,16 @@ class ReportTrendSource:
         found = []
         for report, description in self.report_entries():
             named = description or {}
+            origin = self.store.origin_of(report) if self.origin == "reference" else self.origin
             # The Lab detail route needs both the saved report and its run metadata.
-            has_report = self.origin == "reference" or (
+            has_report = origin != "lab" or (
                 bool(description) and named.get("outcome") not in ("queued", "running")
             )
-            if self.origin == "lab" and (
+            if origin == "lab" and (
                 named.get("test_set") == "custom" or report["dataset"]["id"].startswith("lab-custom-")
             ):
                 named["test_set"] = custom_test_set(report["experiment_id"])
-            found.extend(points_from_report(report, self.origin, **named, has_report=has_report))
+            found.extend(points_from_report(report, origin, **named, has_report=has_report))
         return found
 
 
