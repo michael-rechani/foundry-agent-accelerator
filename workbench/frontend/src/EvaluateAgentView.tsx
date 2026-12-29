@@ -42,6 +42,7 @@ import {
   blockedStart,
   callsLabel,
   estimateFor,
+  MAX_REPEATS,
   foundryTarget,
   isFinal,
   ownQuestions,
@@ -302,6 +303,8 @@ export function EvaluateAgentView({
   const questionsHintId = useId()
   const blockId = useId()
   const keepTextHintId = useId()
+  const repeatsId = useId()
+  const repeatsHintId = useId()
   const compatibleDraft =
     !initialAgent || initialAgent === draft?.agent ? draft : undefined
   const [pickedAgent, setPickedAgent] = useState(
@@ -323,6 +326,7 @@ export function EvaluateAgentView({
   const runId = initialRunId || null
   const [starting, setStarting] = useState(false)
   const [keepText, setKeepText] = useState(false)
+  const [repeats, setRepeats] = useState(compatibleDraft?.repeats ?? 1)
   const [startError, setStartError] = useState('')
   const [savedKey, setSavedKey] = useState(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -383,6 +387,7 @@ export function EvaluateAgentView({
       questions: questionText,
       expectedPoints,
       suite,
+      repeats,
     })
   }, [
     runId,
@@ -394,6 +399,7 @@ export function EvaluateAgentView({
     questionText,
     expectedPoints,
     suite,
+    repeats,
     onDraftChange,
   ])
   const unknownRequested =
@@ -412,11 +418,13 @@ export function EvaluateAgentView({
   const questions = own && !chosenSuite ? ownQuestions(questionText) : []
   const questionCount = chosenSuite ? chosenSuite.caseCount : questions.length
   const questionIssue = chosenSuite ? '' : questionsProblem(questions, own)
-  const estimate = set ? estimateFor(set, questionCount) : null
+  // Repeats are a Quick Check option: each of your questions asked again, in a new conversation every time.
+  const asked = foundry && own ? repeats : 1
+  const estimate = set ? estimateFor(set, questionCount, asked) : null
   const blocked = blockedStart(
     status.value,
     estimate,
-    own ? questionCount : (set?.caseCount ?? 0),
+    own ? questionCount * asked : (set?.caseCount ?? 0),
   )
   const labelFor = (id: string) =>
     id.startsWith('foundry:')
@@ -478,6 +486,7 @@ export function EvaluateAgentView({
           }
         : undefined,
       keepText && !!status.value?.keepText?.signedIn,
+      asked,
     )
       .then((id) => {
         onRunOpened(id, own ? submitted : undefined)
@@ -939,6 +948,31 @@ export function EvaluateAgentView({
                 </span>
                 Check the cost, then start
               </h2>
+              {foundry && own && (
+                <div className="eval-field eval-repeats">
+                  <label htmlFor={repeatsId}>Ask each question</label>
+                  <select
+                    id={repeatsId}
+                    value={repeats}
+                    aria-describedby={repeatsHintId}
+                    onChange={(event) => {
+                      setRepeats(Number(event.target.value))
+                      setStartError('')
+                    }}
+                  >
+                    {Array.from({ length: MAX_REPEATS }, (_, offset) => (
+                      <option key={offset + 1} value={offset + 1}>
+                        {offset === 0 ? 'Once' : `${offset + 1} times`}
+                      </option>
+                    ))}
+                  </select>
+                  <p id={repeatsHintId} className="eval-hint">
+                    {repeats === 1
+                      ? 'Ask two or more times to see whether answers hold up. The scorecard shows how often each question got the same result.'
+                      : `Each question is asked ${repeats} times, in a new conversation every time, so calls and cost below are ${repeats} times as high.`}
+                  </p>
+                </div>
+              )}
               {estimate ? (
                 <dl className="eval-figures">
                   <div>

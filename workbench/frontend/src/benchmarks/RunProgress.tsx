@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
+  caseLabel,
   caseOutcomeLabels,
   isFinal,
   percentDone,
@@ -113,7 +114,7 @@ export function RunProgress({
               const inFlight = run.inFlight && index === run.progress.done + 1
               return (
                 <tr key={index}>
-                  <th scope="row">Case {index}</th>
+                  <th scope="row">{caseLabel(run, index)}</th>
                   <td>
                     <span
                       className={

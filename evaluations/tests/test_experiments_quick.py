@@ -275,6 +275,25 @@ class QuickCheckCliTest(unittest.TestCase):
         for secret in SECRET_QUESTIONS:
             self.assertNotIn(secret, out)
 
+    def test_repeats_scale_the_plan_and_each_repeat_is_reported(self):
+        # #948: the worst case covers every time a question is asked, and the report scores every repeat.
+        _, once, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("9am", "")), "--model", MODEL])
+        code, out, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("9am", "")), "--model",
+                            MODEL, "--repeats", "3"])
+        self.assertEqual(code, 0)
+        self.assertIn("each asked 3 times, in a new conversation every time", out)
+        money = [float(text.split("at most $")[1].split(" ")[0]) for text in (once, out)]
+        self.assertAlmostEqual(money[1], money[0] * 3, places=4)
+
+        foundry = FakeFoundry([answered("Open 9am"), answered("fine"), answered("closed"), answered("fine")])
+        code, out, _ = self.live(foundry, "--repeats", "2", count=2, expect=("9am", ""))
+        self.assertEqual(code, 0)
+        self.assertIn("2 questions x 2 repeats", out)
+        self.assertIn("repeat 2, question 1: failed check", out)
+        result = self.report()["results"][0]
+        self.assertEqual((result["repeats"], result["case_count"]), (2, 2))
+        self.assertEqual(result["case_agreement"], {"cases": 2, "agreeing": 1, "rate": 0.5})
+
     def test_sample_questions_file_plans(self):
         code, out, _ = run(["--agent", "contoso-outdoor-support", "--version", "2", "--questions-file", str(SAMPLE)])
         self.assertEqual(code, 0)
@@ -288,6 +307,8 @@ class QuickCheckCliTest(unittest.TestCase):
             "none": (["--agent", "a", "--version", "1"], "at least one --question"),
             "too many": (["--agent", "a", "--version", "1"] + questions(5) + ["--question", "six"], "between 1 and 5"),
             "long": (["--agent", "a", "--version", "1", "--question", "x" * 1001], "longer than 1000"),
+            "repeats": (["--agent", "a", "--version", "1", "--repeats", "6"] + questions(1), "--repeats must be"),
+            "no repeats": (["--agent", "a", "--version", "1", "--repeats", "0"] + questions(1), "--repeats must be"),
         }
         for name, (argv, words) in cases.items():
             with self.subTest(name):

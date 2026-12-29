@@ -122,6 +122,18 @@ def check_target(args):
                                 "The Foundry portal lists each agent's versions.", 2)
     if not PROJECT_AGENT_VERSION.match(args.version):
         raise library_runs.Stop("--version must be a Foundry agent version, like 3.", 2)
+    if not 1 <= repeats_of(args) <= quick_check.MAX_REPEATS:
+        raise library_runs.Stop(f"--repeats must be a whole number from 1 to {quick_check.MAX_REPEATS}.", 2)
+
+
+def repeats_of(args):
+    """How many times to ask each question, each time in a new conversation."""
+    return getattr(args, "repeats", 1)
+
+
+def asked_how(repeats):
+    return ("each asked once in its own conversation" if repeats == 1
+            else f"each asked {repeats} times, in a new conversation every time")
 
 
 def worst_case(prices, model, turns, uses_tools):
@@ -134,11 +146,12 @@ def money(value):
 
 def plan_lines(args, questions, prices):
     points = sum(bool(item["expectedPoint"]) for item in questions)
+    repeats = repeats_of(args)
     lines = [f"Quick Check (indicative): {args.agent}@{args.version}",
-             f"{len(questions)} questions, each asked once in its own conversation: "
+             f"{len(questions)} questions, {asked_how(repeats)}: "
              f"answer contains (literal text): {points}; answer present: {len(questions) - points}."]
     if args.model:
-        plain, tools = (worst_case(prices, args.model, len(questions), uses) for uses in (False, True))
+        plain, tools = (worst_case(prices, args.model, len(questions) * repeats, uses) for uses in (False, True))
         lines.append(f"Estimate for {args.model}: at most {money(plain['usdAtMost'])} without agent tools, "
                      f"{money(tools['usdAtMost'])} if the agent uses tools.")
     else:
@@ -331,6 +344,7 @@ class QuickCheckPolicy(runner.Policy):
         self.tally = Tally()
         self.worst = worst_case(prices, model, 1, uses_tools)["usdAtMost"]
         self.uses_tools = uses_tools
+        self.repeats = repeats_of(args)
         self.unreached, self.asking = 0, False
 
     async def ask(self, case, repeat):
@@ -349,13 +363,13 @@ class QuickCheckPolicy(runner.Policy):
 
     def score(self, attempt):
         if not attempt.answered:
-            return quick_check.failed(attempt.case, attempt.failure, retries=attempt.retries)
+            return quick_check.failed(attempt.case, attempt.failure, retries=attempt.retries, repeat=attempt.repeat)
         reply = attempt.reply
         cost = pricing.conversation_cost(self.prices, self.model, [reply["usage"]], require_reported_model=True)
         return quick_check.judged(attempt.case, reply["text"], no_answer=reply["no_answer"],
                                   output_limited=reply["output_limited"], seconds=reply["seconds"],
                                   usage=[reply["usage"]], cost=cost, first_reply_seconds=reply["first_token_s"],
-                                  retries=attempt.retries)
+                                  retries=attempt.retries, repeat=attempt.repeat)
 
     def before(self, case, repeat):
         if self.tally.spent + (self.tally.unknown_count + 1) * self.worst > self.cap:
@@ -370,7 +384,9 @@ class QuickCheckPolicy(runner.Policy):
         self.asking = False
         tally.attempts.append(scored)
         tally.add_cost(scored.cost_usd, self.worst)
-        library_runs.say(f"  question {len(tally.attempts)}: {scored.outcome.replace('_', ' ')}")
+        place = sum(item.repeat == scored.repeat for item in tally.attempts)
+        where = f"repeat {scored.repeat}, question {place}" if self.repeats > 1 else f"question {place}"
+        library_runs.say(f"  {where}: {scored.outcome.replace('_', ' ')}")
         if scored.seconds is not None and scored.cost_usd is None:
             return "unpriced_usage"
         if tally.counted >= self.cap:
@@ -413,7 +429,7 @@ async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock,
     policy = QuickCheckPolicy(client, args, model, uses_tools, prices, cap, clock=clock,
                               seconds_allowed=seconds_allowed, hosted=hosted)
     try:
-        ended = await runner.run_cases(cases, policy.ask, policy.score, policy=policy)
+        ended = await runner.run_cases(cases, policy.ask, policy.score, policy=policy, repeats=policy.repeats)
         policy.tally.stop_reason = ended.stop_reason
     except (asyncio.CancelledError, KeyboardInterrupt):
         policy.tally.stop_reason = policy.tally.stop_reason or "user"
@@ -433,7 +449,7 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, 
                     "reference reports.",
         dataset_id=f"cli-custom-{run_id}", price_file=library_runs.shown(PRICES_PATH),
         stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted, runner=RUNNER,
-        stopped_retries=tally.stopped_retries)
+        stopped_retries=tally.stopped_retries, repeats=repeats_of(args))
     if report is None:
         return None
     result = report["results"][0]
@@ -490,7 +506,7 @@ def command_quick(args, *, open_client=None, environ, clock=time.perf_counter, n
     if tally.stop_reason:
         library_runs.say(STOP_NOTES[tally.stop_reason])
     library_runs.say(f"Spent about ${tally.spent:,.4f} at list prices. Report: {library_runs.shown(output)}")
-    return 0 if len(tally.attempts) == len(cases) else 1
+    return 0 if len(tally.attempts) == len(cases) * repeats_of(args) else 1
 
 
 async def _live(client, args, cases, prices, *, clock):
@@ -520,16 +536,19 @@ async def _live(client, args, cases, prices, *, clock):
     uses_tools = hosted or version["uses_tools"]
     if args.model and model and args.model.lower() != model.lower():
         raise library_runs.Stop(f"{args.agent}@{args.version} uses {model}, not {args.model}. Nothing was sent.", 2)
-    estimate = worst_case(prices, model, len(cases), uses_tools)
+    repeats = repeats_of(args)
+    estimate = worst_case(prices, model, len(cases) * repeats, uses_tools)
     if estimate["usdAtMost"] is None:
         raise library_runs.Stop(f"{model or 'The version model'} has no list price in "
                                 f"{library_runs.shown(PRICES_PATH)}, so the cost cap can't be checked. Nothing was sent.", 2)
     if estimate["usdAtMost"] > args.max_cost_usd:
         raise library_runs.Stop(f"The worst case (about ${estimate['usdAtMost']:.10g}) is over your cap of "
-                                f"${args.max_cost_usd:.10g}. Ask fewer questions or raise the cap. Nothing was sent.", 2)
+                                f"${args.max_cost_usd:.10g}. Ask fewer questions{' or repeats' if repeats > 1 else ''} or raise the cap. "
+                                "Nothing was sent.", 2)
     library_runs.say(f"Quick Check (indicative): {args.agent}@{args.version} ({model}"
-                     f"{', hosted, a new pinned session per question' if hosted else ''}), {len(cases)} questions, "
-                     f"at most {money(estimate['usdAtMost'])}. Press Ctrl+C to stop.")
+                     f"{', hosted, a new pinned session per question' if hosted else ''}), {len(cases)} questions"
+                     f"{f' x {repeats} repeats' if repeats > 1 else ''}, at most {money(estimate['usdAtMost'])}. "
+                     "Press Ctrl+C to stop.")
     try:
         tally = await ask_all(client, args, cases, model, uses_tools, prices, args.max_cost_usd,
                               clock=clock, seconds_allowed=args.timeout, hosted=hosted)
@@ -566,6 +585,9 @@ def add_parser(commands):
                        help=f"questions from a CSV with question and expected_point columns (see {EXAMPLE_FILE})")
     quick.add_argument("--model", help="the model you expect the version to use: prices the plan, and --live refuses "
                                        "a version that uses another")
+    quick.add_argument("--repeats", type=int, default=1, metavar="N",
+                       help=f"ask each question N times (1 to {quick_check.MAX_REPEATS}, default 1), each in a new "
+                            "conversation; 2 or more measure whether results hold. Cost scales with N")
     quick.add_argument("--live", action="store_true", help="BILLABLE: ask the agent. Without it, only the plan.")
     quick.add_argument("--max-cost-usd", type=float, metavar="DOLLARS",
                        help="required with --live: refuse to start above this worst case, and stop when this much is spent")

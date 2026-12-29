@@ -107,6 +107,8 @@ export type EvaluateRun = {
   stopNote: string
   // The owner asked to keep this run's question and answer text in memory for a while.
   keepText: boolean
+  // How many times a Quick Check asks each question. 1 for every other run.
+  repeats: number
 }
 
 export type SavedRun = {
@@ -350,7 +352,25 @@ export function parseRun(value: unknown): EvaluateRun {
     error: errorText(value.error),
     stopNote: optionalText(value.message),
     keepText: value.keepText === true,
+    repeats: runRepeats(value.repeats),
   }
+}
+
+function runRepeats(value: unknown): number {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_REPEATS
+    ? value
+    : 1
+}
+
+// "Case 2" or, when each question is asked more than once, "Case 2 · Repeat 1". A run asks every question once per
+// repeat, in order, so the nth result is question ((n - 1) mod questions) + 1 of repeat ceil(n / questions).
+export function caseLabel(run: EvaluateRun, index: number): string {
+  const questions = Math.round(run.progress.total / run.repeats)
+  if (run.repeats <= 1 || questions < 1) return `Case ${index}`
+  return `Case ${((index - 1) % questions) + 1} · Repeat ${Math.floor((index - 1) / questions) + 1}`
 }
 
 export function parseSavedRuns(value: unknown): SavedRun[] {
@@ -452,14 +472,23 @@ export function questionsProblem(
     : `Question ${long + 1} is longer than ${own.maxCharacters} characters.`
 }
 
-// The estimate for what will run: the set as listed, or the person's questions at the per-question price.
-export function estimateFor(set: TestSet, questionCount: number): Estimate {
+// How many times a Quick Check can ask each question; the server allows the same.
+export const MAX_REPEATS = 5
+
+// The estimate for what will run: the set as listed, or the person's questions at the per-question price, once for
+// every time each question is asked.
+export function estimateFor(
+  set: TestSet,
+  questionCount: number,
+  repeats = 1,
+): Estimate {
   if (!set.own) return set.estimate
   const { perQuestion } = set.own
+  const asked = questionCount * repeats
   const times = (value: number | null) =>
-    value === null ? null : value * questionCount
+    value === null ? null : value * asked
   return {
-    calls: perQuestion.calls * questionCount,
+    calls: perQuestion.calls * asked,
     callsAtMost: times(perQuestion.callsAtMost),
     usdLikely: times(perQuestion.usdLikely),
     usdAtMost: times(perQuestion.usdAtMost),
@@ -564,9 +593,12 @@ export function spendSentence(run: EvaluateRun): string {
 export function progressSentence(run: EvaluateRun): string {
   const { done, total } = run.progress
   if (run.state === 'queued') return 'Waiting for a free slot to start.'
-  const cases = total
-    ? `${done} of ${total} test ${total === 1 ? 'case' : 'cases'} checked`
-    : 'Starting'
+  const questions = Math.round(total / run.repeats)
+  const cases = !total
+    ? 'Starting'
+    : run.repeats > 1
+      ? `${done} of ${total} answers checked (${questions} ${questions === 1 ? 'question' : 'questions'}, each asked ${run.repeats} times)`
+      : `${done} of ${total} test ${total === 1 ? 'case' : 'cases'} checked`
   return `${cases}. ${spendSentence(run)}`
 }
 

@@ -193,9 +193,12 @@ def lab_test_set(test_set, run_id, dataset_id=None):
 def describe_saved_run(meta):
     """Project only the metadata needed to identify and compare a stored Lab run."""
     progress = meta.get("progress")
+    total = _count(progress.get("total")) if isinstance(progress, dict) else None
+    # Progress counts every time a question is asked; a Quick Check with repeats asks each one `repeats` times.
+    repeats = _count(meta.get("repeats")) or 1
     return {
         "agent": meta["agent"], "test_set": meta["testSetId"], "outcome": meta.get("state"),
-        "planned_cases": _count(progress.get("total")) if isinstance(progress, dict) else None,
+        "planned_cases": None if total is None else total // repeats,
     }
 
 

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import { parseReportList } from '../src/experiments.ts'
 import {
   blockedStart,
+  caseLabel,
   estimateFor,
   ownQuestions,
   parseEvaluateAgents,
@@ -301,6 +302,43 @@ describe('own questions', () => {
     assert.equal(three.callsAtMost, 9)
     assert.ok(Math.abs((three.usdLikely ?? 0) - 0.06) < 1e-9)
     assert.ok(Math.abs((three.usdAtMost ?? 0) - 0.3) < 1e-9)
+  })
+
+  it('prices every repeat and names each case by question and repeat', () => {
+    // #948: two questions asked three times are six conversations.
+    const repeated = estimateFor(custom, 2, 3)
+    assert.equal(repeated.calls, 12)
+    assert.equal(repeated.callsAtMost, 18)
+    assert.ok(Math.abs((repeated.usdAtMost ?? 0) - 0.6) < 1e-9)
+    // A listed test set is priced as listed; repeats are a Quick Check option.
+    assert.deepEqual(estimateFor(set, 3, 3), estimate)
+
+    const run = parseRun({
+      runId: 'r',
+      agent: 'foundry:sample@2',
+      state: 'running',
+      progress: { done: 3, total: 6 },
+      repeats: 3,
+    })
+    assert.equal(run.repeats, 3)
+    assert.deepEqual(
+      [1, 2, 3, 6].map((index) => caseLabel(run, index)),
+      [
+        'Case 1 · Repeat 1',
+        'Case 2 · Repeat 1',
+        'Case 1 · Repeat 2',
+        'Case 2 · Repeat 3',
+      ],
+    )
+    assert.match(
+      progressSentence(run),
+      /^3 of 6 answers checked \(2 questions, each asked 3 times\)\./,
+    )
+    for (const repeats of [0, 6, 2.5, '2', null]) {
+      const once = parseRun({ ...run, state: 'running', repeats })
+      assert.equal(once.repeats, 1)
+      assert.equal(caseLabel(once, 4), 'Case 4')
+    }
   })
 
   it('keeps a missing price missing', () => {
