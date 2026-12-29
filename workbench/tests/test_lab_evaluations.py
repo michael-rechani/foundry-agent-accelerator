@@ -20,6 +20,7 @@ from agent_creation import CreationSettings
 from app import Settings, create_app
 from benchmark_core import suites
 from entra_auth import EntraAuthSettings
+from evaluation_text import KeptText
 from experiments_api import experiments_router, validate_report
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified
 from log_capture import CapturedLabLogs
@@ -1050,7 +1051,41 @@ class KeptTextTests(Harness):
         self.assertEqual((await client.get(url, headers=self.OWNER)).status_code, 404)
         self.assertEqual(self.evaluations.kept_text.runs, {})
 
+    async def test_expired_text_leaves_memory_without_a_read_and_shutdown_clears_it(self):
+        kept = KeptText(1)
+        kept.ttl_seconds = 0.05
+        kept.open("run-a", "entra:owner")
+        kept.add("run-a", 1, "your-question-1", QUESTION, MARKER)
+        self.assertIsNotNone(kept.timer)
+        await asyncio.sleep(0.2)
+        self.assertEqual((kept.runs, kept.timer), ({}, None))
+
+        kept.ttl_seconds = 3600
+        kept.open("run-b", "entra:owner")
+        timer = kept.timer
+        kept.close()
+        self.assertTrue(timer.cancelled())
+        self.assertEqual((kept.runs, kept.timer), ({}, None))
+
+    async def test_pruned_and_shut_down_runs_drop_their_kept_text(self):
+        client = self.build(text_retention=True)
+        with patch.object(lab, "MAX_SAVED_RUNS", 1):
+            ids = []
+            for _ in range(2):
+                run_id = (await self.keep(client)).json()["runId"]
+                if (run := self.evaluations.runs.get(run_id)) is not None:
+                    await run.task
+                ids.append(run_id)
+        saved = set(self.evaluations.local_metas())
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(set(self.evaluations.kept_text.runs), saved)
+        (pruned,) = set(ids) - saved
+        self.assertEqual((await client.get(f"/api/evaluate/runs/{pruned}/text", headers=self.OWNER)).status_code, 404)
+        await self.evaluations.shutdown()
+        self.assertEqual((self.evaluations.kept_text.runs, self.evaluations.kept_text.timer), ({}, None))
+
     async def test_a_run_without_the_option_keeps_no_text(self):
+
         client = self.build(text_retention=True)
         response = await client.post("/api/evaluate/runs", headers=self.OWNER, json={
             "agent": "document-intake", "testSetId": "custom", "customQuestions": [QUESTION]})

@@ -1199,6 +1199,7 @@ class LabEvaluations:
                           key=lambda item: item.run_id)
         for old in finished[:-MAX_SAVED_RUNS]:
             self.runs.pop(old.run_id, None)
+            self.kept_text.drop(old.run_id)
 
     # Saved runs -------------------------------------------------------------------------------------------------
 
@@ -1279,6 +1280,7 @@ class LabEvaluations:
                     terminal = sorted(run_id for run_id, meta in self.local_metas().items()
                                       if meta["state"] not in ACTIVE)
                     for run_id in terminal[:-MAX_SAVED_RUNS]:
+                        self.kept_text.drop(run_id)
                         for folder in ("reports", "runs"):
                             (self.directory / folder / f"{run_id}.json").unlink(missing_ok=True)
                 return
@@ -1370,6 +1372,7 @@ class LabEvaluations:
             if run.state in ACTIVE:
                 self.signal_stop(run, "interrupted")
         await asyncio.gather(*(run.task for run in runs if run.task is not None), return_exceptions=True)
+        self.kept_text.close()
 
     def saved_metas(self):
         if self.durable_store is not None:

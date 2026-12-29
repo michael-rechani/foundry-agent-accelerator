@@ -68,6 +68,10 @@ type Kept =
   | { state: 'error' }
 
 // The run owner's kept question and answer text. Nobody else gets it from the Lab, and it never enters the report.
+// It leaves this page's memory at its expiry, like it does on the server.
+const keptExpired = (text: KeptText) =>
+  !(Date.parse(text.expiresAt) > Date.now())
+
 function useKeptText(runId: string) {
   const [kept, setKept] = useState<Kept>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -76,18 +80,34 @@ function useKeptText(runId: string) {
     const abort = new AbortController()
     readKeptText(runId, abort.signal)
       .then((text) =>
-        setKept(text ? { state: 'ready', text } : { state: 'gone' }),
+        setKept(
+          text && !keptExpired(text)
+            ? { state: 'ready', text }
+            : { state: 'gone' },
+        ),
       )
       .catch(() => {
         if (!abort.signal.aborted) setKept({ state: 'error' })
       })
     return () => abort.abort()
   }, [runId, attempt])
+  const expiresAt = kept.state === 'ready' ? kept.text.expiresAt : ''
+  useEffect(() => {
+    if (!expiresAt) return
+    const timer = window.setTimeout(
+      () => setKept({ state: 'gone' }),
+      Math.max(0, Date.parse(expiresAt) - Date.now()),
+    )
+    return () => window.clearTimeout(timer)
+  }, [expiresAt])
   const retry = () => {
     setKept({ state: 'loading' })
     setAttempt((value) => value + 1)
   }
-  return { kept, setKept, retry }
+  // Checked again on every render, so a reopened drawer never shows text past its expiry.
+  const current: Kept =
+    kept.state === 'ready' && keptExpired(kept.text) ? { state: 'gone' } : kept
+  return { kept: current, setKept, retry }
 }
 
 function KeptCaseText({

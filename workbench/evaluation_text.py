@@ -8,6 +8,7 @@ more than one replica serves it only from the replica that ran the check.
 """
 from __future__ import annotations
 
+import asyncio
 import datetime
 import time
 from dataclasses import dataclass, field
@@ -49,6 +50,32 @@ class KeptText:
         self.ttl_seconds = ttl_hours * 3600
         self.clock = clock
         self.runs: dict[str, Kept] = {}
+        self.timer: asyncio.TimerHandle | None = None
+
+    def schedule(self):
+        """Arm one timer for the earliest expiry, so text leaves memory on time even when nobody reads it."""
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+        if not self.runs:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        earliest = min(kept.expires for kept in self.runs.values())
+        self.timer = loop.call_later(max(0.0, earliest - self.clock()), self.expire)
+
+    def expire(self):
+        self.timer = None
+        self.purge()
+        self.schedule()
+
+    def close(self):
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+        self.runs.clear()
 
     def purge(self):
         now = self.clock()
@@ -60,6 +87,7 @@ class KeptText:
         while len(self.runs) >= MAX_RUNS:
             self.runs.pop(min(self.runs, key=lambda key: self.runs[key].expires))
         self.runs[run_id] = Kept(owner, self.clock() + self.ttl_seconds)
+        self.schedule()
 
     def add(self, run_id, index, case_id, question, answer):
         kept = self.runs.get(run_id)
@@ -81,7 +109,9 @@ class KeptText:
         if kept is None or kept.owner != owner:
             return False
         del self.runs[run_id]
+        self.schedule()
         return True
 
     def drop(self, run_id):
-        self.runs.pop(run_id, None)
+        if self.runs.pop(run_id, None) is not None:
+            self.schedule()

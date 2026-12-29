@@ -1641,6 +1641,7 @@ for (const mode of ['light', 'dark']) {
     page,
   }, testInfo) => {
     await seedAppearance(page, { mode, accent: 'azure' })
+    await page.clock.install({ time: new Date('2026-12-20T09:01:00Z') })
     const mock = await openEvaluateView(page, {
       status: { ...openStatus, keepText: { ttlHours: 24, signedIn: true } },
       polls: [
@@ -1701,6 +1702,55 @@ for (const mode of ['light', 'dark']) {
     expect(mock.textDeletes).toBe(1)
   })
 }
+
+test('kept text leaves the page at its expiry, even with the drawer open', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-12-21T08:59:00Z') })
+  const mock = await openEvaluateView(page, {
+    status: { ...openStatus, keepText: { ttlHours: 24, signedIn: true } },
+    polls: [
+      run({
+        state: 'done',
+        keepText: true,
+        progress: { done: 2, total: 2 },
+        finishedAt,
+        report: keptReport,
+      }),
+    ],
+    keptText: {
+      runId: 'run-1',
+      expiresAt: '2026-12-21T09:00:00+00:00',
+      cases: [
+        {
+          index: 1,
+          caseId: 'your-question-1',
+          question: keptQuestion,
+          answer: keptAnswer,
+        },
+      ],
+    },
+  })
+  await start(page).click()
+  const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
+  const row = heatmap.getByRole('button', {
+    name: /your-question-1.*Did not pass a check/,
+  })
+  await row.click()
+  const drawer = page.getByRole('dialog', {
+    name: 'Case details: your-question-1',
+  })
+  await expect(drawer).toContainText(keptQuestion)
+  const reads = mock.textReads
+  await page.clock.fastForward('02:00')
+  await expect(drawer).toContainText('Text not available.')
+  await expect(drawer).not.toContainText(keptQuestion)
+  await page.keyboard.press('Escape')
+  await row.click()
+  await expect(drawer).toContainText('Text not available.')
+  await expect(drawer).not.toContainText(keptAnswer)
+  expect(mock.textReads).toBe(reads)
+})
 
 test('kept text needs sign-in, and someone else sees none', async ({
   page,
