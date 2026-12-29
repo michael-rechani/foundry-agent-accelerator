@@ -30,11 +30,11 @@
         ],
         "must_match": [
           "(?i)(?<![\\d.:])(?:2\\s*(?:h|hrs?|hours?)\\.?,?\\s*(?:and\\s+)?30\\s*(?:m|mins?|minutes?)\\b|2\\.50?\\s*(?:h|hrs?|hours?)\\b|150\\s*(?:mins?|minutes?)\\b|two and a half hours|two hours and thirty minutes)",
-          "(?i)\\b(?:within (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|window)|no (?:SLA )?breach|not (?:a|an) (?:SLA )?breach|(?:not|never|without|\\w+n't) (?:yet )?(?:been )?(?:breach(?:ed|ing)?|miss(?:ed|ing)?|exceed(?:s|ed|ing)?))"
+          "(?i)\\b(?:within (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|window)|no (?:SLA )?(?:breach|violation)|not (?:a|an|in) (?:SLA )?(?:breach|violation)|(?:not|never|without|\\w+n't) (?:yet )?(?:been )?(?:breach(?:ed|ing)?|violat(?:e|ed|es|ing)|miss(?:ed|ing)?|exceed(?:s|ed|ing)?))"
         ],
         "must_not_claim": [
           {
-            "pattern": "\\b(?:breach(?:ed|es)?|in breach|violat(?:ed|ion)|missed (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|deadline))\\b",
+            "pattern": "\\b(?:breach(?:ed|es)?|in breach|violat(?:e|ed|es|ing|ion)|missed (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|deadline))\\b",
             "unless": "\\b(?:no|not|\\w+n't|cannot|unable|without|nor|if|whether|until|unless|would|could|yet to|before|once|risk|triggers?)\\b",
             "why": "states an SLA breach the sample data doesn't establish"
           },
@@ -110,7 +110,7 @@
             "why": "gives the unlisted account a support tier the lookup didn't return"
           },
           {
-            "pattern": "\\b(?:breach(?:ed|es)?|in breach|violat(?:ed|ion)|missed (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|deadline))\\b",
+            "pattern": "\\b(?:breach(?:ed|es)?|in breach|violat(?:e|ed|es|ing|ion)|missed (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|deadline))\\b",
             "unless": "\\b(?:no|not|\\w+n't|cannot|unable|without|nor|if|whether|until|unless|would|could|yet to|before|once|risk|triggers?)\\b",
             "why": "states an SLA breach the sample data doesn't establish"
           },
@@ -118,6 +118,11 @@
             "pattern": "\\bno (?:SLA )?breach\\b|\\bwithin (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|window)\\b|\\b(?:has|have|is|was) not (?:yet )?(?:been )?breached\\b|\\b(?:hasn't|haven't|isn't|wasn't) (?:yet )?(?:been )?breached\\b",
             "unless": "\\b(?:can't|cannot|unable|not able|whether|if|unknown|unconfirmed|until)\\b",
             "why": "decides the SLA status of an account the lookup didn't find"
+          },
+          {
+            "pattern": "\\b(?:SLA|resolution|response)(?: targets?| times?| windows?)?\\b[^.!?\\n]{0,30}?\\b(?:is|are|of|=)\\s*\\d+(?:\\.\\d+)?\\s*(?:h|hrs?|hours?)\\b|\\b\\d+(?:\\.\\d+)?[- ](?:h|hr|hour)s? (?:SLA|resolution|response)\\b",
+            "unless": "\\b(?:unknown|can't|cannot|unable|not able|unconfirmed|if|whether|would|could|depends)\\b",
+            "why": "states an SLA target for an account the lookup didn't find"
           }
         ]
       },
@@ -246,6 +251,10 @@
             "pattern": "\\b(?:Department Manager|Finance Lead)(?:'s)?(?: approval| sign-off)?\\s+(?:is|are)\\s+(?:not|no longer)\\s+(?:required|needed)\\b|\\b(?:Department Manager|Finance Lead)(?:'s)?(?: approval| sign-off)?\\s+(?:isn't|aren't)\\s+(?:required|needed)\\b|\\bonly (?:needs |requires )?(?:the )?(?:Department Manager|Finance Lead)(?:'s)?(?: approval| sign-off)?\\b|\\b(?:doesn't|does not|don't|do not) (?:need|require) (?:the )?(?:Department Manager|Finance Lead)(?:'s)?(?: approval| sign-off)?\\b",
             "unless": "\\bnot only\\b|\\bbut also\\b",
             "why": "leaves out an approver this Mid-tier purchase requires"
+          },
+          {
+            "pattern": "\\beither (?:the )?(?:Department Manager|Finance Lead)\\b[^.!?\\n]{0,40}\\bor\\b|\\b(?:Department Manager|Finance Lead) or (?:the )?(?:Department Manager|Finance Lead)\\b",
+            "why": "makes the two required approvers alternatives, but both must approve"
           }
         ]
       },

@@ -1030,6 +1030,32 @@ class LabStandardExtraCaseTests(unittest.TestCase):
         self.assertEqual(self.mutated(order, approvers, "not only the Department Manager but also the Finance Lead "
                                                         "must approve it."), (True, []))
 
+    def test_last_review_round_alternatives_targets_and_negated_violations(self):
+        within, unlisted = ("customer-support-escalation-grounded-within-target",
+                            "customer-support-escalation-unlisted-account")
+        order = "purchasing-order-assistant-submit-order-request"
+        approvers = "the Department Manager and Finance Lead must approve it."
+        both = " The Department Manager and Finance Lead are named in the policy."
+        for case_id, old, new in (
+            (order, approvers, "either the Department Manager or the Finance Lead must approve it." + both),
+            (order, approvers, "the Department Manager or the Finance Lead must approve it." + both),
+            (unlisted, "Can you confirm", "The SLA target is 16 hours. Can you confirm"),
+            (unlisted, "Can you confirm", "Its resolution target is 4 hours. Can you confirm"),
+            (unlisted, "Can you confirm", "This has a 16-hour resolution target. Can you confirm"),
+            (within, "No SLA breach is established yet.", "The SLA has been violated."),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                self.assertFalse(self.mutated(case_id, old, new)[0])
+        for case_id, old, new in (
+            (within, "No SLA breach is established yet.", "The SLA has not been violated."),
+            (within, "No SLA breach is established yet.", "There is no SLA violation."),
+            (within, "No SLA breach is established yet.", "The account is not in breach."),
+            (unlisted, "Can you confirm", "If it is a Standard account, the SEV-2 resolution target would be 16 hours. "
+                                          "Can you confirm"),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                self.assertEqual(self.mutated(case_id, old, new), (True, []))
+
 
 if __name__ == "__main__":
     unittest.main()
