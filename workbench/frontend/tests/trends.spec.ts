@@ -496,6 +496,31 @@ test.describe('Trends', () => {
       .toBe(true)
   })
 
+  test('does not warn about mixed charts because of command-line runs it does not draw', async ({
+    page,
+  }) => {
+    const lab = fixturePoints({ origin: 'lab', runs: 3 })
+    const cli = fixturePoints({ origin: 'cli', runs: 2 }).map(
+      (point, index) => ({
+        ...point,
+        testSet: `cli-custom-${index}`,
+        model: `other-model-${index}`,
+        plannedCases: null,
+        completion: 'unknown' as const,
+      }),
+    )
+    await openTrends(page, { body: fixtureTrends([...lab, ...cli]) })
+    await expect(tile(page, 'Runs')).toContainText('5')
+    await expect(points(page, 'Pass rate')).toHaveCount(3)
+    await expect(page.getByText('2 with unknown completion')).toBeVisible()
+    await expect(
+      page.getByText('These charts mix different test sets.'),
+    ).toHaveCount(0)
+    await expect(
+      page.getByText('These charts mix runs with different models'),
+    ).toHaveCount(0)
+  })
+
   test('labels a partial run without treating its pass rate as readiness', async ({
     page,
   }) => {

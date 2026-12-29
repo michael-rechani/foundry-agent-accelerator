@@ -24,6 +24,7 @@ import {
   formatCost,
   formatPercent,
   formatReply,
+  isCharted,
   selectPoints,
   settle,
   testSetLabel,
@@ -171,8 +172,10 @@ function Charts({
   onOpenRun: (run: OpenRun) => void
 }) {
   const points = useMemo(() => selectPoints(data, filters), [data, filters])
-  const mixedTestSets = new Set(points.map((point) => point.testSet)).size > 1
-  const mixedSetups = new Set(points.map(setupKey)).size > 1
+  // Only what the charts draw can mix test sets or setups.
+  const charted = points.filter(isCharted)
+  const mixedTestSets = new Set(charted.map((point) => point.testSet)).size > 1
+  const mixedSetups = new Set(charted.map(setupKey)).size > 1
   const { rows, grouped } = useMemo(() => toRows(points), [points])
   const series = useMemo(() => toSeries(rows), [rows])
   const kpis = useMemo(() => computeKpis(data, filters), [data, filters])

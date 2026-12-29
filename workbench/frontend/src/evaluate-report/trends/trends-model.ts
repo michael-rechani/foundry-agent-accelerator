@@ -394,7 +394,7 @@ export const completionLabel = (point: TrendPoint) => {
 
 const isComplete = (point: TrendPoint) => point.completion === 'complete'
 
-const isCharted = (point: TrendPoint) =>
+export const isCharted = (point: TrendPoint) =>
   point.origin !== 'cli' || isComplete(point)
 
 // A pass rate that can be plotted and compared: a complete run that errors didn't leave inconclusive.
