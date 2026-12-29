@@ -14,9 +14,7 @@ export function ChatModelRouting({
   const headingId = useId()
   const { summary, replies } = summarizeConversationRouting(
     deployment,
-    turns
-      .filter((turn) => !turn.recorded)
-      .map((turn) => turn.result.model_observation),
+    turns.filter((turn) => !turn.recorded).map((turn) => turn.result),
   )
 
   return (
@@ -63,11 +61,21 @@ export function ChatModelRouting({
                 {reply.deployment && reply.deployment !== deployment
                   ? `${reply.deployment} deployment: `
                   : ''}
-                {reply.answeringModel}
-                {reply.toolModels.length > 0 && (
-                  <div>
-                    Also used (tool calls): {reply.toolModels.join(', ')}
-                  </div>
+                {reply.kind === 'multi' ? (
+                  reply.models.length > 0 ? (
+                    <>Models reported: {reply.models.join(', ')}</>
+                  ) : (
+                    'not reported'
+                  )
+                ) : (
+                  <>
+                    {reply.answeringModel}
+                    {reply.toolModels.length > 0 && (
+                      <div>
+                        Also used (tool calls): {reply.toolModels.join(', ')}
+                      </div>
+                    )}
+                  </>
                 )}
               </li>
             ))}

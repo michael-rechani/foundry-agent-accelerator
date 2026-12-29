@@ -1,4 +1,5 @@
 import type { Usage } from './token-usage'
+import type { Result } from './conversation-types'
 import { isModelRouterDeployment } from './model-prices.ts'
 
 export type ModelCall = {
@@ -167,9 +168,20 @@ export function formatModelRoutingBadge(
 
 export function summarizeConversationRouting(
   deployment: string,
-  observations: readonly (ModelObservation | null | undefined)[],
+  results: readonly Pick<Result, 'model_observation' | 'routing'>[],
 ) {
-  const replies = observations.map((observation) => {
+  const replies = results.map(({ model_observation: observation, routing }) => {
+    const observedDeployment = observation?.deployment
+    // Parallel specialist observations are flattened, not a single call sequence.
+    if (routing?.action === 'multi') {
+      return {
+        kind: 'multi' as const,
+        deployment: observedDeployment,
+        models: distinctReportedModels(observation ?? null).filter(
+          (model) => !isModelRouterDeployment(model),
+        ),
+      }
+    }
     const finalCall = observation?.calls.at(-1)
     const answeringModel =
       finalCall?.model_status === 'reported' &&
@@ -184,14 +196,22 @@ export function summarizeConversationRouting(
         }).filter((model) => !isModelRouterDeployment(model))
       : []
     return {
-      deployment: observation?.deployment,
+      kind: 'single' as const,
+      deployment: observedDeployment,
       answeringModel,
       toolModels,
     }
   })
   const last = replies.at(-1)
   let summary = 'See which model answers'
-  if (last) {
+  if (last?.kind === 'multi') {
+    summary =
+      last.models.length > 1
+        ? 'Several models (last reply)'
+        : last.models.length === 1
+          ? 'See multi-specialist models'
+          : 'not reported (multi-specialist reply)'
+  } else if (last) {
     summary =
       last.deployment && last.deployment !== deployment
         ? 'See reply models'
