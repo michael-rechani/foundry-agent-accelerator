@@ -347,7 +347,7 @@ test.describe('Trends', () => {
     await expect(
       page.getByRole('heading', { name: 'No runs match these filters' }),
     ).toBeVisible()
-    await bar.getByRole('button', { name: 'Both' }).click()
+    await bar.getByRole('button', { name: 'All', exact: true }).click()
     await expect(points(page, 'Pass rate')).toHaveCount(12)
 
     await agent.selectOption('sales-agent')
@@ -438,6 +438,46 @@ test.describe('Trends', () => {
       .poll(() =>
         state.paths.some((path) =>
           path.includes('lab-run-20250606120000-000005'),
+        ),
+      )
+      .toBe(true)
+  })
+
+  test('keeps command-line runs as their own origin and opens their report', async ({
+    page,
+  }) => {
+    const cli = fixturePoints({ origin: 'cli', runs: 2 }).map((point) => ({
+      ...point,
+      cases: 3,
+      plannedCases: null,
+      completion: 'unknown' as const,
+    }))
+    const state = await openTrends(
+      page,
+      { body: fixtureTrends([...fixturePoints({ runs: 4 }), ...cli]) },
+      [['quick-check-support-agent-2', '2025-06-27T12:00:00Z']],
+    )
+    const bar = filters(page)
+    await bar.getByRole('button', { name: 'Command line', exact: true }).click()
+    await expect(
+      bar.getByRole('button', { name: 'Command line', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await page.getByText('2 with unknown completion').click()
+    const entries = page.getByText(
+      'Command-line Quick Check, completion not recorded: 3 cases attempted',
+    )
+    await expect(entries).toHaveCount(2)
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: 'Command-line Quick Check, completion not recorded' })
+      .first()
+      .getByRole('button', { name: 'Open the report' })
+      .click()
+    await expect(page).toHaveURL(/#benchmarks\/results$/)
+    await expect
+      .poll(() =>
+        state.paths.some((path) =>
+          /^\/api\/experiments\/quick-check-support-agent-\d$/.test(path),
         ),
       )
       .toBe(true)

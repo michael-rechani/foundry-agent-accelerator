@@ -13,6 +13,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 import evaluate_trends as trends
+import experiments_api
 import lab_evaluations as lab
 from app import Settings
 from log_capture import CapturedLabLogs
@@ -207,6 +208,17 @@ class RouteTests(Harness):
         write(self.reference_dir, "ref.json", report("ref-report", "2030-06-12T08:00:00+00:00", configs=("a", "b")))
         body = (await self.build().get("/api/evaluate/trends")).json()
         self.assertEqual([p["runId"] for p in body["points"]], ["ref-report:a", "ref-report:b"])
+
+    async def test_a_command_line_report_is_a_cli_point_whose_completion_is_unknown(self):
+        cli = report("cli-report", "2030-06-12T08:00:00+00:00", evidence="live_measured")
+        cli["provenance"] = {"runner": experiments_api.CLI_RUNNER}
+        write(self.reference_dir, "cli.json", cli)
+        point = (await self.build().get("/api/evaluate/trends")).json()["points"][0]
+        self.assertEqual((point["origin"], point["hasReport"]), ("cli", True))
+        # The report doesn't record how many questions were planned, so a stopped run can't pass as complete.
+        self.assertEqual((point["completion"], point["plannedCases"]), ("unknown", None))
+        complete_only = await self.build(include_partial=False).get("/api/evaluate/trends")
+        self.assertEqual(complete_only.json()["points"], [])
 
     async def test_an_unreadable_report_is_left_out(self):
         self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00")

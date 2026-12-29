@@ -48,7 +48,8 @@ export type OpenRun = { runId: string; origin: TrendOrigin; agent: string }
 const origins: { id: OriginFilter; label: string }[] = [
   { id: 'reference', label: 'Reference' },
   { id: 'lab', label: 'Lab' },
-  { id: 'both', label: 'Both' },
+  { id: 'cli', label: 'Command line' },
+  { id: 'both', label: 'All' },
 ]
 
 function Skeleton() {
@@ -216,10 +217,7 @@ function Charts({
     return (
       <div className="ev-empty">
         <h2>No runs match these filters</h2>
-        <p>
-          Try a longer range, a different test set, or both reference and Lab
-          runs.
-        </p>
+        <p>Try a longer range, a different test set, or all origins.</p>
       </div>
     )
 

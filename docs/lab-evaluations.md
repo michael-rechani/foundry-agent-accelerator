@@ -181,7 +181,14 @@ the shared run loop, `benchmark_core/runner.py`, with the Lab's stop rules. The 
 `provenance.runner: evaluations/experiments.py quick`. It holds no question, expected point or
 reply text, and the console prints only outcomes. To see it on the Evaluate page of a local
 Lab, start the Lab with `WORKBENCH_EXPERIMENT_REPORTS_DIR` set to that folder. It is listed
-with the reference reports there, so keep such a folder separate from the committed ones.
+as a **Command-line Quick Check**, apart from reference and Lab runs, with a note that it ran on
+its owner's machine and was not recorded through the Lab. The runner is read only outside the
+committed `workbench/experiment_reports/` folder, so a committed report is always a reference
+report. On Trends, the **Command line** origin filter shows these runs. A command-line report
+records how many questions it asked but not how many were planned, so a run stopped at its cost
+cap can't be told from a finished one. Trends therefore lists these runs as
+**completion not recorded** and leaves them out of comparisons. Recording the planned count is
+tracked in [#946](https://github.com/michael-rechani/foundry-agent-accelerator/issues/946).
 
 ## Settings
 
@@ -299,7 +306,8 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 ## On the Evaluate page
 
 `GET /api/experiments` and `GET /api/experiments/{id}` now include a Lab run beside the committed reports, with
-`origin: "lab"`; committed reports have `origin: "reference"`. Committed reports are never changed, and a committed id
+`origin: "lab"`; committed reports have `origin: "reference"`, and command-line Quick Check reports in an operator's
+folder have `origin: "cli"`. Committed reports are never changed, and a committed id
 always wins over a Lab run with the same id. A Lab report names itself as a run made in this Lab, has the single
 configuration `this-agent` (or `foundry-quick-check`), and has no comparisons. For Foundry test sets and starts,
 the `agent` identifier is `foundry:<name>@<version>` and only `custom` is accepted.

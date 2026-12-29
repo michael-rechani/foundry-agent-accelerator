@@ -2,7 +2,7 @@
 // Pure functions only, written with erasable TypeScript so `node --test` can import this file directly.
 // Nothing here smooths, fills in or guesses: a value that was not measured stays null from the response to the chart.
 
-export type TrendOrigin = 'lab' | 'reference'
+export type TrendOrigin = 'lab' | 'cli' | 'reference'
 export type RunCompletion = 'complete' | 'partial' | 'unknown'
 export type TrendSource = 'lab' | 'telemetry'
 export type TelemetryStatus = 'not_configured' | 'unavailable' | 'connected'
@@ -120,7 +120,7 @@ function parsePoint(raw: unknown): TrendPoint | null {
     !raw.runId ||
     typeof raw.agent !== 'string' ||
     !raw.agent ||
-    (origin !== 'lab' && origin !== 'reference')
+    (origin !== 'lab' && origin !== 'cli' && origin !== 'reference')
   )
     return null
   const passRate = measure(raw.passRate)
@@ -386,7 +386,10 @@ export const completionLabel = (point: TrendPoint) => {
       : `${point.cases} of ${plural(point.plannedCases, 'case')} attempted`
   return point.completion === 'partial'
     ? `Partial run: ${attempted}`
-    : `Completion unknown: ${attempted}`
+    : point.origin === 'cli'
+      ? // A command-line report records the questions it asked, not how many were planned.
+        `Command-line Quick Check, completion not recorded: ${attempted}`
+      : `Completion unknown: ${attempted}`
 }
 
 const isComplete = (point: TrendPoint) => point.completion === 'complete'

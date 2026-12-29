@@ -536,6 +536,17 @@ class StoreTests(CapturedLabLogs, unittest.TestCase):
                 self.skipTest("this system doesn't allow symbolic links")
             self.assertEqual(ExperimentReports(folder).reports(), {})
 
+    def test_a_command_line_runner_is_its_own_origin_only_outside_the_committed_folder(self):
+        cli = validate_report(with_changes(lambda data: data.update(provenance={"runner": experiments_api.CLI_RUNNER})))
+        other = validate_report(with_changes(lambda data: data.update(provenance={"runner": "something else"})))
+        with tempfile.TemporaryDirectory() as folder:
+            store = ExperimentReports(folder)
+            self.assertEqual(store.origin_of(cli), "cli")
+            self.assertEqual(store.origin_of(other), "reference")
+            self.assertEqual(store.origin_of(validate_report(sample())), "reference")
+        # A committed report is a reference report whatever its provenance claims.
+        self.assertEqual(ExperimentReports(experiments_api.DEFAULT_DIR).origin_of(cli), "reference")
+
 
 class RouteTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -585,6 +596,15 @@ class RouteTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(report.json(), {**served, "origin": "reference"})
                     self.assertEqual(report.headers["cache-control"], "no-store")
                 self.assertEqual([call for call in gateway.mock_calls if not call[0].startswith("__")], [])
+
+    async def test_a_command_line_report_is_listed_and_served_with_the_cli_origin(self):
+        write(self.folder.name, "sample.json",
+              with_changes(lambda data: data.update(provenance={"runner": experiments_api.CLI_RUNNER})))
+        async with self.client(self.preview()) as client:
+            listing = (await client.get("/api/experiments")).json()["reports"]
+            self.assertEqual([item["origin"] for item in listing], ["cli"])
+            report = await client.get(f"/api/experiments/{SAMPLE_ID}")
+            self.assertEqual(report.json()["origin"], "cli")
 
     async def test_the_bundled_reports_are_served_when_no_directory_is_set(self):
         with patch.dict(os.environ):

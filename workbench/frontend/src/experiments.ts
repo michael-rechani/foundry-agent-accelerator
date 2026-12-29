@@ -7,6 +7,13 @@ export type ReportMode = 'recorded' | 'live' | 'imported'
 // How the numbers were obtained. Only the first two were measured from per-run rows.
 export type EvidenceClass =
   'live_measured' | 'recorded_from_live' | 'transcribed' | 'illustrative'
+// Where the server says a report came from. "cli" is command-line Quick Check, run on someone's own machine
+// and read from an operator's reports folder; it is neither recorded through this Lab nor a reference report.
+export type ReportOrigin = 'lab' | 'cli' | 'reference'
+export type ListedOrigin = Exclude<ReportOrigin, 'lab'>
+// Anything the server doesn't name as command-line is shown as it always was: a reference report.
+const listedOrigin = (value: unknown): ListedOrigin =>
+  value === 'cli' ? 'cli' : 'reference'
 
 export type Provenance = {
   built_with_commit: string | null
@@ -27,6 +34,7 @@ export type ReportSummary = {
   baseline_label: string
   agents: string[]
   verdicts: Record<Verdict, number>
+  origin: ListedOrigin
 }
 
 export type ExperimentConfig = {
@@ -227,6 +235,8 @@ export type ExperimentReport = {
   mode: ReportMode
   evidence_class: EvidenceClass | null
   provenance: Provenance | null
+  // Present when the report came from the experiments route, which names it.
+  origin?: ReportOrigin
   notes: string[]
   dataset: {
     id: string
@@ -665,6 +675,7 @@ export function parseReportList(value: unknown): ReportSummary[] {
           regression: measured(verdicts.regression) ?? 0,
           inconclusive: measured(verdicts.inconclusive) ?? 0,
         },
+        origin: listedOrigin(item.origin),
       }
     })
 }
@@ -707,6 +718,11 @@ export function parseReport(value: unknown): ExperimentReport {
     mode: choice(value.mode, modeKeys, 'The report mode'),
     evidence_class: evidenceClass(value.evidence_class),
     provenance: parseProvenance(value.provenance),
+    ...(value.origin === 'lab' ||
+    value.origin === 'cli' ||
+    value.origin === 'reference'
+      ? { origin: value.origin }
+      : {}),
     notes: strings(value.notes),
     dataset: {
       id: text(dataset.id, 'The dataset id'),

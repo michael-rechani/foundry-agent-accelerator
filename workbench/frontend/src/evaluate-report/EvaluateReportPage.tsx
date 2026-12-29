@@ -7,6 +7,7 @@ import {
   type ReportList as ReportListSource,
 } from '../experiments-client'
 import { ReportList } from './ReportList'
+import { CLI_ORIGIN_NOTE, servedOrigin } from './report-model'
 import { Scorecard } from './Scorecard'
 
 function Skeleton({ label }: { label: string }) {
@@ -49,11 +50,10 @@ export function EvaluateReportPage({
   const experiments = useExperiments(list, requestedReport, agent)
   const { reports, visible, listError, selectedId, report, reportError } =
     experiments
+  const origin = report ? servedOrigin(report) : 'reference'
   useEffect(() => {
-    onEvidence?.(
-      report ? { report, setupId: pickedSetup, origin: 'reference' } : null,
-    )
-  }, [report, pickedSetup, onEvidence])
+    onEvidence?.(report ? { report, setupId: pickedSetup, origin } : null)
+  }, [report, pickedSetup, origin, onEvidence])
   const problem = listError || reportError
   const loadingList = !listError && !reports
   const empty = !listError && !!reports && reports.length === 0
@@ -95,7 +95,8 @@ export function EvaluateReportPage({
           <h2>No evaluation reports yet</h2>
           <p>
             Reports appear here once an agent has been evaluated on a saved test
-            set, or when reference reports are added to the Lab image.
+            set, when reference reports are added to the Lab image, or when the
+            Lab reads a folder of command-line Quick Check reports.
           </p>
         </div>
       ) : (
@@ -119,7 +120,8 @@ export function EvaluateReportPage({
                 key={report.experiment_id}
                 report={report}
                 setupId={pickedSetup}
-                origin="reference"
+                origin={origin}
+                originNote={origin === 'cli' ? CLI_ORIGIN_NOTE : undefined}
                 agentLabels={agentLabels}
                 onSetup={setPickedSetup}
               />

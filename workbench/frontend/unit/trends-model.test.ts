@@ -193,6 +193,18 @@ describe('filters and ranges', () => {
   it('filters by agent, origin and test set', () => {
     assert.equal(selectPoints(data, filters).length, 10)
     assert.equal(selectPoints(data, { ...filters, origin: 'lab' }).length, 4)
+    const withCli = parseTrends(
+      fixtureTrends([
+        ...both,
+        ...fixturePoints({ agent: 'support-agent', origin: 'cli', runs: 2 }),
+      ]),
+    )
+    assert.equal(selectPoints(withCli, { ...filters, origin: 'cli' }).length, 2)
+    assert.equal(
+      selectPoints(withCli, { ...filters, origin: 'reference' }).length,
+      6,
+    )
+    assert.equal(selectPoints(withCli, filters).length, 12)
     assert.equal(
       selectPoints(data, { ...filters, testSet: 'hard-questions' }).length,
       4,
