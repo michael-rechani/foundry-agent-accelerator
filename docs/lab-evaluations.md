@@ -276,7 +276,10 @@ case-level evidence is marked **Not checked / not recorded**, never passed by
 assumption from aggregate totals.
 
 The drawer shows the recorded outcome, failure reason, and available case
-measurements. It does not retrieve question or answer text: Lab runs do not store
+measurements. A request error is named by its recorded kind (timed out,
+incomplete reply, or agent unreachable). Reports don't record whether the agent,
+the evaluator, or the infrastructure caused it, so the drawer says so instead of
+guessing. It does not retrieve question or answer text: Lab runs do not store
 it, and reference text can appear only if the report itself includes recorded
 library evidence. Owner-only retention and richer per-case evidence are tracked
 in [#936](https://github.com/michael-rechani/foundry-agent-accelerator/issues/936).

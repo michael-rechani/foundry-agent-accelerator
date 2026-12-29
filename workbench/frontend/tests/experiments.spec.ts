@@ -78,6 +78,12 @@ async function openEvaluate(page: Page, options: Options = {}) {
         answer: 'The example policy is in the employee handbook.',
       },
     ]
+    sample.results[0].failed_cases.push({
+      case_id: 'timed-out-case',
+      category: 'grounded',
+      repeat: 1,
+      reason: 'the agent did not answer in time',
+    })
   }
   if (options.blockedCase)
     sample.results
@@ -208,6 +214,20 @@ test('comparison heatmap keeps repeat evidence scoped to its exact cell', async 
   await expect(drawer).toContainText('Where is the example policy?')
   await expect(drawer).toContainText(
     'The example policy is in the employee handbook.',
+  )
+  await page.keyboard.press('Escape')
+
+  await heatmap
+    .getByRole('button', {
+      name: /timed-out-case.*Fixed small model.*Repeat 1: Timed out/i,
+    })
+    .click()
+  const errorDrawer = page.getByRole('dialog', {
+    name: 'Case details: timed-out-case',
+  })
+  await expect(errorDrawer).toContainText('Request error: timed out')
+  await expect(errorDrawer).toContainText(
+    'does not record whether the agent, the evaluator or the infrastructure caused it',
   )
 })
 

@@ -712,6 +712,38 @@ export function heatmapRollup(columns: HeatmapColumn[], rows: HeatmapRow[]) {
 export const isHeatmapError = (outcome: HeatmapOutcome) =>
   outcome !== 'not_checked' && INFRASTRUCTURE.includes(outcome)
 
+const errorKinds: Partial<Record<HeatmapOutcome, string>> = {
+  error_timeout: 'timed out',
+  error_incomplete: 'incomplete reply',
+  error_unreachable: 'agent unreachable',
+}
+
+// Reports record only the error kind, not whether the agent, the evaluator or the
+// infrastructure caused it, so the drawer names the kind and says the origin is unknown.
+export function failureClass(outcome: HeatmapOutcome): {
+  label: string
+  note?: string
+} {
+  const kind = errorKinds[outcome]
+  if (kind)
+    return {
+      label: `Request error: ${kind}`,
+      note: 'Not the agent’s answer, so it is left out of the pass rate. This report does not record whether the agent, the evaluator or the infrastructure caused it.',
+    }
+  switch (outcome) {
+    case 'blocked_content_filter':
+      return { label: 'Content filter' }
+    case 'failed_check':
+      return { label: 'Check failure' }
+    case 'unanswered':
+      return { label: 'No answer text' }
+    case 'passed':
+      return { label: 'None' }
+    default:
+      return { label: 'Not recorded' }
+  }
+}
+
 export function heatmapNextStep({
   counts,
   errored,
