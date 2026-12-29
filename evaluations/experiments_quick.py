@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import csv
 import datetime
+import functools
 import math
 import secrets
 import time
@@ -235,8 +236,10 @@ class FoundryClient:
 
         response = await quick_check.pinned_session_reply(
             version,
-            create=lambda: asyncio.to_thread(agents.create_session, name,
-                                             version_indicator=VersionRefIndicator(agent_version=version)),
+            # A plain executor future, not a task, so asyncio.run's shutdown can't cancel it and lose the session it
+            # makes; pinned_session_reply waits for it and deletes that session after a stop.
+            create=lambda: asyncio.get_running_loop().run_in_executor(None, functools.partial(
+                agents.create_session, name, version_indicator=VersionRefIndicator(agent_version=version))),
             refresh=lambda session_id: asyncio.to_thread(agents.get_session, name, session_id),
             respond=lambda session_id: asyncio.to_thread(respond, session_id),
             delete=delete)

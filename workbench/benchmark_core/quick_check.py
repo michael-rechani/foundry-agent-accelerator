@@ -12,7 +12,6 @@ so the Lab (async SDK) and the command line (sync SDK in a thread) verify a host
 from __future__ import annotations
 
 import asyncio
-import functools
 import re
 from collections import Counter
 
@@ -290,32 +289,34 @@ def _session_id(session):
     return session_id if isinstance(session_id, str) and session_id else None
 
 
-def _delete_when_created(delete, creating):
-    """Done-callback: delete the session `creating` made, if it made one and its loop still runs. Never raises."""
-    if creating.cancelled() or creating.exception() is not None:
-        return
-    session_id = _session_id(creating.result())
-    if session_id:
+async def _through_cancels(future):
+    """Wait until `future` is done even if this task is cancelled meanwhile; returns the first cancel, or None.
+
+    Cleanup must outlast a stop: `asyncio.run` cancels every task again at shutdown, and a further Ctrl+C cancels
+    once more, so a single shielded wait would give up while the call is still running. The wait is bounded by the
+    call itself, and the caller re-raises the cancel once its cleanup is done.
+    """
+    cancelled = None
+    while not future.done():
         try:
-            creating.get_loop().create_task(delete(session_id))
-        except RuntimeError:
-            pass  # The loop is closed; nothing more can be sent.
+            await asyncio.shield(future)
+        except asyncio.CancelledError as error:
+            cancelled = cancelled or error
+        except Exception:  # noqa: BLE001 - the caller reads the outcome from `future`
+            break
+    return cancelled
 
 
-async def _interrupted_session_id(creating, delete):
-    """The id of the session a cancelled `create()` goes on to make, once it exists, or None.
+async def _interrupted_session_id(creating):
+    """(the id of the session an interrupted `create()` goes on to make, or None; the cancel to re-raise, or None).
 
     Cancelling the wait doesn't stop the call itself (a thread, or a request already sent), so its session may still
-    be made. If this wait is cancelled too, the session is deleted when the call finishes instead.
+    be made; this waits for it through further cancels so it can be deleted.
     """
-    try:
-        session = await asyncio.shield(creating)
-    except asyncio.CancelledError:
-        creating.add_done_callback(functools.partial(_delete_when_created, delete))
-        raise
-    except Exception:  # noqa: BLE001 - creation failed, so there is nothing to delete
-        return None
-    return _session_id(session)
+    cancelled = await _through_cancels(creating)
+    if creating.cancelled() or creating.exception() is not None:
+        return None, cancelled  # Nothing was made, or `creating` itself was cancelled and its result is lost.
+    return _session_id(creating.result()), cancelled
 
 
 async def pinned_session_reply(version, *, create, refresh, respond, delete, poll_seconds=SESSION_POLL_SECONDS):
@@ -350,7 +351,11 @@ async def pinned_session_reply(version, *, create, refresh, respond, delete, pol
             raise HostedVersionUnverified()
         return response
     finally:
+        interrupted = None
         if session_id is None:
-            session_id = await _interrupted_session_id(creating, delete)
+            session_id, interrupted = await _interrupted_session_id(creating)
         for stale in dict.fromkeys(item for item in (session_id, foreign) if isinstance(item, str) and item):
-            await asyncio.shield(delete(stale))
+            cancelled = await _through_cancels(asyncio.ensure_future(delete(stale)))
+            interrupted = interrupted or cancelled
+        if interrupted is not None:
+            raise interrupted

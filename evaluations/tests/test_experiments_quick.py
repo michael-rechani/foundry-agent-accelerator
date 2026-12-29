@@ -355,6 +355,25 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
         self.assertEqual(project.requests, [])
 
+    def test_a_session_still_being_created_when_the_cli_shuts_down_is_deleted(self):
+        # Stop twice while the session is being made, then let asyncio.run shut down without waiting for the
+        # question: shutdown cancels every task once more, and the slow create keeps running in its thread.
+        project = FakeHostedProject([], create_seconds=0.2)
+
+        async def stop_twice():
+            asking = asyncio.create_task(quick.FoundryClient(project, None).ask_hosted("contoso-support", "2", "Hi?"))
+            await asyncio.sleep(0.05)
+            asking.cancel()
+            await asyncio.sleep(0.01)
+            asking.cancel()
+            await asyncio.sleep(0.01)
+            self.assertFalse(asking.done())
+
+        asyncio.run(stop_twice())
+        self.assertEqual(project.agents.pins, ["2"])
+        self.assertEqual(project.agents.deleted, ["session-1"])
+        self.assertEqual(project.requests, [])
+
     def test_two_unreachable_answers_in_a_row_stop_the_run(self):
         foundry = FakeFoundry([answered("fine"), TimeoutError(), Problem(500), answered("never asked")])
         code, out, _ = self.live(foundry, expect=("", "", "", "", ""))
