@@ -2,12 +2,14 @@ import asyncio
 import json
 import os
 import tempfile
+import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from azure.core.exceptions import ServiceRequestError
+from azure.cosmos.exceptions import CosmosBatchOperationError, CosmosHttpResponseError, CosmosResourceNotFoundError
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -470,7 +472,7 @@ class GuardTests(Harness):
         self.assertEqual(response.status_code, 429)
         self.assertEqual(self.calls, [])
 
-    async def test_only_one_run_is_active_in_the_lab(self):
+    async def test_only_one_run_is_active_for_the_same_caller(self):
         release = asyncio.Event()
 
         async def slow(agent, prompt):
@@ -591,7 +593,7 @@ class RunTests(Harness):
         self.assertEqual(body["error"], {"code": "run_failed", "message": "The run could not be completed. Try again later."})
         self.assertNotIn("report", body)
         self.assertNotIn(MARKER, json.dumps(body) + saved_text(self.folder.name))
-        self.assertIsNone(self.evaluations.active_run())
+        self.assertEqual(self.evaluations.active_runs(), [])
         turn.assert_awaited_once()
 
     async def test_a_run_finishes_and_saves_a_valid_report_the_evaluate_page_serves(self):
@@ -901,12 +903,51 @@ class DurableRunTests(Harness):
         store._container = container
         return store
 
-    async def test_finished_run_survives_a_new_instance_without_saving_prompt_or_reply(self):
+    def fake_cosmos(self):
         documents = {}
-        container = Mock(
-            upsert_item=lambda item: documents.update({item["id"]: item}),
-            query_items=lambda **options: list(documents.values()),
-        )
+        lock = threading.Lock()
+
+        def copy(item):
+            return json.loads(json.dumps(item))
+
+        def read_item(run_id, **_):
+            with lock:
+                if run_id not in documents:
+                    raise CosmosResourceNotFoundError(status_code=404)
+                return copy(documents[run_id])
+
+        def write(item):
+            item = {**copy(item), "_etag": str(int(documents.get(item["id"], {}).get("_etag", "0")) + 1)}
+            documents[item["id"]] = item
+            return copy(item)
+
+        def batch(operations, **_):
+            with lock:
+                for index, (action, args, *options) in enumerate(operations):
+                    if action == "create" and args[0]["id"] in documents:
+                        raise CosmosBatchOperationError(error_index=index, status_code=409, headers={})
+                    if action == "replace" and documents[args[0]]["_etag"] != options[0]["if_match_etag"]:
+                        raise CosmosBatchOperationError(error_index=index, status_code=412, headers={})
+                for _, args, *_ in operations:
+                    write(args[-1])
+
+        def replace_item(run_id, item, *, etag, **_):
+            with lock:
+                if documents[run_id]["_etag"] != etag:
+                    raise CosmosHttpResponseError(status_code=412)
+                return write(item)
+
+        def query_items(*, query, **_):
+            with lock:
+                return [copy(item) for item in documents.values() if "meta" in item and (
+                    "state IN" not in query or item["meta"]["state"] in lab.ACTIVE)]
+
+        container = Mock(read_item=read_item, execute_item_batch=batch, replace_item=replace_item,
+                         query_items=query_items)
+        return documents, container
+
+    async def test_finished_run_survives_a_new_instance_without_saving_prompt_or_reply(self):
+        documents, container = self.fake_cosmos()
         first = self.build(durable_store=self.store(container))
         response = await self.start(first, test_set="custom",
                                     customQuestions=[{"question": QUESTION, "expectedPoint": "private expected point"}])
@@ -931,15 +972,140 @@ class DurableRunTests(Harness):
 
     async def test_cosmos_failure_is_visible_and_does_not_fall_back_to_ephemeral_disk(self):
         client = self.build(durable_store=self.store(Mock(
-            upsert_item=Mock(side_effect=ServiceRequestError("write unavailable")),
+            read_item=Mock(side_effect=ServiceRequestError("read unavailable")),
             query_items=Mock(side_effect=ServiceRequestError("read unavailable")),
         )))
         started = await self.start(client, test_set="custom", customQuestions=[QUESTION])
-        finished = await self.finished(client, started.json()["runId"])
-        self.assertEqual(finished["error"]["code"], "evaluation_save_failed")
+        self.assertEqual(started.status_code, 503)
+        self.assertEqual(self.calls, [])
         self.assertEqual((await client.get("/api/evaluate/runs")).status_code, 503)
         self.assertEqual((await client.get("/api/experiments")).status_code, 503)
         self.assertEqual(saved_text(self.folder.name), "")
+
+    async def test_live_checkpoint_is_shared_and_expired_worker_cannot_replace_interrupted_results(self):
+        documents, container = self.fake_cosmos()
+        second_case = asyncio.Event()
+        release = asyncio.Event()
+
+        async def turn(agent, prompt):
+            if prompt != QUESTION:
+                second_case.set()
+                await release.wait()
+            return reply(MARKER)
+
+        first = self.build(turn=turn, durable_store=self.store(container))
+        worker = self.evaluations
+        response = await self.start(first, test_set="custom", customQuestions=[QUESTION, "Another question?"])
+        self.assertEqual(response.status_code, 202)
+        run_id = response.json()["runId"]
+        await asyncio.wait_for(second_case.wait(), 2)
+        other = self.build(durable_store=self.store(container))
+        await self.evaluations.recover()
+        self.assertEqual((await self.start(other, test_set="custom", customQuestions=[QUESTION])).status_code, 409)
+        url = f"/api/evaluate/runs/{run_id}"
+        live = (await other.get(url)).json()
+        self.assertEqual(live["state"], "running")
+        self.assertTrue(live["inFlight"])
+        self.assertEqual(live["progress"], {"done": 1, "total": 2})
+        self.assertEqual(live["cases"], [{
+            "index": 1, "outcome": "passed", "latencyMs": 1500, "inputTokens": 1000, "outputTokens": 200,
+            "estimatedCostUsd": live["cases"][0]["estimatedCostUsd"], "failureClass": None,
+        }])
+        self.assertGreater(live["cases"][0]["estimatedCostUsd"], 0)
+        self.assertNotIn(QUESTION, json.dumps(documents))
+        self.assertNotIn(MARKER, json.dumps(documents))
+        documents[run_id]["meta"]["leaseUntil"] = 0
+        await self.evaluations.recover()
+        recovered = (await other.get(url)).json()
+        self.assertEqual(recovered["state"], "interrupted")
+        self.assertEqual(recovered["cases"], live["cases"])
+        self.assertNotIn("report", recovered)
+        release.set()
+        await asyncio.wait_for(worker.runs[run_id].task, 2)
+        self.assertEqual((await other.get(url)).json(), recovered)
+        points = (await other.get("/api/evaluate/trends")).json()["points"]
+        self.assertNotIn(run_id, [point["runId"] for point in points])
+
+    async def test_stop_from_another_replica_cancels_the_in_flight_case(self):
+        _, container = self.fake_cosmos()
+        calling = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def turn(agent, prompt):
+            calling.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        with patch.object(lab, "HEARTBEAT_SECONDS", 0.02):
+            first = self.build(turn=turn, durable_store=self.store(container))
+            response = await self.start(first, test_set="custom", customQuestions=[QUESTION])
+            run_id = response.json()["runId"]
+            await asyncio.wait_for(calling.wait(), 2)
+            other = self.build(durable_store=self.store(container))
+            url = f"/api/evaluate/runs/{run_id}"
+            self.assertEqual((await other.post(url + "/stop")).status_code, 200)
+            await asyncio.wait_for(cancelled.wait(), 2)
+            finished = await self.finished(other, run_id)
+        self.assertEqual(finished["state"], "stopped")
+        self.assertEqual(finished["cases"], [])
+        self.assertEqual(finished["unknownCostQuestions"], 1)
+
+    async def test_simultaneous_cosmos_admission_cannot_claim_two_runs_for_one_caller(self):
+        _, container = self.fake_cosmos()
+        execute = container.execute_item_batch
+        barrier = threading.Barrier(2)
+
+        def simultaneous(operations, **options):
+            barrier.wait(timeout=5)
+            return execute(operations, **options)
+
+        container.execute_item_batch = simultaneous
+        release = asyncio.Event()
+
+        async def hold(agent, prompt):
+            await release.wait()
+            return reply()
+
+        first = self.build(turn=hold, durable_store=self.store(container))
+        second = self.build(turn=hold, durable_store=self.store(container))
+        try:
+            results = await asyncio.gather(
+                self.start(first, test_set="custom", customQuestions=[QUESTION]),
+                self.start(second, test_set="custom", customQuestions=[QUESTION]))
+            self.assertEqual(sorted(result.status_code for result in results), [202, 409])
+        finally:
+            release.set()
+        run_id = next(result.json()["runId"] for result in results if result.status_code == 202)
+        self.assertEqual((await self.finished(second, run_id))["state"], "done")
+
+    async def test_local_restart_recovers_a_saved_active_checkpoint(self):
+        at_second_case = asyncio.Event()
+
+        async def turn(agent, prompt):
+            if prompt != QUESTION:
+                at_second_case.set()
+                await asyncio.Future()
+            return reply(MARKER)
+
+        first = self.build(turn=turn)
+        response = await self.start(first, test_set="custom", customQuestions=[QUESTION, "Another question?"])
+        self.assertEqual(response.status_code, 202)
+        run_id = response.json()["runId"]
+        await asyncio.wait_for(at_second_case.wait(), 2)
+        worker = self.evaluations
+        checkpoint = worker.read_local(run_id)
+        self.assertEqual(checkpoint["progress"], {"done": 1, "total": 2})
+        await worker.shutdown()
+        # A hard restart would leave the last active checkpoint instead of the graceful shutdown record.
+        worker.write_local("runs", run_id, checkpoint)
+        second = self.build()
+        await self.evaluations.recover()
+        result = (await second.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual(result["state"], "interrupted")
+        self.assertEqual(result["cases"], checkpoint["cases"])
+        self.assertNotIn("report", result)
 
 
 class UnitTests(unittest.TestCase):
@@ -1035,7 +1201,7 @@ class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             async with self.client(replace(self.settings, lab_evaluation_runs_dir="")) as client:
                 self.assertEqual((await client.get("/api/evaluate/runs")).json(), [])
             store.assert_called_once_with(endpoint, "test-evaluation-runs")
-            store.return_value.records.assert_called_once()
+            self.assertTrue(store.return_value.records.called)
 
     async def test_imported_simulation_uses_only_mocked_prompt_preview(self):
         async def preview(agent, prompt, **options):

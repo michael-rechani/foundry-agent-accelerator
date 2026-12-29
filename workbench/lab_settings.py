@@ -26,9 +26,13 @@ from intent_router import (
     parse_triage_router_models,
 )
 from lab_evaluations import (
+    DEFAULT_ACTIVE_RUNS,
+    DEFAULT_ACTIVE_RUNS_PER_CALLER,
     DEFAULT_RUN_CAP_USD,
     parse_run_cap,
+    parse_run_slots,
     validate_run_cap,
+    validate_run_slots,
 )
 from library_preview import (
     PREVIEW_AGENT,
@@ -168,6 +172,8 @@ class Settings:
     paused: bool = False
     lab_evaluations_enabled: bool = False
     lab_evaluation_cap_usd: float = DEFAULT_RUN_CAP_USD
+    lab_evaluation_run_slots: int = DEFAULT_ACTIVE_RUNS
+    lab_evaluation_run_slots_per_caller: int = DEFAULT_ACTIVE_RUNS_PER_CALLER
     lab_evaluation_runs_dir: str = ""
 
     @classmethod
@@ -274,6 +280,11 @@ class Settings:
                paused=paused == "true",
                lab_evaluations_enabled=lab_evaluations == "true",
                lab_evaluation_cap_usd=parse_run_cap(os.getenv("WORKBENCH_LAB_EVALUATION_CAP_USD")),
+               lab_evaluation_run_slots=parse_run_slots(os.getenv("WORKBENCH_LAB_EVALUATION_RUN_SLOTS"),
+                                                        "WORKBENCH_LAB_EVALUATION_RUN_SLOTS", DEFAULT_ACTIVE_RUNS),
+               lab_evaluation_run_slots_per_caller=parse_run_slots(
+                   os.getenv("WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER"),
+                   "WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER", DEFAULT_ACTIVE_RUNS_PER_CALLER),
                lab_evaluation_runs_dir=os.getenv("WORKBENCH_LAB_EVALUATION_RUNS_DIR", "").strip())
 
     def validate(self):
@@ -307,6 +318,8 @@ class Settings:
         if type(self.lab_evaluations_enabled) is not bool:
             raise ValueError("Lab evaluation enablement must be a boolean")
         validate_run_cap(self.lab_evaluation_cap_usd)
+        validate_run_slots(self.lab_evaluation_run_slots, "WORKBENCH_LAB_EVALUATION_RUN_SLOTS")
+        validate_run_slots(self.lab_evaluation_run_slots_per_caller, "WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER")
         if not isinstance(self.lab_evaluation_runs_dir, str):
             raise ValueError("WORKBENCH_LAB_EVALUATION_RUNS_DIR must be a path")
         validate_model_limits(self.model_limits)

@@ -63,6 +63,9 @@ class Policy:
         """A stop reason to end the run after this question, or None to go on."""
         return None
 
+    async def checkpoint(self):
+        """Persist the work completed so far before another question is asked."""
+
     def stop_for(self, problem):
         """A stop reason to end the run on `problem` without scoring the question, or None to classify it."""
         return None
@@ -98,6 +101,7 @@ async def run_cases(cases, ask, score, *, policy=None, repeats=1, finished=froze
             attempt.scored = score(attempt)
             result.attempts.append(attempt)
             reason = policy.after(attempt)
+            await policy.checkpoint()
             if reason:
                 result.stop_reason = reason
                 return result

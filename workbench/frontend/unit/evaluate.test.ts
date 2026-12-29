@@ -15,6 +15,7 @@ import {
   problemCode,
   progressSentence,
   questionsProblem,
+  runTiming,
   usd,
   usdApprox,
   usdOrUnknown,
@@ -59,6 +60,44 @@ const open: EvaluateStatus = {
 }
 
 describe('evaluate parsing', () => {
+  it('reads preserved cases and freezes elapsed time on interruption', () => {
+    const startedAt = '2026-12-20T09:00:00Z'
+    const finishedAt = '2026-12-20T09:00:10Z'
+    const value = {
+      runId: 'run-1',
+      agent: 'sample',
+      state: 'interrupted',
+      startedAt,
+      finishedAt,
+      progress: { done: 1, total: 3 },
+      cases: [{ index: 1, outcome: 'error_timeout', latencyMs: 2000 }],
+      inFlight: true,
+    }
+    const saved = parseRun(value)
+    assert.deepEqual(saved.cases, [
+      {
+        index: 1,
+        outcome: 'error_timeout',
+        latencyMs: 2000,
+        inputTokens: null,
+        outputTokens: null,
+        estimatedCostUsd: null,
+      },
+    ])
+    assert.equal(saved.inFlight, true)
+    assert.deepEqual(runTiming(saved, Date.parse(finishedAt) + 60_000), {
+      elapsed: 10,
+      remaining: null,
+    })
+    assert.deepEqual(
+      runTiming(
+        parseRun({ ...value, state: 'running' }),
+        Date.parse(finishedAt),
+      ),
+      { elapsed: 10, remaining: 20 },
+    )
+  })
+
   it('reads agents, test sets and saved runs', () => {
     assert.deepEqual(
       parseEvaluateAgents([

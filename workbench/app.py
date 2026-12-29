@@ -147,6 +147,7 @@ def create_app(
         stopped = asyncio.Event()
         monitor = None
         try:
+            await lab_evaluations.recover()
             if settings.mode == "private":
                 await dependencies.probe()
                 monitor = asyncio.create_task(dependencies.monitor(stopped))
@@ -156,12 +157,8 @@ def create_app(
             if monitor is not None:
                 monitor.cancel()
                 await asyncio.gather(monitor, return_exceptions=True)
+            await lab_evaluations.shutdown()
             if evaluation_store is not None:
-                active_evaluation = lab_evaluations.active_run()
-                if active_evaluation is not None:
-                    if not active_evaluation.saving:
-                        active_evaluation.task.cancel()
-                    await asyncio.gather(active_evaluation.task, return_exceptions=True)
                 await asyncio.to_thread(evaluation_store.close)
             await created_agents.close()
             await customer_endpoints.close()
