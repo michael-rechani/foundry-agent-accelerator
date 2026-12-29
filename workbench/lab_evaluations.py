@@ -43,8 +43,8 @@ from experiments_api import EvaluationReportsUnavailable, ExperimentReports, Rep
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS
 from model_budget import ModelBudgetWait, estimate_input_tokens
-from request_guard import (RateGate, RequestRejected, field_paths, is_content_filter_error, read_json_body,
-                           request_allowed)
+from request_fields import field_paths
+from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
 from usage_limits import ANONYMOUS_CALLER, Denial, caller_key
 import evaluate_trends
 import scoring_contract

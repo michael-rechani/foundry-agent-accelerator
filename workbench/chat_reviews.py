@@ -37,12 +37,12 @@ from library_preview import (
 )
 from library_rules import DEPLOYMENT_NAME
 from model_budget import ModelBudgetWait, estimate_input_tokens
+from request_fields import field_paths
 from request_guard import (
     MAX_REQUEST_BYTES,
     RateGate,
     RequestRejected,
     api_error,
-    field_paths,
     is_content_filter_error,
     read_json_body,
     record_request_failure,

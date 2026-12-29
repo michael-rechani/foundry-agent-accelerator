@@ -10,7 +10,7 @@ import re
 
 from case_scoring import GUARDS
 from library_rules import CATEGORIES
-from request_guard import field_paths
+from request_fields import field_paths
 
 MIN_CASES = 3
 MAX_CASES = 8

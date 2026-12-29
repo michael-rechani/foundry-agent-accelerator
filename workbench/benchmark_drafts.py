@@ -37,8 +37,9 @@ from draft_revision import is_test_fact, squash
 from lab_evaluations import FOUNDRY_PREFIX, IMPORTED
 from library_preview import DESIGNER_ID, preview_agent, summarize_usage
 from model_budget import ModelBudgetWait, estimate_input_tokens
-from request_guard import (RateGate, RequestRejected, field_paths, is_content_filter_error, read_json_body,
-                           record_request_failure, request_allowed)
+from request_fields import field_paths
+from request_guard import (RateGate, RequestRejected, is_content_filter_error, read_json_body, record_request_failure,
+                           request_allowed)
 from usage_limits import Denial, caller_key
 
 LOGGER = logging.getLogger("uvicorn.error")

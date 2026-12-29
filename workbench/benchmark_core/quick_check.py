@@ -21,7 +21,7 @@ from collections import Counter
 import scoring_contract
 from benchmark_core import pricing
 from benchmark_core.results import Attempt, answered, build_result
-from request_guard import field_paths
+from request_fields import field_paths
 from benchmark_core.targets import BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TurnFailed
 from foundry_reference import HostedVersionUnverified
 from verdict_rules import percentile

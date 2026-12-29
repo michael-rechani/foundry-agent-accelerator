@@ -37,7 +37,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from benchmark_core import suites
-from request_guard import RateGate, RequestRejected, field_paths, read_json_body, request_allowed
+from request_fields import field_paths
+from request_guard import RateGate, RequestRejected, read_json_body, request_allowed
 
 LOGGER = logging.getLogger("uvicorn.error")
 
