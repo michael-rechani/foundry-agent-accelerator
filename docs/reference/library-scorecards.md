@@ -62,6 +62,11 @@ python -m unittest test_library_checks
   reconciliation components), and `expected_quote_result` verifies exact
   quote totals, budget deltas, and split-order policy blocks returned by
   `calculate_order_quote`.
+  `score` rejects a file that answers the same case twice in one run (the
+  row's optional `run` field), because a duplicate would count twice. Its
+  summary, `X/Y answers screened as passing`, counts only the answers in the
+  file. It then lists any case of the same agents that has no answer there,
+  and exits with an error when one is missing or any answer did not pass.
 
 ### Conversation cases
 

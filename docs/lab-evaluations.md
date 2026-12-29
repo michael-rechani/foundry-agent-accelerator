@@ -191,7 +191,31 @@ of test, and a closed **Method and limits** panel. The pass rate describes only 
 overall answer quality or suitability for production. A case the platform content filter blocked is labeled
 **Blocked**, not failed.
 
-Above the cases that did not pass, a stacked bar shows passed, did not pass and blocked, and a strip shows the typical
+### What happened to each question
+
+Every question asked gets exactly one outcome, from one shared list
+([`workbench/scoring_contract.py`](../workbench/scoring_contract.py)) that Lab runs and offline experiment reports
+both use. Each report result carries `outcome_counts` with all seven names, and each case that did not pass carries
+its `outcome`.
+
+| Outcome | Meaning | In a standard run's pass rate? |
+| --- | --- | --- |
+| `passed` | The answer passed its checks. | Yes, as passed. |
+| `failed_check` | The agent answered and the answer did not pass a check. | Yes, as not passed. |
+| `blocked_content_filter` | The platform content filter blocked the request or reply. | Yes, as not passed. It is not an agent failure. |
+| `unanswered` | The agent replied with no answer text. | Yes, as not passed. |
+| `error_timeout` | The question timed out. | No. |
+| `error_incomplete` | The reply did not complete. | No. |
+| `error_unreachable` | The agent could not be reached. | No. |
+
+The three `error_*` outcomes are infrastructure errors, not the agent's answer, so the pass rate leaves them out and
+the report notes how many there were. Quick Check checks only answers that came back, so it also leaves out blocked
+and unanswered questions. The run list headline reads `X of Y passed · N questions`, where Y is the questions in the
+pass rate. When some questions errored, it adds `K not answered (errors)`. When a run stopped early, it reads
+`A of P questions asked`.
+
+Above the cases that did not pass, a stacked bar shows passed, did not pass, blocked and no answer (error, not
+scored), and a strip shows the typical
 and slow reply time of the run. The Lab does not measure streaming time to first token (TTFT) yet.
 Each case that did not pass has a **View trace** button that opens the step-by-step
 trace. New Lab reports keep reply time, input and output token counts, and estimated list-price cost for each

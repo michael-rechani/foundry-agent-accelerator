@@ -8,15 +8,39 @@ export type RunBreakdown = {
   passed: number
   failed: number
   blocked: number
+  // Questions that got no answer because of a timeout, an incomplete reply or an
+  // unreachable agent. They are left out of the pass rate.
+  errored: number
   total: number
 }
 
-// Every question asked in every run, split into passed, did not pass and blocked.
-// Blocked runs count as not passed in the pass rate but are kept apart here.
+const ERRORS = [
+  'error_timeout',
+  'error_incomplete',
+  'error_unreachable',
+] as const
+
+// Every question asked in every run, split into passed, did not pass, blocked and
+// errored. Blocked runs count as not passed in the pass rate but are kept apart here.
+// Uses the report's outcome counts when it has them; older reports are read from
+// their failed cases.
 export function runBreakdown(
   result: ExperimentResult | null,
 ): RunBreakdown | null {
   if (!result) return null
+  const counts = result.outcome_counts
+  if (counts) {
+    const errored = ERRORS.reduce((sum, name) => sum + counts[name], 0)
+    const total = Object.values(counts).reduce((sum, value) => sum + value, 0)
+    if (total <= 0) return null
+    return {
+      passed: counts.passed,
+      failed: counts.failed_check + counts.unanswered,
+      blocked: counts.blocked_content_filter,
+      errored,
+      total,
+    }
+  }
   let blocked = 0
   let failed = 0
   for (const item of result.failed_cases) {
@@ -26,7 +50,13 @@ export function runBreakdown(
   const asked = result.case_count * Math.max(1, result.repeats)
   const total = Math.max(asked, failed + blocked)
   if (total <= 0) return null
-  return { passed: total - failed - blocked, failed, blocked, total }
+  return {
+    passed: total - failed - blocked,
+    failed,
+    blocked,
+    errored: 0,
+    total,
+  }
 }
 
 // The number of questions asked, but only when the report itself shows that all of

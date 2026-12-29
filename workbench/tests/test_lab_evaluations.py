@@ -46,6 +46,9 @@ def answer_for(prompt):
     return "answer"
 
 
+FIVE = [f"Question {number}?" for number in range(1, 6)]
+
+
 def saved_text(folder):
     return "".join(path.read_text(encoding="utf-8") for path in Path(folder).rglob("*.json"))
 
@@ -603,6 +606,65 @@ class RunTests(Harness):
                 self.assertIsNone(row[key])
         self.assertIn("content filter", json.dumps(body["report"]["limits"]))
         self.assertNotIn("must not be kept", json.dumps(body))
+
+    async def test_infrastructure_errors_are_typed_and_left_out_of_the_pass_rate(self):
+        calls = 0
+
+        async def flaky(agent, prompt):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise TimeoutError()
+            if calls == 4:
+                raise ConnectionError("secret detail")
+            return reply("answer")
+
+        client = self.build(turn=flaky)
+        started = await self.start(client, test_set="custom", customQuestions=FIVE)
+        body = await self.finished(client, started.json()["runId"])
+        result = body["report"]["results"][0]
+        self.assertEqual(result["outcome_counts"], {
+            "passed": 3, "failed_check": 0, "blocked_content_filter": 0, "unanswered": 0,
+            "error_timeout": 1, "error_incomplete": 0, "error_unreachable": 1})
+        self.assertEqual(result["pass_rate"]["mean"], 1.0)
+        self.assertEqual(sorted(case["outcome"] for case in result["failed_cases"]),
+                         ["error_timeout", "error_unreachable"])
+        self.assertIn("left out of the pass rate", json.dumps(body["report"]["notes"]))
+        headline = (await client.get("/api/evaluate/runs")).json()[0]["headline"]
+        self.assertTrue(headline.startswith("3 of 3 passed · 5 questions · 2 not answered (errors)"), headline)
+        self.assertNotIn("secret detail", json.dumps(body))
+
+    async def test_a_stopped_run_headline_names_the_questions_asked_of_those_planned(self):
+        async def down(agent, prompt):
+            raise ConnectionError("down")
+
+        client = self.build(turn=down)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertIsNone(body["report"]["results"][0]["pass_rate"])
+        headline = (await client.get("/api/evaluate/runs")).json()[0]["headline"]
+        self.assertTrue(headline.startswith("No answers scored · 2 of 5 questions asked · 2 not answered (errors)"),
+                        headline)
+        self.assertIn("stopped early", headline)
+
+    async def test_a_blocked_question_stays_in_the_pass_rate_as_not_passed(self):
+        class Filtered(Exception):
+            status_code, code = 400, "content_filter"
+
+        calls = 0
+
+        async def once_blocked(agent, prompt):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise Filtered("no")
+            return reply("answer")
+
+        client = self.build(turn=once_blocked)
+        started = await self.start(client, test_set="custom", customQuestions=FIVE)
+        result = (await self.finished(client, started.json()["runId"]))["report"]["results"][0]
+        self.assertEqual((result["outcome_counts"]["passed"], result["outcome_counts"]["blocked_content_filter"]), (4, 1))
+        self.assertEqual(result["pass_rate"]["mean"], 0.8)
+        self.assertEqual(result["failed_cases"][0]["outcome"], "blocked_content_filter")
 
     async def test_two_unreachable_calls_in_a_row_stop_the_run_with_a_plain_message(self):
         async def down(agent, prompt):

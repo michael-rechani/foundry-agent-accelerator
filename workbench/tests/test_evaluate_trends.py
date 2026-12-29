@@ -208,6 +208,16 @@ class RouteTests(Harness):
 
 
 class CommittedReportTests(unittest.TestCase):
+    def test_blocked_counts_come_from_typed_outcomes_when_a_report_has_them(self):
+        typed = report("typed", "2030-06-12T08:00:00+00:00", cases=5, failed=["reworded filter message", "broke a rule"])
+        result = typed["results"][0]
+        result["failed_cases"][0]["outcome"] = "blocked_content_filter"
+        result["outcome_counts"] = {"passed": 3, "failed_check": 1, "blocked_content_filter": 1, "unanswered": 0,
+                                    "error_timeout": 0, "error_incomplete": 0, "error_unreachable": 0}
+        self.assertEqual(trends.points_from_report(lab.validate_report(typed), "lab")[0].blocked, 1)
+        legacy = report("legacy", "2030-06-12T08:00:00+00:00", failed=[lab.BLOCKED_REASON, "broke a rule"])
+        self.assertEqual(trends.points_from_report(lab.validate_report(legacy), "lab")[0].blocked, 1)
+
     def test_the_committed_sample_and_transcribed_reports_give_no_trend_points(self):
         folder = Path(__file__).resolve().parents[1] / "experiment_reports"
         plotted = {}

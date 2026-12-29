@@ -62,6 +62,25 @@
     "nullable_number": {"type": ["number", "null"]},
     "unit_or_null": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
     "nonneg_or_null": {"type": ["number", "null"], "minimum": 0},
+    "not_passed_outcome": {
+      "enum": ["failed_check", "blocked_content_filter", "unanswered", "error_timeout", "error_incomplete",
+               "error_unreachable"]
+    },
+    "outcome_counts": {
+      "type": "object",
+      "required": ["passed", "failed_check", "blocked_content_filter", "unanswered", "error_timeout",
+                   "error_incomplete", "error_unreachable"],
+      "properties": {
+        "passed": {"type": "integer", "minimum": 0},
+        "failed_check": {"type": "integer", "minimum": 0},
+        "blocked_content_filter": {"type": "integer", "minimum": 0},
+        "unanswered": {"type": "integer", "minimum": 0},
+        "error_timeout": {"type": "integer", "minimum": 0},
+        "error_incomplete": {"type": "integer", "minimum": 0},
+        "error_unreachable": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
     "config": {
       "type": "object",
       "required": [
@@ -164,10 +183,12 @@
               "case_id": {"type": "string", "minLength": 1},
               "category": {"type": ["string", "null"]},
               "repeat": {"type": ["integer", "null"], "minimum": 1},
-              "reason": {"type": "string"}
+              "reason": {"type": "string"},
+              "outcome": {"$ref": "#/$defs/not_passed_outcome"}
             }
           }
         },
+        "outcome_counts": {"$ref": "#/$defs/outcome_counts"},
         "router_picks": {
           "type": ["object", "null"],
           "additionalProperties": {"type": "integer", "minimum": 0}

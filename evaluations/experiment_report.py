@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -280,6 +281,17 @@ def _result_problems(where, result, categories):
                             f"{result['repeats']} repeats")
         if categories and failure["category"] is not None and failure["category"] not in categories:
             problems.append(f"{where}.failed_cases: {failure['case_id']} has unknown category {failure['category']!r}")
+    counts = result.get("outcome_counts")
+    if counts is not None:
+        if sum(counts.values()) != runs:
+            problems.append(f"{where}.outcome_counts: add up to {sum(counts.values())}, not the {runs} runs")
+        if len(result["failed_cases"]) != runs - counts["passed"]:
+            problems.append(f"{where}.outcome_counts: {runs - counts['passed']} runs did not pass, but "
+                            f"{len(result['failed_cases'])} are listed in failed_cases")
+        typed = Counter(failure["outcome"] for failure in result["failed_cases"] if "outcome" in failure)
+        for name, value in typed.items():
+            if value > counts[name]:
+                problems.append(f"{where}.failed_cases: {value} listed as {name}, but outcome_counts has {counts[name]}")
     return problems
 
 

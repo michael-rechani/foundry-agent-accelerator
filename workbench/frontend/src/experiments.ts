@@ -42,11 +42,26 @@ export type ExperimentConfig = {
   idle_timeout_minutes: number | null
 }
 
+// The outcome names in evaluations/experiment-report.schema.json (from workbench/scoring_contract.py).
+export const OUTCOMES = [
+  'passed',
+  'failed_check',
+  'blocked_content_filter',
+  'unanswered',
+  'error_timeout',
+  'error_incomplete',
+  'error_unreachable',
+] as const
+
+export type Outcome = (typeof OUTCOMES)[number]
+
 export type FailedCase = {
   case_id: string
   category: string
   repeat: number | null
   reason: string
+  // Present in reports written after the outcome taxonomy was added.
+  outcome?: Exclude<Outcome, 'passed'>
 }
 
 export type CaseMeasurement = {
@@ -87,6 +102,8 @@ export type ExperimentResult = {
   cost_per_100_conversations_usd: number | null
   case_measurements?: CaseMeasurement[]
   failed_cases: FailedCase[]
+  // Every question's outcome, counted. Older reports do not have it.
+  outcome_counts?: Record<Outcome, number>
   router_picks: Record<string, number> | null
 }
 
@@ -359,6 +376,31 @@ function parseCaseMeasurement(value: unknown): CaseMeasurement {
   }
 }
 
+function isNotPassedOutcome(
+  value: unknown,
+): value is Exclude<Outcome, 'passed'> {
+  return (
+    typeof value === 'string' &&
+    value !== 'passed' &&
+    (OUTCOMES as readonly string[]).includes(value)
+  )
+}
+
+// The counts only when every outcome is a whole, non-negative number; otherwise the report has none.
+function parseOutcomeCounts(
+  value: unknown,
+): { outcome_counts: Record<Outcome, number> } | null {
+  if (!isObject(value)) return null
+  const counts = {} as Record<Outcome, number>
+  for (const name of OUTCOMES) {
+    const item = value[name]
+    if (typeof item !== 'number' || !Number.isInteger(item) || item < 0)
+      return null
+    counts[name] = item
+  }
+  return { outcome_counts: counts }
+}
+
 function parseResult(value: unknown): ExperimentResult {
   if (!isObject(value)) fail('A result')
   const rate = value.pass_rate
@@ -419,11 +461,15 @@ function parseResult(value: unknown): ExperimentResult {
                   category: item.category,
                   repeat: measured(item.repeat),
                   reason: optionalText(item.reason) ?? '',
+                  ...(isNotPassedOutcome(item.outcome)
+                    ? { outcome: item.outcome }
+                    : {}),
                 },
               ]
             : [],
         )
       : [],
+    ...(parseOutcomeCounts(value.outcome_counts) ?? {}),
     router_picks: isObject(picks)
       ? (Object.fromEntries(
           Object.entries(picks).filter(

@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+import scoring_contract
 from experiments_api import UNMEASURED_EVIDENCE
 
 LOGGER = logging.getLogger("uvicorn.error")
@@ -194,9 +195,17 @@ def points_from_report(report, origin, *, agent=None, test_set=None, planned_cas
             typical_reply_ms=milliseconds(None if latency is None else latency["p50"]),
             slow_reply_ms=milliseconds(None if latency is None else latency["p95"]),
             cost_per_100=result["cost_per_100_conversations_usd"],
-            blocked=sum(1 for case in result["failed_cases"] if BLOCKED_REASON.match(case["reason"].strip())),
+            blocked=blocked_count(result),
         ))
     return found
+
+
+def blocked_count(result):
+    """Content-filter blocks from the typed outcome counts. Older reports have only the reason text to go on."""
+    counts = result.get("outcome_counts")
+    if counts is not None:
+        return counts[scoring_contract.BLOCKED]
+    return sum(1 for case in result["failed_cases"] if BLOCKED_REASON.match(case["reason"].strip()))
 
 
 class ReportTrendSource:

@@ -274,7 +274,14 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
 - **`results`** (one per config) hold `pass_rate` (mean, min, max),
   `category_pass_rates`, `judge_score`, `latency_s` (p50, p95, optional first reply),
   `cold_start_s`, `tokens`, `cost_per_100_conversations_usd`, `failed_cases`
-  and `router_picks`. An optional `case_measurements` array identifies each attempt by
+  and `router_picks`. An optional `outcome_counts` object counts every attempt
+  by outcome (`passed`, `failed_check`, `blocked_content_filter`, `unanswered`
+  and the infrastructure errors `error_timeout`, `error_incomplete` and
+  `error_unreachable`); when it is present, the counts must add up to the
+  attempts and the failed cases must match. Each failed case can carry its
+  `outcome`. The names are the ones in
+  [`workbench/scoring_contract.py`](../workbench/scoring_contract.py), which
+  the Lab uses too. An optional `case_measurements` array identifies each attempt by
   `case_id`, `category` and `repeat` (starting at 1), with `passed`, `latency_s`,
   `input_tokens`, `output_tokens` and estimated list-price `cost_usd`. Anything
   not measured is `null`. New scored runs keep their outcome even when the case

@@ -45,6 +45,7 @@ from model_budget import ModelBudgetWait, estimate_input_tokens
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
 from usage_limits import Denial, caller_key
 import evaluate_trends
+import scoring_contract
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -338,6 +339,20 @@ class Outcome:
     output_tokens: int | None = None
     cost: float | None = None
     output_limited: bool = False
+    error: str = ""
+
+    @property
+    def kind(self):
+        """The scoring_contract outcome of this question."""
+        if self.passed:
+            return scoring_contract.PASSED
+        if self.blocked:
+            return scoring_contract.BLOCKED
+        if self.error:
+            return self.error
+        if not self.answered:
+            return scoring_contract.ERROR_INCOMPLETE if self.reason == INCOMPLETE_REASON else scoring_contract.UNANSWERED
+        return scoring_contract.FAILED_CHECK
 
 
 @dataclass
@@ -424,8 +439,11 @@ def build_report(run, prices, dataset_version):
     attempted = len(outcomes)
     foundry = run.agent.get("foundry")
     answered = [outcome for outcome in outcomes if outcome.answered]
-    scored = answered if foundry else outcomes
-    rate = sum(outcome.passed for outcome in scored) / len(scored) if scored else None
+    counts = scoring_contract.outcome_counts(outcome.kind for outcome in outcomes)
+    excluded = scoring_contract.NOT_CHECKED if foundry else scoring_contract.INFRASTRUCTURE
+    scored = [outcome for outcome in outcomes if outcome.kind not in excluded]
+    rate = scoring_contract.pass_rate(counts, excluded)
+    errored = attempted - scoring_contract.scored(counts)
     by_category = Counter(outcome.category for outcome in outcomes)
     scored_by_category = Counter(outcome.category for outcome in scored)
     passed_by_category = Counter(outcome.category for outcome in scored if outcome.passed)
@@ -483,6 +501,10 @@ def build_report(run, prices, dataset_version):
         notes.append(f"Checks used: fixed checks on {len(answered)} answers.")
     if len(answered) < attempted:
         notes.append(f"{attempted - len(answered)} questions had no answer to check.")
+    if errored and not foundry:
+        notes.append(f"{errored} of {attempted} questions got no answer because of a timeout, an incomplete reply or "
+                     "an unreachable agent. That is not the agent's answer, so they are left out of the pass rate.")
+    notes.append(f"Outcomes: {scoring_contract.describe(counts)}.")
     if not answered:
         limits[0] = "No answers were available to check."
     if any(cost is None for cost in costs) or not answered:
@@ -534,9 +556,10 @@ def build_report(run, prices, dataset_version):
             ],
             "failed_cases": [
                 {"case_id": outcome.case_id, "category": outcome.category, "repeat": 1,
-                 "reason": BLOCKED_REASON if outcome.blocked else outcome.reason}
+                 "reason": BLOCKED_REASON if outcome.blocked else outcome.reason, "outcome": outcome.kind}
                 for outcome in outcomes if not outcome.passed
             ],
+            "outcome_counts": counts,
             "router_picks": None,
         }],
         "comparisons": [],
@@ -554,7 +577,14 @@ def headline(run):
         passed = sum(outcome.passed for outcome in run.outcomes)
         parts = [f"{passed} of {checked} checked" if checked else "No answers checked"]
     else:
-        parts = [f"{round(result['pass_rate']['mean'] * 100)}% passed", f"{result['case_count']} questions"]
+        counts = result["outcome_counts"]
+        scored = scoring_contract.scored(counts)
+        attempted = len(run.outcomes)
+        parts = [f"{counts[scoring_contract.PASSED]} of {scored} passed" if scored else "No answers scored",
+                 f"{attempted} of {len(run.cases)} questions asked" if attempted < len(run.cases)
+                 else f"{attempted} questions"]
+        if attempted > scored:
+            parts.append(f"{attempted - scored} not answered (errors)")
     cost = result["cost_per_100_conversations_usd"]
     parts.append("cost unknown" if cost is None else f"${cost:.2f} per 100 conversations")
     if run.state == "stopped":
@@ -1019,16 +1049,18 @@ class LabEvaluations:
             return Outcome(case["id"], case["category"], False, BLOCKED_REASON, blocked=True), False
         if getattr(problem, "status_code", None) == 429:
             return None, True
+        if isinstance(problem, TimeoutError):
+            reason, error = "the agent did not answer in time", scoring_contract.ERROR_TIMEOUT
+        elif isinstance(problem, EvaluationTurnFailed):
+            reason, error = INCOMPLETE_REASON, scoring_contract.ERROR_INCOMPLETE
+        else:
+            reason, error = "the agent could not be reached", scoring_contract.ERROR_UNREACHABLE
         if isinstance(getattr(problem, "plain_reason", None), str):
             # A target adapter's fixed phrase, such as a customer endpoint's (customer_endpoints.py).
             reason = problem.plain_reason
-        elif isinstance(problem, TimeoutError):
-            reason = "the agent did not answer in time"
-        elif isinstance(problem, EvaluationTurnFailed):
-            reason = INCOMPLETE_REASON
-        else:
-            reason = "the agent could not be reached"
-        return Outcome(case["id"], case["category"], False, reason), False
+        if getattr(problem, "outcome", None) in scoring_contract.INFRASTRUCTURE:
+            error = problem.outcome
+        return Outcome(case["id"], case["category"], False, reason, error=error), False
 
     async def finish(self, run):
         run.finished_at = now_iso()

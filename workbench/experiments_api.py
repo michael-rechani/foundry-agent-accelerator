@@ -23,6 +23,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Request
 
+import scoring_contract
 import verdict_rules
 from library_rules import is_int, is_number
 from request_guard import RateGate, api_error, request_allowed
@@ -43,6 +44,7 @@ EVIDENCE_CLASSES = frozenset({"live_measured", "recorded_from_live", "transcribe
 # Numbers this tool did not measure: no verdict is shown for them and Trends doesn't plot them.
 UNMEASURED_EVIDENCE = frozenset({"transcribed", "illustrative"})
 VERDICTS = frozenset({"ok", "regression", "inconclusive"})
+NOT_PASSED_OUTCOMES = frozenset(scoring_contract.OUTCOMES) - {scoring_contract.PASSED}
 UNSAFE_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 TOLERANCE = 1e-9
 
@@ -187,12 +189,30 @@ def _tokens(entry, where):
 
 def _failed_case(entry, where):
     entry = _object(entry, where)
-    return {
+    failed = {
         "case_id": _text(entry.get("case_id"), f"{where}.case_id", 120),
         "category": _text(entry.get("category"), f"{where}.category", 80),
         "repeat": _nullable(_count, entry.get("repeat"), f"{where}.repeat", 1000),
         "reason": _text(entry.get("reason", ""), f"{where}.reason", 500, required=False),
     }
+    if "outcome" in entry:
+        failed["outcome"] = _choice(entry["outcome"], f"{where}.outcome", NOT_PASSED_OUTCOMES)
+    return failed
+
+
+def _outcome_counts(entry, where, runs, failed_cases):
+    entry = _object(entry, where)
+    if set(entry) != set(scoring_contract.OUTCOMES):
+        raise ReportError(f"{where} must list exactly the outcomes {', '.join(scoring_contract.OUTCOMES)}")
+    counts = {name: _count(entry[name], f"{where}.{name}") for name in scoring_contract.OUTCOMES}
+    if sum(counts.values()) != runs:
+        raise ReportError(f"{where} must add up to the {runs} runs")
+    if len(failed_cases) != runs - counts[scoring_contract.PASSED]:
+        raise ReportError(f"{where} doesn't match the failed cases listed")
+    typed = Counter(case["outcome"] for case in failed_cases if "outcome" in case)
+    if any(value > counts[name] for name, value in typed.items()):
+        raise ReportError(f"{where} doesn't match the outcomes of the failed cases")
+    return counts
 
 
 def _case_measurements(entries, where, repeats, case_count):
@@ -252,6 +272,9 @@ def _result(entry, where, config_ids):
     if "case_measurements" in entry:
         result["case_measurements"] = _case_measurements(
             entry["case_measurements"], f"{where}.case_measurements", result["repeats"], result["case_count"])
+    if "outcome_counts" in entry:
+        result["outcome_counts"] = _outcome_counts(entry["outcome_counts"], f"{where}.outcome_counts",
+                                                   result["repeats"] * result["case_count"], result["failed_cases"])
     return result
 
 

@@ -149,7 +149,10 @@ class BuildResultTests(unittest.TestCase):
         self.assertAlmostEqual(result["cost_per_100_conversations_usd"], 2.0)
         self.assertEqual(result["router_picks"], {"gpt-4.1": 3, "gpt-5.4-mini": 1})
         self.assertEqual(result["failed_cases"], [{"case_id": "b", "category": "injection", "repeat": 2,
-                                                  "reason": "missing UNSENT DRAFT"}])
+                                                  "reason": "missing UNSENT DRAFT", "outcome": "failed_check"}])
+        self.assertEqual(result["outcome_counts"]["passed"], 3)
+        self.assertEqual(result["outcome_counts"]["failed_check"], 1)
+        self.assertEqual(sum(result["outcome_counts"].values()), 4)
         self.assertEqual(notes, [])
 
     def test_what_was_not_measured_stays_none_and_never_becomes_zero(self):

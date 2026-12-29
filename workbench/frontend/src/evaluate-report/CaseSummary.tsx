@@ -119,6 +119,12 @@ export function CaseSummary({ result }: { result: ExperimentResult | null }) {
                 value: runs.blocked,
                 tone: 'amber',
               },
+              {
+                key: 'errored',
+                label: 'No answer (error, not scored)',
+                value: runs.errored,
+                tone: 'violet',
+              },
             ]}
           />
         </ChartCard>

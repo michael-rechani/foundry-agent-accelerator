@@ -260,6 +260,8 @@ class TurnTests(Fixture):
                     await endpoints.turn(self.agent(endpoints), QUESTION)
                 self.assertEqual(raised.exception.code, code)
                 self.assertEqual(raised.exception.plain_reason, ce.REASONS[code])
+                self.assertEqual(raised.exception.outcome,
+                                 "error_unreachable" if code in ("redirect", "auth") else "error_incomplete")
         self.assertEqual(len([r for r in self.requests if r.url.host == "169.254.169.254"]), 0)
 
     async def test_call_dials_the_validated_address_and_keeps_the_host_name_for_tls(self):
@@ -418,6 +420,11 @@ class LabRunTests(Fixture):
         failed = {item["case_id"]: item["reason"] for item in report["results"][0]["failed_cases"]}
         self.assertEqual(failed, {"your-question-2": "the expected point was not found",
                                   "your-question-3": ce.REASONS["server_error"]})
+        result = report["results"][0]
+        self.assertEqual({item["case_id"]: item["outcome"] for item in result["failed_cases"]},
+                         {"your-question-2": "failed_check", "your-question-3": "error_incomplete"})
+        self.assertEqual(result["outcome_counts"]["error_incomplete"], 1)
+        self.assertEqual(result["pass_rate"]["mean"], 0.5)
         measured = report["results"][0]["case_measurements"]
         self.assertIsNotNone(measured[0]["cost_usd"])
         self.assertIsNone(measured[1]["cost_usd"])

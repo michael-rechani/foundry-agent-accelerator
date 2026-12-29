@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import agent_publisher
+import lab_evaluations
 import lab_settings
 from agent_runtime import main as runtime
 from agent_runtime import mcp_client
@@ -52,6 +53,7 @@ hosted_runtime = load(
 )
 library_runs = load("rule_copies_library_runs", "evaluations/library_runs.py", "evaluations")
 run = load("rule_copies_run", "evaluations/run.py", "evaluations")
+experiments_stats = load("rule_copies_experiments_stats", "evaluations/experiments_stats.py", "evaluations")
 
 HOST = "lab.services.ai.azure.com"
 GOOD_ENDPOINTS = (
@@ -249,6 +251,39 @@ class SessionIdleTimeoutCopiesTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             self.assertEqual(lab_settings.Settings.from_env().session_reuse_seconds,
                              lab_settings.DEFAULT_SESSION_REUSE_SECONDS)
+
+
+class OutcomeCountCopiesTests(unittest.TestCase):
+    """A Lab run and an offline experiment that see the same answers report the same counts and pass rate."""
+
+    # Each is (passed, blocked) for one question asked once.
+    ANSWERS = ((True, False), (True, False), (False, False), (False, True))
+
+    def lab_result(self):
+        outcomes = [lab_evaluations.Outcome(case_id=f"q{index}", category="custom", passed=passed, blocked=blocked,
+                                            answered=not blocked, reason="" if passed or blocked else "missing text",
+                                            seconds=1.0, cost=0.0)
+                    for index, (passed, blocked) in enumerate(self.ANSWERS)]
+        run = types.SimpleNamespace(
+            outcomes=outcomes, agent={"id": "agent"}, cases=[{"id": o.case_id} for o in outcomes],
+            test_set=types.SimpleNamespace(id=lab_evaluations.CUSTOM), stop_reason=None, run_id="golden",
+            label="Golden", finished_at="2025-01-01T00:00:00Z", deployment="gpt-5.4", uses_tools=False)
+        return lab_evaluations.build_report(run, {}, "v1")["results"][0]
+
+    def experiment_result(self):
+        runs = [experiments_stats.Run(case_id=f"q{index}", category="custom", repeat=1, passed=passed,
+                                      blocked=blocked, failures=() if passed else ("missing text",))
+                for index, (passed, blocked) in enumerate(self.ANSWERS)]
+        return experiments_stats.build_result("cfg", runs)[0]
+
+    def test_the_lab_and_the_experiment_tools_count_and_rate_the_same_answers_the_same_way(self):
+        lab, offline = self.lab_result(), self.experiment_result()
+        self.assertEqual(lab["outcome_counts"], offline["outcome_counts"])
+        self.assertEqual(lab["outcome_counts"]["blocked_content_filter"], 1)
+        self.assertEqual(lab["pass_rate"]["mean"], offline["pass_rate"]["mean"])
+        self.assertEqual(lab["pass_rate"]["mean"], 0.5)
+        self.assertEqual(sorted(case["outcome"] for case in lab["failed_cases"]),
+                         sorted(case["outcome"] for case in offline["failed_cases"]))
 
 
 if __name__ == "__main__":
