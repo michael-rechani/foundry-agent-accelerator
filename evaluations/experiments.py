@@ -266,16 +266,14 @@ def finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, ch
     except runner.Aborted as stop:
         saved = runner.save_partial(experiment["experiment_id"], stop.tally)
         say(f"Finished runs were saved to {saved}.", error=True)
-        save_transcripts(args.transcripts, stop.tally)
         raise
     try:
-        save_transcripts(args.transcripts, tally)
         report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
                                      definition_name=Path(args.experiment).name, model_revision=args.model_revision)
         er.write_report(report, output, overwrite=args.overwrite)
     except Exception:
         saved = runner.save_partial(experiment["experiment_id"], tally)
-        say(f"The run output could not be written; the finished runs (about ${tally.spent:,.2f} spent at list prices) "
+        say(f"The report could not be written; the finished runs (about ${tally.spent:,.2f} spent at list prices) "
             f"were saved to {saved}.", error=True)
         raise
     spent = f"about ${tally.spent:,.2f} spent at list prices"
@@ -283,6 +281,7 @@ def finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, ch
         spent = (f"about ${tally.spent:,.2f} spent at list prices on the {tally.priced_calls()} calls that could be "
                  f"priced; {tally.unpriced_calls()} calls had no price and are not counted")
     say(f"Wrote {output} ({spent}).")
+    save_transcripts(args.transcripts, tally)
     if tally.blocked_runs():
         say(f"{tally.blocked_runs()} runs were blocked by the platform content filter, so the agent did not answer "
             "them. They are listed as blocked and count as not passed.")
@@ -383,8 +382,7 @@ def build_parser():
                                       'like {"gpt-5.4": {"tokens": 30000, "requests": 30}}')
     run.add_argument("--output", type=Path, help="where to write the report (default: evaluations/experiments/reports/<id>.json)")
     run.add_argument("--transcripts", type=Path, metavar="JSONL",
-                     help="save each finished run's answer text and tool receipts to a new file, for triage; "
-                          "keep it out of Git")
+                     help="after the report is saved, write answer text and tool receipts to a new file; keep it out of Git")
     run.add_argument("--overwrite", action="store_true", help="replace the report file if it exists")
     run.add_argument("--checkpoint", type=Path, help="override the path of the private, durable SQLite checkpoint")
     run.add_argument("--resume", action="store_true", help="continue from an existing checkpoint, without replaying cases")

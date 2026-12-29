@@ -1628,10 +1628,13 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(runner, "PARTIAL_DIR", Path(directory)):
             path = self.write_experiment(directory, configs=[{"id": "router", "model": "model-router"}],
                                          baseline_config_id="router")
+            transcript = Path(directory) / "turns.jsonl"
             code, text = quiet(experiments.main,
-                               ["run", str(path), "--live", "--max-cost-usd", "5", "--require-priced"],
+                               ["run", str(path), "--live", "--max-cost-usd", "5", "--require-priced",
+                                "--transcripts", str(transcript)],
                                open_client=open_client, clock=clock, sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
             partial = er.read_json(Path(directory) / "fake-run-partial.json")
+            self.assertFalse(transcript.exists())
         self.assertEqual(code, 1, text)
         self.assertIn("Agent spend is unknown", text)
         self.assertEqual(len(partial["runs"]["router"]), 1)
@@ -1750,7 +1753,7 @@ class CliTests(unittest.TestCase):
             self.assertIn("already exists", text)
             self.assertTrue(foundry.calls)
             self.assertEqual(transcript.read_text(encoding="utf-8"), "another run's transcript\n")
-            self.assertFalse(output.exists())
+            self.assertEqual(er.load_report(output)["experiment_id"], "fake-run")
 
     def test_case_ids_reruns_only_the_named_cases_and_transcripts_keep_answers_and_receipts(self):
         clock = FakeClock()
@@ -1783,7 +1786,7 @@ class CliTests(unittest.TestCase):
                                                         "dataset": {"id": "library-v4", "case_ids": ["nope"]}}))
         self.assertIn("not in the dataset: nope", str(raised.exception))
 
-    def test_a_report_that_cannot_be_written_still_keeps_the_paid_runs(self):
+    def test_a_failed_report_write_keeps_paid_run_metadata_without_a_transcript(self):
         clock = FakeClock()
         foundry = ModelFoundry(clock)
 
@@ -1792,16 +1795,20 @@ class CliTests(unittest.TestCase):
             yield foundry.send
 
         with tempfile.TemporaryDirectory() as directory:
-            path = self.write_experiment(directory)
-            arguments = ["run", str(path), "--live", "--max-cost-usd", "5", "--output", str(Path(directory) / "r.json")]
-            with mock.patch.object(runner, "PARTIAL_DIR", Path(directory)), \
-                    mock.patch.object(er, "write_report", side_effect=er.ReportError(["schema says no"])):
+            root = Path(directory)
+            path = self.write_experiment(root)
+            output, transcript = root / "report.json", root / "turns.jsonl"
+            arguments = ["run", str(path), "--live", "--max-cost-usd", "5", "--output", str(output),
+                         "--transcripts", str(transcript)]
+            with mock.patch.object(runner, "PARTIAL_DIR", root), \
+                    mock.patch.object(er, "write_report", side_effect=er.ReportError(["report write failed"])):
                 code, text = quiet(experiments.main, arguments, open_client=open_client, clock=clock,
                                    sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
-            saved = json.loads((Path(directory) / "fake-run-partial.json").read_text(encoding="utf-8"))
+            saved = er.read_json(root / "fake-run-partial.json")
+            self.assertFalse(transcript.exists())
         self.assertNotEqual(code, 0)
         self.assertIn("could not be written", text)
-        self.assertIn("schema says no", text)
+        self.assertIn("report write failed", text)
         self.assertGreater(saved["spent_usd"], 0)
         self.assertTrue(saved["runs"])
 
