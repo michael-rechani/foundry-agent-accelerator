@@ -44,6 +44,9 @@ COMPONENT_ID = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
+MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}\Z")
+INSTRUCTIONS_VERSION = re.compile(r"sha256:[0-9a-f]{12}\Z")
+DATASET_FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
 TEST_SET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
 AGENT_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\Z")
 BLOCKED_REASON = re.compile(r"blocked by the platform content filter", re.IGNORECASE)
@@ -71,6 +74,11 @@ LOG_RUN_PROJECTION = """
     Blocked = toint(p["evaluate.blocked"]),
     Errored = toint(p["evaluate.errored"]),
     Inconclusive = tobool(p["evaluate.inconclusive"]),
+    Scored = toint(p["evaluate.scored"]),
+    Passed = toint(p["evaluate.passed"]),
+    Model = tostring(p["gen_ai.request.model"]),
+    InstructionsVersion = tostring(p["evaluate.instructions_version"]),
+    DatasetFingerprint = tostring(p["evaluate.dataset.fingerprint"]),
     FinishedAt = todatetime(p["evaluate.finished_at"])
 | where isnotempty(RunId) and isnotnull(FinishedAt)
 | summarize arg_max(TimeGenerated, *) by RunId
@@ -105,6 +113,17 @@ class TrendPoint:
     scoring: Literal["current", "legacy"] = "current"
     # Too many errors to read the pass rate as a result (scoring_contract.inconclusive). Never compared either.
     inconclusive: bool = False
+    # The setup a run measured. Runs are only compared when all three match; None is "not recorded".
+    model: str | None = None
+    instructions_version: str | None = None
+    dataset_fingerprint: str | None = None
+    # How the model was called, when that varies within one model: router mode or profile and reasoning effort.
+    # None when the config sets neither. Part of the setup, so a pinned router is never averaged with the default.
+    variant: str | None = None
+    # The answers behind the pass rate (scored) and how many passed, for its confidence interval. None when the
+    # run doesn't say.
+    scored: int | None = None
+    passed: int | None = None
 
     def as_json(self):
         return {
@@ -125,6 +144,12 @@ class TrendPoint:
             "errored": self.errored,
             "scoring": self.scoring,
             "inconclusive": self.inconclusive,
+            "model": self.model,
+            "instructionsVersion": self.instructions_version,
+            "datasetFingerprint": self.dataset_fingerprint,
+            "variant": self.variant,
+            "scored": self.scored,
+            "passed": self.passed,
         }
 
 
@@ -209,8 +234,49 @@ def points_from_report(report, origin, *, agent=None, test_set=None, planned_cas
             cost_per_100=result["cost_per_100_conversations_usd"],
             blocked=blocked_count(result),
             **error_fields(result, origin),
+            **setup_fields(config, report["dataset"]),
+            **answer_counts(result, origin),
         ))
     return found
+
+
+def setup_fields(config, dataset):
+    """The model, instructions and question set a result measured. The Lab writes "unknown" for a model it doesn't know."""
+    model = config.get("model")
+    return {"model": model if isinstance(model, str) and model and model != "unknown" else None,
+            "instructions_version": config.get("instructions_version") or None,
+            "dataset_fingerprint": dataset.get("fingerprint") or None,
+            "variant": config_variant(config)}
+
+
+def config_variant(config):
+    """The router mode or profile and the reasoning effort of a config, as one short label, or None when unset."""
+    router = config.get("router") if isinstance(config.get("router"), dict) else {}
+    parts = [f"router {value}" for value in (router.get("mode"), router.get("profile"))
+             if isinstance(value, str) and value]
+    effort = config.get("reasoning_effort")
+    if isinstance(effort, str) and effort:
+        parts.append(f"{effort} reasoning")
+    return ", ".join(parts)[:80] or None
+
+
+def answer_counts(result, origin):
+    """scored and passed for one result. With outcome counts they are exact. An offline experiment without them stopped
+    on any error, so every run was scored and the passes follow from the pass rate; a Lab report without them is
+    legacy and gives none."""
+    counts = result.get("outcome_counts")
+    if counts is not None:
+        scored = scoring_contract.scored(counts, scoring_contract.excluded_for(result["config_id"]))
+        return {"scored": scored, "passed": counts[scoring_contract.PASSED]}
+    spread = result.get("pass_rate")
+    runs = (result.get("case_count") or 0) * (result.get("repeats") or 0)
+    if origin != "reference" or spread is None or spread.get("mean") is None or runs <= 0:
+        return {}
+    passed = spread["mean"] * runs
+    # The rate is rounded, so the passes are only taken when they come back as a whole number.
+    if abs(passed - round(passed)) > 0.01:
+        return {}
+    return {"scored": runs, "passed": round(passed)}
 
 
 def error_fields(result, origin):
@@ -300,7 +366,23 @@ def logged_point(row):
         errored=errored,
         scoring="current" if errored is not None else "legacy",
         inconclusive=row.get("Inconclusive") is True,
+        model=_matching(MODEL, row.get("Model")),
+        instructions_version=_matching(INSTRUCTIONS_VERSION, row.get("InstructionsVersion")),
+        dataset_fingerprint=_matching(DATASET_FINGERPRINT, row.get("DatasetFingerprint")),
+        **_logged_counts(row),
     )
+
+
+def _matching(pattern, value):
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
+
+
+def _logged_counts(row):
+    """scored and passed from a log row, only when both are there and make sense together."""
+    scored, passed = _count(row.get("Scored")), _count(row.get("Passed"))
+    if scored is None or passed is None or passed > scored:
+        return {}
+    return {"scored": scored, "passed": passed}
 
 
 class LogAnalyticsTrendSource:
@@ -377,13 +459,15 @@ def log_source_from_env(environ=None, client=None):
 
 # The answer -------------------------------------------------------------------------------------------------------
 
-def parse_params(agent, days):
-    """(agent or None, days), or None when a parameter is not allowed."""
+def parse_params(agent, days, include_partial="false"):
+    """(agent or None, days, include_partial), or None when a parameter is not allowed."""
     if not isinstance(days, str) or not re.fullmatch(r"[0-9]{1,3}", days) or not 1 <= int(days) <= MAX_DAYS:
         return None
     if not isinstance(agent, str) or len(agent) > MAX_AGENT_CHARACTERS or CONTROL.search(agent):
         return None
-    return agent or None, int(days)
+    if include_partial not in ("true", "false"):
+        return None
+    return agent or None, int(days), include_partial == "true"
 
 
 class TrendService:
@@ -408,7 +492,9 @@ class TrendService:
         self.cache = (days, self.monotonic(), points)
         return points
 
-    def collect(self, agent, days):
+    def collect(self, agent, days, include_partial=False):
+        """The points of the range. Runs not known to be complete (stopped, failed, or of unknown completion) are left
+        out unless `include_partial` asks for them; they are never comparable, so a caller has to opt in to see them."""
         now = self.clock()
         since = now - datetime.timedelta(days=days)
         # A run is counted once: the Lab's own copy of a run wins over its logged copy, and a run the log
@@ -425,7 +511,8 @@ class TrendService:
                 telemetry_status = "connected"
                 for point in logged:
                     by_run.setdefault(point.run_id, point)
-        points = [point for point in (*by_run.values(), *self.reference.points(days)) if point.finished_at >= since]
+        points = [point for point in (*by_run.values(), *self.reference.points(days)) if point.finished_at >= since
+                  and (include_partial or point.completion == "complete")]
         agents = sorted({point.agent for point in points})
         if agent:
             points = [point for point in points if point.agent == agent]

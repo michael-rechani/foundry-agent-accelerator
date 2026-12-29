@@ -8,6 +8,7 @@ import {
   type LinePoint,
   type Segment,
 } from './charts/geometry.ts'
+import { MIN_SCORED_ANSWERS, wilson } from './wilson.ts'
 import {
   categoryDelta,
   categoryNames,
@@ -156,6 +157,8 @@ export function agentName(
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
 
+const wholePercent = (fraction: number) => `${Math.round(fraction * 100)}%`
+
 export type Confidence = {
   runs: number
   cases: number
@@ -165,7 +168,8 @@ export type Confidence = {
   lines: string[]
 }
 
-// How much the numbers rest on. "Small" is only said when the report sets a minimum and this falls below it.
+// How much the numbers rest on. "Small" is said below the report's own minimum, and always below
+// MIN_SCORED_ANSWERS scored runs, because a report can set no minimum or a very low one.
 export function confidenceFor(
   report: ExperimentReport,
   result: ExperimentResult | null,
@@ -181,7 +185,19 @@ export function confidenceFor(
   const belowMinimum =
     (typeof needCases === 'number' && cases < needCases) ||
     (typeof needRepeats === 'number' && repeats < needRepeats)
-  const small = inconclusive || belowMinimum
+  const belowFloor = runs < MIN_SCORED_ANSWERS
+  const small = inconclusive || belowMinimum || belowFloor
+  const rate = result?.pass_rate?.mean
+  // The passes behind the pass rate: counted when the report has outcome counts, otherwise only when the
+  // rounded rate gives a whole number of the runs.
+  const passes =
+    result?.outcome_counts?.passed ??
+    (typeof rate === 'number' &&
+    Math.abs(rate * runs - Math.round(rate * runs)) < 0.01
+      ? Math.round(rate * runs)
+      : null)
+  const interval =
+    typeof rate === 'number' && passes !== null ? wilson(passes, runs) : null
   const lines = [
     errors?.errored
       ? `Based on ${plural(runs, 'scored run')}. ${plural(errors.errored, 'more run')} got no answer because of a timeout, an incomplete reply or an unreachable agent, and ${errors.errored === 1 ? 'is' : 'are'} not in the pass rate.`
@@ -190,6 +206,10 @@ export function confidenceFor(
         : `Based on ${plural(cases, 'case')}. The report does not say how often each was answered.`,
     'A run is one case answered once. A repeat is the whole test set answered once more.',
   ]
+  if (interval && passes !== null)
+    lines.push(
+      `${passes} of ${plural(runs, 'run')} passed. The pass rate's 95% interval is ${wholePercent(interval.low)}\u2013${wholePercent(interval.high)}: with this many runs, the true rate could be anywhere in it.`,
+    )
   if (inconclusive)
     lines.push(
       'Inconclusive: errors this often can hide an unreliable agent, and too few answers are left to read the pass rate as a result.',
@@ -207,6 +227,10 @@ export function confidenceFor(
   } else {
     lines.push('The report sets no minimum sample size.')
   }
+  if (belowFloor && !inconclusive)
+    lines.push(
+      `Fewer than ${MIN_SCORED_ANSWERS} scored runs, so read the result as a first look.`,
+    )
   const size = errors?.errored
     ? plural(runs, 'scored run')
     : repeats

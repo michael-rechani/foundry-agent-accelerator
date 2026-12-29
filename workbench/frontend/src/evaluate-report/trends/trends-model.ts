@@ -17,6 +17,17 @@ export const GROUP_ABOVE = 60
 // One request covers the longest range and the period before it, so every delta can be worked out without asking again.
 export const FETCH_DAYS = 180
 export const ALL_TEST_SETS = ''
+export const ALL_SETUPS = ''
+// A change is only shown against at least this many comparable earlier runs.
+export const MIN_COMPARABLE_RUNS = 3
+export { MIN_SCORED_ANSWERS }
+
+import {
+  MIN_SCORED_ANSWERS,
+  overlaps,
+  wilson,
+  type Interval,
+} from '../wilson.ts'
 
 const DAY = 86_400_000
 
@@ -42,6 +53,15 @@ export type TrendPoint = {
   scoring: 'current' | 'legacy'
   // Too many errors to read the pass rate as a result. Not plotted and never compared.
   inconclusive: boolean
+  // The setup the run measured; null when not recorded. Runs are only compared within one setup.
+  model: string | null
+  instructionsVersion: string | null
+  datasetFingerprint: string | null
+  // Router mode or profile and reasoning effort, when the config sets them.
+  variant: string | null
+  // The answers behind the pass rate and how many passed; null when the run doesn't say.
+  scored: number | null
+  passed: number | null
 }
 
 export type TrendsData = {
@@ -59,6 +79,8 @@ export type TrendFilters = {
   days: RangeDays
   testSet: string
   origin: OriginFilter
+  // A setupKey, or ALL_SETUPS.
+  setup?: string
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -73,6 +95,14 @@ const count = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
     ? Math.floor(value)
     : 0
+
+const text = (value: unknown): string | null =>
+  typeof value === 'string' && value ? value : null
+
+const wholeCount = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0
+    ? value
+    : null
 
 const timeOf = (value: unknown): number | null => {
   if (typeof value !== 'string') return null
@@ -98,6 +128,9 @@ function parsePoint(raw: unknown): TrendPoint | null {
   const plannedCases =
     planned !== null && Number.isInteger(planned) ? planned : null
   const cases = count(raw.cases)
+  const scored = wholeCount(raw.scored)
+  const passed = wholeCount(raw.passed)
+  const counted = scored !== null && passed !== null && passed <= scored
   // The recorded tour still uses the original reference-report response.
   const legacyReference = origin === 'reference' && raw.completion === undefined
   const completion =
@@ -133,7 +166,32 @@ function parsePoint(raw: unknown): TrendPoint | null {
         : null,
     scoring: raw.scoring === 'legacy' ? 'legacy' : 'current',
     inconclusive: raw.inconclusive === true,
+    model: text(raw.model),
+    instructionsVersion: text(raw.instructionsVersion),
+    datasetFingerprint: text(raw.datasetFingerprint),
+    variant: text(raw.variant),
+    scored: counted ? scored : null,
+    passed: counted ? passed : null,
   }
+}
+
+// What a run measured: the model and how it was called (router profile, reasoning effort), the instructions and the
+// exact questions. Unrecorded parts count as unknown, so a run that records them is never compared with one that
+// doesn't.
+export const setupKey = (point: TrendPoint) =>
+  JSON.stringify([
+    point.model,
+    point.variant,
+    point.instructionsVersion,
+    point.datasetFingerprint,
+  ])
+
+export function setupLabel(point: TrendPoint): string {
+  const instructions = point.instructionsVersion
+    ? `instructions ${point.instructionsVersion.replace(/^.*sha256:/, '').slice(0, 7)}`
+    : 'instructions not recorded'
+  const model = point.model ?? 'model not recorded'
+  return `${point.variant ? `${model} (${point.variant})` : model}, ${instructions}`
 }
 
 // Reads the response. A point that cannot be read is left out, and a number that is not a usable number becomes "not measured".
@@ -193,7 +251,8 @@ export function anchorOf(data: TrendsData): number {
 const matches = (point: TrendPoint, filters: TrendFilters) =>
   point.agent === filters.agent &&
   (filters.origin === 'both' || point.origin === filters.origin) &&
-  (filters.testSet === ALL_TEST_SETS || point.testSet === filters.testSet)
+  (filters.testSet === ALL_TEST_SETS || point.testSet === filters.testSet) &&
+  (!filters.setup || setupKey(point) === filters.setup)
 
 export type Period = 'current' | 'previous'
 
@@ -235,6 +294,23 @@ export function testSetsOf(
   return [...new Set(names)].sort((a, b) => a.localeCompare(b))
 }
 
+// The setups (model and instructions) of an agent's runs, for the select, sorted by label.
+export function setupsOf(
+  data: TrendsData,
+  agent: string,
+  origin: OriginFilter = 'both',
+): { key: string; label: string }[] {
+  const found = new Map<string, string>()
+  for (const point of data.points)
+    if (point.agent === agent && (origin === 'both' || point.origin === origin))
+      found.set(setupKey(point), setupLabel(point))
+  return [...found]
+    .map(([key, label]) => ({ key, label }))
+    .sort(
+      (a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key),
+    )
+}
+
 // Keeps the filters inside what the data offers, for example when the agent in the filters is no longer in the response.
 export function settle(data: TrendsData, filters: TrendFilters): TrendFilters {
   const agent = data.agents.includes(filters.agent)
@@ -245,7 +321,14 @@ export function settle(data: TrendsData, filters: TrendFilters): TrendFilters {
   )
     ? filters.testSet
     : ALL_TEST_SETS
-  return { ...filters, agent, testSet }
+  const setup =
+    filters.setup &&
+    setupsOf(data, agent, filters.origin).some(
+      (option) => option.key === filters.setup,
+    )
+      ? filters.setup
+      : ALL_SETUPS
+  return { ...filters, agent, testSet, setup }
 }
 
 export type TrendRow = {
@@ -519,8 +602,13 @@ export type Kpi = {
   // The run it came from.
   when: string | null
   delta: Delta | null
-  // How many runs of the period before were measured, for the caption.
+  // How many comparable runs of the period before were measured, for the caption.
   before: number
+  // Pass rate only: the answers behind the latest value, its 95% Wilson interval, and whether
+  // there are fewer than MIN_SCORED_ANSWERS of them.
+  sample?: { passed: number; scored: number } | null
+  interval?: Interval | null
+  small?: boolean
   // What the delta compares with, in a sentence.
   caption: string
   spark: { times: number[]; values: (number | null)[] }
@@ -601,27 +689,66 @@ function kpi(
       point[measureName] !== null &&
       !(passRate && point.inconclusive),
   )
+  // Only the same model, instructions and questions are compared.
+  const sameSetup = last
+    ? sameSet.filter((point) => setupKey(point) === setupKey(last))
+    : []
   // A pass rate is only compared with one scored by the same rule for errors.
   const comparable = passRate
-    ? sameSet.filter((point) => point.scoring === last?.scoring)
-    : sameSet
-  const otherRule = sameSet.length - comparable.length
+    ? sameSetup.filter((point) => point.scoring === last?.scoring)
+    : sameSetup
+  const otherSetup = sameSet.length - sameSetup.length
+  const otherRule = sameSetup.length - comparable.length
   const earlier = present(comparable.map((point) => point[measureName]))
-  const before = mean(earlier)
+  const enough = earlier.length >= MIN_COMPARABLE_RUNS
+  const before = enough ? mean(earlier) : null
   const latest = last ? (last[measureName] as number) : null
   let delta: Delta | null = null
   if (latest !== null && before !== null)
     delta = passRate
       ? pointsDelta(latest, before)
       : relativeDelta(latest, before)
-  const caption =
+  const sample =
+    passRate && last && last.scored !== null && last.passed !== null
+      ? { passed: last.passed, scored: last.scored }
+      : null
+  const interval = sample ? wilson(sample.passed, sample.scored) : null
+  let noise = false
+  if (passRate && delta && delta.tone !== 'neutral') {
+    // A move counts as better or worse only when the intervals of the latest run and of the
+    // earlier runs together don't overlap. Without counts there is no interval, so it stays neutral.
+    const counted = comparable.every(
+      (point) => point.scored !== null && point.passed !== null,
+    )
+    const pooled = counted
+      ? wilson(
+          comparable.reduce((sum, point) => sum + (point.passed as number), 0),
+          comparable.reduce((sum, point) => sum + (point.scored as number), 0),
+        )
+      : null
+    if (!interval || !pooled || overlaps(interval, pooled)) {
+      delta = { ...delta, tone: 'neutral' }
+      noise = true
+    }
+  }
+  const small = sample !== null && sample.scored < MIN_SCORED_ANSWERS
+  const compared =
     latest === null
       ? 'Not measured in this range.'
       : delta
-        ? `Latest run, compared with the same test set in the previous ${days} days (${plural(earlier.length, 'run')}).`
-        : otherRule
-          ? `Latest run. Earlier runs of this test set were scored with a different rule for errors, so they are not compared.`
-          : `Latest run. No comparable result for this test set in the previous ${days} days.`
+        ? `Latest run, compared with ${plural(earlier.length, 'earlier run')} of the same test set and setup in the previous ${days} days.${noise ? ' The change is within the uncertainty of these samples.' : ''}`
+        : earlier.length
+          ? `Latest run. Only ${plural(earlier.length, 'comparable earlier run')} in the previous ${days} days; a change is shown from ${MIN_COMPARABLE_RUNS}.`
+          : otherRule
+            ? `Latest run. Earlier runs of this test set were scored with a different rule for errors, so they are not compared.`
+            : otherSetup
+              ? `Latest run. Earlier runs of this test set used a different model, instructions or questions, so they are not compared.`
+              : `Latest run. No comparable result for this test set in the previous ${days} days.`
+  const uncertainty =
+    sample && interval
+      ? ` ${sample.passed} of ${plural(sample.scored, 'answer')} passed; 95% interval ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}.${small ? ' Small sample: read it as a first look.' : ''}`
+      : ''
+  const caption = compared + uncertainty
   return {
     value: latest,
     when: last ? whenLabel(last.time, timeZone) : null,
@@ -629,6 +756,7 @@ function kpi(
     before: earlier.length,
     caption,
     spark,
+    ...(passRate ? { sample, interval, small } : {}),
   }
 }
 

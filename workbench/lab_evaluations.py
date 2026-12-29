@@ -405,6 +405,15 @@ def stop_message(reason):
     }.get(reason)
 
 
+def instructions_version(agent):
+    """A short fingerprint of the instructions that answered, in the CLI's form, so Trends never compares runs whose
+    instructions differ. None when the Lab doesn't hold them (a Foundry agent is named by its version instead)."""
+    instructions = agent.get("instructions")
+    if not isinstance(instructions, str) or not instructions.strip():
+        return None
+    return "sha256:" + hashlib.sha256(instructions.encode("utf-8")).hexdigest()[:12]
+
+
 def build_report(run, prices, dataset_version):
     """The experiment-report-format report for the questions a run got through, or None when it got through none."""
     outcomes = run.outcomes
@@ -507,7 +516,7 @@ def build_report(run, prices, dataset_version):
         "configs": [{
             "id": config_id, "label": run.label, "agent": run.label if foundry else run.agent.get("agent") or run.agent["id"],
             "model": run.deployment or "unknown", "router": None, "reasoning_effort": None,
-            "instructions_version": None, "tools": tool_names, "snapshots": None, "idle_timeout_minutes": None,
+            "instructions_version": instructions_version(run.agent), "tools": tool_names, "snapshots": None, "idle_timeout_minutes": None,
         }],
         "results": [result],
         "comparisons": [],
@@ -772,14 +781,15 @@ class LabEvaluations:
         meta = self.meta(run) if run else self.saved_metas().get(report["experiment_id"])
         return evaluate_trends.describe_saved_run(meta) if meta else None
 
-    async def trends(self, request: Request, agent: str = "", days: str = str(evaluate_trends.DEFAULT_DAYS)):
+    async def trends(self, request: Request, agent: str = "", days: str = str(evaluate_trends.DEFAULT_DAYS),
+                     include_partial: str = "false"):
         if (denied := self.allowed(request)) is not None:
             return denied
-        parsed = evaluate_trends.parse_params(agent, days)
+        parsed = evaluate_trends.parse_params(agent, days, include_partial)
         if parsed is None:
             return self.fail(request, 400, "invalid", message=(
-                f"Choose a number of days from 1 to {evaluate_trends.MAX_DAYS} and an agent id of at most "
-                f"{evaluate_trends.MAX_AGENT_CHARACTERS} characters."))
+                f"Choose a number of days from 1 to {evaluate_trends.MAX_DAYS}, an agent id of at most "
+                f"{evaluate_trends.MAX_AGENT_CHARACTERS} characters, and include_partial true or false."))
         try:
             return await asyncio.to_thread(self.trends_service.collect, *parsed)
         except EvaluationReportsUnavailable:
@@ -1086,7 +1096,8 @@ class LabEvaluations:
                     planned_cases=point.planned_cases,
                     pass_rate=point.pass_rate, typical_reply_ms=point.typical_reply_ms,
                     slow_reply_ms=point.slow_reply_ms, cost_per_100=point.cost_per_100, blocked=point.blocked,
-                    errored=point.errored, inconclusive=point.inconclusive,
+                    errored=point.errored, inconclusive=point.inconclusive, scored=point.scored, passed=point.passed,
+                    instructions_version=point.instructions_version, dataset_fingerprint=point.dataset_fingerprint,
                     finished_at=run.finished_at, outcome=run.state, model=run.deployment)
         except Exception as problem:
             LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_telemetry_failed", "run_id": run.run_id,

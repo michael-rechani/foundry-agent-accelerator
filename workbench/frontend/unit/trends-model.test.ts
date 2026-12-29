@@ -12,6 +12,7 @@ import {
   reportIdOf,
   selectPoints,
   settle,
+  setupsOf,
   shortRun,
   testSetsOf,
   toRows,
@@ -408,6 +409,7 @@ describe('deltas', () => {
       fixtureTrends([
         run('old-1', 50, 0.8),
         run('old-2', 40, 0.9),
+        run('old-3', 38, 0.85),
         run('different-set', 35, 0, 'other-questions'),
         run('new-1', 10, 0.5),
         run('new-2', 2, 0.95),
@@ -417,9 +419,9 @@ describe('deltas', () => {
     const kpis = computeKpis(data, filters, UTC)
     assert.equal(kpis.passRate.value, 0.95)
     assert.equal(kpis.passRate.delta?.text, '+10 pts')
-    assert.equal(kpis.passRate.before, 2)
+    assert.equal(kpis.passRate.before, 3)
     assert.equal(kpis.runs.value, 3)
-    assert.equal(kpis.runs.delta?.text, 'No change')
+    assert.equal(kpis.runs.delta?.text, '\u22121')
     assert.equal(kpis.runs.delta?.tone, 'neutral')
   })
 
@@ -446,6 +448,8 @@ describe('deltas', () => {
     const data = parseTrends(
       fixtureTrends([
         run(45, { passRate: 0.7, typicalReplyMs: 2000, costPer100: 2 }),
+        run(44, { passRate: 0.7, typicalReplyMs: 2000, costPer100: 2 }),
+        run(43, { passRate: 0.7, typicalReplyMs: 2000, costPer100: 2 }),
         run(40, { completion: 'partial', cases: 1, passRate: 1 }),
         run(4, { passRate: 0.8, typicalReplyMs: 1000, costPer100: 1 }),
         run(2, { completion: 'partial', cases: 1, passRate: 1 }),
@@ -455,7 +459,7 @@ describe('deltas', () => {
     const kpis = computeKpis(data, filters, UTC)
     assert.equal(kpis.passRate.value, 0.8)
     assert.equal(kpis.passRate.delta?.text, '+10 pts')
-    assert.equal(kpis.passRate.before, 1)
+    assert.equal(kpis.passRate.before, 3)
     assert.equal(kpis.typicalReplyMs.delta?.text, '\u221250%')
     assert.equal(kpis.costPer100.delta?.text, '\u221250%')
     assert.equal(kpis.runs.value, 3)
@@ -507,6 +511,158 @@ describe('deltas', () => {
     const legacyRow = toRows(selectPoints(crossed, filters, 'previous'), UTC)
       .rows[0]
     assert.match(legacyRow.detail, /scored before errors were counted apart/)
+  })
+
+  describe('small-sample guards', () => {
+    const [base] = fixturePoints({ origin: 'lab', runs: 1 })
+    const run = (daysAgo: number, patch: Partial<typeof base> = {}) => ({
+      ...base,
+      runId: `run-${daysAgo}`,
+      finishedAt: new Date(
+        Date.parse(FIXTURE_NOW) - daysAgo * DAY,
+      ).toISOString(),
+      errored: 0,
+      scoring: 'current' as const,
+      model: 'gpt-5.4',
+      instructionsVersion: 'sha256:aaaaaaaaaaaa',
+      datasetFingerprint: 'f'.repeat(16),
+      ...patch,
+    })
+    const counted = (passed: number, scored: number) => ({
+      passRate: passed / scored,
+      scored,
+      passed,
+    })
+
+    it('hides a change backed by fewer than three comparable earlier runs', () => {
+      const data = parseTrends(
+        fixtureTrends([run(45, counted(1, 5)), run(2, counted(5, 5))]),
+      )
+      const kpis = computeKpis(data, filters, UTC)
+      assert.equal(kpis.passRate.value, 1)
+      assert.equal(kpis.passRate.delta, null)
+      assert.match(
+        kpis.passRate.caption,
+        /Only 1 comparable earlier run .* a change is shown from 3/,
+      )
+    })
+
+    it('keeps the tone neutral while the 95% intervals overlap', () => {
+      const small = computeKpis(
+        parseTrends(
+          fixtureTrends([
+            run(45, counted(3, 5)),
+            run(44, counted(3, 5)),
+            run(43, counted(3, 5)),
+            run(2, counted(5, 5)),
+          ]),
+        ),
+        filters,
+        UTC,
+      ).passRate
+      assert.equal(small.delta?.text, '+40 pts')
+      assert.equal(small.delta?.tone, 'neutral')
+      assert.match(small.caption, /within the uncertainty/)
+      assert.match(small.caption, /5 of 5 answers passed; 95% interval/)
+      assert.equal(small.small, true)
+      assert.match(small.caption, /Small sample/)
+
+      const large = computeKpis(
+        parseTrends(
+          fixtureTrends([
+            run(45, counted(50, 100)),
+            run(44, counted(50, 100)),
+            run(43, counted(50, 100)),
+            run(2, counted(95, 100)),
+          ]),
+        ),
+        filters,
+        UTC,
+      ).passRate
+      assert.equal(large.delta?.tone, 'good')
+      assert.equal(large.small, false)
+      assert.doesNotMatch(large.caption, /within the uncertainty|Small sample/)
+    })
+
+    it('stays neutral when the runs do not say how many answers were scored', () => {
+      const kpi = computeKpis(
+        parseTrends(
+          fixtureTrends([
+            run(45, { passRate: 0.5 }),
+            run(44, { passRate: 0.5 }),
+            run(43, { passRate: 0.5 }),
+            run(2, { passRate: 0.95 }),
+          ]),
+        ),
+        filters,
+        UTC,
+      ).passRate
+      assert.equal(kpi.delta?.tone, 'neutral')
+      assert.equal(kpi.interval, null)
+    })
+
+    it('keeps a pinned router apart from the default router on the same model', () => {
+      const routed = { model: 'model-router' }
+      const data = parseTrends(
+        fixtureTrends([
+          run(45, { ...counted(50, 100), ...routed }),
+          run(44, { ...counted(50, 100), ...routed }),
+          run(43, { ...counted(50, 100), ...routed }),
+          run(2, {
+            ...counted(95, 100),
+            ...routed,
+            variant: 'router pin:gpt-4.1',
+          } as Partial<typeof base>),
+        ]),
+      )
+      const kpis = computeKpis(data, filters, UTC)
+      assert.equal(kpis.passRate.delta, null)
+      assert.deepEqual(
+        setupsOf(data, filters.agent)
+          .map((setup) => setup.label)
+          .sort(),
+        [
+          'model-router (router pin:gpt-4.1), instructions aaaaaaa',
+          'model-router, instructions aaaaaaa',
+        ],
+      )
+    })
+
+    it('splits runs by model and instructions and never compares across them', () => {
+      const data = parseTrends(
+        fixtureTrends([
+          run(45, counted(50, 100)),
+          run(44, counted(50, 100)),
+          run(43, counted(50, 100)),
+          run(2, { ...counted(95, 100), model: 'gpt-5.4-mini' }),
+        ]),
+      )
+      const kpis = computeKpis(data, filters, UTC)
+      assert.equal(kpis.passRate.delta, null)
+      assert.equal(kpis.typicalReplyMs.delta, null)
+      assert.match(kpis.passRate.caption, /different model, instructions/)
+      const setups = setupsOf(data, filters.agent)
+      assert.deepEqual(setups.map((setup) => setup.label).sort(), [
+        'gpt-5.4, instructions aaaaaaa',
+        'gpt-5.4-mini, instructions aaaaaaa',
+      ])
+      const full = setups.find((setup) => setup.label.startsWith('gpt-5.4,'))!
+      const one = { ...filters, setup: full.key }
+      assert.deepEqual(
+        selectPoints(data, one, 'previous').map((point) => point.model),
+        ['gpt-5.4', 'gpt-5.4', 'gpt-5.4'],
+      )
+      assert.deepEqual(selectPoints(data, one), [])
+      assert.equal(settle(data, { ...filters, setup: 'gone' }).setup, '')
+    })
+
+    it('drops counts that cannot be right', () => {
+      const [point] = parseTrends(
+        fixtureTrends([run(2, { scored: 3, passed: 4 })]),
+      ).points
+      assert.equal(point.scored, null)
+      assert.equal(point.passed, null)
+    })
   })
 
   it('reports a measure that no run in range has as not measured', () => {
