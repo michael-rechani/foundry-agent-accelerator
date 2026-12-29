@@ -22,6 +22,21 @@ Responses API with a pinned `agent_reference` (`name` and `version`) and `store:
 anything or run client-side function tools. This is a live call, not a practice run
 or a test of imported instructions. The deployed agent may use its own configured tools.
 
+**Ask each question** runs every question 1 to 5 times, each time in a new conversation
+([#948](https://github.com/michael-rechani/foundry-agent-accelerator/issues/948)). The model
+calls, the estimate, the cost cap check and the daily turn budget all scale with the repeats, so a
+run that would go over the cap can't start. With two or more repeats, the scorecard's **Same
+result every repeat** shows how many questions got the same outcome every time, and the
+**Failure heatmap** has one column per repeat. A run asks every question once, then again for
+each repeat. If it stops part way through a repeat, the report scores only the complete
+repeats, so every question counts the same number of times, and a note names the repeat that
+was cut short. Its answers still count toward the run's spend, and the run's summary counts
+only the scored answers, the same as the report. If the run stops before the first repeat asks
+every question, nothing is scored and there is no report. The Lab and the command line say so
+and show what was spent. Kept question and answer text belongs to one repeat, so case details
+in the heatmap show the text for the repeat you opened. A library agent's fixed test set runs
+once.
+
 The Lab managed identity lists agents and versions in its configured project only,
 using existing **Foundry User** access. Successful lists are cached for about a minute.
 Local preview and the recorded tour have no connected project.
@@ -165,6 +180,11 @@ optional `expected_point` column, like the fictional
 Put any field that contains a comma in double quotes. A row with more or fewer fields than the
 header is refused (by line number, without echoing it) rather than split in the wrong place.
 
+`--repeats N` (1 to 5, default 1) asks each question N times, in a new conversation every time,
+as the Lab's **Ask each question** does. The plan, the worst case checked against your cap and
+the report all count every repeat, and the report's `case_agreement` measures how often each
+question got the same result.
+
 Add `--live --max-cost-usd DOLLARS` to ask the agent. This is billable, never runs in CI, and
 uses your Azure CLI sign-in (`az login`) against `--endpoint` or `FOUNDRY_PROJECT_ENDPOINT`.
 Your sign-in needs a role that can read and call agents in the project, such as Azure AI User.
@@ -177,7 +197,7 @@ Before sending anything, the command reads the version and refuses:
 - a worst case over your cap (a hosted version is budgeted as tool-using), or a model other
   than `--model` when you give one.
 
-It then asks each question once with `store=False` (nothing is republished). A Prompt agent is
+It then asks each question once per repeat with `store=False` (nothing is republished). A Prompt agent is
 asked by `agent_reference`. A hosted agent is asked the way the Lab asks it: each question in a
 new session pinned to the version, which is deleted afterwards (with any other session the
 reply names). An answer counts only when the reply names that session and the configured model
@@ -533,7 +553,8 @@ The **Reliability** panel sits under the tiles, so a fast, cheap agent can't hid
   streamed is **not measured**, never 0. Prompt-agent Quick Checks stream; hosted versions and multi-call
   `experiments.py run` conversations don't, so they show reply time only.
 - **Same result every repeat**: the share of questions with the same outcome on every repeat. It needs two or more
-  repeats, so a one-repeat Quick Check shows not measured.
+  repeats, so a Quick Check that asks each question once shows not measured. Choose **Ask each question** 2 or
+  more times (or `--repeats` from the command line) to measure it.
 - **Cost per passed question**: the list-price cost of every answer divided by the answers that passed. It's not
   measured when any answer has no price or none passed.
 

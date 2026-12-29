@@ -104,6 +104,7 @@ export type RunBody = {
   report?: unknown
   error?: { code: string; message: string } | null
   keepText?: boolean
+  repeats?: number
 }
 
 export const run = (overrides: Partial<RunBody> = {}): RunBody => ({

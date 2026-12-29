@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
+  caseLabel,
   caseOutcomeLabels,
   isFinal,
   percentDone,
@@ -34,6 +35,9 @@ export function RunProgress({
   const { elapsed, remaining } = runTiming(run, now)
   const results = new Map(run.cases?.map((row) => [row.index, row]))
   const interruptedCall = run.state === 'interrupted' && run.inFlight
+  // A repeat cut short isn't scored, so a run stopped inside its first repeat has no scorecard.
+  const noRepeatFinished =
+    !live && run.repeats > 1 && !run.report && run.progress.done > 0
   const counted = (run.spentUsd ?? 0) + (run.unknownCostEstimateUsd ?? 0)
   const showMeter =
     run.capUsd > 0 &&
@@ -94,6 +98,15 @@ export function RunProgress({
             : ''}
         </p>
       )}
+      {noRepeatFinished && (
+        <p className="eval-hint">
+          No repeat finished, so nothing was scored and there is no scorecard.
+          Every question counts only when each one has been asked the same
+          number of times. The cost of the answers that came back is in the
+          spend above. To get a scorecard, start again and let the first repeat
+          finish.
+        </p>
+      )}
       {run.cases && run.progress.total > 0 && (
         <table className="eval-live-cases">
           <caption>{live ? 'Case progress' : 'Saved case results'}</caption>
@@ -113,7 +126,7 @@ export function RunProgress({
               const inFlight = run.inFlight && index === run.progress.done + 1
               return (
                 <tr key={index}>
-                  <th scope="row">Case {index}</th>
+                  <th scope="row">{caseLabel(run, index)}</th>
                   <td>
                     <span
                       className={

@@ -50,7 +50,7 @@ python evaluations/experiments.py render evaluations/experiments/reports/support
 | `compare <report.json> [--baseline ID] [--gate]` | Recomputes the comparisons and verdicts. `--gate` fails unless every candidate is `ok`. | None, offline. |
 | `regression <baseline.json> <candidate.json>` | Gates one saved, single-setup report against another using the Lab's Compare rules. | None, offline. |
 | `render <report.json>` | Prints a markdown summary. | None, offline. |
-| `quick --agent NAME --version V --question "..."` | Quick Check of one pinned Foundry Prompt or hosted agent version with up to five questions, scored like the Lab's. With `--live` and `--max-cost-usd`, asks it. See [Quick Check from the command line](lab-evaluations.md#quick-check-from-the-command-line). | Plan: none. Live: billable. |
+| `quick --agent NAME --version V --question "..."` | Quick Check of one pinned Foundry Prompt or hosted agent version with up to five questions, each asked up to five times with `--repeats`, scored like the Lab's. With `--live` and `--max-cost-usd`, asks it. See [Quick Check from the command line](lab-evaluations.md#quick-check-from-the-command-line). | Plan: none. Live: billable. |
 
 ```powershell
 # See what a run would send and cost (nothing is sent)

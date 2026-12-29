@@ -27,6 +27,8 @@ from verdict_rules import percentile
 
 CONFIG_ID = scoring_contract.QUICK_CHECK_CONFIG
 MAX_QUESTIONS = 5
+# Each question can be asked up to this many times, in a new conversation each time, to see whether results hold.
+MAX_REPEATS = 5
 MAX_QUESTION_CHARACTERS = 1000
 # Room for a reasoning model's hidden tokens as well as the answer. The estimate and the cap assume all of it.
 OUTPUT_TOKENS = 4096
@@ -160,7 +162,8 @@ def answering_model(usage):
     return names[-1] if names else None
 
 
-def judged(case, text, *, no_answer, output_limited, seconds, usage, cost, first_reply_seconds=None, retries=0):
+def judged(case, text, *, no_answer, output_limited, seconds, usage, cost, first_reply_seconds=None, retries=0,
+           repeat=1):
     """The attempt for a question that got a reply. `first_reply_seconds` is set only for a streamed reply."""
     if no_answer:
         passed, reason = False, no_answer
@@ -169,17 +172,17 @@ def judged(case, text, *, no_answer, output_limited, seconds, usage, cost, first
         passed, failures = check(case, text)
         reason = "" if passed else "; ".join(dict.fromkeys(PLAIN[code] for code in failures))
         outcome = scoring_contract.PASSED if passed else scoring_contract.FAILED_CHECK
-    return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=passed,
+    return Attempt(case_id=case["id"], category=case["category"], repeat=repeat, passed=passed,
                    failures=(reason,) if reason else (), seconds=seconds, first_reply_seconds=first_reply_seconds,
                    retries=retries, input_tokens=summed(usage, "input_tokens"),
                    output_tokens=summed(usage, "output_tokens"), cost_usd=cost, outcome=outcome,
                    output_limited=output_limited, routed_model=answering_model(usage))
 
 
-def failed(case, failure, *, retries=0):
+def failed(case, failure, *, retries=0, repeat=1):
     """The attempt for a question that raised, from benchmark_core.targets.classify_failure."""
     blocked = failure.outcome == scoring_contract.BLOCKED
-    return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=False,
+    return Attempt(case_id=case["id"], category=case["category"], repeat=repeat, passed=False,
                    failures=(BLOCKED_REASON if blocked else failure.reason,), blocked=blocked, outcome=failure.outcome,
                    retries=retries)
 
@@ -237,9 +240,34 @@ def checked_line(attempts):
     return f"{passed} of {checked} checked" if checked else "No answers checked"
 
 
+def complete_repeats(attempts, case_ids, repeats=1):
+    """(the attempts to score, the attempts of a repeat cut short, which are left out of the scores).
+
+    With one repeat, every question asked is scored. With more, a run asks every planned question (`case_ids`) once
+    per repeat, in order, and only a repeat that asked all of them is scored, so each question counts the same number
+    of times, which the pass rate and case agreement need. When no repeat finished, nothing is scored; the spend of
+    the attempts left out still counts.
+    """
+    attempts = list(attempts)
+    if repeats <= 1:
+        return attempts, []
+    planned = set(case_ids)
+    asked = {}
+    for attempt in attempts:
+        asked.setdefault(attempt.repeat, set()).add(attempt.case_id)
+    whole = {repeat for repeat, ids in asked.items() if ids == planned}
+    return ([attempt for attempt in attempts if attempt.repeat in whole],
+            [attempt for attempt in attempts if attempt.repeat not in whole])
+
+
+def scored_attempts(attempts, cases, repeats=1):
+    """The attempts a report scores (complete_repeats), for summaries that must agree with the report's counts."""
+    return complete_repeats(attempts, [case["id"] for case in cases], repeats)[0]
+
+
 def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_note, dataset_id, price_file,
            stop_note=None, uses_tools=False, hosted=False, tools=(), extra_notes=(), runner=None,
-           dataset_fingerprint=None, stopped_retries=0):
+           dataset_fingerprint=None, stopped_retries=0, repeats=1):
     """The experiment-report-format report for the questions asked so far, or None when none were.
 
     `cases` are every case the run meant to ask (with their expected points, which are only counted here). The
@@ -247,11 +275,16 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
     if its contract needs it, may add build details to provenance, and validates the result.
     `dataset_fingerprint` names the exact question set when it is a saved suite version; None for one-off questions.
     `stopped_retries` are retries sent for the question the run stopped on (runner.LoopResult.stopped_retries).
+    `repeats` is how many times the run meant to ask each question. A last repeat cut short is left out of the scores
+    and named in the notes (complete_repeats); when no repeat finished there is nothing to score, so this is None.
     """
-    attempts = list(attempts)
+    attempts, cut_short = complete_repeats(attempts, [case["id"] for case in cases], repeats)
     if not attempts:
         return None
     attempted = len(attempts)
+    finished = len({attempt.repeat for attempt in attempts})
+    # With repeats, a count is of attempts (a question asked once), not of questions.
+    noun = "questions" if finished == 1 else "attempts"
     # router_picks: which model wrote each answer, when the target is a model router.
     result, _ = build_result(CONFIG_ID, attempts, routed=pricing.is_router(model),
                              scoring_mode=scoring_contract.QUICK_CHECK_MODE, stopped_retries=stopped_retries)
@@ -261,9 +294,19 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
     errored = scoring_contract.errored(counts)
     blocked = counts[scoring_contract.BLOCKED]
     checked = [attempt for attempt in attempts if answered(attempt)]
-    notes = [origin_note, f"{attempted} of {len(cases)} questions were asked, one conversation each, one time."]
+    asked = result["case_count"]
+    if repeats <= 1:
+        notes = [origin_note, f"{asked} of {len(cases)} questions were asked, one conversation each, one time."]
+    else:
+        notes = [origin_note, f"{asked} of {len(cases)} questions were asked {finished} of {repeats} planned times "
+                              "each, in a new conversation every time."]
     if stop_note:
         notes.append(stop_note)
+    if cut_short:
+        one = len(cut_short) == 1
+        notes.append(f"Repeat {cut_short[0].repeat} stopped after {len(cut_short)} of {asked} questions. "
+                     f"{'That answer is' if one else 'Those answers are'} left out of the scores so every question "
+                     f"counts the same number of times, but {'its' if one else 'their'} cost is in the run's spend.")
     notes.extend(extra_notes)
     answered_line = answered_by_line(attempts)
     if answered_line:
@@ -273,7 +316,7 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
         notes.append(first_token)
     notes.append(f"{TITLE}: live run against {label}. This is not a simulation, a benchmark, or a release decision.")
     if blocked:
-        notes.append(f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent "
+        notes.append(f"{blocked} of {attempted} {noun} were blocked by the platform content filter, so the agent "
                      "did not answer them. They are not included in the check rate.")
     limits = [
         "These questions are checked only for an answer: the agent replied. Nothing here checks that the answer is "
@@ -291,14 +334,14 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
     if any(attempt.output_limited for attempt in attempts):
         limits.append("Replies that hit Quick Check's output limit are checked only on the text returned. "
                       "If no text was returned, there is no answer to check.")
-    checked_ids = {attempt.case_id for attempt in checked}
-    points = sum(bool(case.get("expected_point")) for case in cases if case["id"] in checked_ids)
+    expects = {case["id"]: bool(case.get("expected_point")) for case in cases}
+    points = sum(expects.get(attempt.case_id, False) for attempt in checked)
     notes.append(f"Checks used: answer contains (literal text): {points}; answer present: {len(checked) - points}.")
     if points:
         limits[0] = ("Expected points use case-insensitive literal text matches, not a check of meaning or "
                      "correctness. Questions without an expected point are checked only for an answer.")
     if len(checked) < attempted:
-        notes.append(f"{attempted - len(checked)} questions had no answer to check.")
+        notes.append(f"{attempted - len(checked)} {noun} had no answer to check.")
     notes.append(f"Outcomes: {scoring_contract.describe(counts)}.")
     if not checked:
         limits[0] = "No answers were available to check."
@@ -314,8 +357,8 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
         "created_at": created_at,
         "mode": "live",
         "notes": notes,
-        "dataset": {"id": dataset_id, "fingerprint": dataset_fingerprint, "case_count": attempted,
-                    "categories": dict(Counter(attempt.category for attempt in attempts))},
+        "dataset": {"id": dataset_id, "fingerprint": dataset_fingerprint, "case_count": asked,
+                    "categories": dict(Counter(attempt.category for attempt in attempts if attempt.repeat == 1))},
         "baseline_config_id": CONFIG_ID,
         "configs": [{
             "id": CONFIG_ID, "label": label, "agent": label, "model": model or "unknown", "router": None,

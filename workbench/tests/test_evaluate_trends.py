@@ -683,3 +683,10 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SavedRunTests(unittest.TestCase):
+    def test_planned_cases_count_questions_not_every_repeat(self):
+        # #948: a Quick Check with repeats asks each question several times; Trends plans by question.
+        meta = {"agent": "foundry:sample@2", "testSetId": "custom", "state": "done", "progress": {"done": 6, "total": 6}}
+        self.assertEqual(trends.describe_saved_run({**meta, "repeats": 3})["planned_cases"], 2)
+        self.assertEqual(trends.describe_saved_run(meta)["planned_cases"], 6)

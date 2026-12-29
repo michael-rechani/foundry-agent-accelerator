@@ -89,10 +89,11 @@ class KeptText:
         self.runs[run_id] = Kept(owner, self.clock() + self.ttl_seconds)
         self.schedule()
 
-    def add(self, run_id, index, case_id, question, answer):
+    def add(self, run_id, index, case_id, question, answer, repeat=1):
         kept = self.runs.get(run_id)
         if kept is not None and kept.expires > self.clock():
-            kept.cases[index] = {"index": index, "caseId": case_id, "question": clip(question), "answer": clip(answer)}
+            kept.cases[index] = {"index": index, "caseId": case_id, "repeat": repeat, "question": clip(question),
+                                 "answer": clip(answer)}
 
     def read(self, run_id, owner):
         """The owner's kept text for a run, or None when there is none, it expired, or the caller isn't the owner."""

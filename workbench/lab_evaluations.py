@@ -68,6 +68,7 @@ RUNS_COSMOS_ENV = "WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER"
 DEFAULT_RUN_CAP_USD = 1.0
 MAX_RUN_CAP_USD = 100.0
 MAX_CUSTOM_QUESTIONS = quick_check.MAX_QUESTIONS
+MAX_REPEATS = quick_check.MAX_REPEATS
 MAX_QUESTION_CHARACTERS = quick_check.MAX_QUESTION_CHARACTERS
 MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
@@ -351,6 +352,8 @@ class Outcome:
     first_reply_seconds: float | None = None
     # Times the question was sent again after the target was busy (the Lab's own pacing isn't counted).
     retries: int = 0
+    # Which time this question was asked, from 1, when a Quick Check asks each question more than once.
+    repeat: int = 1
 
     @property
     def kind(self):
@@ -398,10 +401,12 @@ class Run:
     checkpoint_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # The saved suite version a run asked: {suiteId, version, fingerprint}, never its questions or name.
     suite: dict | None = None
+    # How many times each question is asked (Foundry Quick Check only), each time in a new conversation.
+    repeats: int = 1
 
     @property
     def progress(self):
-        return {"done": len(self.outcomes), "total": len(self.cases)}
+        return {"done": len(self.outcomes), "total": len(self.cases) * self.repeats}
 
     @property
     def counted_usd(self):
@@ -432,9 +437,9 @@ LAB_RUNNER = "Lab Evaluate page"
 
 
 def attempt_of(outcome):
-    """A Lab question's outcome as the engine core's attempt: one case, asked once."""
+    """A Lab question's outcome as the engine core's attempt: one case, asked once in one repeat."""
     reason = BLOCKED_REASON if outcome.blocked else outcome.reason
-    return Attempt(case_id=outcome.case_id, category=outcome.category, repeat=1, passed=outcome.passed,
+    return Attempt(case_id=outcome.case_id, category=outcome.category, repeat=outcome.repeat, passed=outcome.passed,
                    failures=() if outcome.passed or not reason else (reason,), seconds=outcome.seconds,
                    first_reply_seconds=outcome.first_reply_seconds, retries=outcome.retries,
                    input_tokens=outcome.input_tokens, output_tokens=outcome.output_tokens, cost_usd=outcome.cost,
@@ -466,7 +471,8 @@ def instructions_version(agent):
 
 
 def build_report(run, prices, dataset_version):
-    """The experiment-report-format report for the questions a run got through, or None when it got through none."""
+    """The experiment-report-format report for the questions a run got through, or None when it got through none
+    (for a Quick Check with repeats: when no repeat finished, so nothing is scored; the run keeps its spend)."""
     outcomes = run.outcomes
     if not outcomes:
         return None
@@ -476,7 +482,7 @@ def build_report(run, prices, dataset_version):
                   f"(fingerprint {suite['fingerprint']}).") if suite else None
     if run.agent.get("foundry"):
         # Quick Check's rules are shared with the command line: benchmark_core.quick_check.
-        return validate_report(quick_check.report(
+        report = quick_check.report(
             run_id=run.run_id, label=run.label, model=run.deployment, cases=run.cases,
             attempts=[attempt_of(outcome) for outcome in outcomes], prices=prices,
             created_at=run.finished_at or now_iso(),
@@ -488,7 +494,8 @@ def build_report(run, prices, dataset_version):
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
             extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
-            runner=LAB_RUNNER, stopped_retries=run.stopped_retries))
+            runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats)
+        return validate_report(report) if report is not None else None
     attempted = len(outcomes)
     foundry = False
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
@@ -603,7 +610,9 @@ def build_report(run, prices, dataset_version):
 def headline(run):
     result = run.report["results"][0]
     if run.agent.get("foundry"):
-        parts = [quick_check.checked_line([attempt_of(outcome) for outcome in run.outcomes])]
+        # The same attempts the report scores: a repeat cut short is left out of both.
+        parts = [quick_check.checked_line(quick_check.scored_attempts(
+            [attempt_of(outcome) for outcome in run.outcomes], run.cases, run.repeats))]
     else:
         counts = result["outcome_counts"]
         scored = scoring_contract.scored(counts)
@@ -960,10 +969,12 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid")
         if (not isinstance(data, dict)
                 or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource",
-                                                              "suite", "keepText"}
+                                                              "suite", "keepText", "repeats"}
                 or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)
-                or not isinstance(data.get("keepText", False), bool)):
+                or not isinstance(data.get("keepText", False), bool)
+                or type(data.get("repeats", 1)) is not int or not 1 <= data.get("repeats", 1) <= MAX_REPEATS):
             return self.fail(request, 400, "invalid")
+        repeats = data.get("repeats", 1)
         keep_text = data.get("keepText", False)
         if keep_text and not self.settings.lab_evaluation_text_retention_enabled:
             return self.fail(request, 409, "text_retention_off")
@@ -987,7 +998,8 @@ class LabEvaluations:
                 return self.discovery_error(request, problem)
         chosen = next((item for item in test_sets_for(agent, self.cases_file) if item.id == data["testSetId"]), None) \
             if agent else None
-        if chosen is None:
+        # Repeats are a Quick Check option: a library run asks its fixed test set once.
+        if chosen is None or (repeats > 1 and not agent.get("foundry")):
             return self.fail(request, 400, "invalid")
         cases = chosen.cases
         caller = self.caller(request)
@@ -1025,16 +1037,17 @@ class LabEvaluations:
         if len(active) >= lab_slots or sum(run.caller == caller for run in active) >= caller_slots:
             return self.fail(request, 409, "busy")
         cap = self.settings.lab_evaluation_cap_usd
-        plan = self.estimate_for(agent, len(cases))
+        turns = len(cases) * repeats
+        plan = self.estimate_for(agent, turns)
         if plan["usdAtMost"] is None:
             return self.fail(request, 409, "no_list_price")
         if plan["usdAtMost"] > cap:
             return self.fail(request, 429, "over_budget", message=(
                 f"This run could cost up to ${plan['usdAtMost']:.10g}, which is over the ${cap:.10g} cap. "
-                "Choose fewer questions."))
+                + ("Choose fewer questions or repeats." if repeats > 1 else "Choose fewer questions.")))
         remaining = self.limits.remaining(caller)
         denial = self.limits.check(caller)
-        if denial is not None or (remaining is not None and remaining < len(cases)):
+        if denial is not None or (remaining is not None and remaining < turns):
             retry = denial.retry_after if denial is not None else None
             return self.fail(request, 429, "over_budget", retry_after=retry, message=(
                 "There are not enough turns left in today's budget for this run." if denial is None
@@ -1043,7 +1056,7 @@ class LabEvaluations:
                   agent=agent, label=agent["label"], test_set=chosen, cases=cases, caller=caller, cap_usd=cap,
                   started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent),
                   suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
-                  keep_text=keep_text)
+                  keep_text=keep_text, repeats=repeats)
         self.runs[run.run_id] = run
         try:
             meta = self.meta(run)
@@ -1064,7 +1077,7 @@ class LabEvaluations:
             self.kept_text.open(run.run_id, caller)
         run.task = asyncio.create_task(self.execute(run))
         LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_started", "run_id": run.run_id,
-                                "test_set": chosen.id, "questions": len(cases)}))
+                                "test_set": chosen.id, "questions": len(cases), "repeats": repeats}))
         return JSONResponse({"runId": run.run_id}, status_code=202)
 
     # The run ----------------------------------------------------------------------------------------------------
@@ -1129,11 +1142,12 @@ class LabEvaluations:
             if run.stop_reason is None:
                 if self.durable_store is not None:
                     heartbeat = asyncio.create_task(self.heartbeat(run))
-                run.execution = asyncio.create_task(runner.run_cases(run.cases, policy.ask, policy.score, policy=policy))
+                run.execution = asyncio.create_task(runner.run_cases(run.cases, policy.ask, policy.score, policy=policy,
+                                                                     repeats=run.repeats))
                 ended = await run.execution
                 run.stop_reason = run.stop_reason or ended.stop_reason
             run.state = ("interrupted" if run.stop_reason == "interrupted" else
-                         "done" if len(run.outcomes) == len(run.cases) else "stopped")
+                         "done" if len(run.outcomes) == len(run.cases) * run.repeats else "stopped")
         except asyncio.CancelledError:
             run.stop_reason = run.stop_reason or "interrupted"
             run.state = "interrupted" if run.stop_reason == "interrupted" else "stopped"
@@ -1251,7 +1265,8 @@ class LabEvaluations:
         unknown = run.unknown_cost_questions
         return {"runId": run.run_id, "agent": run.agent["id"], "label": run.label, "testSetId": run.test_set.id,
                 "testSetLabel": run.test_set.label, "state": run.state, "progress": run.progress, "capUsd": run.cap_usd,
-                "cases": [{"index": index, "outcome": outcome.kind,
+                "repeats": run.repeats,
+                "cases": [{"index": index, "repeat": outcome.repeat, "outcome": outcome.kind,
                            "latencyMs": (round(outcome.seconds * 1000) if outcome.seconds is not None
                                          else outcome.attempt_ms),
                            "inputTokens": outcome.input_tokens, "outputTokens": outcome.output_tokens,
@@ -1472,7 +1487,7 @@ class LabEvaluations:
                                               "startedAt", "finishedAt", "stopReason", "message")}
         # Runs saved before these were recorded don't have them.
         result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "cases", "label",
-                                                  "testSetLabel", "inFlight", "keepText") if key in meta})
+                                                  "testSetLabel", "inFlight", "keepText", "repeats") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
         if meta.get("suite"):
@@ -1602,6 +1617,7 @@ class LabRunPolicy(runner.Policy):
         else:
             outcome = self.evaluations.failed_outcome(attempt.case, attempt.failure)
         outcome.retries = attempt.retries
+        outcome.repeat = attempt.repeat
         return outcome
 
     def before(self, case, repeat):
@@ -1623,7 +1639,7 @@ class LabRunPolicy(runner.Policy):
         if run.keep_text:
             reply = attempt.reply if attempt.answered else None
             self.evaluations.kept_text.add(run.run_id, len(run.outcomes), outcome.case_id, attempt.case["prompt"],
-                                           reply["text"] if reply else None)
+                                           reply["text"] if reply else None, repeat=outcome.repeat)
         run.add_cost(outcome.cost, self.worst_case)
         run.in_flight = False
         self.charge, self.asking = None, False

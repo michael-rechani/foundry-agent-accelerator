@@ -187,6 +187,7 @@ export async function startRun(
   agentSource?: { name: string; instructions: string },
   suite?: { id: string; version: number; fingerprint: string },
   keepText = false,
+  repeats = 1,
 ): Promise<string> {
   const data = await evaluateRequest('runs', {
     method: 'POST',
@@ -197,6 +198,7 @@ export async function startRun(
       ...(agentSource ? { agentSource } : {}),
       ...(suite ? { suite } : {}),
       ...(keepText ? { keepText: true } : {}),
+      ...(repeats > 1 ? { repeats } : {}),
     }),
   })
   return parseRunStarted(data)
@@ -205,6 +207,8 @@ export async function startRun(
 export type KeptCase = {
   index: number
   caseId: string
+  // Which time the question was asked; 1 when the Lab didn't record it.
+  repeat: number
   question: string | null
   answer: string | null
 }
@@ -224,6 +228,10 @@ function parseKeptText(value: unknown): KeptText {
             {
               index: row.index,
               caseId: row.caseId,
+              repeat:
+                typeof row.repeat === 'number' && row.repeat >= 1
+                  ? row.repeat
+                  : 1,
               question: optional(row.question),
               answer: optional(row.answer),
             },

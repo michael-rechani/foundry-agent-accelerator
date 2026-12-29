@@ -56,6 +56,30 @@ def routed_replies():
             ("completed", "Never asked", usage("gpt-5-mini"), None)]
 
 
+def repeated_replies():
+    """Two questions asked three times: the first passes every time, the second only in repeats 1 and 3."""
+    usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": MODEL}
+    return [("completed", "Open 9AM to 5pm", dict(usage), None), ("completed", "Within 30 days", dict(usage), None),
+            ("completed", "Open 9am", dict(usage), None), ("completed", "Ask a store", dict(usage), None),
+            ("completed", "9am to 5pm", dict(usage), None), ("completed", "30 days, unused", dict(usage), None)]
+
+
+def cut_short_replies():
+    """Repeat 2's first answer names no model, so it can't be priced and the run stops part way through repeat 2."""
+    usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": MODEL}
+    return [("completed", "Open 9AM to 5pm", dict(usage), None), ("completed", "Within 30 days", dict(usage), None),
+            ("completed", "Open 9am", {**usage, "reported_model": None}, None),
+            ("completed", "Never asked", dict(usage), None)]
+
+
+def unfinished_replies():
+    """Repeat 1's second answer names no model, so the run stops before any repeat has asked every question."""
+    usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": MODEL}
+    return [("completed", "Open 9AM to 5pm", dict(usage), None),
+            ("completed", "Within 30 days", {**usage, "reported_model": None}, None),
+            ("completed", "Never asked", dict(usage), None)]
+
+
 class FakeFoundry:
     def __init__(self, model=MODEL, script=replies):
         self.model, self.replies = model, script()
@@ -75,24 +99,34 @@ class FakeFoundry:
 
 
 class QuickCheckParityTests(lab_tests.Harness):
-    async def run_both(self, model, script):
-        """(Lab report, CLI exit code, CLI report, CLI report path) for the same scripted replies."""
+    async def run_both(self, model, script, *, questions=QUESTIONS, repeats=1):
+        """(Lab report, CLI exit code, CLI report or None, CLI report path) for the same scripted replies.
+
+        Sets self.lab_run (the finished Lab run), self.headline (the Lab's run-list headline) and self.said (the
+        CLI's printed lines)."""
         gateway = lab_tests.FoundryQuickCheckTests.gateway(self, model)
         gateway.quick_check_agent.side_effect = script()
         client = self.build(foundry_gateway=gateway)
-        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=QUESTIONS)
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=questions,
+                                   **({"repeats": repeats} if repeats > 1 else {}))
         self.assertEqual(started.status_code, 202, started.text)
-        lab_report = (await self.finished(client, started.json()["runId"]))["report"]
+        self.lab_run = await self.finished(client, started.json()["runId"])
+        lab_report = self.lab_run.get("report")
+        self.headline = (await client.get("/api/evaluate/runs")).json()[0]["headline"]
 
         quick = load_quick()
         output = Path(self.folder.name) / "cli" / "report.json"
         args = argparse.Namespace(
             agent="sample", version="2", quick_questions=quick.QuestionList(), questions_file=None, model=None,
-            live=True, max_cost_usd=1.0, endpoint=lab_tests.ENDPOINT, timeout=30.0, output=output, overwrite=False)
-        args.quick_questions.items = [dict(item) for item in QUESTIONS]
-        code = await asyncio.to_thread(quick.command_quick, args, open_client=FakeFoundry(model, script).open,
-                                       environ={})
-        return lab_report, code, json.loads(output.read_text(encoding="utf-8")), output
+            live=True, max_cost_usd=1.0, endpoint=lab_tests.ENDPOINT, timeout=30.0, output=output, overwrite=False,
+            repeats=repeats)
+        args.quick_questions.items = [dict(item) for item in questions]
+        self.said = []
+        with patch.object(quick.library_runs, "say", lambda text, **_: self.said.append(text)):
+            code = await asyncio.to_thread(quick.command_quick, args, open_client=FakeFoundry(model, script).open,
+                                           environ={})
+        cli_report = json.loads(output.read_text(encoding="utf-8")) if output.exists() else None
+        return lab_report, code, cli_report, output
 
     async def test_command_line_and_lab_score_the_same_replies_the_same(self):
         lab_report, code, cli_report, output = await self.run_both(MODEL, replies)
@@ -129,6 +163,58 @@ class QuickCheckParityTests(lab_tests.Harness):
         self.assertEqual(lab_report["provenance"]["models_reported"], {"foundry-quick-check": [MODEL]})
         self.assertEqual(lab_report["provenance"]["runner"], "Lab Evaluate page")
         self.assertIsNone(lab_result["router_picks"])
+
+    async def test_repeats_measure_case_agreement_the_same_way_on_both(self):
+        # #948: each question asked three times, a new conversation each time.
+        lab_report, code, cli_report, _ = await self.run_both(MODEL, repeated_replies, questions=QUESTIONS[:2],
+                                                              repeats=3)
+        self.assertEqual(code, 0)
+        lab_result, cli_result = lab_report["results"][0], cli_report["results"][0]
+        for key in ("outcome_counts", "pass_rate", "case_count", "repeats", "reliability", "case_agreement",
+                    "failed_cases", "cost_per_100_conversations_usd", "cost_per_successful_task_usd"):
+            self.assertEqual(cli_result[key], lab_result[key], key)
+        self.assertEqual((lab_result["repeats"], lab_result["case_count"]), (3, 2))
+        self.assertEqual(lab_result["case_agreement"], {"cases": 2, "agreeing": 1, "rate": 0.5})
+        self.assertEqual(lab_result["pass_rate"]["per_repeat"], [1.0, 0.5, 1.0])
+        self.assertEqual([row["repeat"] for row in lab_result["case_measurements"]], [1, 1, 2, 2, 3, 3])
+        self.assertEqual([(row["repeat"], row["case_id"]) for row in lab_result["failed_cases"]],
+                         [(2, "your-question-2")])
+        self.assertEqual(lab_result["reliability"]["attempts"], 6)
+        self.assertIn("2 of 2 questions were asked 3 of 3 planned times each, in a new conversation every time.",
+                      lab_report["notes"])
+        self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
+        self.assertEqual(lab_report["dataset"], {**cli_report["dataset"], "id": lab_report["dataset"]["id"]})
+        self.assertEqual(lab_report["dataset"]["case_count"], 2)
+
+    async def test_a_repeat_cut_short_is_left_out_of_the_scores_on_both(self):
+        lab_report, code, cli_report, _ = await self.run_both(MODEL, cut_short_replies, questions=QUESTIONS[:2],
+                                                              repeats=2)
+        self.assertEqual(code, 1)
+        for report in (lab_report, cli_report):
+            result = report["results"][0]
+            self.assertEqual((result["repeats"], result["case_count"], result["reliability"]["attempts"]), (1, 2, 2))
+            self.assertIsNone(result["case_agreement"])
+            self.assertIn("2 of 2 questions were asked 1 of 2 planned times each, in a new conversation every time.",
+                          report["notes"])
+            self.assertIn("Repeat 2 stopped after 1 of 2 questions. That answer is left out of the scores so every "
+                          "question counts the same number of times, but its cost is in the run's spend.",
+                          report["notes"])
+        self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
+        # The summaries count what the report scores, not the left-out answer.
+        self.assertTrue(self.headline.startswith("2 of 2 checked"), self.headline)
+        self.assertTrue(any(line.startswith("2 of 2 checked.") for line in self.said), self.said)
+
+    async def test_a_run_stopped_before_any_repeat_finished_scores_nothing_but_keeps_its_spend(self):
+        # Three questions, two repeats, stopped in repeat 1: a one-question report at 100% would overstate it.
+        lab_report, code, cli_report, _ = await self.run_both(MODEL, unfinished_replies, questions=QUESTIONS[:3],
+                                                              repeats=2)
+        self.assertIsNone(lab_report)
+        self.assertIsNone(cli_report)
+        self.assertEqual(code, 1)
+        self.assertEqual((self.lab_run["state"], self.lab_run["progress"]["done"]), ("stopped", 2))
+        self.assertGreater(self.lab_run["spentUsd"], 0)
+        self.assertTrue(any(line.startswith("No repeat finished, so nothing was scored and no report was written. "
+                                            "Spent about $0.0") for line in self.said), self.said)
 
     async def test_a_router_records_which_model_answered_and_prices_it_with_the_router_fee(self):
         lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies)

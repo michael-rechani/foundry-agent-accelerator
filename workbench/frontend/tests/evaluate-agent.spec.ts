@@ -359,6 +359,206 @@ for (const mode of ['light', 'dark']) {
     ])
   })
 
+  test(`Quick Check repeats scale the estimate and show agreement and a heatmap column per repeat (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    const target = 'foundry:sample-travel@2'
+    const marker = 'foundry-quick-check'
+    const result = labReport()
+    result.baseline_config_id = marker
+    result.configs[0] = {
+      ...result.configs[0],
+      id: marker,
+      label: 'sample-travel@2',
+      agent: 'sample-travel@2',
+      model: 'gpt-4.1-mini',
+      tools: [],
+      instructions_version: null,
+    }
+    result.title = 'sample-travel@2: Quick Check — indicative'
+    result.dataset = {
+      id: 'lab-custom-run-1',
+      fingerprint: null,
+      case_count: 2,
+      categories: { 'Answer contains': 1, 'Answer present': 1 },
+    }
+    const measured = (caseId: string, category: string, repeat: number) => ({
+      case_id: caseId,
+      category,
+      repeat,
+      latency_s: 1.2,
+      input_tokens: 1200,
+      output_tokens: 100,
+      cost_usd: 0.00064,
+    })
+    // The second question passed in repeats 1 and 3 but not in repeat 2, so one of two questions agreed.
+    result.results = [
+      {
+        config_id: marker,
+        scoring_mode: 'quick_check',
+        repeats: 3,
+        case_count: 2,
+        pass_rate: { mean: 0.8333, min: 0.5, max: 1, per_repeat: [1, 0.5, 1] },
+        category_pass_rates: { 'Answer contains': 1, 'Answer present': 0.6667 },
+        judge_score: null,
+        latency_s: {
+          p50: 1.2,
+          p95: 1.2,
+          first_reply_p50: 0.4,
+          first_reply_measured: 6,
+        },
+        cold_start_s: null,
+        tokens: { input_mean: 1200, output_mean: 100 },
+        cost_per_100_conversations_usd: 0.064,
+        case_measurements: [1, 2, 3].flatMap((repeat) => [
+          measured('your-question-1', 'Answer contains', repeat),
+          measured('your-question-2', 'Answer present', repeat),
+        ]),
+        reliability: {
+          attempts: 6,
+          errors: 0,
+          error_rate: 0,
+          timeouts: 0,
+          timeout_rate: 0,
+          retried: 0,
+          retry_rate: 0,
+          retries: 0,
+        },
+        case_agreement: { cases: 2, agreeing: 1, rate: 0.5 },
+        cost_per_successful_task_usd: 0.000768,
+        failed_cases: [
+          {
+            case_id: 'your-question-2',
+            category: 'Answer present',
+            repeat: 2,
+            reason: 'empty answer',
+            outcome: 'failed_check',
+          },
+        ],
+        outcome_counts: {
+          passed: 5,
+          failed_check: 1,
+          blocked_content_filter: 0,
+          unanswered: 0,
+          error_timeout: 0,
+          error_incomplete: 0,
+          error_unreachable: 0,
+        },
+        router_picks: null,
+      },
+    ]
+    result.notes = [
+      '2 of 2 questions were asked 3 of 3 planned times each, in a new conversation every time.',
+      'Checks used: answer contains (literal text): 3; answer present: 3.',
+    ]
+    const running = run({
+      agent: target,
+      testSetId: 'custom',
+      repeats: 3,
+      progress: { done: 3, total: 6 },
+      capUsd: 1,
+      spentUsd: 0.00192,
+      inFlight: true,
+      cases: [1, 2, 3].map((index) => ({
+        index,
+        outcome: 'passed' as const,
+        latencyMs: 1200,
+        inputTokens: 1200,
+        outputTokens: 100,
+        estimatedCostUsd: 0.00064,
+      })),
+    })
+    const mock = await openEvaluateView(page, {
+      foundryAgents: [
+        { name: 'sample-travel', kind: 'prompt', latestVersion: '2' },
+      ],
+      foundryVersions: [
+        { version: '2', kind: 'prompt', model: 'gpt-4.1-mini' },
+      ],
+      polls: [
+        running,
+        {
+          ...running,
+          state: 'done',
+          inFlight: false,
+          progress: { done: 6, total: 6 },
+          finishedAt: '2026-12-20T09:01:00Z',
+          report: result,
+        },
+      ],
+    })
+    await page
+      .getByLabel('Agent', { exact: true })
+      .selectOption('foundry:sample-travel')
+    const questions = page.getByLabel('Your own test questions')
+    await questions.fill(
+      'What should I bring?\nWhen does it start?\nWho leads it?',
+    )
+    const repeats = page.getByLabel('Ask each question')
+    await expect(repeats).toHaveValue('1')
+    await expect(repeats).toHaveAccessibleDescription(
+      /Ask two or more times to see whether answers hold up/,
+    )
+    const figures = page.locator('.eval-figures')
+    await expect(figures).toContainText('About 6 calls')
+    // Three questions asked four times are twelve conversations: over the $1 cap, so Start waits with a reason.
+    await repeats.selectOption('4')
+    await expect(figures).toContainText('About 24 calls')
+    await expect(figures).toContainText('$1.20')
+    await expect(page.locator('.eval-block-over_budget')).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Start Quick Check' }),
+    ).toBeDisabled()
+    await questions.fill('What should I bring?\nWhen does it start?')
+    await repeats.selectOption('3')
+    await expect(repeats).toHaveAccessibleDescription(
+      /Each question is asked 3 times, in a new conversation every time, so calls and cost below are 3 times as high\./,
+    )
+    await expect(figures).toContainText('About 12 calls')
+    await expect(figures).toContainText('$0.60')
+    await expect(page.locator('.eval-block-over_budget')).toHaveCount(0)
+    await shot(page, testInfo, `quick-check-repeats-picker-${mode}`)
+    await page.getByRole('button', { name: 'Start Quick Check' }).click()
+    await expect(
+      page.getByRole('status').filter({ hasText: 'answers checked' }),
+    ).toContainText('3 of 6 answers checked (2 questions, each asked 3 times)')
+    const live = page.locator('.eval-live-cases')
+    await expect(live.getByRole('rowheader')).toHaveText([
+      'Case 1 · Repeat 1',
+      'Case 2 · Repeat 1',
+      'Case 1 · Repeat 2',
+      'Case 2 · Repeat 2',
+      'Case 1 · Repeat 3',
+      'Case 2 · Repeat 3',
+    ])
+    await shot(page, testInfo, `quick-check-repeats-running-${mode}`)
+    const reliability = page.getByRole('region', { name: 'Reliability' })
+    await expect(
+      reliability.locator('[data-key="agreement"] .ev-reliability-value'),
+    ).toHaveText('1 of 2')
+    const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
+    await expect(heatmap.getByRole('columnheader')).toHaveText([
+      'Case / category',
+      'Repeat 1',
+      'Repeat 2',
+      'Repeat 3',
+    ])
+    await expect(page.getByText('Ready to ship', { exact: true })).toHaveCount(
+      0,
+    )
+    await heatmap.scrollIntoViewIfNeeded()
+    await shot(page, testInfo, `quick-check-repeats-results-${mode}`)
+    expect(mock.starts).toEqual([
+      {
+        agent: target,
+        testSetId: 'custom',
+        customQuestions: ['What should I bring?', 'When does it start?'],
+        repeats: 3,
+      },
+    ])
+  })
+
   test(`Foundry discovery permission errors can be retried without blocking library agents (${mode})`, async ({
     page,
   }, testInfo) => {
@@ -1771,6 +1971,65 @@ test('kept text leaves the page at its expiry, even with the drawer open', async
   await expect(drawer).toContainText('Text not available.')
   await expect(drawer).not.toContainText(keptAnswer)
   expect(mock.textReads).toBe(reads)
+})
+
+test('kept text in case details belongs to the repeat of the cell opened', async ({
+  page,
+}) => {
+  const [base] = keptReport.results
+  const repeated = {
+    ...keptReport,
+    results: [
+      {
+        ...base,
+        repeats: 2,
+        pass_rate: { mean: 0.5, min: 0.5, max: 0.5, per_repeat: [0.5, 0.5] },
+        case_measurements: [1, 2].flatMap((repeat) =>
+          base.case_measurements.map((row) => ({ ...row, repeat })),
+        ),
+        failed_cases: [1, 2].map((repeat) => ({
+          ...base.failed_cases[0],
+          repeat,
+        })),
+      },
+    ],
+  }
+  const firstAnswer = 'Refunds are possible for 14 days.'
+  await openEvaluateView(page, {
+    status: { ...openStatus, keepText: { ttlHours: 24, signedIn: true } },
+    polls: [
+      run({
+        state: 'done',
+        keepText: true,
+        repeats: 2,
+        progress: { done: 4, total: 4 },
+        finishedAt,
+        report: repeated,
+      }),
+    ],
+    keptText: {
+      runId: 'run-1',
+      expiresAt: '2099-12-21T09:00:00+00:00',
+      cases: [1, 2].map((repeat) => ({
+        index: repeat === 1 ? 1 : 3,
+        caseId: 'your-question-1',
+        repeat,
+        question: keptQuestion,
+        answer: repeat === 1 ? firstAnswer : keptAnswer,
+      })),
+    },
+  })
+  await start(page).click()
+  const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
+  await heatmap
+    .getByRole('button', { name: /your-question-1.*Repeat 2: Did not pass/ })
+    .click()
+  const drawer = page.getByRole('dialog', {
+    name: 'Case details: your-question-1',
+  })
+  await expect(drawer).toContainText('Repeat 2')
+  await expect(drawer).toContainText(keptAnswer)
+  await expect(drawer).not.toContainText(firstAnswer)
 })
 
 test('kept text needs sign-in, and someone else sees none', async ({

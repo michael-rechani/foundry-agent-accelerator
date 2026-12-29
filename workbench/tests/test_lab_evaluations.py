@@ -306,6 +306,34 @@ class FoundryQuickCheckTests(Harness):
         self.assertEqual((response.status_code, response.json()["error"]["code"]), (429, "over_budget"))
         gateway.quick_check_agent.assert_not_awaited()
 
+    async def test_repeats_scale_the_cap_check_and_are_offered_only_for_quick_check(self):
+        # #948: the start checks the worst case for every time each question is asked, against the same cap.
+        gateway = self.gateway("gpt-4.1-nano")
+        gateway.quick_check_agent.return_value[2]["reported_model"] = "gpt-4.1-nano"
+        client = self.build(foundry_gateway=gateway, cap=0.0058)
+        refused = await self.start(client, "foundry:sample@2", "custom", customQuestions=["Question?"], repeats=3)
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (429, "over_budget"))
+        self.assertIn("fewer questions or repeats", refused.json()["error"]["message"])
+        for repeats in (0, lab.MAX_REPEATS + 1, "2", True, 2.0):
+            with self.subTest(repeats=repeats):
+                bad = await self.start(client, "foundry:sample@2", "custom", customQuestions=["Question?"],
+                                       repeats=repeats)
+                self.assertEqual(bad.status_code, 400)
+        # A library agent's fixed test set runs once.
+        self.assertEqual((await self.start(client, repeats=2)).status_code, 400)
+        gateway.quick_check_agent.assert_not_awaited()
+
+        client = self.build(foundry_gateway=gateway, cap=0.0058152)
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["Question?"], repeats=3)
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.finished(client, started.json()["runId"])
+        self.assertEqual((done["state"], done["progress"], done["repeats"]), ("done", {"done": 3, "total": 3}, 3))
+        self.assertEqual([case["repeat"] for case in done["cases"]], [1, 2, 3])
+        self.assertEqual(gateway.quick_check_agent.await_count, 3)
+        result = done["report"]["results"][0]
+        self.assertEqual((result["repeats"], result["case_count"]), (3, 1))
+        self.assertEqual(result["case_agreement"], {"cases": 1, "agreeing": 1, "rate": 1.0})
+
     async def test_quick_check_admits_exact_unrounded_cap_only(self):
         for count, below, exact in ((1, 0.0019, 0.0019384), (3, 0.0058, 0.0058152)):
             with self.subTest(count=count):
@@ -1141,7 +1169,7 @@ class KeptTextTests(Harness):
         self.assertEqual((body["state"], body["keepText"]), ("done", True))
         self.assertEqual(kept.status_code, 200)
         self.assertEqual(kept.headers["cache-control"], "no-store")
-        self.assertEqual(kept.json()["cases"], [{"index": 1, "caseId": "your-question-1", "question": QUESTION,
+        self.assertEqual(kept.json()["cases"], [{"index": 1, "caseId": "your-question-1", "repeat": 1, "question": QUESTION,
                                                  "answer": answer_for(QUESTION) + " " + MARKER}])
         self.assertEqual(other.status_code, 404)
         self.assertEqual((await client.delete(url, headers=self.SOMEONE_ELSE)).status_code, 404)
@@ -1363,7 +1391,7 @@ class DurableRunTests(Harness):
         self.assertTrue(live["inFlight"])
         self.assertEqual(live["progress"], {"done": 1, "total": 2})
         self.assertEqual(live["cases"], [{
-            "index": 1, "outcome": "passed", "latencyMs": 1500, "inputTokens": 1000, "outputTokens": 200,
+            "index": 1, "repeat": 1, "outcome": "passed", "latencyMs": 1500, "inputTokens": 1000, "outputTokens": 200,
             "estimatedCostUsd": live["cases"][0]["estimatedCostUsd"], "failureClass": None,
         }])
         self.assertGreater(live["cases"][0]["estimatedCostUsd"], 0)
