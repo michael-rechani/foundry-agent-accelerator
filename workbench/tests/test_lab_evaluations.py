@@ -118,6 +118,15 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.fail("the run did not finish")
 
 
+class Throttled(Exception):
+    """An HTTP 429 from the service, with its retry headers. Like the SDK's error, it carries no request text."""
+
+    def __init__(self, **headers):
+        super().__init__("throttled")
+        self.status_code = 429
+        self.response = Mock(headers={name.replace("_", "-"): value for name, value in headers.items()})
+
+
 class FoundryQuickCheckTests(Harness):
     def gateway(self, model="gpt-4.1-mini"):
         gateway = Mock(project_name="sample-project")
@@ -192,6 +201,44 @@ class FoundryQuickCheckTests(Harness):
                          (f"{SUITE}-v3", suites.fingerprint(cases)))
         self.assertIn(f"saved suite {SUITE} version 3", " ".join(report["notes"]))
         self.assertEqual(done["suite"]["version"], 3)
+
+    async def test_a_throttled_service_is_asked_again_within_bounds_and_the_retry_is_reported(self):
+        # #950: a 429 to a Quick Check target without tools is asked again after the wait it asks for (bounded),
+        # nothing was billed for it, and the report's reliability counts the retry.
+        waits = []
+
+        async def sleep(seconds):
+            waits.append(seconds)
+
+        gateway = self.gateway()
+        reply = gateway.quick_check_agent.return_value
+        gateway.quick_check_agent.side_effect = [Throttled(retry_after_ms="2500"), reply, Throttled(), Throttled(),
+                                                 reply]
+        client = self.build(foundry_gateway=gateway, sleep=sleep)
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["First?", "Second?"])
+        done = await self.finished(client, started.json()["runId"])
+        self.assertEqual(done["state"], "done")
+        self.assertEqual(waits, [2.5, 5.0, 5.0])
+        result = done["report"]["results"][0]
+        self.assertEqual([row.get("retries") for row in result["case_measurements"]], [1, 2])
+        self.assertEqual({key: result["reliability"][key] for key in ("retried", "retries", "errors")},
+                         {"retried": 2, "retries": 3, "errors": 0})
+
+    async def test_a_service_that_stays_throttled_stops_the_run_without_counting_a_billed_call(self):
+        gateway = self.gateway()
+        gateway.quick_check_agent.side_effect = Throttled(retry_after="600")
+        waits = []
+
+        async def sleep(seconds):
+            waits.append(seconds)
+
+        client = self.build(foundry_gateway=gateway, sleep=sleep)
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["First?"])
+        done = await self.finished(client, started.json()["runId"])
+        self.assertEqual((done["state"], done["stopReason"]), ("stopped", "busy"))
+        self.assertEqual(waits, [20.0] * lab.BUSY_RETRIES)
+        self.assertEqual(gateway.quick_check_agent.await_count, lab.BUSY_RETRIES + 1)
+        self.assertEqual(done["unknownCostQuestions"], 0)
 
     async def test_output_limits_keep_partial_evidence_and_do_not_stop_later_questions(self):
         gateway = self.gateway("gpt-5-mini")

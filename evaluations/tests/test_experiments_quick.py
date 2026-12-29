@@ -490,6 +490,36 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertEqual(project.agents.deleted, ["session-1"])
         self.assertEqual(project.requests, [])
 
+    def test_a_throttled_service_is_asked_again_and_the_retry_is_reported(self):
+        # #950: the CLI waits as the Lab does, a bounded number of times, and records each retry.
+        throttled = Problem(429)
+        throttled.response = types.SimpleNamespace(headers={"retry-after": "3"})
+        foundry = FakeFoundry([throttled, answered("Open 9am"), answered("fine")])
+        waits = []
+
+        async def sleep(policy, seconds):
+            waits.append(seconds)
+
+        with patch.object(quick.QuickCheckPolicy, "sleep", sleep):
+            code, _, _ = self.live(foundry, count=2, expect=("9am", ""))
+        self.assertEqual(code, 0)
+        self.assertEqual(waits, [3.0])
+        result = self.report()["results"][0]
+        self.assertEqual([row.get("retries") for row in result["case_measurements"]], [1, None])
+        self.assertEqual((result["reliability"]["retried"], result["reliability"]["retries"]), (1, 1))
+
+    def test_a_service_that_stays_throttled_stops_the_run_as_busy(self):
+        foundry = FakeFoundry([Problem(429)] * (quick.quick_check.BUSY_RETRIES + 1) + [answered("never asked")])
+
+        async def sleep(policy, seconds):
+            pass
+
+        with patch.object(quick.QuickCheckPolicy, "sleep", sleep):
+            code, _, err = self.live(foundry, count=2, expect=("", ""))
+        self.assertEqual(code, 1)
+        self.assertIn(quick.STOP_NOTES["busy"], err)
+        self.assertEqual(len(foundry.replies), 1)
+
     def test_two_unreachable_answers_in_a_row_stop_the_run(self):
         foundry = FakeFoundry([answered("fine"), TimeoutError(), Problem(500), answered("never asked")])
         code, out, _ = self.live(foundry, expect=("", "", "", "", ""))

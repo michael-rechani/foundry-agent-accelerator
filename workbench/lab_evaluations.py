@@ -1630,6 +1630,10 @@ class LabRunPolicy(runner.Policy):
     def retry_after(self, problem):
         if isinstance(problem, ModelBudgetWait):
             return min(max(problem.retry_after, 1), MAX_BUSY_WAIT_SECONDS)
+        if self.run.agent.get("foundry"):
+            # A Quick Check asks a throttled service again, a bounded number of times, when no billed call can be
+            # repeated by it (quick_check.busy_wait). Each time is recorded as a retry in the report's reliability.
+            return quick_check.busy_wait(problem, uses_tools=self.run.uses_tools)
         return None
 
     def retried(self, problem):

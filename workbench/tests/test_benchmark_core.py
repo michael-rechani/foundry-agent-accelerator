@@ -330,6 +330,28 @@ class HostedModelCheckTests(unittest.TestCase):
                 quick_check.check_hosted_model(self.PRICES, "gpt-4.1-mini", self.usage(reported))
 
 
+class BusyWaitTests(unittest.TestCase):
+    """How long a Quick Check waits before asking a throttled service again (#950)."""
+
+    def throttled(self, status=429, **headers):
+        response = types.SimpleNamespace(headers={name.replace("_", "-"): value for name, value in headers.items()})
+        return types.SimpleNamespace(status_code=status, response=response)
+
+    def test_the_service_hint_is_honored_within_bounds(self):
+        for headers, wait in (({"retry_after_ms": "2500"}, 2.5), ({"retry_after": "3"}, 3.0),
+                              ({"retry_after_ms": "10", "retry_after": "9"}, 1.0), ({"retry_after": "600"}, 20.0),
+                              ({"retry_after": "soon"}, quick_check.BUSY_WAIT_DEFAULT), ({}, 5.0)):
+            with self.subTest(headers=headers):
+                self.assertEqual(quick_check.busy_wait(self.throttled(**headers), uses_tools=False), wait)
+
+    def test_only_a_429_without_tools_is_asked_again(self):
+        self.assertIsNone(quick_check.busy_wait(self.throttled(), uses_tools=True))
+        for status in (500, 503, None):
+            with self.subTest(status=status):
+                self.assertIsNone(quick_check.busy_wait(self.throttled(status), uses_tools=False))
+        self.assertIsNone(quick_check.busy_wait(TimeoutError(), uses_tools=False))
+
+
 class DataFileTests(unittest.TestCase):
     def test_the_lab_and_the_cli_read_the_one_copy_of_each_data_file(self):
         self.assertTrue(datasets.CASES_PATH.is_file())

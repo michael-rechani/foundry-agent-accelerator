@@ -12,6 +12,7 @@ so the Lab (async SDK) and the command line (sync SDK in a thread) verify a host
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from collections import Counter
 
@@ -32,6 +33,11 @@ ANSWER_CONTAINS, ANSWER_PRESENT = "Answer contains", "Answer present"
 TITLE = "Quick Check — indicative"
 # The hosted-agent setting this repository's publishers use to name the model (agent_publisher.py, hosted-agents).
 HOSTED_MODEL_SETTING = "FOUNDRY_MODEL_NAME"
+# A service that answers HTTP 429 is asked again at most this many times per question, waiting as it asks within
+# these bounds (or BUSY_WAIT_DEFAULT seconds when it doesn't say), before the run stops as busy.
+BUSY_RETRIES = 3
+BUSY_WAIT_SECONDS = (1.0, 20.0)
+BUSY_WAIT_DEFAULT = 5.0
 # A reported model name's date suffix (gpt-5-mini-2025-08-07), dropped as experiments_run does.
 MODEL_DATE = re.compile(r"-20\d{2}-\d{2}-\d{2}\Z")
 # Control and bidirectional-override characters, refused in questions and expected points.
@@ -344,6 +350,33 @@ def routed_agent_version(record):
     else:
         version = _field(_field(_field(record, "versions"), "latest"), "version")
     return str(version) if version else None
+
+
+def _seconds(value, scale):
+    try:
+        seconds = float(value) / scale
+    except (TypeError, ValueError):
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
+def busy_wait(problem, *, uses_tools):
+    """Seconds to wait before asking a question again after an HTTP 429, or None when it must not be asked again.
+
+    The wait honors the service's retry-after-ms or Retry-After header within BUSY_WAIT_SECONDS. A question to an agent
+    that uses tools isn't asked again: its 429 may follow model calls already billed in the same reply, which a retry
+    would pay for twice and the cost cap's one reservation per question doesn't cover. Only the header is read.
+    """
+    if getattr(problem, "status_code", None) != 429 or uses_tools:
+        return None
+    headers = getattr(getattr(problem, "response", None), "headers", None) or {}
+    hint = None
+    for name, scale in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
+        hint = _seconds(headers.get(name), scale)
+        if hint is not None:
+            break
+    low, high = BUSY_WAIT_SECONDS
+    return BUSY_WAIT_DEFAULT if hint is None else min(max(hint, low), high)
 
 
 def check_hosted_model(prices, configured, usage):

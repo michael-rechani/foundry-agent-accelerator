@@ -316,7 +316,10 @@ class Tally:
 
 class QuickCheckPolicy(runner.Policy):
     """The command line's rules on the shared loop (benchmark_core.runner), matching the Lab's LabRunPolicy: the cost
-    cap, a refused sign-in, a target that stops answering, unpriced usage, and hosted replies it can't attribute."""
+    cap, a refused sign-in, a target that stops answering, unpriced usage, hosted replies it can't attribute, and a
+    throttled service asked again a bounded number of times."""
+
+    busy_retries = quick_check.BUSY_RETRIES
 
     def __init__(self, client, args, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted):
         self.ask_target = client.ask_hosted if hosted else client.ask
@@ -325,6 +328,7 @@ class QuickCheckPolicy(runner.Policy):
         self.blocked = is_content_filter_error
         self.tally = Tally()
         self.worst = worst_case(prices, model, 1, uses_tools)["usdAtMost"]
+        self.uses_tools = uses_tools
         self.unreached, self.asking = 0, False
 
     async def ask(self, case, repeat):
@@ -383,6 +387,15 @@ class QuickCheckPolicy(runner.Policy):
             # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
             return "version_unverified"
         return None
+
+    def retry_after(self, problem):
+        # A throttled question is asked again only when no billed call can be repeated (quick_check.busy_wait).
+        return quick_check.busy_wait(problem, uses_tools=self.uses_tools)
+
+    def busy(self, problem):
+        # A 429 to a target without tools came before anything was billed; with tools it may follow billed calls.
+        self.asking = self.uses_tools
+        return "busy"
 
 
 async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted=False):

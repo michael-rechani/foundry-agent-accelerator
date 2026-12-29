@@ -17,6 +17,7 @@ import {
   latencyRows,
   quickCheckOutcomes,
   quickCheckTally,
+  reliabilityRows,
   subjectOf,
   tiles,
 } from '../src/evaluate-report/report-model.ts'
@@ -441,6 +442,58 @@ describe('report export numbers', () => {
     )
     for (const text of [toMarkdown(doc), toHtml(doc, '')])
       assert.doesNotMatch(text, /ready to ship/i)
+  })
+
+  it('includes the reliability panel in every format, saying what was not measured', () => {
+    const value = quickCheck()
+    value.results[0].reliability = {
+      attempts: 3,
+      errors: 1,
+      error_rate: 0.3333,
+      timeouts: 1,
+      timeout_rate: 0.3333,
+      retried: 1,
+      retry_rate: 0.3333,
+      retries: 2,
+    }
+    value.results[0].cost_per_successful_task_usd = 0.021
+    const doc = buildExport(value, '', { generatedAt: when })
+    const rows = reliabilityRows(subjectOf(value, '').result)!
+    assert.deepEqual(
+      doc.reliability.map((row) => [row.label, row.value, row.status]),
+      [
+        ['Errors', '1 of 3', 'measured'],
+        ['Timeouts', '1 of 3', 'measured'],
+        ['Retried', '1 of 3 (2 retries)', 'measured'],
+        ['First words', 'Not measured', 'unavailable'],
+        ['Same result every repeat', 'Not measured', 'unavailable'],
+        ['Cost per passed question', rows[5].value, 'estimated'],
+      ],
+    )
+    assert.deepEqual(
+      doc.reliability.map((row) => row.detail),
+      rows.map((row) => row.detail),
+    )
+    const markdown = toMarkdown(doc)
+    const html = toHtml(doc, '')
+    for (const text of [markdown, html]) {
+      assert.match(text, /Reliability/)
+      assert.match(text, /1 of 3 \(2 retries\)/)
+      assert.match(text, /Not measured/)
+      assert.ok(!text.includes(SECRETS.agent))
+    }
+    assert.match(markdown, /\| First words \| Not measured \| Unavailable \|/)
+
+    const legacy = buildExport(quickCheck(), '', { generatedAt: when })
+    assert.deepEqual(legacy.reliability, [])
+    assert.match(
+      toMarkdown(legacy),
+      /## Reliability\n\nNot measured: this report was made before/,
+    )
+    assert.match(
+      toHtml(legacy, ''),
+      /<h2 id="rx-reliability">Reliability<\/h2><p>Not measured:/,
+    )
   })
 
   it('uses the same numbers as the scorecard for a compared setup', () => {
