@@ -6,6 +6,8 @@ from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().with_name("data")
 CASES_PATH = DATA_DIR / "library-cases.json"
+# Lab-only Standard cases: they have no recorded answers or sign-offs, so the scorecards leave them out.
+STANDARD_EXTRA_PATH = DATA_DIR / "lab-standard-extra-cases.json"
 PRICES_PATH = DATA_DIR / "model-prices-2026-12.json"
 
 
@@ -15,6 +17,16 @@ def load_json(path):
 
 def load_cases(path=CASES_PATH):
     return load_json(path)
+
+
+def load_standard_cases(path=CASES_PATH, extra_path=STANDARD_EXTRA_PATH):
+    """The Lab's Standard checks: the library cases plus the Lab's extra cases, under one version naming both.
+
+    The extra cases have no recorded answers, so the library scorecards keep reading library-cases.json alone."""
+    library, extra = load_json(path), load_json(extra_path)
+    return {"schema_version": 1, "dataset_version": f"{library['dataset_version']}+{extra['dataset_version']}",
+            "description": f"{library['description']} {extra['description']}",
+            "cases": [*library["cases"], *extra["cases"]]}
 
 
 def case_input(case):

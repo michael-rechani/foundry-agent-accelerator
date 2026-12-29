@@ -18,7 +18,9 @@ import benchmark_suites
 import evaluate_trends
 import lab_evaluations as lab
 import scoring_contract
+import verdict_rules
 from agent_creation import CreationSettings
+from agent_runtime import demo_tools
 from app import Settings, create_app
 from benchmark_core import datasets, pricing, suites
 from entra_auth import EntraAuthSettings
@@ -41,7 +43,9 @@ AGENT = {"id": "document-intake", "label": "Document intake", "tools": {}, "prom
 OWN = {"id": "created-0123456789ab", "label": "My agent", "template_id": "document-intake", "own": True, "tools": {},
        "prompts": [{"label": "Try", "text": "Hi"}]}
 OTHER = {"id": "made-up-agent", "label": "Other", "tools": {}, "prompts": [{"label": "Try", "text": "Hello there"}]}
-CASES = lab.load_json(lab.CASES_PATH)
+CASES = lab.datasets.load_standard_cases()
+# How many Standard checks the document-intake template asks; tests derive counts from it, not a fixed number.
+STANDARD_COUNT = len(lab.standard_cases(CASES, "document-intake"))
 
 
 def reply(text="ok", tokens=(1000, 200), deployment="gpt-4.1-mini"):
@@ -571,8 +575,8 @@ class ReadTests(Harness):
             ("made-up-agent", "library", ["samples", "custom"])])
         sets = (await client.get("/api/evaluate/test-sets", params={"agent": "document-intake"})).json()
         standard, custom = sets
-        self.assertEqual((standard["id"], standard["caseCount"]), ("standard", 5))
-        self.assertEqual(standard["estimate"]["calls"], 5)
+        self.assertEqual((standard["id"], standard["caseCount"]), ("standard", STANDARD_COUNT))
+        self.assertEqual(standard["estimate"]["calls"], STANDARD_COUNT)
         self.assertGreaterEqual(standard["estimate"]["usdAtMost"], standard["estimate"]["usdLikely"])
         self.assertEqual((custom["maxQuestions"], custom["caseCount"]), (lab.MAX_CUSTOM_QUESTIONS, 0))
         samples = (await client.get("/api/evaluate/test-sets", params={"agent": "made-up-agent"})).json()
@@ -759,15 +763,15 @@ class RunTests(Harness):
 
     async def test_questions_with_tools_still_charge_one_daily_turn_each(self):
         self.agents = [{**AGENT, "tools": {"lookup": {}}}]
-        client = self.build(limits=UsageLimits(5, 5))
+        client = self.build(limits=UsageLimits(STANDARD_COUNT, STANDARD_COUNT))
         sets = (await client.get("/api/evaluate/test-sets", params={"agent": AGENT["id"]})).json()
         self.assertGreater(sets[0]["estimate"]["calls"], sets[0]["caseCount"])
         response = await self.start(client)
         self.assertEqual(response.status_code, 202)
         body = await self.finished(client, response.json()["runId"])
-        self.assertEqual((body["state"], body["progress"]), ("done", {"done": 5, "total": 5}))
+        self.assertEqual((body["state"], body["progress"]), ("done", {"done": STANDARD_COUNT, "total": STANDARD_COUNT}))
         self.assertEqual((await client.get("/api/evaluate/status")).json()["budget"]["remainingTurns"], 0)
-        self.assertEqual(len(self.calls), 5)
+        self.assertEqual(len(self.calls), STANDARD_COUNT)
 
     async def test_custom_and_sample_questions_check_for_an_answer_not_correctness(self):
         for test_set, agent, extra in (("samples", OTHER["id"], {}),
@@ -836,7 +840,7 @@ class RunTests(Harness):
         client = self.build(turn=turn)
         run_id = (await self.start(client)).json()["runId"]
         body = await self.finished(client, run_id)
-        self.assertEqual((body["state"], body["progress"]), ("failed", {"done": 0, "total": 5}))
+        self.assertEqual((body["state"], body["progress"]), ("failed", {"done": 0, "total": STANDARD_COUNT}))
         self.assertEqual(body["error"], {"code": "run_failed", "message": "The run could not be completed. Try again later."})
         self.assertNotIn("report", body)
         self.assertNotIn(MARKER, json.dumps(body) + saved_text(self.folder.name))
@@ -850,7 +854,7 @@ class RunTests(Harness):
         run_id = response.json()["runId"]
         body = await self.finished(client, run_id)
         self.assertEqual((body["state"], body["progress"], body["agent"], body["testSetId"]),
-                         ("done", {"done": 5, "total": 5}, "document-intake", "standard"))
+                         ("done", {"done": STANDARD_COUNT, "total": STANDARD_COUNT}, "document-intake", "standard"))
         self.assertGreater(body["spentUsd"], 0)
         self.assertEqual(body["capUsd"], 1.0)
         report = validate_report(body["report"])
@@ -865,8 +869,8 @@ class RunTests(Harness):
         self.assertEqual([(item["id"], item["origin"]) for item in evaluate_page], [(run_id, "lab")])
         served = (await client.get(f"/api/experiments/{run_id}")).json()
         self.assertEqual((served["origin"], served["experiment_id"]), ("lab", run_id))
-        self.assertEqual(len(self.calls), 5)
-        self.assertEqual(self.limits.remaining("anonymous"), 195)
+        self.assertEqual(len(self.calls), STANDARD_COUNT)
+        self.assertEqual(self.limits.remaining("anonymous"), 200 - STANDARD_COUNT)
 
     async def test_a_saved_run_can_be_reopened_after_a_restart(self):
         client = self.build()
@@ -899,7 +903,7 @@ class RunTests(Harness):
         client = self.build(turn=wrong)
         body = await self.finished(client, (await self.start(client)).json()["runId"])
         failed = body["report"]["results"][0]["failed_cases"]
-        self.assertEqual(len(failed), 5)
+        self.assertEqual(len(failed), STANDARD_COUNT)
         self.assertTrue(all(case["reason"].startswith("left out") for case in failed))
         self.assertNotIn(MARKER, json.dumps(body))
 
@@ -914,7 +918,7 @@ class RunTests(Harness):
         body = await self.finished(client, (await self.start(client)).json()["runId"])
         self.assertEqual(body["state"], "done")
         failed = body["report"]["results"][0]["failed_cases"]
-        self.assertEqual(len(failed), 5)
+        self.assertEqual(len(failed), STANDARD_COUNT)
         self.assertTrue(all(case["reason"] == lab.BLOCKED_REASON for case in failed))
         rows = body["report"]["results"][0]["case_measurements"]
         self.assertEqual(len(rows), len(failed))
@@ -984,7 +988,7 @@ class RunTests(Harness):
         body = await self.finished(client, (await self.start(client)).json()["runId"])
         self.assertIsNone(body["report"]["results"][0]["pass_rate"])
         headline = (await client.get("/api/evaluate/runs")).json()[0]["headline"]
-        self.assertTrue(headline.startswith("No answers scored · 2 of 5 questions asked · 2 not answered (errors)"),
+        self.assertTrue(headline.startswith(f"No answers scored · 2 of {STANDARD_COUNT} questions asked · 2 not answered (errors)"),
                         headline)
         self.assertIn("stopped early", headline)
         runs = (await client.get("/api/comparisons/runs")).json()["runs"]
@@ -1027,7 +1031,7 @@ class RunTests(Harness):
         client = self.build(turn=costly, cap=0.5)
         body = await self.finished(client, (await self.start(client)).json()["runId"])
         self.assertEqual((body["state"], body["stopReason"]), ("stopped", "cost_cap"))
-        self.assertLess(body["progress"]["done"], 5)
+        self.assertLess(body["progress"]["done"], STANDARD_COUNT)
         self.assertGreaterEqual(body["spentUsd"], 0.5 - 0.3)
         validate_report(body["report"])
 
@@ -1038,7 +1042,9 @@ class RunTests(Harness):
             with self.subTest(name):
                 turn = AsyncMock(side_effect=[reply("answer", tokens=(12_500, 0)), unknown] + [missing_usage] * 3)
                 client = self.build(turn=turn, cap=0.01)
-                body = await self.finished(client, (await self.start(client)).json()["runId"])
+                # Five questions fit the cap at their worst case, so the run starts and the cap stops it.
+                started = await self.start(client, test_set="custom", customQuestions=FIVE)
+                body = await self.finished(client, started.json()["runId"])
                 self.assertEqual((body["state"], body["progress"]["done"], turn.await_count), ("stopped", 3, 3))
                 self.assertEqual(body["stopReason"], "cost_cap")
                 self.assertEqual(body["spentUsd"], 0.005)
@@ -1060,7 +1066,7 @@ class RunTests(Harness):
         client = self.build(turn=turn)
         run_id = (await self.start(client)).json()["runId"]
         body = await self.finished(client, run_id)
-        self.assertEqual((body["state"], body["spentUsd"], body["unknownCostQuestions"]), ("done", None, 5))
+        self.assertEqual((body["state"], body["spentUsd"], body["unknownCostQuestions"]), ("done", None, STANDARD_COUNT))
         client = self.build()
         self.assertIsNone((await client.get(f"/api/evaluate/runs/{run_id}")).json()["spentUsd"])
         headline = (await client.get("/api/evaluate/runs")).json()[0]["headline"]
@@ -1877,13 +1883,32 @@ class UnitTests(unittest.TestCase):
         self.assertNotIn(MARKER, lab.plain_reasons(["contains forbidden text: " + MARKER, "empty answer"]))
 
     def test_test_sets_reuse_library_cases_and_fall_back_to_the_agents_examples(self):
-        library = lab.load_json(lab.CASES_PATH)
+        library = lab.datasets.load_standard_cases()
         ids = [item.id for item in lab.test_sets_for(AGENT, library)]
         self.assertEqual(ids, ["standard", "custom"])
         self.assertEqual([item.id for item in lab.test_sets_for(OWN, library)], ["standard", "custom"])
         self.assertEqual([item.id for item in lab.test_sets_for(OTHER, library)], ["samples", "custom"])
         self.assertEqual([item.id for item in lab.test_sets_for({"id": "x", "label": "x"}, library)], ["custom"])
         self.assertTrue(all(not case.get("follow_ups") for case in lab.standard_cases(library, "document-intake")))
+
+    def test_every_library_agents_standard_checks_can_get_a_numeric_compare_verdict(self):
+        # Compare needs min_cases paired distinct cases; one spare case keeps a single error from dropping below it.
+        needed = max(6, verdict_rules.DEFAULT_THRESHOLDS["min_cases"])
+        for template_id in sorted(demo_tools.TEMPLATE_IDS):
+            with self.subTest(template_id):
+                standard = next(item for item in lab.test_sets_for({"id": template_id, "label": template_id}, CASES)
+                                if item.id == lab.STANDARD)
+                ids = [case["id"] for case in standard.cases]
+                self.assertGreaterEqual(len(set(ids)), needed, ids)
+                self.assertEqual(len(set(ids)), len(ids))
+
+    def test_the_lab_asks_the_merged_standard_checks_and_the_scorecards_keep_the_recorded_cases(self):
+        library = lab.load_json(lab.CASES_PATH)
+        extra = lab.load_json(lab.datasets.STANDARD_EXTRA_PATH)
+        self.assertEqual(CASES["dataset_version"], f"{library['dataset_version']}+{extra['dataset_version']}")
+        self.assertEqual([case["id"] for case in CASES["cases"]],
+                         [case["id"] for case in library["cases"] + extra["cases"]])
+        self.assertFalse({case["id"] for case in library["cases"]} & {case["id"] for case in extra["cases"]})
 
 
     def test_remaining_turns_are_the_lower_of_the_callers_and_the_labs(self):

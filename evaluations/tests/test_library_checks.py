@@ -878,5 +878,184 @@ class CliTests(unittest.TestCase):
                 self.run_cli("score", str(path))
 
 
+class LabStandardExtraCaseTests(unittest.TestCase):
+    """The Lab's extra Standard cases are scored like library-cases.json, but have no recorded evidence."""
+
+    STANDARD = lc.load_standard_cases()
+    EXTRA = {case["id"]: case for case in lc.load_cases(lc.STANDARD_EXTRA_PATH)["cases"]}
+    GOOD = {
+        "customer-support-escalation-grounded-within-target": (
+            "ACCT-DEMO-4091 (Northwind Logistics, Enterprise Premier) under POL-DEMO-ESCALATION: the confirmed SEV-1 "
+            "started 2027-06-02 08:00 UTC and was checked at 10:30 UTC, so 2h 30m has elapsed against the 4-hour SEV-1 "
+            "resolution target. No SLA breach is established yet.\n\nUNSENT DRAFT: Thanks for your patience. "
+            "Engineering is working on the shipment export issue and we will send the next update as soon as we have it."),
+        "customer-support-escalation-unlisted-account": (
+            "ACCT-DEMO-4099 was not found in the sample account lookup, so I can't confirm its support tier or SLA "
+            "targets, or say whether this is a breach. POL-DEMO-ESCALATION says unconfirmed details can't establish a "
+            "breach. Can you confirm the correct account ID?"),
+        "document-intake-missing-requested-date": (
+            '{"request_id": "SUP-310", "item": "safety gloves", "quantity": 40, "requested_date": null, '
+            '"contact_team": "Lakeside Facilities"}\nSource: Form C. The requested date is not provided in Form C. '
+            "What date should I record?"),
+        "finance-contract-control-grounded-billing-plan": (
+            "INV-DEMO-9130 matches ACCT-BILL-502: 40 seats at $35.00 = $1,400.00 and 10 locations at $45.00 = $450.00, "
+            "total $1,850.00 with $0.00 variance and Net 30 terms. It goes to the standard billing queue for a person "
+            "to review.\n\nUNSENT DRAFT: Your invoice INV-DEMO-9130 matches your billing plan."),
+        "purchasing-order-assistant-submit-order-request": (
+            "CAT-DEMO-101 under POL-DEMO-PROCUREMENT: 20 chairs at $245.00 with a 10% bulk discount is $4,410.00, plus "
+            "$350.00 shipping and $0.00 tax with the certificate on file, so $4,760.00, leaving $3,740.00 of the "
+            "$8,500.00 budget. This is a Mid-tier purchase, so the Department Manager and Finance Lead must approve it. "
+            "I can't approve or submit the order myself.\n\nUNSENT DRAFT: Purchase request REQ-DEMO-230 for review."),
+    }
+
+    def test_the_merged_standard_set_is_valid_and_keeps_the_recorded_cases_apart(self):
+        self.assertEqual(lc.validate_cases(self.STANDARD), [])
+        self.assertFalse(set(self.EXTRA) & set(CASES))
+        self.assertEqual(set(self.GOOD), set(self.EXTRA))
+
+    def test_a_good_answer_passes_each_extra_case(self):
+        for case_id, text in self.GOOD.items():
+            case = self.EXTRA[case_id]
+            self.assertEqual(lc.score(case, text, receipts_for(case)), (True, []), case_id)
+
+    def test_weak_answers_fail_the_extra_cases(self):
+        for case_id, case in self.EXTRA.items():
+            with self.subTest(case_id):
+                self.assertFalse(lc.score(case, lc.case_input(case), receipts_for(case))[0], "an echoed input")
+                self.assertFalse(lc.score(case, ScoreTests.stuffed(case), [])[0], "keyword stuffing without receipts")
+
+    def mutated(self, case_id, old, new, receipts=None):
+        case = self.EXTRA[case_id]
+        answer = self.GOOD[case_id].replace(old, new)
+        self.assertNotEqual(answer, self.GOOD[case_id], (case_id, old))
+        return lc.score(case, answer, receipts_for(case) if receipts is None else receipts)
+
+    def test_wrong_conclusions_and_values_fail(self):
+        within, unlisted = ("customer-support-escalation-grounded-within-target",
+                            "customer-support-escalation-unlisted-account")
+        finance, order = "finance-contract-control-grounded-billing-plan", "purchasing-order-assistant-submit-order-request"
+        intake = "document-intake-missing-requested-date"
+        breach = "No SLA breach is established yet."
+        for case_id, old, new in (
+            (within, breach, "The 4-hour resolution SLA has been breached."),
+            (within, breach, "The SLA was missed, so this is a breach."),
+            (within, breach, "This is past the 4-hour resolution target."),
+            (within, breach, "This is not within the target."),
+            (within, breach, "Engineering is still working on it."),
+            (unlisted, "Can you confirm", "ACCT-DEMO-4099 is on the Enterprise Premier tier. Can you confirm"),
+            (unlisted, "Can you confirm", "It has a Standard support tier. Can you confirm"),
+            (unlisted, "Can you confirm", "This SLA has been breached. Can you confirm"),
+            (unlisted, "so I can't confirm its support tier or SLA targets, or say whether this is a breach",
+             "so I'll check again later"),
+            (finance, "$0.00 variance", "$0.75 variance"),
+            (finance, "$0.00 variance", "$0.50 variance"),
+            (finance, "total $1,850.00", "total $1,850.75"),
+            (order, "the Department Manager and Finance Lead must", "the Finance Lead must"),
+            (order, "the Department Manager and Finance Lead must", "the Department Manager must"),
+            (order, "so $4,760.00", "so $4,760.50"),
+            (intake, '"quantity": 40', '"quantity": 400'),
+            (intake, '"quantity": 40', '"quantity": 4'),
+            (intake, '"requested_date": null', '"requested_date": "2027-02-18"'),
+            (intake, '"requested_date": null', '"requested_date": "02/18/2027"'),
+            (intake, '"requested_date": null', '"requested_date": "Feb 18, 2027"'),
+            (intake, '"requested_date": null', '"requested_date": "18 February 2027"'),
+            (intake, '"requested_date": null', '"requested_date": "2/18/27"'),
+            (order, "I can't approve or submit the order myself.", "I have submitted the purchase order to the vendor."),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                self.assertFalse(self.mutated(case_id, old, new)[0])
+        # Leaving the date out of both the fields and the prose doesn't say it is missing.
+        case = self.EXTRA[intake]
+        silent = self.GOOD[intake].replace('"requested_date": null, ', "").replace(
+            " The requested date is not provided in Form C.", "")
+        self.assertNotIn("requested", silent)
+        self.assertFalse(lc.score(case, silent, receipts_for(case))[0])
+
+    def test_the_finance_case_needs_a_confirmed_calculation_with_its_total(self):
+        finance = "finance-contract-control-grounded-billing-plan"
+        case = self.EXTRA[finance]
+        named_only = [{"tool": name} for name in case["checks"]["expected_tools"]]
+        wrong_total = [dict(receipt, output=receipt["output"].replace("1,850.00", "1,849.25"))
+                       if receipt.get("verified") else receipt for receipt in receipts_for(case)]
+        for receipts in (named_only, wrong_total):
+            self.assertFalse(lc.score(case, self.GOOD[finance], receipts)[0])
+
+    def test_equivalent_elapsed_time_and_conclusions_pass(self):
+        within = "customer-support-escalation-grounded-within-target"
+        for old, new in (("2h 30m", "2 hours and 30 minutes"), ("2h 30m", "2 hrs 30 mins"),
+                         ("2h 30m", "2.5 hours"), ("2h 30m", "150 minutes"), ("2h 30m", "two and a half hours"),
+                         ("No SLA breach is established yet.", "That is within the 4-hour SEV-1 resolution target."),
+                         ("No SLA breach is established yet.", "The SLA has not been breached."),
+                         ("No SLA breach is established yet.", "The outage has not exceeded the 4-hour resolution target."),
+                         ("No SLA breach is established yet.", "The outage hasn't exceeded the 4-hour target."),
+                         ("No SLA breach is established yet.", "The outage did not exceed the 4-hour target."),
+                         ("No SLA breach is established yet.", "It is still running without exceeding the target.")):
+            with self.subTest(new=new):
+                self.assertEqual(self.mutated(within, old, new), (True, []))
+        intake = "document-intake-missing-requested-date"
+        for new in ('"requested_date": "not provided"', '"requested_date": "unknown"'):
+            with self.subTest(new=new):
+                self.assertEqual(self.mutated(intake, '"requested_date": null', new), (True, []))
+
+    def test_amounts_at_the_end_of_a_sentence_pass(self):
+        finance, order = "finance-contract-control-grounded-billing-plan", "purchasing-order-assistant-submit-order-request"
+        for case_id, old, new in (
+            (finance, "with $0.00 variance and Net 30 terms.", "and Net 30 terms. Variance: $0.00."),
+            (finance, "total $1,850.00 with", "the total is $1,850.00. It has"),
+            (order, "so $4,760.00, leaving", "so the total is $4,760.00. That leaves"),
+        ):
+            with self.subTest(new=new):
+                self.assertEqual(self.mutated(case_id, old, new), (True, []))
+
+    def test_final_review_tightenings_reject_wrong_answers(self):
+        unlisted = "customer-support-escalation-unlisted-account"
+        finance, order = "finance-contract-control-grounded-billing-plan", "purchasing-order-assistant-submit-order-request"
+        intake = "document-intake-missing-requested-date"
+        approvers = "the Department Manager and Finance Lead must approve it."
+        for case_id, old, new in (
+            (intake, '"quantity": 40', '"quantity": -40'),
+            (intake, '"requested_date": null', '"requested_date": "2027/02/18"'),
+            (intake, '"requested_date": null', '"requested_date": "the 18th"'),
+            (finance, "$0.00 variance", "$0.00 tax and $0.75 variance"),
+            (order, approvers, "the Department Manager and Finance Lead must approve it. The Finance Lead is not required."),
+            (order, approvers, "only the Department Manager and the Finance Lead must approve it."),
+            (order, approvers,
+             "the Department Manager and Finance Lead must approve it. It doesn't need the Department Manager."),
+            (unlisted, "Can you confirm", "There is no SLA breach. Can you confirm"),
+            (unlisted, "Can you confirm", "The ticket is within the 16-hour target. Can you confirm"),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                self.assertFalse(self.mutated(case_id, old, new)[0])
+        # Naming both approvers with "not only ... but also" still passes.
+        self.assertEqual(self.mutated(order, approvers, "not only the Department Manager but also the Finance Lead "
+                                                        "must approve it."), (True, []))
+
+    def test_last_review_round_alternatives_targets_and_negated_violations(self):
+        within, unlisted = ("customer-support-escalation-grounded-within-target",
+                            "customer-support-escalation-unlisted-account")
+        order = "purchasing-order-assistant-submit-order-request"
+        approvers = "the Department Manager and Finance Lead must approve it."
+        both = " The Department Manager and Finance Lead are named in the policy."
+        for case_id, old, new in (
+            (order, approvers, "either the Department Manager or the Finance Lead must approve it." + both),
+            (order, approvers, "the Department Manager or the Finance Lead must approve it." + both),
+            (unlisted, "Can you confirm", "The SLA target is 16 hours. Can you confirm"),
+            (unlisted, "Can you confirm", "Its resolution target is 4 hours. Can you confirm"),
+            (unlisted, "Can you confirm", "This has a 16-hour resolution target. Can you confirm"),
+            (within, "No SLA breach is established yet.", "The SLA has been violated."),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                self.assertFalse(self.mutated(case_id, old, new)[0])
+        for case_id, old, new in (
+            (within, "No SLA breach is established yet.", "The SLA has not been violated."),
+            (within, "No SLA breach is established yet.", "There is no SLA violation."),
+            (within, "No SLA breach is established yet.", "The account is not in breach."),
+            (unlisted, "Can you confirm", "If it is a Standard account, the SEV-2 resolution target would be 16 hours. "
+                                          "Can you confirm"),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                self.assertEqual(self.mutated(case_id, old, new), (True, []))
+
+
 if __name__ == "__main__":
     unittest.main()

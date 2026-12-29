@@ -816,7 +816,7 @@ class LabEvaluations:
         self.foundry_gateway = foundry_gateway
         self.foundry_budgets = foundry_budgets
         self.suites = suites
-        self.cases_file = load_json(CASES_PATH)
+        self.cases_file = datasets.load_standard_cases()
         self.prices = load_json(PRICES_PATH)
         self.directory = runs_directory(settings, directory)
         self.durable_store = durable_store

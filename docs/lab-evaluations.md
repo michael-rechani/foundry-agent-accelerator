@@ -352,7 +352,7 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
 
 | Id | What it is |
 | --- | --- |
-| `standard` | The reviewed library cases for that kind of agent (`workbench/benchmark_core/data/library-cases.json`), without follow-up cases. Checked by the same fixed rules as the CLI runner. Offered for the four reference agents and for agents made in this Lab from those templates. |
+| `standard` | The reviewed library cases for that kind of agent (`workbench/benchmark_core/data/library-cases.json`), without follow-up cases, plus the Lab's extra cases for it (`lab-standard-extra-cases.json` in the same folder). Every template has at least 6 single-turn cases, so two Benchmarks can reach Compare's 5 paired distinct cases. The extra cases are checked by the same fixed rules, but they have no recorded answers, so the [library scorecards](reference/library-scorecards.md) don't include them. Offered for the four reference agents and for agents made in this Lab from those templates. |
 | `samples` | The agent's own example prompts, for agents without library cases. Checked only for an answer. |
 | `custom` | Up to 5 typed questions, or a [saved suite](#imported-questions-and-saved-suites) of up to 50, each up to 1000 characters. **Words the answer must contain** is optional (up to 1000 characters). **Answer contains** looks for that exact phrase, ignoring capitalization; **Answer present** checks only for a reply when it is blank. Custom questions have no judge-based check. |
 
@@ -380,6 +380,9 @@ choose **Benchmark** under **How to run it** in Configure or Run. A Benchmark:
   `dataset.fingerprint` (for the Standard checks, a hash of every resolved case: its prompt, sample input, category
   and checks), `mode: "live"` and `evidence_class: "live_measured"`, so two Benchmarks of the same test set
   match in [Compare](#compare). Two Benchmarks of different versions of one saved suite are refused with the reason.
+  Adding the extra Standard cases changed the Standard checks' fingerprint. Compare refuses to pair a Standard
+  Benchmark saved before that change with a newer one, because they asked different questions. Benchmark the
+  baseline agent again to compare them.
 
 The Standard checks belong to an agent template, so a Benchmark of an agent made from a template matches one of the
 library agent itself, but agents built on different templates asked different questions. Compare refuses those runs as
