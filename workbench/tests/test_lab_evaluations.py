@@ -1055,6 +1055,33 @@ class DurableRunTests(Harness):
         self.assertEqual(finished["cases"], [])
         self.assertEqual(finished["unknownCostQuestions"], 1)
 
+    async def test_a_failed_final_cosmos_write_still_ends_the_stored_run_without_its_report(self):
+        documents, container = self.fake_cosmos()
+        replace = container.replace_item
+        failures = []
+
+        def flaky(run_id, item, **options):
+            if item["meta"]["state"] not in lab.ACTIVE and item.get("report") is not None and not failures:
+                failures.append(run_id)
+                raise ServiceRequestError("write unavailable")
+            return replace(run_id, item, **options)
+
+        container.replace_item = flaky
+        first = self.build(durable_store=self.store(container))
+        run_id = (await self.start(first, test_set="custom", customQuestions=[QUESTION])).json()["runId"]
+        finished = await self.finished(first, run_id)
+        self.assertEqual(failures, [run_id])
+        self.assertEqual(finished["state"], "done")
+        self.assertEqual(finished["error"]["code"], "evaluation_save_failed")
+        stored = documents[run_id]
+        self.assertEqual((stored["meta"]["state"], stored["report"]), ("done", None))
+        stored["meta"]["leaseUntil"] = 0
+        other = self.build(durable_store=self.store(container))
+        await self.evaluations.recover()
+        seen = (await other.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual((seen["state"], seen["error"]["code"]), ("done", "evaluation_save_failed"))
+        self.assertNotIn("report", seen)
+
     async def test_simultaneous_cosmos_admission_cannot_claim_two_runs_for_one_caller(self):
         _, container = self.fake_cosmos()
         execute = container.execute_item_batch
@@ -1082,6 +1109,31 @@ class DurableRunTests(Harness):
             release.set()
         run_id = next(result.json()["runId"] for result in results if result.status_code == 202)
         self.assertEqual((await self.finished(second, run_id))["state"], "done")
+
+    async def test_a_failed_final_local_write_shows_the_finished_run_instead_of_polling_forever(self):
+        client = self.build()
+        worker = self.evaluations
+        write_local = worker.write_local
+        refused = []
+
+        def no_terminal_record(folder, run_id, document):
+            if folder == "runs" and document["state"] not in lab.ACTIVE:
+                refused.append(run_id)
+                raise OSError("disk full")
+            return write_local(folder, run_id, document)
+
+        worker.write_local = no_terminal_record
+        run_id = (await self.start(client, test_set="custom", customQuestions=[QUESTION])).json()["runId"]
+        finished = await self.finished(client, run_id)
+        self.assertEqual(len(refused), 2)
+        self.assertEqual(worker.read_local(run_id)["state"], "running")
+        self.assertEqual(finished["state"], "done")
+        self.assertEqual(finished["error"]["code"], "evaluation_save_failed")
+        self.assertIn("report", finished)
+        listed = next(item for item in (await client.get("/api/evaluate/runs")).json() if item["runId"] == run_id)
+        self.assertEqual(listed["state"], "done")
+        stopped = await client.post(f"/api/evaluate/runs/{run_id}/stop")
+        self.assertEqual(stopped.json(), {"state": "done"})
 
     async def test_local_restart_recovers_a_saved_active_checkpoint(self):
         at_second_case = asyncio.Event()

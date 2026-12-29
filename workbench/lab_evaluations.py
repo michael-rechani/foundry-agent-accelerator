@@ -1096,6 +1096,8 @@ class LabEvaluations:
         except (AzureError, OSError, RunInterrupted) as problem:
             self.log_save_failure(run, problem)
             run.error = {"code": "evaluation_save_failed", "message": "The final results could not be saved."}
+            if not isinstance(problem, RunInterrupted):
+                await self.persist_terminal(run)
         finally:
             run.saving = False
         if run.report is not None and not run.error:
@@ -1205,6 +1207,27 @@ class LabEvaluations:
                 self.signal_stop(run, "user")
                 raise asyncio.CancelledError
 
+    async def persist_terminal(self, run):
+        """After a failed final save, try once to end the stored record without its report so it never stays active."""
+        meta = {**self.meta(run), "headline": None}
+        try:
+            async with run.checkpoint_lock:
+                if self.durable_store is None:
+                    self.write_local("runs", run.run_id, meta)
+                else:
+                    await asyncio.to_thread(self.persist_cosmos, run.run_id, meta, None)
+        except (AzureError, OSError, RunInterrupted) as problem:
+            self.log_save_failure(run, problem)
+
+    def unsaved_finish(self, run_id, meta):
+        """This worker's finished run when its final save failed and the stored record still looks active."""
+        run = self.runs.get(run_id)
+        if run is None or run.task is None or not run.task.done() or run.state in ACTIVE:
+            return None
+        if meta is not None and meta["state"] not in ACTIVE:
+            return None
+        return run
+
     def persist_cosmos(self, run_id, meta, report):
         for _ in range(4):
             previous = self.durable_store.read(run_id)
@@ -1299,6 +1322,9 @@ class LabEvaluations:
             metas = await asyncio.to_thread(self.saved_metas) if self.durable_store is not None else self.saved_metas()
         except (AzureError, EvaluationReportsUnavailable):
             return self.fail(request, 503, "evaluation_store_unavailable")
+        for run_id in list(self.runs):
+            if (run := self.unsaved_finish(run_id, metas.get(run_id))) is not None:
+                metas[run_id] = self.meta(run)
         return [{"runId": meta["runId"], "agent": meta["agent"], "label": meta["label"], "state": meta["state"],
                  "finishedAt": meta.get("finishedAt"),
                  "headline": meta.get("headline") or (
@@ -1327,6 +1353,8 @@ class LabEvaluations:
                     report = self.reports.reports().get(run_id)
             except (OSError, ValueError, EvaluationReportsUnavailable):
                 return self.fail(request, 503, "evaluation_store_unavailable")
+        if (run := self.unsaved_finish(run_id, meta)) is not None:
+            meta, report = self.meta(run), run.report
         if meta is None:
             return self.fail(request, 404, "not_found")
         result = {key: meta[key] for key in ("runId", "agent", "testSetId", "state", "progress", "spentUsd", "capUsd",
