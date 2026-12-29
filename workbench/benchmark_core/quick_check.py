@@ -108,6 +108,9 @@ def runs_lab_runtime(name, version, lab_agents, digest):
     """Whether a hosted version's reply metadata (`lab_model_calls`) can be trusted: the agent is one the Lab
     publishes and calls itself (`lab_agents`, the names review() calls) and the version records the digest of the
     Lab's own runtime build. Anything else, its reply could write that metadata itself (library_preview.usage_records)."""
+    # Assumption: the digest is metadata the publisher writes, not proof of provenance. Only identities with write
+    # access to the project can publish a version, and the cost cap guards spend, not against project admins; so
+    # trust rests on project write access, the same boundary review() relies on. Anything else keeps the ceiling.
     return (_field(version, "kind") == "hosted" and name in lab_agents and isinstance(digest, str)
             and _field(version, "runtime_digest") == digest)
 

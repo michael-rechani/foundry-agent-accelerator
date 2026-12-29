@@ -219,6 +219,9 @@ class ReplyModelCallsTests(unittest.TestCase):
                 # Two different successful picks, no success, a router as the pick, or no trace: never guessed.
                 (traced(("gpt-5.6-luna", 200), ("gpt-5.4", 200)), "model-router"),
                 (traced(("gpt-5.6-luna", 500)), "model-router"),
+                (traced(("gpt-5.6-luna", 200), (None, 200)), "model-router"),  # a success that names no model
+                (traced(("gpt-5.6-luna", 200), (" ", 200)), "model-router"),
+                (traced(("gpt-5.6-luna", 200), (None, 500)), "gpt-5.6-luna"),
                 (traced(("model-router", 200)), "model-router"),
                 (traced(("gpt-5.6-luna", True)), "model-router"),
                 (self.call(model="model-router"), "model-router"),

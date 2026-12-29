@@ -69,7 +69,11 @@ A hosted version runs only when the Lab can tie each answer to it:
   is priced at its model plus the router fee, with the same token checks as the Lab's
   own reviews. Any other agent could write that list itself, and matching token totals
   don't prove which models ran, so its reply names no priceable model and the run stops
-  with `unpriced_usage`. The command line compares its checkout's build, so a checkout
+  with `unpriced_usage`. The digest is metadata written by whoever publishes the
+  version, not proof of where it came from: this trust rests on project write access,
+  since only identities that can write to the project can publish a version, and the
+  cost cap guards spend rather than defending against project admins. The command line
+  compares its checkout's build, so a checkout
   with Windows line endings never matches and stays untrusted. Container compute, tool
   fees and model calls the agent doesn't report are not included.
 - Reply time includes starting each fresh session.

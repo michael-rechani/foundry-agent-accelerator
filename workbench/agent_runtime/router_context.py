@@ -112,7 +112,7 @@ def _succeeded(status):
 
 def routed_pick(response):
     """The one model the router's trace says answered this call, or None when the trace names none, or more than
-    one, with a successful result. Only the model's name is read."""
+    one, with a successful result, or has a successful attempt with no model name. Only the model's name is read."""
     details = _field(_field(response, "model_selection_details"), "model_router_details")
     if not isinstance(details, dict):
         return None
@@ -121,7 +121,10 @@ def routed_pick(response):
         for attempt in (entry.get("attempts") or []) if isinstance(entry, dict) else []:
             result = attempt.get("result") if isinstance(attempt, dict) else None
             model = attempt.get("model") if isinstance(attempt, dict) else None
-            if isinstance(result, dict) and _succeeded(result.get("status")) and isinstance(model, str):
+            if isinstance(result, dict) and _succeeded(result.get("status")):
+                # An unnamed success could be any model, so the call can't be priced exactly.
+                if not isinstance(model, str) or not model.strip():
+                    return None
                 picks.add(model.strip())
     pick = picks.pop() if len(picks) == 1 else None
     return pick if pick and len(pick) <= MAX_TEXT and "router" not in pick.lower() else None
