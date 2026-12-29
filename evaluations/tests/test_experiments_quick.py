@@ -226,6 +226,19 @@ class StreamingAskTest(unittest.TestCase):
 
         self.assertTrue(asyncio.run(cancel_midway()))
 
+    def test_the_async_clients_open_and_close_on_an_evaluations_only_install(self):
+        # The async Azure SDK needs aiohttp, which only evaluations/requirements.txt brings to this install. Opening
+        # the clients sends nothing; a missing package fails here with an ImportError.
+        client = quick.FoundryClient(None, endpoint=ENDPOINT)
+
+        async def open_and_close():
+            opened = await client._async_responses()
+            self.assertTrue(callable(opened.responses.create))
+            await client.aclose()
+
+        asyncio.run(open_and_close())
+        self.assertIsNone(client.async_client)
+
     def test_a_streamed_question_that_times_out_is_closed_and_counted_at_its_worst_case(self):
         stream = AsyncStream([(0, types.SimpleNamespace(type="response.output_text.delta", delta="Our"))], hang=True)
         prices = quick.datasets.load_json(quick.PRICES_PATH)
