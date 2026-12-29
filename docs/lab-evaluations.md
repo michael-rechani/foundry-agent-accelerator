@@ -61,13 +61,11 @@ A hosted version runs only when the Lab can tie each answer to it:
   counted, and the run stops with `version_unverified`. When `FOUNDRY_MODEL_NAME` is a
   model router, the model it picked answers instead: the start check budgets the router's
   default candidates, each reply is priced as its picked model plus the router fee, and
-  the pick is shown in **Answered by**, as for a Prompt agent behind a router. A hosted
-  agent built from this repository's runtime lists each model call of the reply in its
-  `lab_model_calls` metadata (model names and token counts only, never text), so each
-  call, tool rounds included, is priced as the model that made it plus the router fee.
-  The Lab uses that list only when its token counts add up exactly to the reply's usage.
-  A reply without it (for example, an agent published before the list was added) names
-  no priceable model, so the run stops with `unpriced_usage`. Container compute, tool fees
+  the pick is shown in **Answered by**, as for a Prompt agent behind a router. A Quick
+  Check doesn't read a hosted reply's `lab_model_calls` list: any agent in the project
+  could write one, and matching token totals don't prove which models ran. So a reply
+  that names only the agent has no priceable model, and the run stops with
+  `unpriced_usage`. Container compute, tool fees
   and model calls the agent doesn't report are not included.
 - Reply time includes starting each fresh session.
 
@@ -317,9 +315,12 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
     counts it.
   - A library agent's hosted reply names the agent, not the model, and sums every model call of the question.
     The Lab's hosted runtime therefore lists each call's model and token counts in the reply's `lab_model_calls`
-    metadata (names and counts only), and the Lab prices each call at its own model, plus the router fee. Agents
-    published before that list was added report no model until they are published again, so their questions
-    count at the ceiling above.
+    metadata (names and counts only). It always replaces or removes any value already there, so a caller's own
+    request metadata never passes through. The Lab prices each call at its own model, plus the router fee, only
+    for the library and created agents it runs itself, which it publishes with this runtime, and only when the
+    list's input, cached and output token counts each add up exactly to the reply's usage. Agents published before
+    the list was added report no model until they are published again, so their questions count at the ceiling
+    above.
   - When reported tokens can be neither priced nor bounded (for example, a reply names a model with no list
     price), the run stops with `unpriced_usage` before asking another question.
   - With no token counts, the question counts at the worst-case estimate. That assumes a typical call size, not

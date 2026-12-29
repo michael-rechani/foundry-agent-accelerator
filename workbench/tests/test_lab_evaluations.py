@@ -1106,7 +1106,7 @@ class RunTests(Harness):
                 [["gpt-4.1-mini-2025-04-14", 1800, 0, 120], ["gpt-5-mini-2025-08-07", 1995, 1024, 896]])},
             usage={"input_tokens": 3795, "output_tokens": 1016, "total_tokens": 4811,
                    "input_tokens_details": {"cached_tokens": 1024}, "output_tokens_details": {"reasoning_tokens": 0}})
-        usage = library_preview.usage_records(hosted_reply, agent_name="customer-support-escalation")
+        usage = library_preview.usage_records(hosted_reply, agent_name="customer-support-escalation", lab_runtime=True)
         self.assertEqual([record["reported_model"] for record in usage],
                          ["gpt-4.1-mini-2025-04-14", "gpt-5-mini-2025-08-07"])
 

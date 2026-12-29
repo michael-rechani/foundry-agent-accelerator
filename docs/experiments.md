@@ -737,11 +737,15 @@ stored:
   A call that broke off with no token counts counts as one call of the
   estimate's size at that dearest model. The spend note says how much the
   threshold counted this way and which assumption it used.
-- **Hosted agents list their model calls.** A deployed hosted agent built from
-  this repository's runtime adds `lab_model_calls` metadata to each reply: the
-  model and token counts of each call it made, never text. `run` uses it when the
-  counts add up exactly to the reply's usage, so each call is priced at its own
-  model. Agents published before it was added need publishing again.
+- **A deployed agent's own model list isn't trusted.** The Lab's hosted
+  runtime adds `lab_model_calls` metadata (each call's model and token counts)
+  to its replies, but `deployed_agent` can name any agent in the project, which
+  could write that metadata itself. So `run` doesn't read it: such a call keeps
+  no model and counts at its ceiling.
+- **A resume counts what the cap already counted.** The checkpoint keeps both
+  recorded spend and the ceilings counted for calls that named no model or no
+  tokens. `--resume` adds both to the remaining work before it starts, and every
+  conversation checks the cap before it is sent.
 - **Use a project you may spend on.** The endpoint comes from `--endpoint` or
   `FOUNDRY_PROJECT_ENDPOINT`, and must be an HTTPS Foundry project URL. Quota
   and rate limits are in [Model retirement and quota](model-retirement-and-quota.md).

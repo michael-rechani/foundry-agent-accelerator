@@ -1396,12 +1396,12 @@ class ExecutorTests(unittest.TestCase):
             fake_live(cap=tally.spent + tally.unpriced_at_most / 2, model="model-router")
         self.assertIn("for calls that named no model or no tokens", str(stopped.exception))
 
-    def test_a_deployed_hosted_agents_listed_model_calls_are_each_priced_at_their_own_model(self):
-        # #986: a deployed hosted agent on a router names itself, not the model; its runtime lists each call in the
-        # reply's metadata, and the run prices each one exactly instead of counting a ceiling.
+    def test_a_deployed_agents_own_model_call_list_is_not_trusted(self):
+        # #986: `deployed_agent` can name any agent in the project, which could write `lab_model_calls` itself, and
+        # token sums matching the reply don't prove which models ran. The call keeps no model and its ceiling.
         from types import SimpleNamespace
 
-        breakdown = '{"v":1,"calls":[["gpt-4.1-nano-2025-04-14",900,0,40],["gpt-5-mini-2025-08-07",1300,256,120]]}'
+        breakdown = '{"v":1,"calls":[["gpt-4.1-nano-2025-04-14",900,0,40],["gpt-4.1-nano-2025-04-14",1300,256,120]]}'
 
         class Hosted:
             async def create(self, **options):
@@ -1412,13 +1412,12 @@ class ExecutorTests(unittest.TestCase):
 
         client = runner.ConfiguredClient(Hosted(), {}, agent_name="customer-support-escalation")
         asyncio.run(client.create(input="question"))
-        self.assertEqual([call["reported_model"] for call in client.calls],
-                         ["gpt-4.1-nano-2025-04-14", "gpt-5-mini-2025-08-07"])
+        self.assertEqual([(call["reported_model"], call["input_tokens"], call["output_tokens"]) for call in client.calls],
+                         [(None, 2200, 160)])
         config = {"id": "deployed", "model": "model-router", "deployed": True, "router": {}, "router_models": []}
-        costs = [runner._call_cost(PRICES, config, call, runner.answering_model(client.calls)) for call in client.calls]
-        self.assertEqual(costs, [pricing.call_cost(PRICES, "gpt-4.1-nano", 900, 0, 40, routed=True),
-                                 pricing.call_cost(PRICES, "gpt-5-mini", 1300, 256, 120, routed=True)])
-        self.assertTrue(all(runner.unpriced_reason(PRICES, config, call) is None for call in client.calls))
+        self.assertIsNone(runner._call_cost(PRICES, config, client.calls[0], runner.answering_model(client.calls)))
+        self.assertGreater(runner._routed_ceiling(PRICES, config, client.calls[0]),
+                           pricing.call_cost(PRICES, "gpt-4.1-nano", 2200, 0, 160, routed=True))
 
     def test_a_declared_router_model_list_bounds_the_ceiling_and_each_call_is_bounded_on_its_own(self):
         # #986 review: the ceiling uses the experiment's router_models when it declares them, and a call that named no

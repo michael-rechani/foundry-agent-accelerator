@@ -57,13 +57,19 @@ def routed_replies():
 
 
 def breakdown_replies():
-    """Replies whose usage lists each model call (library_preview.usage_records reads a hosted runtime's breakdown):
-    a tool round and an answer, routed to different models."""
-    def calls(answer_model):
-        return [{"input_tokens": 900, "cached_tokens": 0, "output_tokens": 40, "reported_model": "gpt-4.1-nano"},
-                {"input_tokens": 1300, "cached_tokens": 256, "output_tokens": 120, "reported_model": answer_model}]
-    return [("completed", "Open 9AM to 5pm", calls("gpt-5-mini-2025-08-07"), None),
-            ("completed", "Returns within 30 days", calls("gpt-5.4-nano"), None)]
+    """Hosted-shaped replies that carry their own `lab_model_calls` list adding up to their usage, read the way both
+    gateways read a Quick Check reply (library_preview.usage_records, not as the Lab's own runtime)."""
+    from types import SimpleNamespace
+
+    import library_preview
+
+    def reply(text):
+        response = SimpleNamespace(
+            model="sample:2", model_extra={},
+            metadata={"lab_model_calls": '{"v":1,"calls":[["gpt-4.1-nano",900,0,40],["gpt-4.1-nano",1300,256,120]]}'},
+            usage={"input_tokens": 2200, "output_tokens": 160, "input_tokens_details": {"cached_tokens": 256}})
+        return ("completed", text, library_preview.usage_records(response, agent_name="sample"), None)
+    return [reply("Open 9AM to 5pm"), reply("Returns within 30 days")]
 
 
 def repeated_replies():
@@ -233,23 +239,19 @@ class QuickCheckParityTests(lab_tests.Harness):
         self.assertTrue(any(line.startswith("No repeat finished, so nothing was scored and no report was written. "
                                             "Spent about $0.0") for line in self.said), self.said)
 
-    async def test_a_reply_that_lists_its_model_calls_is_priced_per_call_the_same_on_both(self):
-        # #986: a hosted library agent's reply lists each routed call, so each is priced at its own model plus the fee.
+    async def test_a_quick_checked_agents_own_model_call_list_is_ignored_and_both_stop_unpriced(self):
+        # #986: a Quick Check target may be any project agent, which could list cheaper models than it used, so its
+        # list isn't trusted: the answer names no model, and both stop before the next question.
         lab_report, code, cli_report, _ = await self.run_both("model-router", breakdown_replies,
                                                               questions=QUESTIONS[:2])
-        self.assertEqual(code, 0)
-        prices = datasets.load_json(datasets.PRICES_PATH)
-        tool_round = pricing.call_cost(prices, "gpt-4.1-nano", 900, 0, 40, routed=True)
-        expected = [tool_round + pricing.call_cost(prices, model, 1300, 256, 120, routed=True)
-                    for model in ("gpt-5-mini", "gpt-5.4-nano")]
+        self.assertEqual(code, 1)
         for report in (lab_report, cli_report):
             result = report["results"][0]
-            for measured, cost in zip([item["cost_usd"] for item in result["case_measurements"]], expected, strict=True):
-                self.assertAlmostEqual(measured, cost, 6)
-            self.assertEqual(result["router_picks"], {"gpt-5-mini": 1, "gpt-5.4-nano": 1})
-        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (0, 0))
-        self.assertAlmostEqual(self.lab_run["spentUsd"], sum(expected), 6)
-        self.assertAlmostEqual(self.cli_tally.spent, sum(expected), 9)
+            self.assertEqual(result["case_count"], 1)
+            self.assertIsNone(result["case_measurements"][0]["cost_usd"])
+            self.assertFalse(result["router_picks"])
+        self.assertEqual(self.lab_run["stopReason"], "unpriced_usage")
+        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (1, 1))
 
     async def test_a_router_records_which_model_answered_and_prices_it_with_the_router_fee(self):
         lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies)

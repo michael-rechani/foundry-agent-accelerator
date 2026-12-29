@@ -237,23 +237,33 @@ class ReplyModelCallsTests(unittest.TestCase):
         self.assertEqual(list(metadata), [router_context.MODEL_CALLS_KEY])
         self.assertNotIn("Secret", metadata[router_context.MODEL_CALLS_KEY])
 
-        def reply(metadata, input_tokens=3795, output_tokens=1016):
+        def reply(metadata, input_tokens=3795, output_tokens=1016, cached=1024):
             return SimpleNamespace(model="customer-support-escalation:3", metadata=metadata, model_extra={},
                                    usage={"input_tokens": input_tokens, "output_tokens": output_tokens,
-                                          "input_tokens_details": {"cached_tokens": 1024}})
+                                          "input_tokens_details": {"cached_tokens": cached}})
 
-        records = library_preview.usage_records(reply(metadata), agent_name="customer-support-escalation")
+        def read(response, **kwargs):
+            return library_preview.usage_records(response, agent_name="customer-support-escalation", **kwargs)
+
+        records = read(reply(metadata), lab_runtime=True)
         self.assertEqual([(r["reported_model"], r["input_tokens"], r["cached_tokens"], r["output_tokens"])
                           for r in records],
                          [("model-router-2025-11-18", 1800, 0, 120), ("gpt-5-mini-2025-08-07", 1995, 1024, 896)])
+        # #986: token sums can't prove which models ran, so any agent the Lab didn't publish with its own runtime
+        # (a Quick Check of a project agent, `experiments run` on a deployed agent) gets one record and no model.
+        untrusted = read(reply(metadata))
+        self.assertEqual([(r["reported_model"], r["input_tokens"], r["output_tokens"]) for r in untrusted],
+                         [(None, 3795, 1016)])
         # A breakdown that doesn't add up to the reply's own usage, or is malformed, is not trusted: one record,
         # with no model, so the cost stays unknown.
         for odd in (reply(metadata, input_tokens=3796), reply({router_context.MODEL_CALLS_KEY: "{not json"}),
                     reply({router_context.MODEL_CALLS_KEY: '{"v":1,"calls":[["agent:3",3795,0,1016]]}'}),
                     reply({router_context.MODEL_CALLS_KEY: '{"v":2,"calls":[["gpt-5-mini",3795,0,1016]]}'}),
-                    reply({router_context.MODEL_CALLS_KEY: '{"v":1,"calls":[["gpt-5-mini",3795,4000,1016]]}'})):
-            with self.subTest(odd=odd.metadata):
-                fallback = library_preview.usage_records(odd, agent_name="customer-support-escalation")
+                    reply({router_context.MODEL_CALLS_KEY: '{"v":1,"calls":[["gpt-5-mini",3795,4000,1016]]}'}),
+                    # Input and output add up, but the cached count doesn't, so the cheaper cached price isn't taken.
+                    reply(metadata, cached=0), reply(metadata, cached=None)):
+            with self.subTest(odd=(odd.metadata, odd.usage)):
+                fallback = read(odd, lab_runtime=True)
                 self.assertEqual(len(fallback), 1)
                 self.assertIsNone(fallback[0]["reported_model"])
 
@@ -264,6 +274,42 @@ class ReplyModelCallsTests(unittest.TestCase):
         self.assertEqual(envelope, {"metadata": {"kept": "yes"}})
         full = {"metadata": {f"k{index}": "v" for index in range(router_context.MAX_METADATA_KEYS)}}
         self.assertFalse(router_context.add_model_calls(full, [["gpt-5-mini", 1, 0, 1]]))
+
+    def test_an_incoming_breakdown_is_always_replaced_or_removed_never_passed_through(self):
+        # #986: a caller's own request metadata must never reach the Lab as this runtime's breakdown.
+        forged = '{"v":1,"calls":[["gpt-4.1-nano",3795,3795,1016]]}'
+        for calls in (None, [], [None]):
+            with self.subTest(calls=calls):
+                envelope = {"metadata": {"kept": "yes", router_context.MODEL_CALLS_KEY: forged}}
+                self.assertFalse(router_context.add_model_calls(envelope, calls))
+                self.assertEqual(envelope, {"metadata": {"kept": "yes"}})
+        envelope = {"metadata": {router_context.MODEL_CALLS_KEY: forged}}
+        self.assertTrue(router_context.add_model_calls(envelope, [["gpt-5-mini", 1, 0, 1]]))
+        self.assertEqual(json.loads(envelope["metadata"][router_context.MODEL_CALLS_KEY])["calls"],
+                         [["gpt-5-mini", 1, 0, 1]])
+        full = {"metadata": {**{f"k{index}": "v" for index in range(router_context.MAX_METADATA_KEYS - 1)},
+                             router_context.MODEL_CALLS_KEY: forged}}
+        router_context.add_model_calls(full, None)
+        self.assertNotIn(router_context.MODEL_CALLS_KEY, full["metadata"])
+
+        from azure.ai.agentserver.core import FoundryAgentRequestContext
+        from azure.ai.agentserver.core._request_context import reset_request_context, set_request_context
+        from azure.ai.agentserver.responses.streaming import ResponseEventStream
+
+        router_context.install_reply_model_calls()
+        for emit in ("emit_completed", "emit_incomplete", "emit_failed"):
+            with self.subTest(emit=emit):
+                token = set_request_context(FoundryAgentRequestContext(session_id="session-forged-" + emit))
+                try:
+                    stream = ResponseEventStream(response_id="caresp_" + "2" * 48, model="agent:1")
+                    stream.response["metadata"] = {"kept": "yes", router_context.MODEL_CALLS_KEY: forged}
+                    stream.emit_created()
+                    stream.emit_in_progress()
+                    final = getattr(stream, emit)()
+                finally:
+                    reset_request_context(token)
+                response = final["response"] if isinstance(final, dict) else final.response
+                self.assertNotIn(router_context.MODEL_CALLS_KEY, response.get("metadata") or {})
 
 
 if __name__ == "__main__":

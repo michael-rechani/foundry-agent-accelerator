@@ -231,9 +231,13 @@ def command_run(args, *, open_client, clock, sleep, environ):
         if count and args.resume:
             if previous.unpriced_calls():
                 raise library_runs.Stop("Checkpoint contains unpriced calls; remaining spend cannot be capped safely.", 2)
-            if previous.spent >= args.max_cost_usd or estimate > args.max_cost_usd:
-                raise library_runs.Stop(f"Recorded spend (${previous.spent:.4f}) plus remaining work exceeds "
-                                        f"your cap of ${args.max_cost_usd:.4f} or leaves no room for more calls.", 2)
+            counted = previous.spent + previous.unpriced_at_most
+            if counted >= args.max_cost_usd or estimate > args.max_cost_usd:
+                raise library_runs.Stop(f"Recorded spend (${previous.spent:.4f}"
+                                        + (f", plus ${previous.unpriced_at_most:.4f} the cap counted for calls that "
+                                           "named no model or no tokens" if previous.unpriced_at_most else "")
+                                        + f") plus remaining work exceeds your cap of ${args.max_cost_usd:.4f} or "
+                                        "leaves no room for more calls.", 2)
             shutdown_preflight(args, calls, judge_batches, pacer, now=now)
         say(f"Running {count} remaining conversations, stopping at ${args.max_cost_usd:,.2f} "
             f"(already recorded ${previous.spent:.4f}).")

@@ -254,9 +254,10 @@ class Checkpoint:
 
 
 def remaining_work(experiment, cases, prices, tally):
-    """Remaining conversations, agent call upper bounds by pacing key, and likely cost."""
+    """Remaining conversations, agent call upper bounds by pacing key, and likely cost. The cost starts from what
+    the cap has already counted: recorded spend plus the ceiling counted for calls that named no model or tokens."""
     tools = mode_of(experiment) == "template" and has_tools(experiment["agent"])
-    calls, count, judge_batches, estimate = {}, 0, 0, tally.spent
+    calls, count, judge_batches, estimate = {}, 0, 0, tally.spent + tally.unpriced_at_most
     for config in experiment["configs"]:
         done = {(run.case_id, run.repeat) for run in tally.runs.get(config["id"], [])}
         pending = [case for repeat in range(1, experiment["repeats"] + 1) for case in cases
@@ -1141,6 +1142,8 @@ class ConfigRun(runner.Policy):
         self.batch = []
 
     def before(self, case, repeat):
+        # Before anything is sent, so a resumed run already at its cap (spend plus counted ceilings) sends nothing.
+        self.tally.check_cap()
         if self.tally.checkpoint:
             self.tally.checkpoint.begin("case", self.config["id"], case["id"], repeat)
         self.wrapped.calls.clear()

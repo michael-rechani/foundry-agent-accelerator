@@ -532,7 +532,8 @@ class FoundryGateway:
                 if response is not None and response_content_filtered(response):
                     raise ContentFilterBlocked("content_filter")
                 if response is not None:
-                    usage_entries = usage_records(response, agent_name=agent.get("agent"))
+                    # review() calls only the Lab's configured agents, which it publishes with its own runtime.
+                    usage_entries = usage_records(response, agent_name=agent.get("agent"), lab_runtime=True)
                     if usage is not None:
                         usage.extend(usage_entries)
                     trace_recorder.record_usage(usage_entries)
@@ -566,7 +567,7 @@ class FoundryGateway:
                     if response is not None and response_content_filtered(response):
                         raise ContentFilterBlocked("content_filter")
                     if response is not None:
-                        usage_entries = usage_records(response, agent_name=agent.get("agent"))
+                        usage_entries = usage_records(response, agent_name=agent.get("agent"), lab_runtime=True)
                         if usage is not None:
                             usage.extend(usage_entries)
                         trace_recorder.record_usage(usage_entries)

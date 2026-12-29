@@ -160,10 +160,10 @@ def _metadata_value(response, key):
 
 
 def _model_calls(response, total, agent_name):
-    """Per-model usage records from the hosted runtime's breakdown, or None unless it is well formed and its token
-    counts add up exactly to the reply's own usage (`total`, a usage_record)."""
+    """Per-model usage records from the hosted runtime's breakdown, or None unless it is well formed and its input,
+    cached and output token counts each add up exactly to the reply's own usage (`total`, a usage_record)."""
     raw = _metadata_value(response, MODEL_CALLS_KEY)
-    if raw is None or total["input_tokens"] is None or total["output_tokens"] is None:
+    if raw is None or any(type(total[key]) is not int for key in ("input_tokens", "cached_tokens", "output_tokens")):
         return None
     try:
         data = json.loads(raw)
@@ -193,18 +193,22 @@ def _model_calls(response, total, agent_name):
                         "total_tokens": input_tokens + output_tokens, "cached_tokens": cached,
                         "reasoning_tokens": None, "reported_model": reported, "model_status": "reported",
                         "calls": calls})
-    if not records or (sum(record["input_tokens"] for record in records),
-                       sum(record["output_tokens"] for record in records)) != (total["input_tokens"],
-                                                                                total["output_tokens"]):
+    keys = ("input_tokens", "cached_tokens", "output_tokens")
+    if not records or tuple(sum(record[key] for record in records) for key in keys) != tuple(total[key] for key in keys):
         return None
     return records
 
 
-def usage_records(response, *, agent_name=None):
+def usage_records(response, *, agent_name=None, lab_runtime=False):
     """The usage records of one reply: one per model that answered when a hosted agent's reply carries its
-    runtime's per-call breakdown (so a routed turn is priced at the models that answered it), else one record."""
+    runtime's per-call breakdown (so a routed turn is priced at the models that answered it), else one record.
+
+    Token sums can't prove which models were called, so the breakdown is read only when `lab_runtime` says the reply
+    came from a hosted agent the Lab itself published with its own runtime (agent_runtime.router_context), which
+    replaces any incoming value. Any other agent could write its own metadata, so its reply stays one record and an
+    unnamed routed model keeps its conservative ceiling (#986)."""
     total = usage_record(response, agent_name=agent_name)
-    if total["reported_model"] is None:
+    if lab_runtime and total["reported_model"] is None:
         return _model_calls(response, total, agent_name) or [total]
     return [total]
 

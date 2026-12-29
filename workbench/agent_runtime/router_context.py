@@ -190,13 +190,20 @@ def take_model_calls(request=None):
 
 
 def add_model_calls(response_envelope, calls):
-    """Put one reply's model calls in its public metadata (a dict of str to str), within the API's limits."""
-    value = model_calls_value(calls)
-    if value is None or not isinstance(response_envelope, dict):
+    """Put one reply's model calls in its public metadata (a dict of str to str), within the API's limits.
+
+    Any MODEL_CALLS_KEY already there (for example copied from the request's metadata) is always removed first, so
+    a reply carries only what this runtime collected, or nothing.
+    """
+    if not isinstance(response_envelope, dict):
         return False
     metadata = response_envelope.get("metadata")
     metadata = dict(metadata) if isinstance(metadata, dict) else {}
-    if MODEL_CALLS_KEY not in metadata and len(metadata) >= MAX_METADATA_KEYS:
+    stale = metadata.pop(MODEL_CALLS_KEY, None) is not None
+    value = model_calls_value(calls) if calls else None
+    if value is None or len(metadata) >= MAX_METADATA_KEYS:
+        if stale:
+            response_envelope["metadata"] = metadata
         return False
     metadata[MODEL_CALLS_KEY] = value
     response_envelope["metadata"] = metadata
@@ -206,8 +213,9 @@ def add_model_calls(response_envelope, calls):
 def install_reply_model_calls():
     """Make each finished hosted reply carry its model calls (see the module docstring). Idempotent; never raises.
 
-    It wraps ResponseEventStream.emit_completed and emit_incomplete, which build the final reply from the stream's
-    public `response` envelope, so the calls are added just before the reply is sent.
+    It wraps ResponseEventStream.emit_completed, emit_incomplete and emit_failed, which build the final reply from the
+    stream's public `response` envelope, so the calls are added just before the reply is sent. Any MODEL_CALLS_KEY the
+    envelope already holds is replaced or removed, never passed through.
     """
     try:
         from azure.ai.agentserver.responses.streaming import ResponseEventStream
@@ -216,16 +224,14 @@ def install_reply_model_calls():
             from azure.ai.agentserver.responses import ResponseEventStream
         except Exception:
             return False
-    for name in ("emit_completed", "emit_incomplete"):
+    for name in ("emit_completed", "emit_incomplete", "emit_failed"):
         original = getattr(ResponseEventStream, name, None)
         if original is None or getattr(original, "_lab_model_calls", False):
             continue
 
         def emit(self, *args, _original=original, **kwargs):
             with contextlib.suppress(Exception):
-                calls = take_model_calls()
-                if calls:
-                    add_model_calls(self.response, calls)
+                add_model_calls(self.response, take_model_calls())
             return _original(self, *args, **kwargs)
 
         emit._lab_model_calls = True
