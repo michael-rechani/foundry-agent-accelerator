@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import email.utils
+import functools
 import math
 import re
 from collections import Counter
@@ -38,6 +39,10 @@ ANSWER_CONTAINS, ANSWER_PRESENT = "Answer contains", "Answer present"
 TITLE = "Quick Check — indicative"
 # The hosted-agent setting this repository's publishers use to name the model (agent_publisher.py, hosted-agents).
 HOSTED_MODEL_SETTING = "FOUNDRY_MODEL_NAME"
+# Version metadata in which this repository's publishers record the digest of the hosted runtime package they
+# uploaded: hosted-agents/deployment.py (flagships) and agent_publisher.py (Lab-created agents).
+RUNTIME_DIGEST_KEYS = ("source_sha256", "workbench_runtime_hash")
+RUNTIME_DIGEST = re.compile(r"[0-9a-f]{64}")
 # A service that answers HTTP 429 is asked again at most this many times per question, waiting as it asks within
 # these bounds (or BUSY_WAIT_DEFAULT seconds when it doesn't say), before the run stops as busy.
 BUSY_RETRIES = 3
@@ -72,12 +77,42 @@ def describe_version(version):
     if kind == "hosted" and not model:
         # Only the model name is read; no other hosted setting leaves this function.
         model = _field(_field(definition, "environment_variables"), HOSTED_MODEL_SETTING)
-    return {
+    described = {
         "version": str(_field(version, "version") or ""),
         "kind": kind if kind in ("prompt", "hosted") else "unsupported",
         "model": model if isinstance(model, str) and model else None,
         "uses_tools": bool(_field(definition, "tools")),
     }
+    if kind == "hosted":
+        # Only a digest-shaped value of these keys is read; no other metadata leaves this function.
+        metadata = _field(version, "metadata")
+        digests = [_field(metadata, key) for key in RUNTIME_DIGEST_KEYS] if metadata is not None else []
+        described["runtime_digest"] = next(
+            (value for value in digests if isinstance(value, str) and RUNTIME_DIGEST.fullmatch(value)), None)
+    return described
+
+
+@functools.cache
+def lab_runtime_digest():
+    """The digest of the hosted runtime package this Lab or checkout builds (agent_package.runtime_package), or None
+    when it can't be built here."""
+    try:
+        from agent_package import runtime_package
+
+        return runtime_package()[1]
+    except Exception:
+        return None
+
+
+def runs_lab_runtime(name, version, lab_agents, digest):
+    """Whether a hosted version's reply metadata (`lab_model_calls`) can be trusted: the agent is one the Lab
+    publishes and calls itself (`lab_agents`, the names review() calls) and the version records the digest of the
+    Lab's own runtime build. Anything else, its reply could write that metadata itself (library_preview.usage_records)."""
+    # Assumption: the digest is metadata the publisher writes, not proof of provenance. Only identities with write
+    # access to the project can publish a version, and the cost cap guards spend, not against project admins; so
+    # trust rests on project write access, the same boundary review() relies on. Anything else keeps the ceiling.
+    return (_field(version, "kind") == "hosted" and name in lab_agents and isinstance(digest, str)
+            and _field(version, "runtime_digest") == digest)
 
 
 QUESTION_KEYS = frozenset({"question", "expectedPoint"})

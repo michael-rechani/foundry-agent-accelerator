@@ -71,8 +71,8 @@ class FakeFoundry:
 class FakeAgents:
     """The sync SDK's `project.agents` for one hosted agent: sessions start ready and pinned as asked, unless told."""
 
-    def __init__(self, *, served="2", model_setting=MODEL, pinned=None, create_seconds=0):
-        self.definition = {"version": "2", "definition": {
+    def __init__(self, *, served="2", model_setting=MODEL, pinned=None, create_seconds=0, metadata=None):
+        self.definition = {"version": "2", "metadata": metadata or {}, "definition": {
             "kind": "hosted", "environment_variables": {"FOUNDRY_MODEL_NAME": model_setting} if model_setting else {}}}
         rules = [{"agent_version": item, "traffic_percentage": 100 // len(served)} for item in served.split(",")]
         self.record = {"agent_endpoint": {"version_selector": {"version_selection_rules": rules}}}
@@ -105,9 +105,10 @@ class FakeHostedProject:
     none, and any other string names that session instead.
     """
 
-    def __init__(self, replies, *, clock=None, **agents):
+    def __init__(self, replies, *, clock=None, reply_metadata=None, **agents):
         self.agents = FakeAgents(**agents)
         self.replies = list(replies)
+        self.reply_metadata = reply_metadata
         self.requests, self.opened = [], []
         # Streamed asks (quick_check.HOSTED_STREAMING) go through the async SDK; `clock` times their first words.
         self.clock = clock or types.SimpleNamespace(now=0.0)
@@ -138,6 +139,7 @@ class FakeHostedProject:
             "usage": {"input_tokens": 200, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 50,
                       "total_tokens": 250},
             **({"agent_session_id": session} if session else {}),
+            **({"metadata": self.reply_metadata} if self.reply_metadata else {}),
         })
 
     @contextlib.contextmanager
@@ -528,6 +530,41 @@ class QuickCheckCliTest(unittest.TestCase):
                           for model in ("gpt-5-mini", "gpt-5.4-nano")])
         self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
         self.assertNotIn(SECRET_REPLY, self.output.read_text(encoding="utf-8"))
+
+    def test_a_lab_agents_per_call_models_are_priced_only_on_the_labs_runtime_build(self):
+        # #985: a Lab agent on a router names no model itself; its runtime lists each call's model in its metadata,
+        # which is read only when the version records the digest of this checkout's runtime build.
+        build = "a" * 64
+        calls = '{"v":1,"calls":[["gpt-5-mini-2025-08-07",150,0,30],["gpt-5.4-nano",50,0,20]]}'
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        cost = sum(quick.pricing.call_cost(prices, model, tokens_in, 0, tokens_out, routed=True)
+                   for model, tokens_in, tokens_out in (("gpt-5-mini", 150, 30), ("gpt-5.4-nano", 50, 20)))
+        for name, lab, digest, trusted in (("trusted", {"contoso-support"}, build, True),
+                                           ("another build", {"contoso-support"}, "b" * 64, False),
+                                           ("not a Lab agent", {"other"}, build, False)):
+            with self.subTest(name):
+                self.output.unlink(missing_ok=True)
+                project = FakeHostedProject([("", "same"), ("", "same")], model_setting="model-router",
+                                            metadata={"source_sha256": digest}, reply_metadata={"lab_model_calls": calls})
+                with (patch.object(quick, "lab_agents", return_value=lab),
+                      patch.object(quick.quick_check, "lab_runtime_digest", return_value=build)):
+                    code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
+                                      "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)],
+                                     project)
+                report = self.report()
+                if trusted:
+                    self.assertEqual(code, 0)
+                    self.assertEqual([row["cost_usd"] for row in report["results"][0]["case_measurements"]],
+                                     [round(cost, 6)] * 2)
+                    self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+                else:
+                    # The reply's own list isn't read, so its one record names no model: priced at nothing, it stops.
+                    self.assertEqual(code, 1)
+                    self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])
+                    self.assertEqual(project.agents.deleted, ["session-1"])
+
+    def test_lab_agents_are_the_names_the_lab_calls(self):
+        self.assertIn("customer-support-escalation-agent", quick.lab_agents())
 
     def test_a_hosted_session_created_after_its_question_timed_out_is_still_deleted(self):
         project = FakeHostedProject([], create_seconds=0.2)

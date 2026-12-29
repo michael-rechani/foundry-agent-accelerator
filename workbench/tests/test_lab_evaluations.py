@@ -501,6 +501,24 @@ class FoundryQuickCheckTests(Harness):
                                    6)
         self.assertNotIn(MARKER, json.dumps(done))
 
+    async def test_a_hosted_lab_agent_on_the_labs_runtime_build_has_its_model_call_list_read(self):
+        # #985: the reply's lab_model_calls is read only for an agent the Lab calls itself whose version records the
+        # digest of the Lab's own runtime build; anything else could write that metadata itself.
+        build = "b" * 64
+        for name, digest, trusted in (("sample", build, True), ("sample", "c" * 64, False), ("sample", None, False),
+                                      ("stranger", build, False)):
+            with self.subTest(name=name, digest=digest):
+                gateway = self.hosted(model="model-router", reported_model="gpt-5-mini-2025-08-07")
+                gateway.list_agent_versions.return_value[0]["runtime_digest"] = digest
+                self.agents[0] = {**AGENT, "agent": name}
+                client = self.build(foundry_gateway=gateway)
+                with patch.object(lab.quick_check, "lab_runtime_digest", return_value=build):
+                    started = await self.start(client, "foundry:sample@5", "custom", customQuestions=["First?"])
+                    self.assertEqual(started.status_code, 202, started.text)
+                    self.assertEqual((await self.finished(client, started.json()["runId"]))["state"], "done")
+                options = gateway.quick_check_hosted.await_args.kwargs
+                self.assertEqual(options.get("lab_runtime", False), trusted)
+
     async def test_discovery_permission_error_keeps_the_library_list_available(self):
         gateway = self.gateway()
         gateway.list_project_agents = AsyncMock(side_effect=FoundryDiscoveryError("foundry_permission_missing"))

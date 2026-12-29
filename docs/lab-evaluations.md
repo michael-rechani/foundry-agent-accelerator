@@ -62,11 +62,20 @@ A hosted version runs only when the Lab can tie each answer to it:
   model router, the model it picked answers instead: the start check budgets the router's
   default candidates, each reply is priced as its picked model plus the router fee, and
   the pick is shown in **Answered by**, as for a Prompt agent behind a router. A Quick
-  Check doesn't read a hosted reply's `lab_model_calls` list: any agent in the project
-  could write one, and matching token totals don't prove which models ran. So a reply
-  that names only the agent has no priceable model, and the run stops with
-  `unpriced_usage`. Container compute, tool fees
-  and model calls the agent doesn't report are not included.
+  Check reads a hosted reply's `lab_model_calls` list only for an agent the Lab itself
+  calls (a library or created agent; from the command line, one in
+  `workbench/agents.json`) whose version records the digest of the Lab's own runtime
+  build (`source_sha256` or `workbench_runtime_hash` in its metadata). Then each call
+  is priced at its model plus the router fee, with the same token checks as the Lab's
+  own reviews. Any other agent could write that list itself, and matching token totals
+  don't prove which models ran, so its reply names no priceable model and the run stops
+  with `unpriced_usage`. The digest is metadata written by whoever publishes the
+  version, not proof of where it came from: this trust rests on project write access,
+  since only identities that can write to the project can publish a version, and the
+  cost cap guards spend rather than defending against project admins. The command line
+  compares its checkout's build, so a checkout
+  with Windows line endings never matches and stays untrusted. Container compute, tool
+  fees and model calls the agent doesn't report are not included.
 - Reply time includes starting each fresh session.
 
 ### Before you start: connection and evidence
@@ -320,7 +329,9 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
     for the library and created agents it runs itself, which it publishes with this runtime, and only when the
     list's input, cached and output token counts each add up exactly to the reply's usage. Agents published before
     the list was added report no model until they are published again, so their questions count at the ceiling
-    above.
+    above. A routed call that reports only the router's name (as a tool-call round can) is listed under the
+    model the router's own routing trace says answered it, when exactly one model did; otherwise it keeps the
+    router's name and counts at that ceiling.
   - When reported tokens can be neither priced nor bounded (for example, a reply names a model with no list
     price), the run stops with `unpriced_usage` before asking another question.
   - With no token counts, the question counts at the worst-case estimate. That assumes a typical call size, not

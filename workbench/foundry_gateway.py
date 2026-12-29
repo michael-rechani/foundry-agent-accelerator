@@ -361,11 +361,12 @@ class FoundryGateway:
 
         return await self._read(load, versions=True)
 
-    async def quick_check_hosted(self, name, version, prompt, *, max_output_tokens):
+    async def quick_check_hosted(self, name, version, prompt, *, max_output_tokens, lab_runtime=False):
         """Call one hosted version through a new session pinned to it, then delete the session.
 
         Raises HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this
-        session, so an answer is never attributed to a version that may not have produced it. Returns (status, text,
+        session, so an answer is never attributed to a version that may not have produced it. `lab_runtime`
+        (quick_check.runs_lab_runtime) lets the reply's per-call model list be read. Returns (status, text,
         usage records, incomplete reason, seconds to first token or None); the reply is streamed and timed only when
         quick_check.HOSTED_STREAMING is on, from asking the question (after the session is ready).
         """
@@ -394,8 +395,8 @@ class FoundryGateway:
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         return (response.status, _response_text(response, response.output),
-                usage_records(response, agent_name=name), _field(response.incomplete_details, "reason"),
-                first_token_seconds)
+                usage_records(response, agent_name=name, lab_runtime=lab_runtime),
+                _field(response.incomplete_details, "reason"), first_token_seconds)
 
     async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution.

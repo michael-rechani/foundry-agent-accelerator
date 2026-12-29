@@ -117,15 +117,19 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_hosted_versions_read_only_the_model_setting_and_the_served_version(self):
         self.project.agents.list_versions.return_value = pages([
-            version("2", "hosted", environment_variables={"FOUNDRY_MODEL_NAME": "gpt-4.1-mini", "SECRET": "x"}),
-            version("1", "hosted", environment_variables={"OTHER": "y"}),
+            {**version("2", "hosted", environment_variables={"FOUNDRY_MODEL_NAME": "gpt-4.1-mini", "SECRET": "x"}),
+             "metadata": {"source_sha256": "a" * 64, "note": "x"}},
+            {**version("1", "hosted", environment_variables={"OTHER": "y"}), "metadata": {"source_sha256": "x"}},
         ])
         self.project.agents.get = AsyncMock(return_value={"agent_endpoint": {"version_selector": {
             "version_selection_rules": [{"agent_version": "2", "traffic_percentage": 100}]}}})
         listed = await self.gateway.list_agent_versions("travel")
+        # Of the metadata, only a digest-shaped runtime hash is kept (quick_check.runs_lab_runtime).
         self.assertEqual(listed, [
-            {"version": "2", "kind": "hosted", "model": "gpt-4.1-mini", "uses_tools": False, "endpoint_version": "2"},
-            {"version": "1", "kind": "hosted", "model": None, "uses_tools": False, "endpoint_version": "2"},
+            {"version": "2", "kind": "hosted", "model": "gpt-4.1-mini", "uses_tools": False, "runtime_digest": "a" * 64,
+             "endpoint_version": "2"},
+            {"version": "1", "kind": "hosted", "model": None, "uses_tools": False, "runtime_digest": None,
+             "endpoint_version": "2"},
         ])
         self.assertNotIn("x", json.dumps(listed))
         self.project.agents.get.return_value = {"agent_endpoint": {"version_selector": {"version_selection_rules": [
@@ -182,8 +186,14 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             self.project.get_openai_client.return_value = client
             _, _, usage, _, _ = await self.gateway.quick_check_hosted(
                 "travel", "2", "Example question?", max_output_tokens=4096)
+            self.assertEqual([(record["reported_model"], record["input_tokens"], record["output_tokens"])
+                              for record in usage], [(None, 200, 20)])
+            # #985: the caller vouches for a Lab agent on the Lab's own runtime build, so its list prices each call.
+            self.hosted_session()
+            _, _, usage, _, _ = await self.gateway.quick_check_hosted(
+                "travel", "2", "Example question?", max_output_tokens=4096, lab_runtime=True)
         self.assertEqual([(record["reported_model"], record["input_tokens"], record["output_tokens"])
-                          for record in usage], [(None, 200, 20)])
+                          for record in usage], [("gpt-4.1-nano", 180, 10), ("gpt-4.1-nano", 20, 10)])
 
     async def test_hosted_reply_must_name_its_pinned_session_and_strays_are_deleted(self):
         for echoed, deleted in ((None, ["session-1"]), ("session-2", ["session-1", "session-2"])):
