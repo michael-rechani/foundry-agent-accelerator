@@ -82,9 +82,9 @@ per case. See [Experiments](docs/experiments.md) to compare your own settings.
 <details>
 <summary><strong>More Lab screenshots</strong> (from browser tests with sample responses, not live output)</summary>
 
-| Model routing in a reply | Auto-Route and the session meter |
+| Model routing across replies | Auto-Route and the session meter |
 | :---: | :---: |
-| <a href="docs/images/screenshots/lab-model-routing-dark.png"><img alt="A Customer Support reply with the served model shown in the heading, an UNSENT DRAFT and follow-up chips." src="docs/images/screenshots/lab-model-routing-dark.png"></a> | <a href="docs/images/screenshots/lab-auto-route-dark.png"><img alt="Auto-Route dispatching to a specialist, with folded turn activity and the session meter." src="docs/images/screenshots/lab-auto-route-dark.png"></a> |
+| <a href="docs/images/screenshots/lab-model-routing-dark.png"><img alt="The Chat header's Model routing popover lists the reported models for two Customer Support replies." src="docs/images/screenshots/lab-model-routing-dark.png"></a> | <a href="docs/images/screenshots/lab-auto-route-dark.png"><img alt="Auto-Route dispatching to a specialist, with folded turn activity and the session meter." src="docs/images/screenshots/lab-auto-route-dark.png"></a> |
 | **Live Agent Canvas** | **Voice Live** |
 | <a href="docs/images/screenshots/lab-live-canvas-dark.png"><img alt="The split-pane Live Agent Canvas beside chat, showing an imported agent bundle and its revision diff." src="docs/images/screenshots/lab-live-canvas-dark.png"></a> | <a href="docs/images/screenshots/lab-voice-live-dark.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/lab-voice-live-dark.png"><img alt="A Voice Live call with a live transcript, tool receipts and an UNSENT DRAFT handoff card." src="docs/images/screenshots/lab-voice-live.png"></picture></a> |
 

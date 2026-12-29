@@ -505,6 +505,17 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
         },
       ],
       elapsed_ms: 820,
+      model_observation: {
+        deployment: 'model-router',
+        calls: [
+          { reported_model: 'gpt-4.1', model_status: 'reported', usage: null },
+          {
+            reported_model: 'gpt-5-mini',
+            model_status: 'reported',
+            usage: null,
+          },
+        ],
+      },
       routing: {
         mode: 'auto',
         action: 'multi',
@@ -547,6 +558,14 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
   )
   await expect(multiTurn.locator('.answer-steps')).not.toContainText(
     'Asked Customer Support',
+  )
+  const modelRouting = page.getByRole('button', {
+    name: /Model routing: model-router.*Several models/,
+  })
+  await modelRouting.click()
+  const routingPanel = page.getByRole('region', { name: 'Model routing' })
+  await expect(routingPanel.getByRole('listitem').last()).toHaveText(
+    'Reply 2: Models reported: gpt-4.1, gpt-5-mini',
   )
 })
 

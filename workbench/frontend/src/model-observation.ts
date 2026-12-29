@@ -1,4 +1,6 @@
 import type { Usage } from './token-usage'
+import type { Result } from './conversation-types'
+import { isModelRouterDeployment } from './model-prices.ts'
 
 export type ModelCall = {
   reported_model: string | null
@@ -162,4 +164,58 @@ export function formatModelRoutingBadge(
     text,
     title,
   }
+}
+
+export function summarizeConversationRouting(
+  deployment: string,
+  results: readonly Pick<Result, 'model_observation' | 'routing'>[],
+) {
+  const replies = results.map(({ model_observation: observation, routing }) => {
+    const observedDeployment = observation?.deployment
+    // Parallel specialist observations are flattened, not a single call sequence.
+    if (routing?.action === 'multi') {
+      return {
+        kind: 'multi' as const,
+        deployment: observedDeployment,
+        models: distinctReportedModels(observation ?? null).filter(
+          (model) => !isModelRouterDeployment(model),
+        ),
+      }
+    }
+    const finalCall = observation?.calls.at(-1)
+    const answeringModel =
+      finalCall?.model_status === 'reported' &&
+      finalCall.reported_model &&
+      !isModelRouterDeployment(finalCall.reported_model)
+        ? finalCall.reported_model
+        : 'not reported'
+    const toolModels = observation
+      ? distinctReportedModels({
+          ...observation,
+          calls: observation.calls.slice(0, -1),
+        }).filter((model) => !isModelRouterDeployment(model))
+      : []
+    return {
+      kind: 'single' as const,
+      deployment: observedDeployment,
+      answeringModel,
+      toolModels,
+    }
+  })
+  const last = replies.at(-1)
+  let summary = 'See which model answers'
+  if (last?.kind === 'multi') {
+    summary =
+      last.models.length > 1
+        ? 'Several models (last reply)'
+        : last.models.length === 1
+          ? 'See multi-specialist models'
+          : 'not reported (multi-specialist reply)'
+  } else if (last) {
+    summary =
+      last.deployment && last.deployment !== deployment
+        ? 'See reply models'
+        : `${last.answeringModel} (last reply)`
+  }
+  return { summary, replies }
 }

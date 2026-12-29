@@ -321,6 +321,11 @@ test('benchmark model selector switches models and Performance breaks down routi
 
   // Turn 3: switch to alternate allowlisted benchmark model.
   await selector.selectOption('gpt-4.1')
+  const strip = page.getByRole('group', { name: 'Chat agent' })
+  await expect(strip.getByText('gpt-4.1', { exact: true })).toBeVisible()
+  await expect(
+    strip.getByRole('button', { name: /Model routing:/ }),
+  ).toHaveCount(0)
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill('Re-run on fixed model')
@@ -512,7 +517,7 @@ test('shows a default-visible model routing badge with Developer tools off and s
         { reported_model: 'gpt-5-mini', model_status: 'reported', usage },
       ],
     },
-    observed,
+    { ...observed, calls: observed.calls.slice(0, 2) },
     {
       deployment: 'model-router',
       calls: [
@@ -528,7 +533,7 @@ test('shows a default-visible model routing badge with Developer tools off and s
   ]
 
   await openLibrary(page, {
-    libraryPreview: true,
+    libraryPreview: { default_model: 'model-router' },
     chatAnswer:
       '**Bottom line — Ticket #8841 (Northwind Logistics, ACCT-NW-401):** Hold any credit commitment until engineering confirms severity and resolves the 90-minute start-time conflict.\n\n' +
       '- **Time open (09:30 UTC):** Customer email `02:00 UTC → 7h 30m` vs. alert `03:30 UTC → 6h 00m`.\n' +
@@ -544,6 +549,35 @@ test('shows a default-visible model routing badge with Developer tools off and s
 
   await openPreviewInChat(page, support.label)
 
+  const modelRouting = page.getByRole('button', { name: /Model routing:/ })
+  const routingPanel = page.getByRole('region', { name: 'Model routing' })
+  await expect(modelRouting).toHaveAccessibleName(/See which model answers/)
+  await modelRouting.focus()
+  await page.keyboard.press('Enter')
+  await expect(routingPanel).toContainText(
+    'The router picks a model per request.',
+  )
+  await expect(routingPanel).toContainText('After a reply')
+  const triggerBounds = await modelRouting.boundingBox()
+  const panelBounds = await routingPanel.boundingBox()
+  expect(panelBounds?.x).toBeCloseTo(triggerBounds!.x, 0)
+  expect(panelBounds?.y).toBeGreaterThan(
+    triggerBounds!.y + triggerBounds!.height,
+  )
+  await page.keyboard.press('Tab')
+  await expect(
+    routingPanel.getByRole('button', { name: 'Close model routing' }),
+  ).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(routingPanel).toBeHidden()
+  await expect(modelRouting).toBeFocused()
+
+  await modelRouting.click()
+  await docsScreenshot(page, testInfo, 'router-empty-light.png')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'router-empty-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
+
   // Turn 1: single routed model shows `model-router → gpt-5-mini` while under-the-hood details stay hidden.
   await page.getByRole('button', { name: 'Send message' }).click()
   const turn1 = page.locator('.assistant-message').nth(0)
@@ -553,9 +587,7 @@ test('shows a default-visible model routing badge with Developer tools off and s
   await expect(badge1).toHaveText('model-router → gpt-5-mini')
   await expect(badge1).toHaveClass(/is-routed/)
   await expect(turn1.locator('.receipt-details')).toBeHidden()
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await docsScreenshot(page, testInfo, 'model-routing-dark.png')
-  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(modelRouting).toHaveAccessibleName(/gpt-5-mini \(last reply\)/)
 
   // Turn 2: multiple distinct models across calls summarizes concisely with `+ N more`.
   const editor = page.getByRole('textbox', { name: 'Message' })
@@ -568,6 +600,19 @@ test('shows a default-visible model routing badge with Developer tools off and s
   await expect(badge2).toBeVisible()
   await expect(badge2).toHaveText('model-router → gpt-4.1 + 1 more')
   await expect(badge2).toHaveClass(/is-routed/)
+  await expect(modelRouting).toHaveAccessibleName(/gpt-4.1-mini \(last reply\)/)
+  await modelRouting.click()
+  await expect(routingPanel.getByRole('listitem')).toHaveText([
+    'Reply 1: gpt-5-mini',
+    /Reply 2: gpt-4.1-mini\s*Also used \(tool calls\): gpt-4.1/,
+  ])
+  await expect(routingPanel).not.toContainText(
+    'Second check with multiple calls',
+  )
+  await docsScreenshot(page, testInfo, 'router-replies-light.png')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'model-routing-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
 
   // Turn 3: unreported underlying model shows only `<deployment>` without an arrow.
   await editor.fill('Third check without reported model')
@@ -579,6 +624,11 @@ test('shows a default-visible model routing badge with Developer tools off and s
   await expect(badge3).toBeVisible()
   await expect(badge3).toHaveText('model-router')
   await expect(badge3).not.toHaveClass(/is-routed/)
+  await expect(modelRouting).toHaveAccessibleName(/not reported \(last reply\)/)
+  await modelRouting.click()
+  await expect(routingPanel.getByRole('listitem').last()).toHaveText(
+    'Reply 3: not reported',
+  )
 
   // Turn 4: service echoing deployment name omits the misleading arrow too.
   await editor.fill('Fourth check echoing deployment')
