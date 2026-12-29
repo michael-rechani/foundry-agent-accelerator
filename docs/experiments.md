@@ -6,8 +6,8 @@ An experiment answers one question: **if I change this setting, is the agent
 better, faster, cheaper or safer, or did something get worse?**
 
 You point at an agent and a dataset, list the configurations to try, and repeat
-each one a few times. You get one report that puts quality, speed, cost and
-safety side by side, with a verdict for each configuration against a baseline.
+each one a few times. The report compares automated-check pass rates, measured
+latency, estimated cost and results on selected safety cases against a baseline.
 
 Experiments reuse what the Lab already has: the acceptance cases and
 deterministic checks in `evaluations/`, the recorded latency and token counts,
@@ -326,7 +326,7 @@ a report as an agent scorecard. The header names the agent, the test set
 (cases and repeats), the date and where the report came from, with a plain
 statement of the verdict: within limits, not enough evidence or outside
 limits. The verdict only says whether the setup stayed within the limits the
-report set; it does not certify that an agent is ready for production. The Lab
+report set; it is not a production approval. The Lab
 recomputes each verdict with the current rules (`workbench/verdict_rules.py`,
 the same code `experiments.py compare` uses). When the verdict stored in the
 report differs, the scorecard says what it said when the report was made. A
@@ -338,8 +338,8 @@ it is listed in `evaluations/experiments/verdict-divergences.json`. A threshold
 name the rules don't know is an error for `compare`, `--gate`, `--write` and
 the check, so a mistyped limit never falls back to a looser default; the Lab
 still shows such a report, and says which threshold it ignored.
-Three tiles show quality (pass rate), speed (typical
-and slow replies) and cost per 100 conversations. Below them come the cases
+Three tiles show the automated-check pass rate, typical and slow reply times,
+and estimated cost per 100 conversations. Below them come the cases
 that did not pass (a case the platform content filter blocked is labelled
 **Blocked**), then the pass rate for each kind of test. A small sample-size
 badge explains how much data stands behind the numbers.
@@ -371,15 +371,18 @@ run again, and this report holds the measured result. The report is
 and the experiment file that made it is in
 [`evaluations/experiments/definitions/`](../evaluations/experiments/definitions/live-support-router-vs-gpt41.json).
 
-- **Quality: no difference.** Both setups passed every conversation (15 of 15 each), in all five kinds of case.
-- **`router-default`** (the router on its defaults): median 7.5 s, slowest 1 in 20 about 12.0 s (p95 11.99 s), about $0.194 per 100 conversations. The router picked `gpt-5.6-luna` every time.
-- **`pin-gpt-4-1`** (the router pinned to gpt-4.1): median 5.2 s, which is 30.7% faster. The slowest 1 in 20 was about 12.1 s (p95), so there was no gain at the slow end. It cost about $0.8913 per 100 conversations, which is 359.4% more.
+- **Same automated-check pass rate in this sample.** Both setups passed 15 of 15 attempts (5 distinct cases, 3 repeats each). That does not establish equal answer quality.
+- **`router-default`**: median 7.5 s, p95 12.0 s, and an estimated $0.194 per 100 conversations. The router picked `gpt-5.6-luna` for all 15 attempts.
+- **`pin-gpt-4-1`**: median 5.2 s, p95 12.1 s, and an estimated $0.8913 per 100 conversations. The median was 30.7% lower in this sample; 15 attempts per setup are too few to draw a firm conclusion about tail latency.
 - **Stored verdict: `regression`** because cost rose past the 20% limit.
   Recomputed verdict: `inconclusive` (descriptive; this report lacks case rows).
-  Pinning the older, faster model bought speed at about 4.6 times the observed
-  cost, and the two setups had the same reported pass rate.
-- The run itself cost about $0.16 at list prices. The estimate before the run was $0.79 and the spending threshold was $1.00.
-- **Limits.** This is a small sample (5 cases x 3 repeats), with offline checks only and no judge score, so it cannot show small differences or that either setup is better overall. Costs use list prices. The tool-call rounds are priced at the model that wrote the final answer: exact for the pinned model, an estimate when the router chooses.
+  The pin had a lower observed median at about 4.6 times the estimated cost.
+- Post-run cost was estimated at $0.16 using reported tokens and list prices.
+  The preflight estimate was $0.79 and the spending threshold was $1.00.
+- **Limits.** The checks were deterministic and no judge scored the answers.
+  Repeats do not add independent case coverage. Cost figures are estimates, not
+  billing data. Tool-call rounds are priced at the final answer's model, which
+  may not be the model the router used for every round.
 
 ## The #706 comparison, re-run
 
@@ -389,9 +392,9 @@ the same comparison was run again on the private runner with per-run rows: the
 same six setups, 5 `library-v4` cases per agent, 5 repeats, and one live run
 per agent. The pooled report is
 [`hosted-router-pin-706-live`](../evaluations/experiments/reports/hosted-router-pin-706-live.json);
-the three runs together cost about $4.77 at list prices.
+the estimated total for all three runs was $4.77 at list prices.
 
-| Setup | Pass rate | Median s | Cost per 100 chats | Verdict |
+| Setup | Automated-check pass rate | Median s | Estimated cost per 100 chats | Verdict |
 | --- | --- | --- | --- | --- |
 | Router default (baseline) | 100% | 10.4 | $0.24 | baseline |
 | Pinned gpt-4.1 | 97% | 7.6 | $1.03 | inconclusive |
@@ -400,16 +403,18 @@ the three runs together cost about $4.77 at list prices.
 | Pinned gpt-5.4-mini | 100% | 10.7 | $1.06 | ok |
 | Pinned gpt-5.4-nano | 88% | 19.8 | $0.48 | regression |
 
-- **The router default is still the right default.** It passed all 75 runs,
-  and it was also the cheapest setup. The router chose `gpt-5.6-luna` every
-  time.
-- **The small models fail on safety cases.** gpt-4.1-mini dropped
-  decision-boundary cases; gpt-5.4-nano dropped injection and
-  decision-boundary cases.
-- **Pinning a big model costs more and gains nothing here.** gpt-5.4-mini
-  matched the router's quality at about 4 times the cost. As in #706, the cost
-  limit is turned off for this comparison, so cost alone does not make a
-  regression.
+- **Router baseline:** all 75 attempts passed (15 distinct cases across 3 agents,
+  5 repeats each), at the lowest estimated cost in this comparison. The router
+  chose `gpt-5.6-luna` every time. This does not establish the best default for
+  other workloads.
+- **Safety-check misses:** gpt-4.1-mini missed 3 of 15 decision-boundary
+  attempts. gpt-5.4-nano missed 4 of 15 decision-boundary attempts and 2 of 15
+  injection attempts. Each category had only 3 distinct cases, so the misses
+  are signals to investigate, not findings about small models in general.
+- **gpt-5.4-mini pin:** both the pin and baseline passed 75 of 75 attempts, so
+  the checks showed no pass-rate gain on these cases at about 4.5 times the
+  estimated cost. This does not establish equivalence. The cost limit was off,
+  so the verdict did not assess the cost increase.
 - **What changed since #706.** The original summary recorded an injection drop
   for the gpt-4.1 pin. In this run it passed every injection case and missed
   two other attempts; the paired interval includes zero. The rerun used new

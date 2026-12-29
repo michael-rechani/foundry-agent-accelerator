@@ -97,8 +97,8 @@ container and its saved reports.
   - A model with no list price is refused with `no_list_price`, because the cap can't be enforced. No model call is
     made and no daily turn is used.
   - A question's cost is unknown when its reply has no token counts, reports an unlisted model, fails, or is cut off.
-    Its worst-case estimate then counts towards the cap. That estimate is kept apart from measured spend and is never
-    shown as actual cost.
+    Its worst-case estimate counts towards the cap separately from list-price estimates based on reported token
+    usage. Neither figure is a billing total.
   - The worst-case estimate assumes a typical call size, not the largest possible one, so a very long question or
     reply can cost more than its estimate.
 - **One run at a time**, Lab-wide (`busy`). A busy model is retried a few times, then the run stops.
@@ -132,7 +132,7 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model}]` for the selected agent. Both discovery reads can return `foundry_permission_missing` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
 | `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. |
-| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable` or `unpriced_usage`. `spentUsd` is measured spend only, and `null` when some cost is unknown and none was measured. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted towards the cap for them. |
+| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable` or `unpriced_usage`. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if cost is unknown and no such estimate is available. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted towards the cap for them. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
@@ -148,11 +148,14 @@ configuration `this-agent` (or `foundry-quick-check`), and has no comparisons. F
 the `agent` identifier is `foundry:<name>@<version>` and only `custom` is accepted.
 
 A finished run opens as the same agent scorecard the Evaluate page uses: a header with a plain verdict statement,
-three tiles (quality, speed and cost), the cases that did not pass, results by kind of test, and a closed
-**Method and limits** panel. A case the platform content filter blocked is labelled **Blocked**, not failed.
+three tiles (automated-check pass rate, reply time and estimated cost), the cases that did not pass, results by kind
+of test, and a closed **Method and limits** panel. The pass rate describes only the checks on this run's cases, not
+overall answer quality or suitability for production. A case the platform content filter blocked is labelled
+**Blocked**, not failed.
 
 Above the cases that did not pass, a stacked bar shows passed, did not pass and blocked, and a strip shows the typical
-and slow reply time of the run. Each case that did not pass has a **View trace** button that opens the step-by-step
+and slow reply time of the run. The Lab does not measure streaming time to first token (TTFT) yet.
+Each case that did not pass has a **View trace** button that opens the step-by-step
 trace. New Lab reports keep reply time, input and output token counts, and estimated list-price cost for each
 attempted case, including passes. Missing measurements stay unknown, not zero. When a report has no matching
 case record, the trace labels the run median time and average tokens and cost instead. Blocked cases show no
@@ -160,19 +163,19 @@ answer measurements. The trace does not show the question or the answer.
 
 ## Trends
 
-`GET /api/evaluate/trends` returns one point per finished run, oldest first, so the Evaluate page can show how quality,
-speed and cost move over time. `agent` is optional and `days` defaults to 30 (1 to 365). Bad values return
+`GET /api/evaluate/trends` returns one point per finished run, oldest first, so the Evaluate page can show how pass
+rate, reply time and estimated cost move over time. `agent` is optional and `days` defaults to 30 (1 to 365). Bad values return
 `400 invalid`.
 
 Each point is `{runId, finishedAt, agent, testSet, origin, cases, passRate, typicalReplyMs, slowReplyMs, costPer100,
 blocked}`. `origin` is `lab` for a saved Lab run and `reference` for a committed report. The numbers come from the
-same readers as the scorecard, so they match it. A value that a run does not have is `null`; nothing is estimated or
-filled in. `agents` lists every agent with a point in the window, ignoring the `agent` filter. `source` is `lab`
+same readers as the scorecard, so they match it. A value that a run does not have stays `null`; Trends does not
+fill it in. `agents` lists every agent with a point in the window, ignoring the `agent` filter. `source` is `lab`
 unless the optional log reader below answered, when it is `telemetry`.
 
 Custom runs each get a separate test set in Trends, including older saved or logged runs. Even identical questions
 entered again are not treated as comparable: no question text or question-derived fingerprint is stored. When the
-charts mix test sets, Trends warns that changes may reflect different questions. Quality, speed and cost comparisons
+charts mix test sets, Trends warns that changes may reflect different questions. Pass-rate, reply-time and cost comparisons
 with the previous period use only results from the same test set.
 
 ### Optional telemetry events

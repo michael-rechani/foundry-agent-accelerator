@@ -271,12 +271,12 @@ Preview limits to know before you switch either on:
   but this repository hasn't tested it live since then. See
   [Preview limits](../evaluations/README.md#continuous-evaluation).
 
-**Proven live** on the private Lab project (9 conversations, everything
+**Observed in a live smoke test** on the private Lab project (9 conversations, everything
 deleted afterwards and the project listed to confirm none were left): judge
 scoring, rule create/list/delete, and a rule firing and scoring one response
-(`task_adherence` 1.0). **Not proven:** the red-team schedule (the `403` above)
-and any red-team run, because West US 3 isn't a supported region and the attack
-count can't be capped.
+(`task_adherence` 1.0). That score covers one response. The red-team schedule
+returned the `403` above, and no red-team run was tested: West US 3 isn't
+supported and the attack count can't be capped.
 
 ### Watching the hosted Lab agents
 

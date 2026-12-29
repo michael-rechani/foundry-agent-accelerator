@@ -13,7 +13,7 @@
 4. **Run and read the report.** With approval, follow the
    [live run rules](experiments.md#cost-and-approval-rules) and pass your
    Foundry project endpoint. Read the resulting scorecard for answer checks,
-   response time, and conversation cost when usage can be priced.
+   response time, and estimated conversation cost when usage can be priced.
 
 ```powershell
 python evaluations/experiments.py plan my-experiment.json
