@@ -1,0 +1,809 @@
+import { useEffect, useId, useMemo, useState } from 'react'
+import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react'
+import { creationRequest } from '../../agent-creation-client'
+import {
+  categoryTitles,
+  dateLabel,
+  dollars,
+  evidenceWords,
+  outcomeLabels,
+  percent,
+  seconds,
+  type ExperimentReport,
+  type Verdict,
+} from '../../experiments'
+import { experimentProblem } from '../../experiments-client'
+import { viewHashes } from '../../navigation'
+import { DeltaPill } from '../../evaluate-report/charts'
+import { ExportMenu } from '../../evaluate-report/ExportMenu'
+import {
+  CaseDrawer,
+  FailureHeatmap,
+  Mark,
+} from '../../evaluate-report/FailureHeatmap'
+import {
+  originLabels,
+  type HeatmapOutcome,
+  type ReportOrigin,
+} from '../../evaluate-report/report-model'
+import type { BenchmarkEvidence } from '../benchmark-evidence'
+import {
+  MAX_RUNS,
+  MIN_RUNS,
+  caseFlips,
+  compareNextStep,
+  deltaRows,
+  parseCompareResponse,
+  parseCompareRuns,
+  setupMetrics,
+  testSetGroups,
+  type CompareResponse,
+  type CompareRun,
+  type DeltaRow,
+  type SetupMetrics,
+} from './compare-model'
+import { TradeOffChart } from './TradeOffChart'
+import './compare.css'
+
+const heatLabels: Record<HeatmapOutcome, string> = {
+  ...outcomeLabels,
+  not_checked: 'Not checked / not recorded',
+}
+const verdictIcons: Record<Verdict, typeof CircleCheck> = {
+  ok: CircleCheck,
+  improvement: CircleCheck,
+  regression: TriangleAlert,
+  inconclusive: CircleHelp,
+}
+const verdictMeaning: Record<Verdict, string> = {
+  ok: 'No regression found against the baseline. This is not proof that it is better.',
+  improvement: 'Better than the baseline under the verdict rules.',
+  regression: 'Worse than the baseline under the verdict rules.',
+  inconclusive: 'The evidence can’t tell this run apart from the baseline.',
+}
+
+type Query = { ids: string[]; baseline: string }
+
+function useCompareRuns() {
+  const [runs, setRuns] = useState<CompareRun[] | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const abort = new AbortController()
+    void creationRequest('comparisons/runs', {}, abort.signal)
+      .then((value) => {
+        if (!abort.signal.aborted) setRuns(parseCompareRuns(value))
+      })
+      .catch((problem) => {
+        if (!abort.signal.aborted)
+          setError(experimentProblem(problem, 'The saved runs did not load.'))
+      })
+    return () => abort.abort()
+  }, [attempt])
+  return {
+    runs,
+    error,
+    retry: () => {
+      setError('')
+      setRuns(null)
+      setAttempt((value) => value + 1)
+    },
+  }
+}
+
+function useComparison(query: Query | null) {
+  const [found, setFound] = useState<{
+    key: string
+    value: CompareResponse
+  } | null>(null)
+  const [error, setError] = useState<{ key: string; text: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const key = query ? `${query.ids.join(',')}|${query.baseline}` : ''
+  useEffect(() => {
+    if (!query) return
+    const abort = new AbortController()
+    const params = new URLSearchParams({
+      ids: query.ids.join(','),
+      baseline: query.baseline,
+    })
+    void creationRequest(`comparisons?${params}`, {}, abort.signal)
+      .then((value) => {
+        if (abort.signal.aborted) return
+        setFound({ key, value: parseCompareResponse(value) })
+      })
+      .catch((problem) => {
+        if (!abort.signal.aborted)
+          setError({
+            key,
+            text: experimentProblem(problem, 'The comparison did not load.'),
+          })
+      })
+    return () => abort.abort()
+  }, [query, key, attempt])
+  return {
+    value: found?.key === key ? found.value : null,
+    error: error?.key === key ? error.text : '',
+    retry: () => {
+      setError(null)
+      setAttempt((value) => value + 1)
+    },
+  }
+}
+
+const runWhen = (run: CompareRun) =>
+  run.createdAt ? dateLabel(run.createdAt) : 'Date not recorded'
+
+function runDetail(run: CompareRun) {
+  return [
+    run.origin ? originLabels[run.origin] : null,
+    run.model,
+    `${run.caseCount} ${run.caseCount === 1 ? 'case' : 'cases'}${run.repeats ? ` × ${run.repeats} ${run.repeats === 1 ? 'repeat' : 'repeats'}` : ''}`,
+    run.passRate === null ? null : `${percent(run.passRate)} passed`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function Picker({
+  runs,
+  picked,
+  baseline,
+  onToggle,
+  onBaseline,
+  onCompare,
+}: {
+  runs: CompareRun[]
+  picked: string[]
+  baseline: string
+  onToggle: (id: string) => void
+  onBaseline: (id: string) => void
+  onCompare: () => void
+}) {
+  const baselineId = useId()
+  const hintId = useId()
+  const groups = testSetGroups(runs)
+  const unavailable = runs.filter((run) => run.unavailable)
+  const byId = new Map(runs.map((run) => [run.id, run]))
+  const full = picked.length >= MAX_RUNS
+  const ready = picked.length >= MIN_RUNS
+  return (
+    <section className="cmp-picker" aria-labelledby="cmp-picker-title">
+      <h2 id="cmp-picker-title">Pick runs to compare</h2>
+      <p id={hintId}>
+        Pick {MIN_RUNS} to {MAX_RUNS} saved runs. Runs are grouped by test set:
+        only runs that asked the same questions, with the same fingerprint, can
+        be judged against each other.
+      </p>
+      {groups.length === 0 ? (
+        <div className="benchmark-empty">
+          <h3>No runs can be compared yet</h3>
+          <p>
+            Compare needs at least two saved runs of the same standard test set.
+            Run the same test set against two versions or setups, then come
+            back.
+          </p>
+          <a className="benchmark-action" href={viewHashes.evaluate}>
+            Open Run
+          </a>
+        </div>
+      ) : (
+        groups.map((group) => (
+          <fieldset key={group.key} className="cmp-group">
+            <legend>
+              Test set <code>{group.datasetId}</code>
+              <span>
+                {group.runs.length} {group.runs.length === 1 ? 'run' : 'runs'} ·
+                fingerprint <code>{group.fingerprint.slice(0, 12)}</code>
+              </span>
+            </legend>
+            {group.runs.length < MIN_RUNS && (
+              <p className="cmp-quiet">
+                Only one run of this test set. Run it again to compare.
+              </p>
+            )}
+            <ul>
+              {group.runs.map((run) => {
+                const checked = picked.includes(run.id)
+                return (
+                  <li key={run.id}>
+                    <label className="cmp-run">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!checked && full}
+                        onChange={() => onToggle(run.id)}
+                      />
+                      <span className="visually-hidden">Pick </span>
+                      <span>
+                        <strong>{run.label}</strong>
+                        <small>
+                          {runWhen(run)} · {runDetail(run)}
+                        </small>
+                      </span>
+                    </label>
+                  </li>
+                )
+              })}
+            </ul>
+          </fieldset>
+        ))
+      )}
+      {unavailable.length > 0 && (
+        <details className="cmp-unavailable">
+          <summary>
+            {unavailable.length}{' '}
+            {unavailable.length === 1
+              ? 'saved run can’t be compared'
+              : 'saved runs can’t be compared'}
+          </summary>
+          <ul>
+            {unavailable.map((run) => (
+              <li key={run.id}>
+                <strong>{run.label}</strong> · {runWhen(run)}
+                <p>{run.unavailable}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {groups.length > 0 && (
+        <div className="cmp-actions">
+          <label htmlFor={baselineId} className="benchmark-field">
+            Baseline
+            <select
+              id={baselineId}
+              value={baseline}
+              disabled={!picked.length}
+              onChange={(event) => onBaseline(event.target.value)}
+            >
+              {!picked.length && <option value="">Pick runs first</option>}
+              {picked.map((id) => (
+                <option key={id} value={id}>
+                  {byId.get(id)?.label ?? id} ·{' '}
+                  {byId.get(id) ? runWhen(byId.get(id)!) : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="ev-button ev-button-primary"
+            disabled={!ready}
+            onClick={onCompare}
+          >
+            {ready
+              ? `Compare ${picked.length} runs`
+              : `Pick ${MIN_RUNS - picked.length} more`}
+          </button>
+          <p className="cmp-quiet" aria-live="polite">
+            {picked.length} of {MAX_RUNS} picked
+            {full ? '. Remove one to pick another.' : ''}
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Mismatch({ reasons }: { reasons: string[] }) {
+  return (
+    <section
+      className="cmp-mismatch"
+      role="alert"
+      aria-labelledby="cmp-mismatch-title"
+    >
+      <h2 id="cmp-mismatch-title">
+        <TriangleAlert size={18} aria-hidden="true" /> These runs can’t be
+        compared
+      </h2>
+      <ul>
+        {reasons.map((reason) => (
+          <li key={reason}>{reason}</li>
+        ))}
+      </ul>
+      <p>
+        No verdict is shown: numbers from different questions or checks would
+        look comparable when they aren’t. Pick runs from one test set group
+        above.
+      </p>
+    </section>
+  )
+}
+
+function interval(row: SetupMetrics) {
+  return row.interval
+    ? `95% interval ${percent(row.interval.low)}–${percent(row.interval.high)}`
+    : 'Interval not available'
+}
+
+function SetupTable({ rows }: { rows: SetupMetrics[] }) {
+  return (
+    <div className="cmp-scroll">
+      <table className="cmp-table" aria-labelledby="cmp-setups-title">
+        <thead>
+          <tr>
+            <th scope="col">Run</th>
+            <th scope="col">Pass rate</th>
+            <th scope="col">Reply time p50 / p95</th>
+            <th scope="col">Est. cost / 100 conversations</th>
+            <th scope="col">Est. cost / passed task</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <th scope="row">
+                {row.label}
+                <small>
+                  {row.baseline ? 'Baseline · ' : ''}
+                  {row.model}
+                </small>
+              </th>
+              <td>
+                {percent(row.passRate)}
+                <small>
+                  {row.passes !== null
+                    ? `${row.passes} of ${row.scored} scored · `
+                    : ''}
+                  {interval(row)}
+                </small>
+                {row.errored > 0 && (
+                  <small>
+                    {row.errored} request{' '}
+                    {row.errored === 1 ? 'error' : 'errors'} left out
+                    {row.inconclusive ? ' · inconclusive' : ''}
+                  </small>
+                )}
+              </td>
+              <td>
+                {seconds(row.p50)} / {seconds(row.p95)}
+              </td>
+              <td>{dollars(row.costPer100)}</td>
+              <td>
+                {row.costPerSuccess !== null
+                  ? dollars(
+                      row.costPerSuccess,
+                      row.costPerSuccess < 0.001 ? 6 : 4,
+                    )
+                  : row.noPasses
+                    ? 'No passed tasks'
+                    : 'Not measured'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function VerdictBadge({ verdict, label }: { verdict: Verdict; label: string }) {
+  const Icon = verdictIcons[verdict]
+  return (
+    <span className={`cmp-verdict cmp-verdict-${verdict}`}>
+      <Icon size={15} aria-hidden="true" />
+      {label}
+    </span>
+  )
+}
+
+function points(value: number) {
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value * 100).toFixed(1)}`
+}
+
+function DeltaTable({
+  rows,
+  baselineLabel,
+}: {
+  rows: DeltaRow[]
+  baselineLabel: string
+}) {
+  const context = `compared with ${baselineLabel}`
+  const unavailable = <span className="cmp-quiet">Not measured</span>
+  return (
+    <ul className="cmp-deltas">
+      {rows.map((row) => (
+        <li key={row.id}>
+          <div className="cmp-delta-head">
+            <h3>{row.label}</h3>
+            <VerdictBadge verdict={row.verdict} label={row.verdictLabel} />
+          </div>
+          <p className="cmp-quiet">{verdictMeaning[row.verdict]}</p>
+          <dl>
+            <div>
+              <dt>Pass rate</dt>
+              <dd>
+                {row.passRate ? (
+                  <DeltaPill {...row.passRate} srContext={context} />
+                ) : (
+                  unavailable
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Reply time p50</dt>
+              <dd>
+                {row.latency ? (
+                  <DeltaPill {...row.latency} srContext={context} />
+                ) : (
+                  unavailable
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Est. cost</dt>
+              <dd>
+                {row.cost ? (
+                  <DeltaPill {...row.cost} srContext={context} />
+                ) : (
+                  unavailable
+                )}
+              </dd>
+            </div>
+          </dl>
+          <p className="cmp-paired">
+            {row.paired?.evidence === 'paired'
+              ? `Paired over ${row.paired.caseCount} cases${
+                  row.paired.interval
+                    ? `: 95% interval ${points(row.paired.interval[0])} to ${points(row.paired.interval[1])} points${
+                        row.paired.adjustedFor > 1
+                          ? `, adjusted for ${row.paired.adjustedFor} comparisons`
+                          : ''
+                      }.`
+                    : '.'
+                }`
+              : 'Descriptive only: the runs’ case rows can’t be paired, so the change is not tested.'}
+          </p>
+          {row.comparison && row.comparison.reasons.length > 0 && (
+            <details>
+              <summary>Why this verdict</summary>
+              <ul className="ev-reasons">
+                {row.comparison.reasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Flips({
+  report,
+  origin,
+  candidates,
+}: {
+  report: ExperimentReport
+  origin: ReportOrigin
+  candidates: DeltaRow[]
+}) {
+  const pickId = useId()
+  const [candidate, setCandidate] = useState(candidates[0]?.id ?? '')
+  const [open, setOpen] = useState<{ row: number; column: number } | null>(null)
+  const chosen = candidates.some((row) => row.id === candidate)
+    ? candidate
+    : (candidates[0]?.id ?? '')
+  const { columns, flips, unclear, mixed } = useMemo(
+    () => caseFlips(report, report.baseline_config_id, chosen),
+    [report, chosen],
+  )
+  const regressed = flips.filter((flip) => flip.kind === 'regressed')
+  const fixed = flips.filter((flip) => flip.kind === 'fixed')
+  const baseline = report.configs.find(
+    (config) => config.id === report.baseline_config_id,
+  )
+  const list = (title: string, items: typeof flips, offset: number) => (
+    <div className="cmp-flip-list">
+      <h4>
+        {title} · {items.length}
+      </h4>
+      {items.length === 0 ? (
+        <p className="cmp-quiet">None.</p>
+      ) : (
+        <ul>
+          {items.map((flip, index) => (
+            <li key={flip.row.key}>
+              <span className="cmp-flip-case">
+                <code>{flip.row.caseId}</code>
+                <small>
+                  {categoryTitles[flip.row.category] ?? flip.row.category}
+                </small>
+              </span>
+              {(
+                [
+                  ['Baseline', flip.baselineColumn],
+                  ['Compared run', flip.candidateColumn],
+                ] as const
+              ).map(([side, column]) => {
+                const outcome = flip.row.cells[column].outcome
+                return (
+                  <button
+                    key={side}
+                    type="button"
+                    className="ev-button cmp-flip-cell"
+                    aria-haspopup="dialog"
+                    aria-label={`${flip.row.caseId}, ${side.toLowerCase()}: ${heatLabels[outcome]}. Open case details`}
+                    onClick={() => setOpen({ row: offset + index, column })}
+                  >
+                    <Mark outcome={outcome} /> {side}
+                  </button>
+                )
+              })}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+  const ordered = [...regressed, ...fixed]
+  const selected = open && ordered[open.row]
+  return (
+    <section className="cmp-section" aria-labelledby="cmp-flips-title">
+      <h2 id="cmp-flips-title">Cases that changed</h2>
+      <p>
+        A case flips when it passed every scored attempt on one side and none on
+        the other. Open either side for the case’s evidence.
+      </p>
+      {candidates.length > 1 && (
+        <label htmlFor={pickId} className="benchmark-field cmp-inline-field">
+          Compare {baseline?.label ?? 'the baseline'} with
+          <select
+            id={pickId}
+            value={chosen}
+            onChange={(event) => {
+              setCandidate(event.target.value)
+              setOpen(null)
+            }}
+          >
+            {candidates.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="cmp-flips">
+        {list('Passed → did not pass', regressed, 0)}
+        {list('Did not pass → passed', fixed, regressed.length)}
+      </div>
+      {(unclear > 0 || mixed > 0) && (
+        <p className="cmp-quiet">
+          {unclear > 0 &&
+            `${unclear} ${unclear === 1 ? 'case has' : 'cases have'} only request errors or unrecorded outcomes on one side, so ${unclear === 1 ? 'it' : 'they'} can’t flip. `}
+          {mixed > 0 &&
+            `${mixed} ${mixed === 1 ? 'case' : 'cases'} passed only some repeats on one side; see the heatmap below.`}
+        </p>
+      )}
+      {selected && open && (
+        <CaseDrawer
+          row={selected.row}
+          cell={selected.row.cells[open.column]}
+          column={columns[open.column]}
+          report={report}
+          origin={origin}
+          kept={null}
+          onDeleteKept={() => {}}
+          onRetryKept={() => {}}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </section>
+  )
+}
+
+function Results({
+  response,
+}: {
+  response: Extract<CompareResponse, { status: 'matched' }>
+}) {
+  const { report, paired } = response
+  const origin = report.origin ?? 'lab'
+  const metrics = setupMetrics(report)
+  const deltas = deltaRows(report, paired)
+  const baseline = metrics.find((row) => row.baseline)
+  const baselineLabel = baseline?.label ?? 'the baseline'
+  return (
+    <div className="cmp-results">
+      <section className="cmp-summary" aria-labelledby="cmp-summary-title">
+        <h2 id="cmp-summary-title">What this comparison says</h2>
+        <p>
+          {metrics.length} runs of the test set <code>{report.dataset.id}</code>
+          , each judged against the baseline, {baselineLabel}, with the same
+          verdict rules as Analyze.{' '}
+          {report.evidence_class
+            ? `${evidenceWords[report.evidence_class]}.`
+            : ''}
+        </p>
+        <p className="cmp-next">
+          <strong>What to do next:</strong>{' '}
+          {compareNextStep(deltas, baselineLabel)}
+        </p>
+      </section>
+      <section className="cmp-section" aria-labelledby="cmp-setups-title">
+        <h2 id="cmp-setups-title">Results by run</h2>
+        <p>
+          Pass rates leave out request errors, as on the scorecard. Costs are
+          estimates at list prices; cost per passed task is the cost of the
+          answered conversations divided by the ones that passed.
+        </p>
+        <SetupTable rows={metrics} />
+      </section>
+      <section className="cmp-section" aria-labelledby="cmp-deltas-title">
+        <h2 id="cmp-deltas-title">Changes against the baseline</h2>
+        <p>
+          Each verdict comes from the Lab’s verdict rules. “Within limits” means
+          no regression was found; the rules never name a winner.
+        </p>
+        <DeltaTable rows={deltas} baselineLabel={baselineLabel} />
+      </section>
+      <section className="cmp-section" aria-labelledby="cmp-tradeoff-title">
+        <h2 id="cmp-tradeoff-title">Quality, speed and cost</h2>
+        <TradeOffChart rows={metrics} />
+      </section>
+      <Flips report={report} origin={origin} candidates={deltas} />
+      <FailureHeatmap report={report} origin={origin} />
+      <ExportMenu
+        report={report}
+        setupId={deltas[0]?.id ?? ''}
+        origin={origin}
+        agentLabels={{}}
+      />
+    </div>
+  )
+}
+
+export type CompareSelection = {
+  picked: string[]
+  baseline: string
+  query: Query | null
+}
+
+export function ComparePage({
+  onEvidence,
+  saved,
+  onSave,
+}: {
+  onEvidence?: (evidence: BenchmarkEvidence | null) => void
+  // The picks and the last comparison, kept by the workspace so presenter view can return to them.
+  saved?: CompareSelection | null
+  onSave?: (selection: CompareSelection) => void
+}) {
+  const list = useCompareRuns()
+  const [picked, setPicked] = useState<string[]>(saved?.picked ?? [])
+  const [baseline, setBaseline] = useState(saved?.baseline ?? '')
+  const [query, setQuery] = useState<Query | null>(saved?.query ?? null)
+  useEffect(() => {
+    onSave?.({ picked, baseline, query })
+  }, [picked, baseline, query, onSave])
+  const comparison = useComparison(query)
+  const runs = list.runs
+  const chosenBaseline = picked.includes(baseline)
+    ? baseline
+    : ([...picked].sort((a, b) => {
+        const when = (id: string) =>
+          runs?.find((run) => run.id === id)?.createdAt ?? ''
+        return when(a).localeCompare(when(b))
+      })[0] ?? '')
+  const matched =
+    comparison.value?.status === 'matched' ? comparison.value : null
+
+  useEffect(() => {
+    onEvidence?.(
+      matched
+        ? {
+            report: matched.report,
+            setupId:
+              matched.report.configs.find(
+                (config) => config.id !== matched.report.baseline_config_id,
+              )?.id ?? '',
+            origin: matched.report.origin ?? 'lab',
+          }
+        : null,
+    )
+  }, [matched, onEvidence])
+
+  const announcement = !query
+    ? ''
+    : comparison.error
+      ? ''
+      : !comparison.value
+        ? 'Comparing runs'
+        : comparison.value.status === 'mismatch'
+          ? 'These runs can’t be compared'
+          : 'Comparison ready'
+
+  return (
+    <main className="secondary-view benchmark-page cmp-page">
+      <div className="benchmark-width">
+        <h1>Compare runs of the same test set</h1>
+        <p className="benchmark-lede">
+          Put saved runs side by side to decide whether to switch. Each run is
+          judged against a baseline you choose, with the same rules as Analyze.
+          A run can be worse or inconclusive; the Lab never names a winner the
+          evidence doesn’t support.
+        </p>
+        <p role="status" className="visually-hidden">
+          {announcement}
+        </p>
+        {list.error ? (
+          <div role="alert" className="ev-problem">
+            <p>{list.error}</p>
+            <button type="button" className="ev-button" onClick={list.retry}>
+              Try again
+            </button>
+          </div>
+        ) : !runs ? (
+          <div
+            className="ev-skeleton"
+            aria-busy="true"
+            aria-label="Loading saved runs"
+          >
+            <span className="ev-skeleton-line ev-skeleton-wide" />
+            <span className="ev-skeleton-line" />
+            <span className="ev-skeleton-line" />
+          </div>
+        ) : (
+          <Picker
+            runs={runs}
+            picked={picked}
+            baseline={chosenBaseline}
+            onToggle={(id) =>
+              setPicked((list) =>
+                list.includes(id)
+                  ? list.filter((item) => item !== id)
+                  : list.length < MAX_RUNS
+                    ? [...list, id]
+                    : list,
+              )
+            }
+            onBaseline={(id) => {
+              setBaseline(id)
+              if (
+                query &&
+                query.ids.length === picked.length &&
+                picked.every((item) => query.ids.includes(item))
+              )
+                setQuery({ ids: query.ids, baseline: id })
+            }}
+            onCompare={() =>
+              setQuery({ ids: [...picked], baseline: chosenBaseline })
+            }
+          />
+        )}
+        {query &&
+          (comparison.error ? (
+            <div role="alert" className="ev-problem">
+              <p>{comparison.error}</p>
+              <button
+                type="button"
+                className="ev-button"
+                onClick={comparison.retry}
+              >
+                Try again
+              </button>
+            </div>
+          ) : !comparison.value ? (
+            <div
+              className="ev-skeleton cmp-loading"
+              aria-busy="true"
+              aria-label="Comparing runs"
+            >
+              <span className="ev-skeleton-line ev-skeleton-wide" />
+              <div className="ev-skeleton-tiles">
+                <span className="ev-skeleton-block" />
+                <span className="ev-skeleton-block" />
+                <span className="ev-skeleton-block" />
+              </div>
+            </div>
+          ) : comparison.value.status === 'mismatch' ? (
+            <Mismatch reasons={comparison.value.reasons} />
+          ) : (
+            <Results response={comparison.value} />
+          ))}
+      </div>
+    </main>
+  )
+}

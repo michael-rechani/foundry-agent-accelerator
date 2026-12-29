@@ -77,6 +77,13 @@ non-`.json` files are skipped. The page shows every value as text. Anyone who
 can change the image can change the reports, so they carry made-up or
 reviewed data only.
 
+The Compare step adds two more read-only routes, `GET /api/comparisons/runs`
+and `GET /api/comparisons` (`workbench/experiments_api.py`,
+`workbench/experiment_compare.py`). They read only reports that already passed
+the same check, with the same origin check and rate limit. The `ids` are
+matched against the strict id pattern and only looked up among reports already
+listed, and at most 4 are accepted. They call no model and no Azure service.
+
 ## Threats
 
 | Threat | OWASP | Status |

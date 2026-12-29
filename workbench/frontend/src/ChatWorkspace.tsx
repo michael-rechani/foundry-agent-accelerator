@@ -27,8 +27,11 @@ import {
   BenchmarkGuidance,
   BenchmarkNavigation,
   BenchmarkOverview,
-  UpcomingBenchmarkStep,
 } from './benchmarks/BenchmarksArea'
+import {
+  ComparePage,
+  type CompareSelection,
+} from './benchmarks/compare/ComparePage'
 import { AgentLibrary } from './AgentLibrary'
 import { ChatTopbar } from './ChatTopbar'
 import { useScorecards } from './scorecards-client'
@@ -132,16 +135,23 @@ export default function ChatWorkspace() {
   const [referenceEvidence, setReferenceEvidence] =
     useState<BenchmarkEvidence | null>(null)
   const [labEvidence, setLabEvidence] = useState<EvaluateRun | null>(null)
+  const [compareSelection, setCompareSelection] =
+    useState<CompareSelection | null>(null)
+  const [compareEvidence, setCompareEvidence] =
+    useState<BenchmarkEvidence | null>(null)
   const [submitted, setSubmitted] = useState<{
     runId: string
     questions: SubmittedQuestion[]
   } | null>(null)
   const [designFindings, setDesignFindings] = useState<Improvement[]>([])
-  const benchmarkEvidence: BenchmarkEvidence | null = evaluateRunId
-    ? labEvidence?.runId === evaluateRunId && labEvidence.report
-      ? { report: labEvidence.report, setupId: '', origin: 'lab' }
-      : null
-    : referenceEvidence
+  const benchmarkEvidence: BenchmarkEvidence | null =
+    view === 'compare'
+      ? compareEvidence
+      : evaluateRunId
+        ? labEvidence?.runId === evaluateRunId && labEvidence.report
+          ? { report: labEvidence.report, setupId: '', origin: 'lab' }
+          : null
+        : referenceEvidence
   function showRun(runId: string) {
     setEvaluateRunId(runId)
     window.history.replaceState(window.history.state, '', runHash(runId))
@@ -1272,7 +1282,11 @@ export default function ChatWorkspace() {
             }}
           />
         ) : view === 'compare' ? (
-          <UpcomingBenchmarkStep view={view} />
+          <ComparePage
+            onEvidence={setCompareEvidence}
+            saved={compareSelection}
+            onSave={setCompareSelection}
+          />
         ) : view === 'improve' ? (
           <BenchmarkImprove
             evidence={benchmarkEvidence}

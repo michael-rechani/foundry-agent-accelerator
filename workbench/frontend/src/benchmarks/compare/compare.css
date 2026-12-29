@@ -1,0 +1,468 @@
+/* The Compare step. Colours come from the shared and --ev-* tokens, so both themes apply. */
+.cmp-page .benchmark-lede {
+  margin-bottom: 28px;
+}
+
+.cmp-page h2 svg {
+  vertical-align: -3px;
+}
+
+.cmp-page code {
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.cmp-page .cmp-quiet,
+.cmp-quiet {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cmp-picker,
+.cmp-section,
+.cmp-summary,
+.cmp-mismatch {
+  margin-top: 24px;
+  padding: 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--lab-radius);
+}
+
+.cmp-picker > p {
+  font-size: 14px;
+}
+
+.cmp-group {
+  margin: 18px 0 0;
+  padding: 12px 16px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.cmp-group legend {
+  padding-inline: 6px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.cmp-group legend span {
+  margin-inline-start: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.cmp-group ul,
+.cmp-unavailable ul,
+.cmp-deltas,
+.cmp-flip-list ul,
+.cmp-tradeoff-key,
+.cmp-mismatch ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cmp-run {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cmp-group li + li .cmp-run {
+  border-top: 1px solid var(--line);
+}
+
+.cmp-run input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-fill);
+}
+
+.cmp-run input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cmp-run input:disabled + span {
+  color: var(--muted);
+}
+
+.cmp-run strong {
+  display: block;
+  color: var(--text);
+}
+
+.cmp-run small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cmp-unavailable {
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+.cmp-unavailable summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.cmp-unavailable summary:focus-visible,
+.cmp-section details summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cmp-unavailable li {
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cmp-unavailable li p {
+  font-size: 13px;
+}
+
+.cmp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.cmp-actions .benchmark-field {
+  margin: 0;
+  min-width: 260px;
+}
+
+.cmp-actions .ev-button {
+  min-height: 40px;
+}
+
+.cmp-actions .cmp-quiet {
+  padding-bottom: 10px;
+}
+
+.cmp-mismatch {
+  border-color: var(--ev-watch-line);
+  background: var(--ev-watch-soft);
+}
+
+.cmp-mismatch h2 {
+  color: var(--text);
+}
+
+.cmp-mismatch li {
+  position: relative;
+  padding-inline-start: 18px;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+
+.cmp-mismatch li::before {
+  content: '×';
+  position: absolute;
+  inset-inline-start: 0;
+  font-weight: 700;
+  color: var(--ev-watch);
+}
+
+.cmp-summary {
+  border-color: var(--ev-info-line);
+  background: var(--ev-info-soft);
+}
+
+.cmp-page .cmp-next {
+  margin-top: 10px;
+  color: var(--text);
+}
+
+.cmp-section > p {
+  font-size: 14px;
+}
+
+.cmp-scroll {
+  overflow-x: auto;
+  margin-top: 14px;
+}
+
+.cmp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.cmp-table th,
+.cmp-table td {
+  padding: 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-table thead {
+  background: var(--surface-subtle);
+}
+
+.cmp-table tbody th {
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+
+.cmp-table small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.cmp-deltas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.cmp-deltas > li {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.cmp-delta-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cmp-delta-head h3 {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.cmp-verdict {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.cmp-verdict-ok,
+.cmp-verdict-improvement {
+  border-color: var(--ev-pass-line);
+  background: var(--ev-pass-soft);
+  color: var(--ev-pass);
+}
+
+.cmp-verdict-regression {
+  border-color: var(--ev-fail-line);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
+}
+
+.cmp-verdict-inconclusive {
+  border-color: var(--ev-watch-line);
+  background: var(--ev-watch-soft);
+  color: var(--text);
+}
+
+.cmp-deltas dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.cmp-deltas dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cmp-deltas dd {
+  margin: 4px 0 0;
+}
+
+.cmp-page .cmp-paired {
+  font-size: 13px;
+}
+
+.cmp-deltas details {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.cmp-deltas summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cmp-tradeoff {
+  margin: 0;
+}
+
+.cmp-tradeoff-svg {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  height: auto;
+  margin-top: 14px;
+  overflow: visible;
+}
+
+.cmp-axis text,
+text.cmp-axis {
+  fill: var(--chart-axis);
+  font-size: 11px;
+}
+
+.cmp-axis-title {
+  font-weight: 600;
+}
+
+.cmp-grid {
+  stroke: var(--chart-grid);
+}
+
+.cmp-point-0 {
+  --point: var(--chart-blue);
+}
+
+.cmp-point-1 {
+  --point: var(--chart-amber);
+}
+
+.cmp-point-2 {
+  --point: var(--chart-violet);
+}
+
+.cmp-point-3 {
+  --point: var(--chart-teal);
+}
+
+.cmp-point circle,
+.cmp-point rect,
+.cmp-point path {
+  fill: var(--point);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.cmp-point-baseline circle,
+.cmp-point-baseline rect,
+.cmp-point-baseline path {
+  stroke: var(--text);
+}
+
+.cmp-interval {
+  stroke: var(--point);
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.cmp-point text {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cmp-point text.cmp-point-note {
+  fill: var(--text-secondary);
+  font-weight: 400;
+}
+
+.cmp-tradeoff-key {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.cmp-tradeoff-key li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding-block: 3px;
+}
+
+.cmp-shape {
+  flex: none;
+  margin-top: 2px;
+}
+
+.cmp-shape circle,
+.cmp-shape rect,
+.cmp-shape path {
+  fill: var(--point, var(--muted));
+}
+
+.cmp-inline-field {
+  max-width: 420px;
+  margin-block: 14px 0;
+}
+
+.cmp-flips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 14px;
+}
+
+.cmp-flip-list h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.cmp-flip-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.cmp-flip-case {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.cmp-flip-case code {
+  display: block;
+}
+
+.cmp-flip-case small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cmp-flip-cell {
+  gap: 6px;
+}
+
+.cmp-results > .ev-heatmap,
+.cmp-results > .ev-export {
+  margin-top: 24px;
+}
+
+.cmp-loading {
+  margin-top: 24px;
+}

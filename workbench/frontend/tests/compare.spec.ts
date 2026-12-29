@@ -1,0 +1,254 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { screenshot } from './fixtures'
+import { openWorkspace } from './helpers/chat-lab'
+import { mockComparisons } from './helpers/compare-api'
+import { benchmarkNav, openBenchmarks } from './helpers/navigation'
+
+test.use({
+  storageState: { cookies: [], origins: [] },
+  viewport: { width: 1000, height: 900 },
+})
+
+async function openCompare(page: Page, options = {}) {
+  await openWorkspace(page)
+  const state = await mockComparisons(page, options)
+  await openBenchmarks(page)
+  await benchmarkNav(page)
+    .getByRole('link', { name: 'Compare', exact: true })
+    .click()
+  await expect(
+    page.getByRole('heading', { name: 'Compare runs of the same test set' }),
+  ).toBeVisible()
+  return state
+}
+
+const pick = (page: Page, label: string) =>
+  page.getByRole('checkbox', { name: new RegExp(`^Pick ${label} Jun`) })
+
+// The page scrolls inside the workspace, so grow the window to show all of it in one picture.
+async function fullPage(page: Page, testInfo: TestInfo, name: string) {
+  const height = await page
+    .locator('.cmp-page')
+    .evaluate((element) => element.scrollHeight)
+  await page.setViewportSize({ width: 1000, height: height + 160 })
+  await screenshot(page, testInfo, name)
+  await page.setViewportSize({ width: 1000, height: 900 })
+}
+
+async function compare(page: Page, labels: string[]) {
+  for (const label of labels) await pick(page, label).check()
+  await page.getByRole('button', { name: /^Compare \d runs$/ }).click()
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`compares two runs of one test set in ${colorScheme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme })
+    const state = await openCompare(page)
+    await compare(page, ['Support agent v2', 'Support agent v1'])
+    const url = state.requests[0]
+    expect(url.searchParams.get('ids')).toBe(
+      'lab-run-support-v2,lab-run-support-v1',
+    )
+    // The oldest run is the baseline unless another is chosen.
+    expect(url.searchParams.get('baseline')).toBe('lab-run-support-v1')
+    await expect(page.locator('.cmp-next')).toContainText(
+      'not proof that one is better',
+    )
+    const table = page.getByRole('table', { name: 'Results by run' })
+    await expect(table.getByRole('row')).toHaveCount(3)
+    await expect(
+      table.getByRole('row', { name: /Support agent v1/ }),
+    ).toContainText('Baseline')
+    await expect(table).toContainText('95% interval')
+    await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
+    await expect(
+      page.getByRole('img', { name: /Pass rate against typical reply time/ }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: /Passed → did not pass · 1/ }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: /Did not pass → passed · 1/ }),
+    ).toBeVisible()
+    await fullPage(page, testInfo, `compare-matched-${colorScheme}.png`)
+  })
+
+  test(`explains why runs of different test sets can't be compared in ${colorScheme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme })
+    await openCompare(page)
+    await compare(page, ['Support agent v1', 'Sales agent'])
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText('These runs can’t be compared')
+    await expect(alert).toContainText('different test sets')
+    await expect(alert).toContainText('No verdict is shown')
+    await expect(page.locator('.cmp-verdict')).toHaveCount(0)
+    await expect(
+      page.getByRole('heading', { name: 'Results by run' }),
+    ).toHaveCount(0)
+    await fullPage(page, testInfo, `compare-mismatch-${colorScheme}.png`)
+  })
+
+  test(`says when the evidence is inconclusive in ${colorScheme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme })
+    await openCompare(page)
+    await compare(page, [
+      'Support agent v1',
+      'Support agent v2 \\(mini model\\)',
+    ])
+    await expect(page.locator('.cmp-verdict')).toHaveText('Inconclusive')
+    await expect(page.locator('.cmp-next')).toContainText('No verdict yet')
+    await page.getByText('Why this verdict').click()
+    await expect(page.locator('.cmp-deltas')).toContainText(
+      'are needed for numeric verdicts',
+    )
+    await fullPage(page, testInfo, `compare-inconclusive-${colorScheme}.png`)
+  })
+}
+
+test('shows a regression from the verdict rules and its flipped cases', async ({
+  page,
+}) => {
+  await openCompare(page)
+  await compare(page, [
+    'Support agent v1',
+    'Support agent v2',
+    'Support agent v3',
+  ])
+  const verdicts = page.locator('.cmp-deltas > li')
+  await expect(verdicts.nth(0).locator('.cmp-verdict')).toHaveText(
+    'Within limits',
+  )
+  await expect(verdicts.nth(1).locator('.cmp-verdict')).toHaveText('Regression')
+  await expect(verdicts.nth(1)).toContainText('adjusted for 2 comparisons')
+  await expect(page.locator('.cmp-next')).toContainText(
+    'Support agent v3 shows a regression',
+  )
+  const flipsFor = page.getByLabel(/Compare Support agent v1 with/)
+  await flipsFor.selectOption({ label: 'Support agent v3' })
+  await expect(
+    page.getByRole('heading', { name: /Passed → did not pass · 2/ }),
+  ).toBeVisible()
+})
+
+test('lists runs that cannot be compared with the reason', async ({ page }) => {
+  await openCompare(page)
+  await expect(pick(page, 'Support agent \\(my questions\\)')).toHaveCount(0)
+  await page.getByText('1 saved run can’t be compared').click()
+  await expect(page.locator('.cmp-unavailable')).toContainText(
+    'Custom questions are not stored',
+  )
+  await expect(page.locator('.cmp-group')).toHaveCount(2)
+  await expect(page.getByText('Only one run of this test set.')).toBeVisible()
+})
+
+test('works from the keyboard and opens the case drawer', async ({ page }) => {
+  await openCompare(page)
+  await pick(page, 'Support agent v2').focus()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  await expect(pick(page, 'Support agent v1')).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(page.getByText('2 of 4 picked')).toBeVisible()
+  await page.getByRole('button', { name: 'Compare 2 runs' }).focus()
+  await page.keyboard.press('Enter')
+  const flip = page.getByRole('button', {
+    name: 'case-1, compared run: Did not pass a check. Open case details',
+  })
+  await flip.focus()
+  await page.keyboard.press('Enter')
+  const drawer = page.getByRole('dialog', { name: 'Case details: case-1' })
+  await expect(drawer).toBeVisible()
+  await expect(drawer).toContainText('Check failure')
+  await expect(drawer).toContainText('Text not stored for privacy')
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await expect(flip).toBeFocused()
+})
+
+test('caps the picks at four and lets the baseline be chosen', async ({
+  page,
+}) => {
+  const state = await openCompare(page)
+  for (const label of [
+    'Support agent v1',
+    'Support agent v2',
+    'Support agent v3',
+    'Support agent v2 \\(mini model\\)',
+  ])
+    await pick(page, label).check()
+  await expect(pick(page, 'Sales agent')).toBeDisabled()
+  await expect(page.getByText('Remove one to pick another.')).toBeVisible()
+  await pick(page, 'Support agent v2 \\(mini model\\)').uncheck()
+  await page.getByLabel('Baseline').selectOption('lab-run-support-v2')
+  await page.getByRole('button', { name: 'Compare 3 runs' }).click()
+  await expect.poll(() => state.requests.length).toBe(1)
+  expect(state.requests[0].searchParams.get('baseline')).toBe(
+    'lab-run-support-v2',
+  )
+})
+
+test('has polished loading, empty and error states', async ({ page }) => {
+  const held = await openCompare(page, { holdRuns: true })
+  await expect(page.getByLabel('Loading saved runs')).toBeVisible()
+  held.release()
+  await expect(pick(page, 'Support agent v1')).toBeVisible()
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await openCompare(page, { runs: { runs: [] } })
+  await expect(
+    page.getByRole('heading', { name: 'No runs can be compared yet' }),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open Run' })).toBeVisible()
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await openCompare(page, { failRunsOnce: true })
+  await expect(page.getByRole('alert')).toContainText(
+    'The saved runs did not load.',
+  )
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(pick(page, 'Support agent v1')).toBeVisible()
+})
+
+test('shows a loading state while comparing', async ({ page }) => {
+  const state = await openCompare(page, { holdComparison: true })
+  await compare(page, ['Support agent v1', 'Support agent v2'])
+  await expect(page.getByLabel('Comparing runs')).toBeVisible()
+  state.release()
+  await expect(page.getByLabel('Comparing runs')).toBeHidden()
+  await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
+})
+
+test('exports the comparison redacted and presents it', async ({ page }) => {
+  await openCompare(page)
+  await compare(page, ['Support agent v1', 'Support agent v2'])
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page
+      .getByRole('group', { name: 'Export' })
+      .getByRole('button', { name: 'Markdown', exact: true })
+      .click(),
+  ])
+  const text = await readFile((await file.path())!, 'utf8')
+  expect(text).not.toContain('lab-run-support')
+  expect(text).not.toContain('Support agent v2')
+  await page.getByRole('button', { name: 'Presenter view' }).click()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(
+    page.getByRole('heading', { name: 'Comparison', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('table', {
+      name: 'Compared setup against the reference setup',
+    }),
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
+})

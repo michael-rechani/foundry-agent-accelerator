@@ -269,36 +269,6 @@ export function BenchmarkOverview({
   )
 }
 
-const upcoming = {
-  compare: {
-    title: 'Compare under the same conditions',
-    why: 'A fair comparison uses the same cases and checks for every target.',
-    detail:
-      'Paired runs and baseline deltas are not available yet. Trends shows historical results; it is not a controlled comparison.',
-    next: 'trends',
-    action: 'Open Trends',
-  },
-} as const
-
-type UpcomingStep = keyof typeof upcoming
-
-export function UpcomingBenchmarkStep({ view }: { view: UpcomingStep }) {
-  const step = upcoming[view]
-  return (
-    <main className="secondary-view benchmark-page">
-      <div className="benchmark-width">
-        <h1>{step.title}</h1>
-        <p className="benchmark-lede">{step.why}</p>
-        <section className="benchmark-upcoming" aria-labelledby="coming-next">
-          <h2 id="coming-next">Coming next</h2>
-          <p>{step.detail}</p>
-          <Action to={step.next}>{step.action}</Action>
-        </section>
-      </div>
-    </main>
-  )
-}
-
 const guidance = {
   evaluate: {
     text: 'Run a small set of checks against one target. Review the cases and estimated cost before starting.',

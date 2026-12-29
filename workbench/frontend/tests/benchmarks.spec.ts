@@ -294,7 +294,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL(/#benchmarks$/)
     await flow.getByRole('link', { name: 'Compare' }).click()
     await expect(
-      page.getByRole('link', { name: 'Open Trends', exact: true }),
+      page.getByRole('heading', { name: 'Compare runs of the same test set' }),
     ).toBeVisible()
     await flow.getByRole('link', { name: 'Improve' }).click()
     await expect(page.getByRole('link', { name: 'Open Analyze' })).toBeVisible()
@@ -325,7 +325,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await flow.getByRole('link', { name: 'Compare' }).click()
     await page.reload()
     await expect(
-      page.getByRole('heading', { name: 'Compare under the same conditions' }),
+      page.getByRole('heading', { name: 'Compare runs of the same test set' }),
     ).toBeVisible()
     expect(evaluation.starts).toHaveLength(1)
   })

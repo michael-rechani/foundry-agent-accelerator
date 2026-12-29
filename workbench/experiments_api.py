@@ -25,6 +25,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Request
 
+import experiment_compare
 import scoring_contract
 import verdict_rules
 from library_rules import is_int, is_number
@@ -712,6 +713,8 @@ class Experiments:
         self.router = APIRouter()
         self.router.add_api_route("/api/experiments", self.listing, methods=["GET"])
         self.router.add_api_route("/api/experiments/{experiment_id}", self.report, methods=["GET"])
+        self.router.add_api_route("/api/comparisons/runs", self.comparable_runs, methods=["GET"])
+        self.router.add_api_route("/api/comparisons", self.comparison, methods=["GET"])
 
     def admit(self, request):
         if not request_allowed(request, self.settings.origins):
@@ -761,6 +764,60 @@ class Experiments:
         if report is None:
             return api_error(request, 404, "experiment_not_found")
         return report
+
+    async def comparable_runs(self, request: Request):
+        """Every saved report the Compare step can pick, newest first, each with why it can't be compared if not."""
+        denied = self.admit(request)
+        if denied is not None:
+            return denied
+        try:
+            reports = await asyncio.to_thread(self.all_reports)
+        except EvaluationReportsUnavailable:
+            return api_error(request, 503, "evaluation_store_unavailable",
+                             message="Saved evaluation reports are temporarily unavailable.")
+        return {"runs": [experiment_compare.run_summary(report) for report in reports.values()]}
+
+    async def comparison(self, request: Request):
+        """Two to four saved runs side by side, judged with the verdict rules the Analyze step serves.
+
+        `ids` lists the runs (comma-separated) and `baseline` names one of them (the first by default). Runs that
+        didn't ask the same questions get status "mismatch" with the reasons, and no verdict."""
+        denied = self.admit(request)
+        if denied is not None:
+            return denied
+        ids = [item for item in request.query_params.get("ids", "").split(",") if item]
+        baseline = request.query_params.get("baseline") or (ids[0] if ids else "")
+        if (not experiment_compare.MIN_RUNS <= len(ids) <= experiment_compare.MAX_RUNS
+                or len(set(ids)) != len(ids) or not all(ID_PATTERN.fullmatch(item) for item in ids)):
+            return api_error(request, 400, "invalid_comparison",
+                             message=f"Pick {experiment_compare.MIN_RUNS} to {experiment_compare.MAX_RUNS} "
+                                     "different saved runs.")
+        if baseline not in ids:
+            return api_error(request, 400, "invalid_comparison", message="The baseline must be one of the runs.")
+        try:
+            reports = await asyncio.to_thread(self.all_reports)
+        except EvaluationReportsUnavailable:
+            return api_error(request, 503, "evaluation_store_unavailable",
+                             message="Saved evaluation reports are temporarily unavailable.")
+        if any(item not in reports for item in ids):
+            return api_error(request, 404, "experiment_not_found")
+        return await asyncio.to_thread(comparison_response, [reports[item] for item in ids], baseline)
+
+
+def comparison_response(picked, baseline):
+    """What GET /api/comparisons serves for these served reports: the merged report with verdicts recomputed the
+    way Analyze serves them, or the reasons the runs can't be compared."""
+    runs = [experiment_compare.run_summary(report) for report in picked]
+    found = experiment_compare.compare(picked, baseline)
+    if found["status"] == "mismatch":
+        return {"status": "mismatch", "baseline": baseline, "runs": runs, "reasons": found["reasons"]}
+    merged = found["report"]
+    origins = {report.get("origin") for report in picked}
+    # Question and answer text is shown only for reference reports, so a mix is served as the Lab's.
+    origin = origins.pop() if len(origins) == 1 else "lab"
+    served = with_current_verdicts(merged, validate_report(merged))
+    return {"status": "matched", "baseline": baseline, "runs": runs, "paired": found["paired"],
+            "report": {**served, "origin": origin}}
 
 
 def experiments_router(settings, directory=None, lab_reports=None):
