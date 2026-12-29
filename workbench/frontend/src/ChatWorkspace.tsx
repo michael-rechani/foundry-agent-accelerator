@@ -40,6 +40,14 @@ import { TrendsView } from './evaluate-report/trends/TrendsView'
 import { reportIdOf } from './evaluate-report/trends/trends-model'
 import { EvaluateAgentView, RunPanel } from './EvaluateAgentView'
 import { ConnectStep } from './benchmarks/ConnectStep'
+import { BenchmarkPresenter } from './benchmarks/BenchmarkPresenter'
+import { BenchmarkImprove } from './benchmarks/BenchmarkImprove'
+import type {
+  BenchmarkEvidence,
+  Improvement,
+  SubmittedQuestion,
+} from './benchmarks/benchmark-evidence'
+import type { EvaluateRun } from './evaluate'
 import {
   draftForRun,
   emptyBenchmarkDraft,
@@ -103,6 +111,25 @@ export default function ChatWorkspace() {
   const [evaluateReportId, setEvaluateReportId] = useState('')
   const [evaluateAgent, setEvaluateAgent] = useState('')
   const [evaluateRunId, setEvaluateRunId] = useState('')
+  const [presentingBenchmark, setPresentingBenchmark] = useState(false)
+  const [referenceEvidence, setReferenceEvidence] =
+    useState<BenchmarkEvidence | null>(null)
+  const [labEvidence, setLabEvidence] = useState<EvaluateRun | null>(null)
+  const [submitted, setSubmitted] = useState<{
+    runId: string
+    questions: SubmittedQuestion[]
+  } | null>(null)
+  const [designFindings, setDesignFindings] = useState<Improvement[]>([])
+  const benchmarkEvidence: BenchmarkEvidence | null = evaluateRunId
+    ? labEvidence?.runId === evaluateRunId && labEvidence.report
+      ? { report: labEvidence.report, setupId: '', origin: 'lab' }
+      : null
+    : referenceEvidence
+  const onRunOpened = (runId: string, questions?: SubmittedQuestion[]) => {
+    setEvaluateRunId(runId)
+    setReferenceEvidence(null)
+    setSubmitted(questions ? { runId, questions } : null)
+  }
   const [benchmarkDraft, setBenchmarkDraft] = useState(emptyBenchmarkDraft)
   const updateBenchmarkDraft = useCallback(
     (next: BenchmarkDraft) => {
@@ -121,11 +148,17 @@ export default function ChatWorkspace() {
     setBenchmarkDraft(next)
     setEvaluateAgent(next.agent)
     setEvaluateRunId(runId)
+    setReferenceEvidence(null)
   }
   const [seenBenchmarkView, setSeenBenchmarkView] = useState(view)
   if (seenBenchmarkView !== view) {
     setSeenBenchmarkView(view)
-    if (view === 'configure') setEvaluateRunId('')
+    if (view === 'configure' || view === 'connect') {
+      setEvaluateRunId('')
+      setReferenceEvidence(null)
+    }
+    if (seenBenchmarkView === 'build') setDesignFindings([])
+    if (!benchmarkViews.includes(view)) setPresentingBenchmark(false)
   }
   const {
     library,
@@ -548,7 +581,10 @@ export default function ChatWorkspace() {
     )
   }
 
-  function openBuild(subview?: 'build' | 'create') {
+  function openBuild(
+    subview?: 'build' | 'create',
+    findings: Improvement[] = [],
+  ) {
     if (busy || historyBusy) return
     const targetView =
       subview ??
@@ -562,6 +598,7 @@ export default function ChatWorkspace() {
       return
     }
     if (isDesignerId(selected)) {
+      setDesignFindings(findings)
       setView('build')
       return
     }
@@ -569,7 +606,10 @@ export default function ChatWorkspace() {
       'Design a new agent?',
       'Start designing',
       'Opening the plain-English builder starts a fresh design chat.',
-      () => resetConversation(designer.id, '', 'build'),
+      () => {
+        setDesignFindings(findings)
+        resetConversation(designer.id, '', 'build')
+      },
       agentLabel(selected),
     )
   }
@@ -767,6 +807,7 @@ export default function ChatWorkspace() {
   const evaluateTarget = (agentId: string) => {
     setEvaluateReportId('')
     setEvaluateRunId('')
+    setReferenceEvidence(null)
     setBenchmarkDraft(draftForRun(benchmarkDraft, agentId))
     setEvaluateAgent(agentId)
     setView('evaluate')
@@ -779,6 +820,26 @@ export default function ChatWorkspace() {
     agent.id !== autoRouteAgent?.id
       ? () => evaluateTarget(agent.id)
       : undefined
+
+  if (presentingBenchmark && benchmarkViews.includes(view)) {
+    return (
+      <BenchmarkPresenter
+        evidence={benchmarkEvidence}
+        onExit={() => {
+          setPresentingBenchmark(false)
+          requestAnimationFrame(() =>
+            document
+              .querySelector<HTMLButtonElement>('.presenter-toggle')
+              ?.focus(),
+          )
+        }}
+        onImprove={() => {
+          setPresentingBenchmark(false)
+          setView('improve')
+        }}
+      />
+    )
+  }
 
   return (
     <AppShell
@@ -910,12 +971,15 @@ export default function ChatWorkspace() {
           saveNote={saveNote}
           saveDisabled={saveDisabled}
           exportDisabled={!turns.length && !draft}
-          presenting={presenting}
+          presenting={!benchmarkViews.includes(view) && presenting}
           clean={clean}
           started={turns.length > 0 || !!activeDemo}
           mobileNavOpen={mobileNavOpen}
           onToggleMobileNav={() => setMobileNavOpen((value) => !value)}
-          onPresent={() => setPresenting((value) => !value)}
+          onPresent={() => {
+            if (benchmarkViews.includes(view)) setPresentingBenchmark(true)
+            else setPresenting((value) => !value)
+          }}
           onView={setView}
           onBuild={() => openBuild()}
           onChoose={(id) => {
@@ -950,6 +1014,40 @@ export default function ChatWorkspace() {
             view={view}
             onView={(next) => (next === 'chat' ? openTry() : setView('voice'))}
           />
+        )}
+        {view === 'build' && designFindings.length > 0 && (
+          <aside
+            className="benchmark-guidance benchmark-design-evidence"
+            aria-label="Benchmark findings"
+          >
+            <div className="benchmark-width">
+              <details>
+                <summary>Benchmark findings from Improve</summary>
+                <p>
+                  The tested agent is not changed here. The findings are not
+                  sent to a model.
+                </p>
+                {designFindings.map((finding) => (
+                  <div key={finding.title}>
+                    <p>{finding.evidence}</p>
+                    {!!finding.cases?.length && (
+                      <ul>
+                        {finding.cases.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </details>
+              <button
+                className="eval-secondary"
+                onClick={() => setDesignFindings([])}
+              >
+                Dismiss findings
+              </button>
+            </div>
+          </aside>
         )}
         {benchmarkViews.includes(view) && <BenchmarkNavigation view={view} />}
         {benchmarkDraft.agent &&
@@ -1123,6 +1221,7 @@ export default function ChatWorkspace() {
           <BenchmarkOverview
             onRecorded={() => {
               setEvaluateRunId('')
+              setReferenceEvidence(null)
               setView('experiments')
             }}
             onOpenRun={(item) => {
@@ -1146,8 +1245,29 @@ export default function ChatWorkspace() {
               setView('configure')
             }}
           />
-        ) : view === 'compare' || view === 'improve' ? (
+        ) : view === 'compare' ? (
           <UpcomingBenchmarkStep view={view} />
+        ) : view === 'improve' ? (
+          <BenchmarkImprove
+            evidence={benchmarkEvidence}
+            questions={
+              submitted && submitted.runId === evaluateRunId
+                ? submitted.questions
+                : []
+            }
+            onDesign={
+              designer && !busy && !historyBusy
+                ? (findings) => openBuild('build', findings)
+                : undefined
+            }
+            foundryPortal={config?.foundry_portal}
+            foundryAgent={
+              benchmarkEvidence?.origin === 'lab' &&
+              benchmarkDraft.agent.startsWith('foundry:')
+                ? benchmarkDraft.agent.slice('foundry:'.length)
+                : undefined
+            }
+          />
         ) : view === 'evaluate' || view === 'configure' ? (
           <EvaluateAgentView
             key={view}
@@ -1157,7 +1277,8 @@ export default function ChatWorkspace() {
             onDraftChange={updateBenchmarkDraft}
             stage={view === 'configure' ? 'configure' : undefined}
             onContinue={() => setView('evaluate')}
-            onRunOpened={setEvaluateRunId}
+            onRunOpened={onRunOpened}
+            onRunEvidence={setLabEvidence}
             onSavedRunOpened={openBenchmarkRun}
             importedBlueprint={conversation.importedBlueprint}
             referenceReportFor={(agentId) =>
@@ -1165,6 +1286,7 @@ export default function ChatWorkspace() {
             }
             onOpenReference={(reportId, agentId) => {
               setEvaluateRunId('')
+              setReferenceEvidence(null)
               setEvaluateReportId(reportId)
               setEvaluateAgent(agentId)
               setView('experiments')
@@ -1183,6 +1305,7 @@ export default function ChatWorkspace() {
             </div>
             <RunPanel
               runId={evaluateRunId}
+              onEvidence={setLabEvidence}
               agentLabel={(id) => id.replace(/^foundry:/, '')}
               backLabel="Back to Benchmarks"
               onBack={() => {
@@ -1194,6 +1317,7 @@ export default function ChatWorkspace() {
               className="eval-secondary"
               onClick={() => {
                 setEvaluateRunId('')
+                setReferenceEvidence(null)
                 setView('experiments')
               }}
             >
@@ -1203,8 +1327,12 @@ export default function ChatWorkspace() {
         ) : view === 'experiments' ? (
           <EvaluateReportPage
             list={reportList}
-            requestedReport={evaluateReportId}
-            requestedAgent={evaluateAgent}
+            requestedReport={
+              referenceEvidence?.report.experiment_id ?? evaluateReportId
+            }
+            requestedAgent={referenceEvidence ? '' : evaluateAgent}
+            requestedSetup={referenceEvidence?.setupId}
+            onEvidence={setReferenceEvidence}
             agentLabels={Object.fromEntries(
               availableAgents.map((item) => [item.id, item.label]),
             )}

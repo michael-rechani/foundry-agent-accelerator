@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { docsScreenshot, guidedReview } from './fixtures'
+import { docsScreenshot, guidedReview, screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { mockEvaluate, run } from './helpers/evaluate-api'
 import { benchmarkNav, revealAgentActions } from './helpers/navigation'
@@ -30,6 +30,7 @@ const quickCheckResult = run({
     title: `${target}: Quick Check — indicative`,
     created_at: finishedAt,
     mode: 'live',
+    evidence_class: 'live_measured',
     notes: [
       'Checks used: answer contains (literal text): 1; answer present: 1.',
     ],
@@ -73,6 +74,7 @@ const quickCheckResult = run({
             category: 'Answer contains',
             repeat: 1,
             reason: 'the expected point was not found',
+            outcome: 'failed_check',
           },
         ],
       },
@@ -202,6 +204,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
       testInfo,
       `benchmarks-results-${colorScheme}.png`,
     )
+    await flow.getByRole('link', { name: 'Improve' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Review cases that did not pass' }),
+    ).toBeVisible()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download optimizer JSONL' }).click()
+    expect((await download).suggestedFilename()).toBe(
+      'benchmark-optimizer-tasks.jsonl',
+    )
+    await flow.getByRole('link', { name: 'Analyze' }).click()
     await page.getByRole('button', { name: 'Back to Benchmarks' }).click()
     await expect(page).toHaveURL(/#benchmarks$/)
     await flow.getByRole('link', { name: 'Compare' }).click()
@@ -209,9 +221,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       page.getByRole('link', { name: 'Open Trends', exact: true }),
     ).toBeVisible()
     await flow.getByRole('link', { name: 'Improve' }).click()
-    await expect(
-      page.getByRole('link', { name: 'Review scorecards' }),
-    ).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open Analyze' })).toBeVisible()
     await page.goBack()
     await expect(flow.getByRole('link', { name: 'Compare' })).toHaveAttribute(
       'aria-current',
@@ -293,6 +303,97 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByLabel('Foundry version')).toHaveValue('2')
     expect(evaluation.starts).toEqual([])
   })
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const width of [1280, 1920]) {
+    test(`benchmark presenter in ${colorScheme} at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: width === 1280 ? 800 : 1080 })
+      await page.emulateMedia({ colorScheme })
+      await openWorkspace(page, {
+        config: {
+          foundry_portal:
+            'https://ai.azure.com/nextgen/r/qqqqqru7TMyN3e7u7u7u7g,rg-lab,,lab-account,redacted-project',
+        },
+      })
+      const evaluation = await mockEvaluate(page, {
+        ...discovered,
+        saved: [
+          {
+            runId: 'run-1',
+            agent: `foundry:${target}`,
+            label: 'Synthetic support agent',
+            state: 'done',
+            finishedAt,
+            headline: 'Checks completed',
+          },
+        ],
+        polls: [quickCheckResult],
+      })
+      await page.goto('/#benchmarks')
+      await page.getByRole('button', { name: 'Open result' }).click()
+      await expect(page.getByRole('article', { name: target })).toBeVisible()
+      const polls = evaluation.polled
+      const toggle = page.getByRole('button', {
+        name: 'Presenter view',
+        exact: true,
+      })
+      await toggle.focus()
+      await page.keyboard.press('Enter')
+      await expect(
+        page.getByRole('heading', { name: 'Overview', exact: true }),
+      ).toBeFocused()
+      await expect(
+        page.getByText('Quick Check · Indicative', { exact: false }),
+      ).toBeVisible()
+      await expect(page.getByText(target, { exact: false })).toHaveCount(0)
+      await expect(page.locator('[href*="redacted-project"]')).toHaveCount(0)
+      await expect(benchmarkNav(page)).toHaveCount(0)
+      await page.keyboard.press('ArrowRight')
+      await expect(
+        page.getByRole('heading', { name: 'Scorecard' }),
+      ).toBeFocused()
+      await expect(page.getByText('Estimate', { exact: true })).toBeVisible()
+      await page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
+      await screenshot(
+        page,
+        testInfo,
+        `benchmark-presenter-${colorScheme}-${width}.png`,
+      )
+      await page.getByRole('button', { name: 'Next slide' }).click()
+      await expect(
+        page.getByText('This report covers one setup', { exact: false }),
+      ).toBeVisible()
+      await page.keyboard.press('ArrowRight')
+      await expect(
+        page.getByRole('table', { name: /Check pass rate by kind/ }),
+      ).toBeVisible()
+      await page.keyboard.press('ArrowLeft')
+      await expect(
+        page.getByRole('heading', { name: 'Comparison' }),
+      ).toBeFocused()
+      expect(evaluation.polled).toBe(polls)
+      await page.keyboard.press('Escape')
+      await expect(toggle).toBeFocused()
+      await expect(page.getByRole('article', { name: target })).toBeVisible()
+      await toggle.click()
+      for (let index = 0; index < 4; index++)
+        await page.keyboard.press('ArrowRight')
+      await page.getByRole('button', { name: 'Exit and open Improve' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Improve from evidence' }),
+      ).toBeFocused()
+      await expect(
+        page.getByRole('heading', { name: 'Review cases that did not pass' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Download optimizer JSONL' }),
+      ).toHaveCount(0)
+      expect(evaluation.starts).toHaveLength(0)
+    })
+  }
 }
 
 for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {

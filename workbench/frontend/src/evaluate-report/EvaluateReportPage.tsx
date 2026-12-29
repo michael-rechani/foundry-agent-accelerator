@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { BenchmarkEvidence } from '../benchmarks/benchmark-evidence'
 import { reportAgents } from '../experiments'
 import { crumbs } from '../navigation'
 import {
@@ -29,21 +30,30 @@ export function EvaluateReportPage({
   list,
   requestedReport = '',
   requestedAgent = '',
+  requestedSetup = '',
   agentLabels = {},
+  onEvidence,
 }: {
   list: ReportListSource
   requestedReport?: string
   requestedAgent?: string
+  requestedSetup?: string
   // Display names for agent slugs; a slug with no name is shown as it is.
   agentLabels?: Record<string, string>
+  onEvidence?: (evidence: BenchmarkEvidence | null) => void
 }) {
   const [pickedAgent, setPickedAgent] = useState(requestedAgent)
-  const [pickedSetup, setPickedSetup] = useState('')
+  const [pickedSetup, setPickedSetup] = useState(requestedSetup)
   const agents = reportAgents(list.reports ?? [])
   const agent = agents.includes(pickedAgent) ? pickedAgent : ''
   const experiments = useExperiments(list, requestedReport, agent)
   const { reports, visible, listError, selectedId, report, reportError } =
     experiments
+  useEffect(() => {
+    onEvidence?.(
+      report ? { report, setupId: pickedSetup, origin: 'reference' } : null,
+    )
+  }, [report, pickedSetup, onEvidence])
   const problem = listError || reportError
   const loadingList = !listError && !reports
   const empty = !listError && !!reports && reports.length === 0
