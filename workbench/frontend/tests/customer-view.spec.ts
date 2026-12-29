@@ -33,10 +33,12 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
 }) => {
   await openCustomerView(page)
   await expect(hoodSwitch(page)).not.toBeChecked()
-  await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
+  await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
+    'Workspace',
+  ])
   await expect(primaryNavItems(page)).toContainText([
+    'Benchmarks',
     'Chat',
-    'Evaluate',
     'Agent library',
     'Troubleshoot',
   ])
@@ -47,6 +49,7 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
 
   await hoodSwitch(page).check()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
+    'Workspace',
     'Developer tools',
   ])
   await expect(
@@ -61,14 +64,14 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
   await openPerformance(page)
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Evaluate\s*Performance & pricing/)
+  ).toContainText(/Benchmarks\s*Performance & pricing/)
   await workspaceNav(page)
     .getByRole('button', { name: /^Request log/ })
     .click()
   await hoodSwitch(page).uncheck()
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Evaluate',
+      name: 'Benchmarks',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')

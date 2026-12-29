@@ -1,14 +1,4 @@
-import {
-  AudioLines,
-  FlaskConical,
-  Gauge,
-  Library,
-  MessageSquare,
-  Play,
-  Plus,
-  TrendingUp,
-  Wand2,
-} from 'lucide-react'
+import { AudioLines, Library, MessageSquare, Plus, Wand2 } from 'lucide-react'
 import type { View } from './ChatSidebar'
 import { crumbs } from './navigation'
 
@@ -100,53 +90,6 @@ export function BuildModeBar({
             <small>{publishedCount}</small>
           </button>
         )}
-      </div>
-    </nav>
-  )
-}
-
-export function EvaluateModeBar({
-  view,
-  onView,
-}: {
-  view: View
-  onView: (view: 'evaluate' | 'experiments' | 'trends' | 'performance') => void
-}) {
-  return (
-    <nav className="mode-subbar" aria-label="Evaluate">
-      <div className="mode-subbar-tabs">
-        <button
-          type="button"
-          aria-current={view === 'evaluate' ? 'page' : undefined}
-          onClick={() => onView('evaluate')}
-        >
-          <Play size={15} aria-hidden="true" />
-          <span>{crumbs.evaluate[1]}</span>
-        </button>
-        <button
-          type="button"
-          aria-current={view === 'experiments' ? 'page' : undefined}
-          onClick={() => onView('experiments')}
-        >
-          <FlaskConical size={15} aria-hidden="true" />
-          <span>{crumbs.experiments[1]}</span>
-        </button>
-        <button
-          type="button"
-          aria-current={view === 'trends' ? 'page' : undefined}
-          onClick={() => onView('trends')}
-        >
-          <TrendingUp size={15} aria-hidden="true" />
-          <span>{crumbs.trends[1]}</span>
-        </button>
-        <button
-          type="button"
-          aria-current={view === 'performance' ? 'page' : undefined}
-          onClick={() => onView('performance')}
-        >
-          <Gauge size={15} aria-hidden="true" />
-          <span>{crumbs.performance[1]}</span>
-        </button>
       </div>
     </nav>
   )

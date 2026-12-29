@@ -12,19 +12,28 @@ export const buildNav = (page: Page) =>
 export const hoodSwitch = (page: Page) =>
   page.getByRole('switch', { name: /Developer tools/ })
 
-// The Chat, Evaluate, Agent library and Troubleshoot items, in sidebar order.
 export const primaryNavItems = (page: Page) =>
   workspaceNav(page).locator(
-    '.nav-chat-row > button:first-child, .nav-section:first-child > button',
+    '.nav-chat-row > button:first-child, .nav-section:nth-child(-n+2) > button',
   )
 
 export const waitForLab = (page: Page) =>
   expect(page.locator('.chat-topbar')).toBeVisible()
 
-export const openEvaluate = (page: Page) =>
+export const benchmarkNav = (page: Page) =>
+  page.getByRole('navigation', { name: 'Benchmarks' })
+
+export const openBenchmarks = (page: Page) =>
   workspaceNav(page)
-    .getByRole('button', { name: 'Evaluate', exact: true })
+    .getByRole('button', { name: 'Benchmarks', exact: true })
     .click()
+
+export async function openEvaluate(page: Page) {
+  if (!(await benchmarkNav(page).isVisible())) await openBenchmarks(page)
+  await benchmarkNav(page)
+    .getByRole('link', { name: 'Run', exact: true })
+    .click()
+}
 
 export const openAgentLibrary = (page: Page) =>
   workspaceNav(page)
@@ -83,15 +92,14 @@ export const followLink = (page: Page, hash: string) =>
     window.location.hash = link
   }, hash)
 
-// Performance & pricing is a tab on the Evaluate page.
 export async function openPerformance(page: Page) {
-  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
-  if (!(await tabs.isVisible())) await openEvaluate(page)
-  await tabs.getByRole('button', { name: 'Performance & pricing' }).click()
+  const nav = benchmarkNav(page)
+  if (!(await nav.isVisible())) await openBenchmarks(page)
+  await nav.getByRole('link', { name: 'Performance & pricing' }).click()
 }
 
 export const openExperiments = async (page: Page) => {
-  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
-  if (!(await tabs.isVisible())) await openEvaluate(page)
-  await tabs.getByRole('button', { name: 'Experiments' }).click()
+  const nav = benchmarkNav(page)
+  if (!(await nav.isVisible())) await openBenchmarks(page)
+  await nav.getByRole('link', { name: 'Analyze' }).click()
 }

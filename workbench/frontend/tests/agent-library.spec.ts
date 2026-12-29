@@ -31,7 +31,7 @@ test('browsing root, library, disabled Evaluate and voice keeps settings unchang
   const settings = await page.evaluate(() =>
     JSON.stringify({ ...localStorage }),
   )
-  await page.goto('/')
+  await page.goto('/#chat')
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
@@ -68,7 +68,7 @@ test('browsing root, library, disabled Evaluate and voice keeps settings unchang
   expect(state.requests).toEqual([])
 })
 
-test('the Lab opens on Chat and preserves explicit Evaluate and legacy Start links', async ({
+test('the Lab opens on Benchmarks and redirects explicit Evaluate and legacy Start links', async ({
   page,
 }) => {
   await openWorkspace(page)
@@ -76,39 +76,42 @@ test('the Lab opens on Chat and preserves explicit Evaluate and legacy Start lin
   await page.goto('/')
   await waitForLab(page)
   await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Benchmarks' }),
   ).toBeVisible()
   await expect(primaryNavItems(page)).toContainText([
+    'Benchmarks',
     'Chat',
-    'Evaluate',
     'Agent library',
     'Troubleshoot',
   ])
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Chat', exact: true }),
+    workspaceNav(page).getByRole('button', { name: 'Benchmarks', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
   for (const hash of ['#evaluate', '#start']) {
     await page.goto('/' + hash)
+    await expect(page).toHaveURL(/#benchmarks\/run$/)
     await expect(
       page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
     ).toBeVisible()
   }
 })
 
-test('each Evaluate tab has a matching page title', async ({ page }) => {
+test('existing measurement screens are reachable from Benchmarks', async ({
+  page,
+}) => {
   await openWorkspace(page)
   await followLink(page, '#experiments')
-  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
-  for (const [hash, name] of [
-    ['experiments', 'Experiments'],
-    ['trends', 'Trends'],
-    ['performance', 'Performance & pricing'],
-    ['evaluate', 'Evaluate an agent'],
+  const tabs = page.getByRole('navigation', { name: 'Benchmarks' })
+  for (const [hash, link, name, current] of [
+    ['results', 'Analyze', 'Experiments', 'step'],
+    ['history', 'Trends', 'Trends', 'page'],
+    ['pricing', 'Performance & pricing', 'Performance & pricing', 'page'],
+    ['run', 'Run', 'Evaluate an agent', 'step'],
   ]) {
-    const tab = tabs.getByRole('button', { name, exact: true })
+    const tab = tabs.getByRole('link', { name: link, exact: true })
     await tab.click()
-    await expect(page).toHaveURL(new RegExp(`#${hash}$`))
-    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect(page).toHaveURL(new RegExp(`#benchmarks/${hash}$`))
+    await expect(tab).toHaveAttribute('aria-current', current)
     await expect(
       page.getByRole('heading', { level: 1, name, exact: true }),
     ).toBeVisible()
@@ -163,7 +166,7 @@ test('the Evaluate action opens the guided Evaluate screen with that agent chose
     .getByRole('list', { name: 'Agents' })
     .getByRole('button', { name: `Evaluate ${guidedReview.label}` })
     .click()
-  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()

@@ -137,7 +137,7 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   await expect(
     page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeDisabled()
-  for (const label of ['Evaluate', 'Agent library', 'Shared history']) {
+  for (const label of ['Benchmarks', 'Agent library', 'Shared history']) {
     await expect(
       workspaceNav(page).getByRole('button', { name: label, exact: true }),
     ).toBeVisible()

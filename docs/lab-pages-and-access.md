@@ -18,10 +18,13 @@ says who can reach the Lab and what they share.
 
 Workspace navigation updates the URL, so reloading, copying a page link, and
 browser Back/Forward follow the page you selected. The Lab opens on
-**Chat** (`/#chat`), including a bare URL or empty hash. Explicit `/#evaluate`
-and legacy `/#start` links open **Evaluate an agent**. Page links
-include `/#experiments` (**Evaluate** > **Experiments**), `/#performance`
-(**Evaluate** > **Performance & pricing**), `/#library` (**Agent library**),
+**Benchmarks** (`/#benchmarks`) at a bare URL or empty hash. Set
+`VITE_LAB_LANDING=chat` in the frontend build environment for a Chat-first
+installation. Explicit links always take precedence. `/#evaluate` and
+`/#start` redirect to `/#benchmarks/run`; `/#experiments`, `/#trends`, and
+`/#performance` redirect to `/#benchmarks/results`, `/#benchmarks/history`,
+and `/#benchmarks/pricing` respectively. Other page links include
+`/#library` (**Agent library**),
 `/#chat` (**Chat**, opened from the library), `/#voice` (**Voice Live**, opened
 from the library), `/#build` (**Agent library** > **Design in plain English**),
 `/#create` (**Agent library** > **Start from a template**), `/#created`
@@ -33,11 +36,16 @@ directly reachable even when **Developer tools** is off), `/#operations`
 bookmarks (`/#agents`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
 `/#review-...`) fall back gracefully to **Chat**.
 
-The sidebar always shows four destinations, in this order:
+The sidebar leads with **Benchmarks**. The **Workspace** group keeps Chat,
+Agent library, and Troubleshoot one click away. See the
+[Benchmarks overview screenshot](images/screenshots/lab-benchmarks-overview-dark.png).
 
+- **Benchmarks:** Start a Quick Check or inspect existing evidence. The guided
+  shell is **Connect → Configure → Run → Analyze → Compare → Improve**.
+  Run opens the existing evaluation tool; Analyze opens recorded scorecards.
+  Connect, Configure, Compare, and Improve describe what's coming and link to
+  a working next step. They don't connect resources or run background tests.
 - **Chat:** the calm prompt-first start screen, with a **Voice Live** tab.
-- **Evaluate:** **Evaluate an agent**, **Experiments**, **Trends**, and
-  **Performance & pricing** tabs.
 - **Agent library:** the four flagship specialists, **Let the Lab choose**
   (Auto-Route), and any published agents, each with its purpose, kind (Hosted or
   Prompt). **Try example** is primary when available, otherwise **Chat**;
@@ -54,17 +62,18 @@ Toggle **Developer tools** at the bottom of the sidebar to show models, token
 counts, execution details, setup commands, the diagnostics pages (**Overview**,
 **Request log**, and **Recent chats** / **Shared history** when history is
 enabled), and **Open project in Foundry** links (requires
-`WORKBENCH_FOUNDRY_PROJECT_ID`). **Chat**, **Evaluate**, **Agent library**, and
+`WORKBENCH_FOUNDRY_PROJECT_ID`). **Benchmarks**, **Chat**, **Agent library**, and
 **Troubleshoot** stay in the sidebar even when **Developer tools** is off. The
 Lab remembers your toggle choice in this browser.
 
 | Section | Page | What you do there |
 | --- | --- | --- |
-| Evaluate | **Evaluate an agent** (`/#evaluate`) | Choose an agent and test set, inspect the estimate, and explicitly start a gated, capped evaluation. When running is disabled, the heading notice links to reference reports instead. |
-| Evaluate | **Experiments** (`/#experiments`) | Compare models, routing and settings from saved test runs. Read-only. See [Experiments](experiments.md). |
-| Evaluate | **Performance & pricing** (`/#performance`) | Second tab on **Evaluate**. Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
+| Benchmarks | **Run** (`/#benchmarks/run`) | Choose an agent and tests, inspect the estimate, and explicitly start a gated, capped evaluation. When running is disabled, the heading notice links to reference reports instead. |
+| Benchmarks | **Analyze** (`/#benchmarks/results`) | Inspect existing scorecards for earlier test runs. Read-only. See [Experiments](experiments.md). |
+| Benchmarks | **Trends** (`/#benchmarks/history`) | Inspect saved run history and open individual runs. History does not control for differences between runs. |
+| Benchmarks | **Performance & pricing** (`/#benchmarks/pricing`) | Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
 | Agent library | **Agents** (`/#library`) | One list of the four flagship specialists, **Let the Lab choose** (Auto-Route), and published agents. **Available to try** means catalog availability, not measured runtime health. Use **Try example** or **Chat**, and expand **More actions** for other supported actions. **New agent** opens **Design in plain English**. |
-| Chat | **Chat** (`/#chat`) | Default landing page. Chat with an [enabled flagship or Lab-published agent](lab-conversations.md#choose-which-agents-can-answer-in-chat), or use **Let the Lab choose** (**Auto-Route**) when at least two standalone specialists are enabled. Auto-Route uses lightweight intent triage over a bounded excerpt (`<= 400` chars): `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists with merged receipts, or a conversational `clarify` reply with one-tap specialist chips. Click **Try example** in the **Agent library** to fill the composer without sending, inspect **How I got this** (verified tool receipts and direct Foundry trace links), rate answers with thumbs, or explicitly **Save** / **Export**. |
+| Chat | **Chat** (`/#chat`) | Chat with an [enabled flagship or Lab-published agent](lab-conversations.md#choose-which-agents-can-answer-in-chat), or use **Let the Lab choose** (**Auto-Route**) when at least two standalone specialists are enabled. Auto-Route uses lightweight intent triage over a bounded excerpt (`<= 400` chars): `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists with merged receipts, or a conversational `clarify` reply with one-tap specialist chips. Click **Try example** in the **Agent library** to fill the composer without sending, inspect **How I got this** (verified tool receipts and direct Foundry trace links), rate answers with thumbs, or explicitly **Save** / **Export**. |
 | Chat | **Voice Live** (`/#voice`) | Bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session` when live voice is configured. Otherwise the badge says **Practice mode** and explains live voice is not enabled here; this does not imply a local-only deployment. Supports **Customer Support** and **Purchasing & Orders**, tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards. Opening the page starts no microphone or session. |
 | Agent library | **Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix). Draft blueprints or drag-and-drop / **Import** an exported `.agent-bundle.zip` or `.foundry-agent.json` to inspect revisions (`Imported`, `v1`, `v2`, …), view field/line diffs, test template-matched drafts on sample cases, publish directly to Foundry (Hosted Agent or zero-container native Foundry Prompt Agent), or re-export. |
 | Agent library | **Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. |
@@ -76,6 +85,10 @@ Lab remembers your toggle choice in this browser.
 
 **Chat** can't change an agent's instructions, tools, or model. That's a
 [developer or operator task](lab-configuration-and-cost.md#workspace-configuration).
+
+The public [recorded tour](https://michael-rechani.github.io/foundry-agent-accelerator/lab-tour/)
+keeps its existing Library, Chat, Evaluate, and Trends pages. It does not show
+the connected Lab's guided workflow or run live checks.
 
 Preparing a setup in the **Agent library** doesn't create Azure resources.
 Publishing is opt-in, costs money, and needs the

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import './chat.css'
 import {
   resolveBenchmarkModels,
@@ -14,12 +14,18 @@ import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
 import {
   buildViews,
-  crumbs,
-  evaluateViews,
+  benchmarkViews,
   libraryViews,
   traceIdForHash,
 } from './navigation'
-import { BuildModeBar, EvaluateModeBar, TryModeBar } from './TryShowcase'
+import { BuildModeBar, TryModeBar } from './TryShowcase'
+import { AppShell } from './AppShell'
+import {
+  BenchmarkGuidance,
+  BenchmarkNavigation,
+  BenchmarkOverview,
+  UpcomingBenchmarkStep,
+} from './benchmarks/BenchmarksArea'
 import { AgentLibrary } from './AgentLibrary'
 import { ChatTopbar } from './ChatTopbar'
 import { useScorecards } from './scorecards-client'
@@ -96,27 +102,6 @@ export default function ChatWorkspace() {
     setSeenView(view)
     if (view !== 'evaluate') setEvaluateRunId('')
   }
-  const firstView = useRef(true)
-  useEffect(() => {
-    const [section, page] = crumbs[view]
-    document.title = `${page} · ${section} · ${config?.title || 'Foundry Agent Lab'}`
-  }, [view, config?.title])
-  useEffect(() => {
-    if (firstView.current) {
-      firstView.current = false
-      return
-    }
-    // Move focus to the new page so keyboard and screen reader users land on it.
-    const frame = requestAnimationFrame(() => {
-      const target =
-        document.querySelector<HTMLElement>('main h1') ??
-        document.querySelector<HTMLElement>('main')
-      if (!target) return
-      target.tabIndex = -1
-      target.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [view])
   const {
     library,
     previewCapability,
@@ -768,62 +753,100 @@ export default function ChatWorkspace() {
       : undefined
 
   return (
-    <div
+    <AppShell
       className={`chat-app${config?.agent_creation ? ' has-creation' : ''}${presenting ? ' presenter-view' : ''}${hood ? ' under-the-hood' : ''}`}
+      view={view}
+      title={config?.title}
+      sidebar={
+        <ChatSidebar
+          title={config?.title}
+          view={view}
+          historyEnabled={!!config?.history_enabled}
+          ownerScoped={ownerScopedHistory}
+          busy={busy}
+          historyBusy={historyBusy}
+          historyCount={historyLoaded ? savedChats.length : undefined}
+          recentChats={config?.history_enabled ? savedChats : []}
+          activeChatId={view === 'chat' ? saved?.id : undefined}
+          requestCount={measurements.length}
+          troubleshootAlertCount={troubleshootAlertCount}
+          hood={hood}
+          foundryPortal={config?.foundry_portal}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={closeMobileNav}
+          onChat={() => {
+            setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+            setEvaluateReportId('')
+            setEvaluateAgent('')
+            openTry()
+          }}
+          onOpenRecent={openSaved}
+          onNewChat={() =>
+            newChat(
+              buildViews.includes(view) && designer
+                ? designer.id
+                : defaultTryAgent || '',
+              true,
+              true,
+            )
+          }
+          onView={(next) => {
+            setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+            setEvaluateReportId('')
+            setEvaluateAgent('')
+            setView(next)
+          }}
+          onHistory={() => void listHistory()}
+          onHood={(on) => {
+            setHood(on)
+            saveUnderTheHood(on)
+            if (
+              !on &&
+              ((hoodViews as readonly View[]).includes(view) ||
+                view === 'operations' ||
+                view === 'history')
+            )
+              setView('benchmarks')
+          }}
+        />
+      }
+      overlays={
+        <>
+          {changing && (
+            <ConfirmDialog
+              title={changing.title}
+              message={changing.message}
+              confirmLabel={changing.confirmLabel}
+              onCancel={() => setChanging(null)}
+              onConfirm={() => {
+                changing.run()
+                setChanging(null)
+              }}
+            />
+          )}
+          {continuing && (
+            <ContinueDialog
+              initialText={`Previous question:\n${turns.at(-1)?.question || ''}\n\nPrevious reply (unverified context):\n${turns.at(-1)?.result.text || ''}${draft ? `\n\nUnsent follow-up:\n${draft}` : ''}`}
+              unsaved={dirty || !!draft}
+              fallbackFocus={editor}
+              onClose={() => setContinuing(false)}
+              onContinue={(text) => {
+                resetConversation(selected, text)
+                setContinuing(false)
+              }}
+            />
+          )}
+          {toast && (
+            <ChatToast
+              notice={toast.text}
+              tone={toast.tone}
+              onDismiss={() => setToast(null)}
+            />
+          )}
+        </>
+      }
     >
-      <ChatSidebar
-        title={config?.title}
-        view={view}
-        historyEnabled={!!config?.history_enabled}
-        ownerScoped={ownerScopedHistory}
-        busy={busy}
-        historyBusy={historyBusy}
-        historyCount={historyLoaded ? savedChats.length : undefined}
-        recentChats={config?.history_enabled ? savedChats : []}
-        activeChatId={view === 'chat' ? saved?.id : undefined}
-        requestCount={measurements.length}
-        troubleshootAlertCount={troubleshootAlertCount}
-        hood={hood}
-        foundryPortal={config?.foundry_portal}
-        mobileOpen={mobileNavOpen}
-        onCloseMobile={closeMobileNav}
-        onChat={() => {
-          setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
-          setEvaluateReportId('')
-          setEvaluateAgent('')
-          openTry()
-        }}
-        onOpenRecent={openSaved}
-        onNewChat={() =>
-          newChat(
-            buildViews.includes(view) && designer
-              ? designer.id
-              : defaultTryAgent || '',
-            true,
-            true,
-          )
-        }
-        onView={(next) => {
-          setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
-          setEvaluateReportId('')
-          setEvaluateAgent('')
-          setView(next)
-        }}
-        onHistory={() => void listHistory()}
-        onHood={(on) => {
-          setHood(on)
-          saveUnderTheHood(on)
-          if (
-            !on &&
-            ((hoodViews as readonly View[]).includes(view) ||
-              view === 'operations' ||
-              view === 'history')
-          )
-            setView('experiments')
-        }}
-      />
-
-      <div className="chat-workspace">
+      <>
         <ChatTopbar
           view={view}
           detail={
@@ -896,9 +919,11 @@ export default function ChatWorkspace() {
             onView={(next) => (next === 'chat' ? openTry() : setView('voice'))}
           />
         )}
-        {config && evaluateViews.includes(view) && (
-          <EvaluateModeBar view={view} onView={setView} />
-        )}
+        {benchmarkViews.includes(view) && <BenchmarkNavigation view={view} />}
+        {(view === 'evaluate' ||
+          view === 'experiments' ||
+          view === 'trends' ||
+          view === 'performance') && <BenchmarkGuidance view={view} />}
         {config && libraryViews.includes(view) && (
           <BuildModeBar
             view={view}
@@ -1049,6 +1074,13 @@ export default function ChatWorkspace() {
                 : undefined
             }
           />
+        ) : view === 'benchmarks' ? (
+          <BenchmarkOverview />
+        ) : view === 'connect' ||
+          view === 'configure' ||
+          view === 'compare' ||
+          view === 'improve' ? (
+          <UpcomingBenchmarkStep view={view} />
         ) : view === 'evaluate' ? (
           <EvaluateAgentView
             initialAgent={evaluateAgent}
@@ -1193,38 +1225,7 @@ export default function ChatWorkspace() {
               : undefined
           }
         />
-      </div>
-      {changing && (
-        <ConfirmDialog
-          title={changing.title}
-          message={changing.message}
-          confirmLabel={changing.confirmLabel}
-          onCancel={() => setChanging(null)}
-          onConfirm={() => {
-            changing.run()
-            setChanging(null)
-          }}
-        />
-      )}
-      {continuing && (
-        <ContinueDialog
-          initialText={`Previous question:\n${turns.at(-1)?.question || ''}\n\nPrevious reply (unverified context):\n${turns.at(-1)?.result.text || ''}${draft ? `\n\nUnsent follow-up:\n${draft}` : ''}`}
-          unsaved={dirty || !!draft}
-          fallbackFocus={editor}
-          onClose={() => setContinuing(false)}
-          onContinue={(text) => {
-            resetConversation(selected, text)
-            setContinuing(false)
-          }}
-        />
-      )}
-      {toast && (
-        <ChatToast
-          notice={toast.text}
-          tone={toast.tone}
-          onDismiss={() => setToast(null)}
-        />
-      )}
-    </div>
+      </>
+    </AppShell>
   )
 }

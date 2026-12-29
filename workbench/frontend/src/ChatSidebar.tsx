@@ -14,28 +14,13 @@ import {
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
 import type { SavedChat } from './HistoryView'
-import { activeNavItem } from './navigation'
+import { activeNavItem, type View } from './navigation'
 
-// How many saved chats show under Chat.
 const recentChatLimit = 3
 
-export type View =
-  | 'library'
-  | 'chat'
-  | 'voice'
-  | 'build'
-  | 'create'
-  | 'created'
-  | 'operations'
-  | 'architecture'
-  | 'performance'
-  | 'experiments'
-  | 'trends'
-  | 'evaluate'
-  | 'log'
-  | 'history'
+export type { View } from './navigation'
 
-export type Section = 'primary' | 'diagnostics'
+type Section = 'primary' | 'workspace' | 'diagnostics'
 
 type Item = {
   view: View
@@ -47,21 +32,12 @@ type Item = {
   onSelect?: () => void
 }
 
-const sectionOf: Record<View, Section> = {
-  library: 'primary',
-  chat: 'primary',
-  voice: 'primary',
-  build: 'primary',
-  create: 'primary',
-  created: 'primary',
-  architecture: 'primary',
-  history: 'diagnostics',
-  operations: 'diagnostics',
-  performance: 'primary',
-  experiments: 'primary',
-  trends: 'primary',
-  evaluate: 'primary',
-  log: 'diagnostics',
+function sectionOf(view: View): Section {
+  const item = activeNavItem(view)
+  if (item === 'benchmarks') return 'primary'
+  if (item === 'history' || item === 'operations' || item === 'log')
+    return 'diagnostics'
+  return 'workspace'
 }
 
 export function ChatSidebar({
@@ -182,17 +158,17 @@ export function ChatSidebar({
   }[] = [
     {
       id: 'primary',
+      items: [{ view: 'benchmarks', label: 'Benchmarks', icon: FlaskConical }],
+    },
+    {
+      id: 'workspace',
+      label: 'Workspace',
       items: [
         {
           view: 'chat',
           label: 'Chat',
           icon: MessageSquare,
           onSelect: onChat,
-        },
-        {
-          view: 'evaluate',
-          label: 'Evaluate',
-          icon: FlaskConical,
         },
         {
           view: 'library',
@@ -235,7 +211,7 @@ export function ChatSidebar({
       ],
     },
   ]
-  const current = sectionOf[view]
+  const current = sectionOf(view)
 
   function choose(action: () => void) {
     action()

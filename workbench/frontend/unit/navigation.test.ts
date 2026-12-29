@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   activeNavItem,
+  canonicalHash,
   crumbs,
   traceIdForHash,
   viewForHash,
@@ -21,6 +22,28 @@ describe('workspace links', () => {
     assert.equal(viewForHash('#troubleshoot'), 'architecture')
     assert.equal(viewForHash('#architecture?trace=req-42'), 'architecture')
     assert.equal(viewForHash('#troubleshoot?trace=ref%2099'), 'architecture')
+  })
+
+  it('canonicalizes legacy benchmark links without changing their query or unrelated links', () => {
+    for (const [hash, view] of [
+      ['#start', 'evaluate'],
+      ['#evaluate', 'evaluate'],
+      ['#experiments', 'experiments'],
+      ['#trends', 'trends'],
+      ['#performance', 'performance'],
+    ] as const) {
+      assert.equal(
+        canonicalHash(`${hash}?ref=x%20y`),
+        `${viewHashes[view]}?ref=x%20y`,
+      )
+      assert.equal(viewForHash(hash), view)
+    }
+    assert.equal(
+      canonicalHash('#troubleshoot?trace=req-42'),
+      '#architecture?trace=req-42',
+    )
+    assert.equal(canonicalHash('#chat?ref=a'), '#chat?ref=a')
+    assert.equal(canonicalHash('#constructor'), '#constructor')
   })
 
   it('parses deep-link trace targets on #architecture and #troubleshoot only', () => {
@@ -48,10 +71,15 @@ describe('workspace links', () => {
       '#created': ['library', 'Agent library'],
       '#architecture': ['architecture', 'Troubleshoot'],
       '#troubleshoot': ['architecture', 'Troubleshoot'],
-      '#evaluate': ['evaluate', 'Evaluate'],
-      '#experiments': ['evaluate', 'Evaluate'],
-      '#trends': ['evaluate', 'Evaluate'],
-      '#performance': ['evaluate', 'Evaluate'],
+      '#benchmarks': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/connect': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/configure': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/run': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/results': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/compare': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/improve': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/history': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/pricing': ['benchmarks', 'Benchmarks'],
       '#operations': ['operations', 'Developer tools'],
       '#logs': ['log', 'Developer tools'],
       '#history': ['history', 'Developer tools'],
@@ -77,10 +105,13 @@ describe('workspace links', () => {
     }
   })
 
-  it('opens Chat for a root, empty or unrecognized hash', () => {
-    for (const hash of ['', '#', '#?query=value', '#unknown'])
-      assert.equal(viewForHash(hash), 'chat', hash)
-    assert.equal(viewForHash('#evaluate'), 'evaluate')
-    assert.equal(viewForHash('#start?query=value'), 'evaluate')
+  it('uses the configured landing only for an empty hash', () => {
+    for (const hash of ['', '#', '#?query=value']) {
+      assert.equal(viewForHash(hash), 'benchmarks', hash)
+      assert.equal(viewForHash(hash, 'chat'), 'chat', hash)
+    }
+    assert.equal(viewForHash('#unknown'), 'chat')
+    assert.equal(viewForHash('#chat'), 'chat')
+    assert.equal(viewForHash('#start?query=value', 'chat'), 'evaluate')
   })
 })

@@ -37,7 +37,7 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
   await openWorkspace(page)
   const mock = await mockEvaluate(page, options)
   await openEvaluate(page)
-  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeVisible()
@@ -386,7 +386,7 @@ test('desktop setup keeps the gated Start and its reason in the first viewport',
   expect(mock.starts).toEqual([])
   await shot(page, testInfo, 'desktop-gated-setup')
   await availability.getByRole('link', { name: 'Experiments' }).click()
-  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page).toHaveURL(/#benchmarks\/results$/)
   expect(mock.starts).toEqual([])
 })
 
@@ -486,10 +486,10 @@ test('Evaluate opens on a short guided form with a plain estimate', async ({
   page,
 }, testInfo) => {
   await openEvaluateView(page)
-  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
+  const tabs = page.getByRole('navigation', { name: 'Benchmarks' })
   await expect(
-    tabs.getByRole('button', { name: 'Evaluate an agent' }),
-  ).toHaveAttribute('aria-current', 'page')
+    tabs.getByRole('link', { name: 'Run', exact: true }),
+  ).toHaveAttribute('aria-current', 'step')
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     guidedReview.id,
   )
@@ -1091,7 +1091,7 @@ test('the reference reports stay on the Experiments tab', async ({ page }) => {
     route.fulfill({ json: { reports: [] } }),
   )
   await openExperiments(page)
-  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page).toHaveURL(/#benchmarks\/results$/)
   await expect(page.getByText('Run in this Lab')).toHaveCount(0)
 })
 
@@ -1107,7 +1107,7 @@ test('a chat with an agent offers Evaluate this agent', async ({
   await expect(button).toContainText('Evaluate this agent')
   await shot(page, testInfo, '09-chat-button')
   await button.click()
-  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     guidedReview.id,
   )
@@ -1135,7 +1135,7 @@ test('every Agent library card offers Evaluate and opens it with that agent chos
   await row
     .getByRole('button', { name: `Evaluate ${guidedReview.label}` })
     .click()
-  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()

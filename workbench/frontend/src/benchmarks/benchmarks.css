@@ -1,0 +1,235 @@
+.benchmark-width {
+  width: min(100% - 64px, 1120px);
+  margin-inline: auto;
+}
+
+.benchmark-nav,
+.benchmark-guidance {
+  flex: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.benchmark-resources {
+  display: flex;
+  gap: 24px;
+}
+
+.benchmark-resources a {
+  padding-block: 12px 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.benchmark-resources a[aria-current] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.benchmark-steps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.benchmark-steps li + li {
+  border-inline-start: 1px solid var(--line);
+}
+
+.benchmark-steps a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 42px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.benchmark-resources a:hover,
+.benchmark-steps a:hover {
+  color: var(--accent-hover);
+}
+
+.benchmark-steps a[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.benchmark-steps a:focus-visible,
+.benchmark-resources a:focus-visible,
+.benchmark-page a:focus-visible,
+.benchmark-guidance a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.benchmark-number {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 23px;
+  height: 23px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+
+[aria-current='step'] .benchmark-number {
+  border-color: var(--accent);
+}
+
+.secondary-view.benchmark-page {
+  padding: 0;
+  background: var(--lab-page);
+}
+
+.benchmark-page > .benchmark-width {
+  padding-block: clamp(32px, 5vh, 56px);
+}
+
+.benchmark-page h1 {
+  margin: 0 0 14px;
+  color: var(--text);
+  font-size: clamp(36px, 4vw, 56px);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.benchmark-page h2 {
+  margin: 0 0 10px;
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.benchmark-page p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  max-width: 66ch;
+}
+
+.benchmark-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: clamp(24px, 5vw, 76px);
+  align-items: end;
+}
+
+.benchmark-intro > div > p,
+.benchmark-lede {
+  font-size: 18px;
+}
+
+.benchmark-aside {
+  border-inline-start: 1px solid var(--line-strong);
+  padding-inline-start: 22px;
+}
+
+.benchmark-aside a,
+.benchmark-guidance a {
+  display: inline-block;
+  color: var(--accent);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.benchmark-aside a {
+  margin-top: 12px;
+}
+
+.benchmark-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  padding: 10px 15px;
+  min-height: 44px;
+  border-radius: 6px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.benchmark-action:hover {
+  background: var(--accent-fill-hover);
+}
+
+.benchmark-page .benchmark-action:focus-visible {
+  outline-offset: 3px;
+}
+
+.benchmark-levels {
+  margin-top: 56px;
+}
+
+.benchmark-levels dl,
+.benchmark-levels dd {
+  margin: 0;
+}
+
+.benchmark-levels dl > div {
+  display: grid;
+  grid-template-columns: minmax(102px, 1fr) minmax(0, 3.5fr) minmax(110px, 1fr);
+  align-items: baseline;
+  gap: 16px;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.benchmark-levels dl > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.benchmark-levels dt {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.benchmark-levels dd {
+  color: var(--text-secondary);
+}
+
+.benchmark-levels .benchmark-level-status {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: end;
+}
+
+.benchmark-upcoming {
+  max-width: 48rem;
+  margin-top: 32px;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--lab-radius);
+}
+
+.benchmark-guidance .benchmark-width {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.benchmark-guidance p {
+  margin: 0;
+}
+
+.benchmark-guidance a {
+  flex: none;
+}

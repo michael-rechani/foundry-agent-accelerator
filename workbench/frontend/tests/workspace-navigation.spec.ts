@@ -50,7 +50,7 @@ test('workspace pages update their links and support reload and Back/Forward', a
     window.location.hash = ''
   })
   await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
+    page.getByRole('heading', { name: 'Benchmarks', level: 1 }),
   ).toBeVisible()
 })
 
@@ -83,12 +83,9 @@ test('creation keeps one shared catalog load, including after a retry', async ({
   expect(state.templateLoads).toBe(2)
 })
 
-test('empty and retired hashes gracefully fall back to Chat', async ({
-  page,
-}) => {
+test('retired hashes gracefully fall back to Chat', async ({ page }) => {
   await openLibrary(page, { hash: '#chat' })
   for (const retired of [
-    '#',
     '#unknown',
     '#demos',
     '#agents',
