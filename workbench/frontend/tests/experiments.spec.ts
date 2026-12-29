@@ -16,6 +16,7 @@ const summary = {
   title: report.title,
   created_at: report.created_at,
   mode: report.mode,
+  evidence_class: report.evidence_class,
   case_count: report.dataset.case_count,
   config_count: report.configs.length,
   baseline_label: report.configs[0].label,
@@ -29,6 +30,7 @@ const second = {
   configs: report.configs.slice(0, 2),
   results: report.results.slice(0, 2),
   comparisons: report.comparisons.slice(0, 1),
+  evidence_class: 'recorded_from_live',
 }
 const BLOCKED =
   'Blocked by the platform content filter before the agent answered.'
@@ -51,6 +53,8 @@ type Options = {
   repeats?: (number | null)[]
   // Make the large-fixed setup pass every case in every run.
   allPassed?: boolean
+  // Treat the sample's numbers as recorded from live runs, so its verdicts are shown.
+  measured?: boolean
 }
 
 async function openEvaluate(page: Page, options: Options = {}) {
@@ -60,6 +64,7 @@ async function openEvaluate(page: Page, options: Options = {}) {
     history_enabled: false,
   })
   const sample = structuredClone(report)
+  if (options.measured) sample.evidence_class = 'recorded_from_live'
   if (options.blockedCase)
     sample.results
       .find((item: { config_id: string }) => item.config_id === 'router-cost')
@@ -96,10 +101,12 @@ async function openEvaluate(page: Page, options: Options = {}) {
         ...summary,
         id: second.experiment_id,
         title: second.title,
+        evidence_class: second.evidence_class,
         verdicts: { ok: 0, regression: 1, inconclusive: 0 },
         agents: [options.secondAgent ?? 'support-triage'],
       }
-      return respond({ reports: options.empty ? [] : [summary, other] })
+      const first = { ...summary, evidence_class: sample.evidence_class }
+      return respond({ reports: options.empty ? [] : [first, other] })
     }
     if (path.startsWith('/api/experiments/')) {
       if (state.failedReports < (options.failReports ?? 0)) {
@@ -175,9 +182,14 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
   await expect(page.locator('.ev-meta')).toContainText(
     'Test set support-triage-v2 \u00b7 40 cases \u00d7 3 repeats',
   )
-  await expect(readiness(page)).toHaveText('Outside limits')
+  // The sample's numbers are made up, so no verdict is given; the limits' reading is kept apart.
+  await expect(readiness(page)).toHaveText('Not assessed')
+  await expect(page.locator('.ev-readiness')).toContainText(
+    'these numbers would read: Outside limits. That is not a measured result.',
+  )
+  await expect(page.locator('.ev-reasons')).toHaveCount(0)
   await expect(page.locator('.ev-tags')).toContainText('Reference report')
-  await expect(page.locator('.ev-tags')).toContainText('Sample data')
+  await expect(page.locator('.ev-tags')).toContainText('Illustrative numbers')
 
   await expect(tile(page, 'Quality')).toContainText('94%')
   await expect(tile(page, 'Quality')).toContainText(
@@ -222,7 +234,10 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
 test('Evaluate states readiness in plain words for each setup, from the report verdict only', async ({
   page,
 }) => {
-  await openEvaluate(page)
+  await openEvaluate(page, { measured: true })
+  await expect(page.locator('.ev-tags')).toContainText(
+    'Recorded from live runs',
+  )
   await pickSetup(page, 'Model router, balanced mode')
   await expect(readiness(page)).toHaveText('Within limits')
   await expect(page.locator('.ev-reasons')).toContainText(
@@ -423,6 +438,9 @@ test('Evaluate keeps method and limits closed, and compares with the reference s
     method.getByRole('heading', { name: 'Where the numbers came from' }),
   ).toBeVisible()
   await expect(method).toContainText(
+    'The numbers are made up to show how a report reads.',
+  )
+  await expect(method).toContainText(
     'python evaluations/experiments.py plan <experiment file>',
   )
 
@@ -467,12 +485,16 @@ test('Evaluate lists reports as cards, opens on the real report first and select
   const sample = card(page, report.title)
   const real = card(page, second.title)
   await expect(real).toHaveAttribute('aria-current', 'true')
-  await expect(page.locator('.ev-scorecard')).not.toContainText('Sample data')
-  await expect(sample).toContainText('Mixed results')
+  await expect(page.locator('.ev-scorecard')).not.toContainText(
+    'Illustrative numbers',
+  )
+  // Made-up numbers get no verdict in the list either, and no bar of verdicts.
+  await expect(sample).toContainText('Not assessed')
   await expect(sample).toContainText('40 cases')
+  await expect(sample.getByRole('img')).toHaveCount(0)
   await expect(real).toContainText('Outside limits')
   await expect(
-    sample.getByRole('img', { name: /Setups checked: .*within limits/ }),
+    real.getByRole('img', { name: /Setups checked: .*past a limit/ }),
   ).toBeVisible()
   expect(state.paths).not.toContain(`/api/experiments/${report.experiment_id}`)
 
@@ -480,7 +502,9 @@ test('Evaluate lists reports as cards, opens on the real report first and select
   await page.keyboard.press('Enter')
   await expect(sample).toHaveAttribute('aria-current', 'true')
   await expect(real).not.toHaveAttribute('aria-current', 'true')
-  await expect(page.locator('.ev-scorecard')).toContainText('Sample data')
+  await expect(page.locator('.ev-scorecard')).toContainText(
+    'Illustrative numbers',
+  )
   await expect(notice(page)).toContainText(report.title)
 })
 

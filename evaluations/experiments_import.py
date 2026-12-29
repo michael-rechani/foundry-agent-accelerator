@@ -209,6 +209,8 @@ def from_library(paths, *, experiment_id, title=None, baseline=None, thresholds=
         "title": title or f"Recorded library answers: {', '.join(sorted(by_model))}",
         "created_at": created_at or er.now_utc(),
         "mode": "imported",
+        "evidence_class": "recorded_from_live",
+        "provenance": er.provenance("evaluations/experiments.py import (recorded library evidence)"),
         "notes": ["Built from recorded evidence. No model was called and nothing was spent.",
                   *(["Only one model was recorded, so there is nothing to compare it with."] if len(configs) == 1 else []),
                   *notes],
@@ -305,6 +307,10 @@ def from_summary(path, *, experiment_id=None, title=None, baseline=None, thresho
         "title": title or data.get("title") or experiment_id or data["experiment_id"],
         "created_at": created_at or data.get("created_at") or er.now_utc(),
         "mode": "imported",
+        # A summary only restates published totals, so it is transcribed unless the file says it is weaker.
+        "evidence_class": data.get("evidence_class") if data.get("evidence_class") in er.UNMEASURED_EVIDENCE
+        else "transcribed",
+        "provenance": er.provenance("evaluations/experiments.py import (summary)"),
         "notes": list(data.get("notes") or []),
         "dataset": data["dataset"],
         "baseline_config_id": baseline or data.get("baseline_config_id") or configs[0]["id"],
@@ -323,6 +329,15 @@ def from_summary(path, *, experiment_id=None, title=None, baseline=None, thresho
 # --- live reports pooled ---------------------------------------------------------------------------------------
 
 POOLED_SETTINGS = ("model", "router", "reasoning_effort", "snapshots", "idle_timeout_minutes")
+
+
+def _pooled_models(reports):
+    """Per config, every model name the source reports say the service reported."""
+    pooled = {}
+    for _, report in reports:
+        for config_id, models in ((report.get("provenance") or {}).get("models_reported") or {}).items():
+            pooled.setdefault(config_id, set()).update(models)
+    return {config_id: sorted(models) for config_id, models in pooled.items()}
 
 
 def _report_runs(result, where, agent):
@@ -406,6 +421,11 @@ def from_reports(paths, *, experiment_id, title=None, baseline=None, thresholds=
         "title": title or first["title"],
         "created_at": created_at or er.now_utc(),
         "mode": "live",
+        "evidence_class": er.weakest_evidence(
+            [report.get("evidence_class", "live_measured") for _, report in reports]),
+        "provenance": er.provenance(
+            "evaluations/experiments.py import (pooled live reports)",
+            models_reported=_pooled_models(reports)),
         "notes": [f"Pooled from {len(reports)} live runs, one for each of: "
                   + "; ".join(", ".join(group) for group in agents) + ". Each run's own spend: "
                   + " ".join(f"{path.stem}: {note.removeprefix('Live run. ')}"

@@ -18,6 +18,8 @@ import json
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -28,6 +30,47 @@ REPORTS_DIR = HERE / "experiments" / "reports"
 SCHEMA_VERSION = 1
 SLUG = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 EPSILON = 1e-9
+# Strongest evidence first. A report pooled from others is only as strong as its weakest source.
+EVIDENCE_CLASSES = ("live_measured", "recorded_from_live", "transcribed", "illustrative")
+# Evidence that was not measured by this tool can't back a verdict gate.
+UNMEASURED_EVIDENCE = frozenset({"transcribed", "illustrative"})
+# How a verdict is labeled when the numbers behind it were not measured.
+NOT_ASSESSED = "not assessed"
+LIMITS_READING = "What the limits would say (not a measured result)"
+
+
+def weakest_evidence(classes):
+    """The weakest of the given evidence classes."""
+    return max(classes, key=EVIDENCE_CLASSES.index)
+
+
+def is_unmeasured(report):
+    """True when the report's numbers were copied or made up, or it doesn't say. Never guessed to be measured."""
+    evidence = report.get("evidence_class")
+    return evidence is None or evidence in UNMEASURED_EVIDENCE
+
+
+def git_state(root=None):
+    """(commit, dirty) of the checkout that holds this code, or (None, None) when git can't tell."""
+    root = root or HERE.parent
+    git = shutil.which("git")
+    if git is None:
+        return None, None
+    try:
+        commit = subprocess.run([git, "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True,  # noqa: S603 - fixed arguments
+                                timeout=10, check=True).stdout.strip()
+        status = subprocess.run([git, "status", "--porcelain", "--untracked-files=no"], cwd=root,  # noqa: S603 - fixed arguments
+                                capture_output=True, text=True, timeout=10, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    return (commit or None), bool(status.strip())
+
+
+def provenance(runner, *, model_revision=None, models_reported=None):
+    """The provenance block for a report built now by `runner`."""
+    commit, dirty = git_state()
+    return {"built_with_commit": commit, "built_with_dirty_tree": dirty, "model_revision": model_revision,
+            "models_reported": models_reported or None, "runner": runner}
 
 
 class ReportError(ValueError):
@@ -161,6 +204,11 @@ def schema_errors(report):
 def semantic_errors(report):
     """Rules across fields. Call it only after `schema_errors` found nothing, since it trusts the shapes."""
     problems = []
+    evidence = report.get("evidence_class")
+    if evidence == "live_measured" and report["mode"] != "live":
+        problems.append(f"evidence_class live_measured needs mode live, not {report['mode']}")
+    if evidence is not None and evidence != "live_measured" and report["mode"] == "live":
+        problems.append(f"a live report's evidence_class must be live_measured, not {evidence}")
     dataset = report["dataset"]
     categories = dataset["categories"]
     if categories and sum(categories.values()) != dataset["case_count"]:
@@ -298,6 +346,13 @@ def load_divergences(path=DIVERGENCES_PATH):
     return found
 
 
+def evidence_problems(report):
+    """A committed report must say what kind of evidence it holds; older reports may leave it out elsewhere."""
+    if "evidence_class" not in report:
+        return [f"evidence_class is missing; set one of {', '.join(EVIDENCE_CLASSES)}"]
+    return []
+
+
 def verdict_problems(report, documented):
     """Where a report's stored verdicts disagree with the current rules without being documented, and documented
     differences that no longer happen. An empty list means stored and current verdicts agree or are explained.
@@ -372,7 +427,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check", allow_abbrev=False,
-                                help="validate report files against the contract, and check that each stored verdict "
+                                help="validate report files against the contract, require an evidence_class, and "
+                                     "check that each stored verdict "
                                      "matches the current rules or is documented in experiments/verdict-divergences.json")
     check.add_argument("files", nargs="+", type=Path)
     args = parser.parse_args(argv)
@@ -381,7 +437,7 @@ def main(argv=None):
     for path in args.files:
         try:
             report = load_report(path)
-            problems = verdict_problems(report, documented)
+            problems = evidence_problems(report) + verdict_problems(report, documented)
             if problems:
                 raise ReportError(problems, str(path))
         except ReportError as error:

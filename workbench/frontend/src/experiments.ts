@@ -4,12 +4,24 @@
 
 export type Verdict = 'ok' | 'improvement' | 'regression' | 'inconclusive'
 export type ReportMode = 'recorded' | 'live' | 'imported'
+// How the numbers were obtained. Only the first two were measured from per-run rows.
+export type EvidenceClass =
+  'live_measured' | 'recorded_from_live' | 'transcribed' | 'illustrative'
+
+export type Provenance = {
+  built_with_commit: string | null
+  built_with_dirty_tree: boolean | null
+  model_revision: string | null
+  models_reported: Record<string, string[]>
+  runner: string | null
+}
 
 export type ReportSummary = {
   id: string
   title: string
   created_at: string
   mode: ReportMode
+  evidence_class: EvidenceClass | null
   case_count: number
   config_count: number
   baseline_label: string
@@ -124,6 +136,8 @@ export type ExperimentReport = {
   title: string
   created_at: string
   mode: ReportMode
+  evidence_class: EvidenceClass | null
+  provenance: Provenance | null
   notes: string[]
   dataset: {
     id: string
@@ -185,6 +199,60 @@ const verdictKeys: Verdict[] = [
   'inconclusive',
 ]
 const modeKeys: ReportMode[] = ['recorded', 'live', 'imported']
+const evidenceKeys: EvidenceClass[] = [
+  'live_measured',
+  'recorded_from_live',
+  'transcribed',
+  'illustrative',
+]
+
+export const evidenceWords: Record<EvidenceClass, string> = {
+  live_measured: 'Measured live',
+  recorded_from_live: 'Recorded from live runs',
+  transcribed: 'Copied from a summary',
+  illustrative: 'Illustrative numbers',
+}
+
+export const evidenceMeanings: Record<EvidenceClass, string> = {
+  live_measured: 'The numbers were measured in a live run, one row per case.',
+  recorded_from_live:
+    'The numbers come from answers recorded in earlier live runs.',
+  transcribed:
+    'The numbers were copied from a summary, without the per-run rows, so they cannot be checked here.',
+  illustrative:
+    'The numbers are made up to show how a report reads. They were not measured.',
+}
+
+// Copied or made-up numbers can't support a verdict, however the limits came out.
+export const isUnmeasured = (evidence: EvidenceClass | null | undefined) =>
+  evidence === 'transcribed' || evidence === 'illustrative'
+
+// A missing or unknown class is never guessed.
+const evidenceClass = (value: unknown): EvidenceClass | null =>
+  evidenceKeys.includes(value as EvidenceClass)
+    ? (value as EvidenceClass)
+    : null
+
+function parseProvenance(value: unknown): Provenance | null {
+  if (!isObject(value)) return null
+  const models: Record<string, string[]> = {}
+  if (isObject(value.models_reported))
+    for (const [config, list] of Object.entries(value.models_reported))
+      if (Array.isArray(list))
+        models[config] = list.filter(
+          (item): item is string => typeof item === 'string',
+        )
+  return {
+    built_with_commit: optionalText(value.built_with_commit),
+    built_with_dirty_tree:
+      typeof value.built_with_dirty_tree === 'boolean'
+        ? value.built_with_dirty_tree
+        : null,
+    model_revision: optionalText(value.model_revision),
+    models_reported: models,
+    runner: optionalText(value.runner),
+  }
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -455,6 +523,7 @@ export function parseReportList(value: unknown): ReportSummary[] {
         title: text(item.title, 'A report title'),
         created_at: text(item.created_at, 'A report date'),
         mode: choice(item.mode, modeKeys, 'A report mode'),
+        evidence_class: evidenceClass(item.evidence_class),
         case_count: count(item.case_count, 'A report case count'),
         config_count: count(item.config_count, 'A report config count'),
         baseline_label: optionalText(item.baseline_label) ?? '',
@@ -501,6 +570,8 @@ export function parseReport(value: unknown): ExperimentReport {
     title: text(value.title, 'The report title'),
     created_at: text(value.created_at, 'The report date'),
     mode: choice(value.mode, modeKeys, 'The report mode'),
+    evidence_class: evidenceClass(value.evidence_class),
+    provenance: parseProvenance(value.provenance),
     notes: strings(value.notes),
     dataset: {
       id: text(dataset.id, 'The dataset id'),
@@ -739,6 +810,36 @@ export function limitRows(thresholds: Thresholds | null): LimitRow[] {
   return rows
 }
 
+// What the report says about the code and models behind it, as label and value pairs. Missing facts are left out.
+export function provenanceRows(
+  provenance: Provenance | null,
+): { label: string; value: string }[] {
+  if (!provenance) return []
+  const rows: { label: string; value: string }[] = []
+  if (provenance.built_with_commit)
+    rows.push({
+      label: 'Built from commit',
+      value: provenance.built_with_dirty_tree
+        ? `${provenance.built_with_commit} (with uncommitted changes)`
+        : provenance.built_with_commit,
+    })
+  if (provenance.model_revision)
+    rows.push({ label: 'Model version', value: provenance.model_revision })
+  const reported = Object.entries(provenance.models_reported).filter(
+    ([, models]) => models.length > 0,
+  )
+  if (reported.length)
+    rows.push({
+      label: 'Models that answered',
+      value: reported
+        .map(([config, models]) => `${config}: ${models.join(', ')}`)
+        .join('; '),
+    })
+  if (provenance.runner)
+    rows.push({ label: 'Run by', value: provenance.runner })
+  return rows
+}
+
 export function priceSummary(table: PriceTable | null): string[] {
   if (!table) return []
   const unit = [table.currency, table.unit].filter(Boolean).join(' ')
@@ -751,18 +852,17 @@ export function priceSummary(table: PriceTable | null): string[] {
   ].filter((part): part is string => !!part)
 }
 
-export const isSampleReport = (id: string) => id.startsWith('sample-')
-
-// Opens on a real result: the newest live run that compares two or more setups, then the newest recorded
-// comparison. The sample has made-up numbers, so it opens only when nothing else compares setups.
+// Opens on a real result: the newest live run that compares two or more setups, then the newest measured
+// comparison. Copied or made-up numbers open only when nothing measured compares setups.
 // A single-setup report has nothing to compare. The list is newest first.
 export function defaultReportId(reports: ReportSummary[]) {
   const compared = reports.filter((item) => item.config_count >= 2)
-  const real = compared.filter((item) => !isSampleReport(item.id))
+  const real = compared.filter((item) => !isUnmeasured(item.evidence_class))
   return (
     (
       real.find((item) => item.mode === 'live') ??
       real[0] ??
+      compared.find((item) => item.evidence_class !== 'illustrative') ??
       compared[0] ??
       reports[0]
     )?.id ?? ''

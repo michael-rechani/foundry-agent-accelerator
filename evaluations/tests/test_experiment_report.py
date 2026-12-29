@@ -22,6 +22,27 @@ class ContractTests(unittest.TestCase):
             with self.subTest(report=path.name):
                 er.load_report(path)
 
+    def test_every_committed_report_says_what_kind_of_evidence_it_holds(self):
+        paths = [*sorted((er.HERE / "experiments" / "reports").glob("*.json")), SAMPLE,
+                 *sorted((er.HERE.parent / "workbench" / "experiment_reports").glob("*.json"))]
+        for path in paths:
+            with self.subTest(report=path.name):
+                self.assertEqual(er.evidence_problems(er.load_report(path)), [])
+        missing = sample()
+        del missing["evidence_class"]
+        self.assertIn("evidence_class is missing", er.evidence_problems(missing)[0])
+
+    def test_pooled_evidence_is_only_as_strong_as_its_weakest_source(self):
+        self.assertEqual(er.weakest_evidence(["live_measured", "transcribed", "recorded_from_live"]), "transcribed")
+        self.assertEqual(er.weakest_evidence(["live_measured"]), "live_measured")
+
+    def test_git_state_is_unknown_rather_than_guessed_when_git_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(er.git_state(Path(directory)), (None, None))
+        commit, dirty = er.git_state()
+        self.assertRegex(commit or "", r"^[0-9a-f]{40}$")
+        self.assertIsInstance(dirty, bool)
+
     def test_contract_keys_are_all_required(self):
         schema = er.load_schema()
         self.assertEqual(set(schema["required"]), {
@@ -101,6 +122,12 @@ class ContractTests(unittest.TestCase):
             "self comparison": (lambda r: r["comparisons"][0].update(vs=r["comparisons"][0]["config_id"]), "itself"),
             "unexplained verdict": (lambda r: r["comparisons"][0].update(reasons=[]), "needs at least one reason"),
             "repeat past repeats": (lambda r: r["results"][0]["failed_cases"][0].update(repeat=9), "past"),
+            "live evidence in a recorded report": (lambda r: r.update(evidence_class="live_measured"),
+                                                   "needs mode live"),
+            "a live report that claims weaker evidence": (lambda r: r.update(mode="live"), "must be live_measured"),
+            "unknown evidence class": (lambda r: r.update(evidence_class="simulated"), "evidence_class"),
+            "provenance with a non-bool dirty flag": (
+                lambda r: r.update(provenance={"built_with_dirty_tree": "yes"}), "built_with_dirty_tree"),
         }
         for name, (change, text) in cases.items():
             with self.subTest(name):

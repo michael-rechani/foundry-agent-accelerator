@@ -4,7 +4,8 @@ import {
   NOT_MEASURED,
   dateLabel,
   dollars,
-  isSampleReport,
+  evidenceWords,
+  isUnmeasured,
   modeWords,
   percent,
   seconds,
@@ -41,6 +42,7 @@ import {
   readinessSentence,
   repeatSeries,
   storedVerdictNote,
+  unmeasuredVerdictNote,
   tiles,
   kindRows,
   type KindRow,
@@ -74,8 +76,11 @@ function Header({
   const { setup, comparison, result } = subject
   const setupId = useId()
   const quickCheck = isQuickCheck(report)
-  const readiness = readinessFor(comparison?.verdict)
-  const storedNote = storedVerdictNote(comparison)
+  const evidence = report.evidence_class
+  const readiness = readinessFor(comparison?.verdict, evidence)
+  const unmeasured = isUnmeasured(evidence)
+  const storedNote = unmeasured ? null : storedVerdictNote(comparison)
+  const unmeasuredNote = unmeasuredVerdictNote(comparison?.verdict, evidence)
   const confidence = confidenceFor(report, result)
   const compared = setup.id !== subject.reference.id
   const sub = [compared ? setup.label : null, setup.model]
@@ -108,8 +113,10 @@ function Header({
         <div className="ev-tags">
           {origin && <span className="ev-tag">{originLabels[origin]}</span>}
           <span className="ev-tag">{modeWords[report.mode]}</span>
-          {isSampleReport(report.experiment_id) && (
-            <span className="ev-tag ev-tag-caution">Sample data</span>
+          {evidence && (
+            <span className={unmeasured ? 'ev-tag ev-tag-caution' : 'ev-tag'}>
+              {evidenceWords[evidence]}
+            </span>
           )}
           {!quickCheck && <ConfidenceBadge confidence={confidence} />}
         </div>
@@ -143,10 +150,13 @@ function Header({
         <div className={`ev-readiness ev-readiness-${readiness}`}>
           <p className="ev-readiness-label">{readinessLabels[readiness]}</p>
           <p className="ev-readiness-text">
-            {readinessSentence(readiness, compared)}
+            {readinessSentence(readiness, compared, evidence)}
           </p>
           {storedNote && <p className="ev-readiness-stored">{storedNote}</p>}
-          {comparison && comparison.reasons.length > 0 && (
+          {unmeasuredNote && (
+            <p className="ev-readiness-stored">{unmeasuredNote}</p>
+          )}
+          {!unmeasured && comparison && comparison.reasons.length > 0 && (
             <ul className="ev-reasons">
               {comparison.reasons.map((reason) => (
                 <li key={reason}>{reason}</li>

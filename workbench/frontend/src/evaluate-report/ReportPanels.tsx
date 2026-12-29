@@ -6,12 +6,14 @@ import {
   change,
   comparisonFor,
   dollars,
+  evidenceMeanings,
   limitRows,
   minutes,
   modeMeanings,
   percent,
   perRunLabel,
   priceSummary,
+  provenanceRows,
   range,
   resultFor,
   routerLabel,
@@ -246,7 +248,9 @@ function CompareWithReference({
                   ),
                   config.id === reference.id
                     ? 'Reference'
-                    : readinessLabels[readinessFor(verdict)],
+                    : readinessLabels[
+                        readinessFor(verdict, report.evidence_class)
+                      ],
                 ],
               }
             })}
@@ -371,6 +375,7 @@ function MoreMeasurements({ subject }: { subject: Subject }) {
 function MethodAndLimits({ report }: { report: ExperimentReport }) {
   const rules = limitRows(report.thresholds)
   const prices = priceSummary(report.price_table)
+  const provenance = provenanceRows(report.provenance)
   return (
     <Panel
       title="Method and limits"
@@ -401,6 +406,21 @@ function MethodAndLimits({ report }: { report: ExperimentReport }) {
       )}
       <h4>Where the numbers came from</h4>
       <p>{modeMeanings[report.mode]}</p>
+      <p>
+        {report.evidence_class
+          ? evidenceMeanings[report.evidence_class]
+          : 'This report does not say how its numbers were obtained.'}
+      </p>
+      {provenance.length > 0 && (
+        <dl className="ev-facts">
+          {provenance.map((fact) => (
+            <div key={fact.label}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {report.notes.length > 0 && (
         <ul className="ev-list">
           {report.notes.map((note) => (

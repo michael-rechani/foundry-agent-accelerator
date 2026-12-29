@@ -1067,7 +1067,8 @@ def spend_note(tally):
             f"be priced. The other {unpriced} had no price and are not counted, so the real spend is higher.")
 
 
-def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, definition_name, mode="live"):
+def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, definition_name, mode="live",
+                 model_revision=None):
     """The report for finished runs, with comparisons against the baseline.
 
     A config with any model call that could not be priced gets no cost at all: an average over only the calls
@@ -1157,6 +1158,10 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "schema_version": er.SCHEMA_VERSION,
         "experiment_id": experiment["experiment_id"], "title": experiment["title"], "created_at": created_at,
         "mode": mode,
+        "evidence_class": "live_measured",
+        "provenance": er.provenance(
+            "evaluations/experiments.py run", model_revision=model_revision,
+            models_reported={config_id: sorted(set(seen.values())) for config_id, seen in tally.models.items() if seen}),
         "notes": [*experiment["notes"], spend_note(tally), *notes],
         "dataset": {"id": dataset_id, "fingerprint": er.fingerprint(cases), "case_count": len(cases),
                     "categories": dict(sorted(categories.items()))},

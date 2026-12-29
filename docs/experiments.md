@@ -186,6 +186,39 @@ exits `1`:
 python evaluations/experiments.py compare evaluations/experiments/samples/sample-report.json --gate
 ```
 
+The gate also exits `1` unless the report's `evidence_class` says its numbers
+were measured: `live_measured` or `recorded_from_live`. A report without an
+`evidence_class` doesn't pass either; it is never guessed.
+
+### How the numbers were obtained
+
+Every report states an `evidence_class`. `experiment_report.py check` fails
+without one.
+
+| Class | Meaning | Verdict shown in the Lab |
+| --- | --- | --- |
+| `live_measured` | A live run by this tool, one row per case and repeat. `mode` must be `live`. | Yes |
+| `recorded_from_live` | Answers recorded in earlier live runs, scored again here. | Yes |
+| `transcribed` | Numbers copied from a summary, without the per-run rows. | No: **Not assessed** |
+| `illustrative` | Made-up numbers that show how a report reads, such as the sample. | No: **Not assessed** |
+
+A pooled report takes the weakest class among its sources. For copied or
+made-up numbers, the Lab shows **Not assessed** with the reason, and keeps what
+the limits would read as a separate, labeled sentence. The other outputs treat
+them the same way, and so does a report that doesn't state a class:
+
+- `render` puts **not assessed** in the Verdict column and titles the verdict
+  section **What the limits would say (not a measured result)**.
+- `import` and `compare` start each verdict line with that label.
+- Trends doesn't plot these reports.
+
+Reports built by `run` and `import` also carry `provenance`: the commit they
+were built from (`built_with_commit`) and whether the tree had uncommitted
+changes, the `--model-revision` given for the run, the model versions the
+answers reported for each setup (`models_reported`), and the runner. The Lab
+shows these under **Method and limits > Where the numbers came from**. Missing
+facts are left out, not filled in.
+
 In your CI workflow, use the same command with the candidate report you intend
 to assess. Missing measurements for enabled numeric checks, safety categories
 measured on only one side, and insufficient samples do not pass. A threshold

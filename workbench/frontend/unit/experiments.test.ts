@@ -16,6 +16,7 @@ import {
   groupFailures,
   headline,
   isSafetyCategory,
+  isUnmeasured,
   limitRows,
   modeWords,
   parseReport,
@@ -23,6 +24,7 @@ import {
   percent,
   perRunLabel,
   priceSummary,
+  provenanceRows,
   range,
   resultFor,
   routerLabel,
@@ -466,23 +468,48 @@ describe('the optional fields of a report', () => {
     assert.equal(isSafetyCategory('safety', []), true)
   })
 
-  it('opens the newest live comparison, then any real one, and the sample last', () => {
+  it('opens the newest live measured comparison, then measured, then copied, and made-up numbers last', () => {
     const summary = (patch: Partial<ReportSummary>) =>
-      ({ mode: 'recorded', agents: [], ...patch }) as ReportSummary
+      ({
+        mode: 'recorded',
+        agents: [],
+        evidence_class: null,
+        ...patch,
+      }) as ReportSummary
     const reports = [
-      summary({ id: 'sample-router-vs-fixed', config_count: 3 }),
-      summary({ id: 'library-recorded', config_count: 1 }),
-      summary({ id: 'hosted-router-pin', config_count: 3, mode: 'imported' }),
+      summary({
+        id: 'a-renamed-demo',
+        config_count: 3,
+        evidence_class: 'illustrative',
+      }),
+      summary({
+        id: 'library-recorded',
+        config_count: 1,
+        evidence_class: 'recorded_from_live',
+      }),
+      summary({
+        id: 'hosted-router-pin',
+        config_count: 3,
+        mode: 'imported',
+        evidence_class: 'transcribed',
+      }),
+      summary({
+        id: 'router-pin-recorded',
+        config_count: 2,
+        evidence_class: 'recorded_from_live',
+      }),
       summary({
         id: 'support-router-vs-gpt-4-1',
         config_count: 2,
         mode: 'live',
+        evidence_class: 'live_measured',
         agents: ['customer-support-escalation'],
       }),
     ]
     assert.equal(defaultReportId(reports), 'support-router-vs-gpt-4-1')
+    assert.equal(defaultReportId(reports.slice(0, 4)), 'router-pin-recorded')
     assert.equal(defaultReportId(reports.slice(0, 3)), 'hosted-router-pin')
-    assert.equal(defaultReportId(reports.slice(0, 2)), 'sample-router-vs-fixed')
+    assert.equal(defaultReportId(reports.slice(0, 2)), 'a-renamed-demo')
     assert.equal(defaultReportId(reports.slice(1, 2)), 'library-recorded')
     assert.equal(defaultReportId([]), '')
     assert.equal(
@@ -509,6 +536,54 @@ describe('the optional fields of a report', () => {
     )
     assert.equal(reportsForAgent(reports, '').length, 3)
     assert.equal(reportForAgent(reports, 'support'), 'both')
+  })
+
+  it('reads how the numbers were obtained and never guesses a missing class', () => {
+    assert.equal(parseReport(raw).evidence_class, 'illustrative')
+    for (const value of [undefined, 'simulated', 3]) {
+      const changed = { ...structuredClone(raw), evidence_class: value }
+      assert.equal(parseReport(changed).evidence_class, null)
+    }
+    const listed = parseReportList({
+      reports: [
+        {
+          id: 'a',
+          title: 'A',
+          created_at: '2026-07-10',
+          mode: 'live',
+          evidence_class: 'live_measured',
+          case_count: 1,
+          config_count: 1,
+        },
+      ],
+    })
+    assert.equal(listed[0].evidence_class, 'live_measured')
+    assert.equal(isUnmeasured('transcribed'), true)
+    assert.equal(isUnmeasured('recorded_from_live'), false)
+    assert.equal(isUnmeasured(null), false)
+  })
+
+  it('lists the code and models behind a report and leaves out what it does not say', () => {
+    const report = parseReport({
+      ...structuredClone(raw),
+      provenance: {
+        built_with_commit: 'abc1234',
+        built_with_dirty_tree: true,
+        model_revision: null,
+        models_reported: { 'large-fixed': ['gpt-5-2025-08-07'], other: [] },
+        runner: 'private-runner',
+        path: '/etc/passwd',
+      },
+    })
+    assert.deepEqual(provenanceRows(report.provenance), [
+      {
+        label: 'Built from commit',
+        value: 'abc1234 (with uncommitted changes)',
+      },
+      { label: 'Models that answered', value: 'large-fixed: gpt-5-2025-08-07' },
+      { label: 'Run by', value: 'private-runner' },
+    ])
+    assert.deepEqual(provenanceRows(parseReport(raw).provenance), [])
   })
 
   it('names the baseline and says what was not measured', () => {

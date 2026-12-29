@@ -4,6 +4,7 @@
   "title": "Purchasing order assistant: extended-v1 failed cases re-run with transcripts",
   "created_at": "2026-12-27T14:56:05Z",
   "mode": "live",
+  "evidence_class": "live_measured",
   "notes": [
     "Live run. About $0.20 of model calls at list prices."
   ],

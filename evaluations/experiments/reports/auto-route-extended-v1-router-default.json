@@ -4,6 +4,7 @@
   "title": "Auto-Route router: extended-v1 dataset on the router default",
   "created_at": "2026-12-27T14:48:18Z",
   "mode": "live",
+  "evidence_class": "live_measured",
   "notes": [
     "Live run. About $0.02 of model calls at list prices.",
     "router-default: 1 of 55 runs have no timing and are left out of latency.",

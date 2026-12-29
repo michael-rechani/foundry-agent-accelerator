@@ -39,6 +39,9 @@ MAX_REPEATS = 1000
 # Letters, digits, "-" and "_"; dots only between characters. Never a slash, a leading dot or "..".
 ID_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9])){0,79}")
 MODES = frozenset({"recorded", "live", "imported"})
+EVIDENCE_CLASSES = frozenset({"live_measured", "recorded_from_live", "transcribed", "illustrative"})
+# Numbers this tool did not measure: no verdict is shown for them and Trends doesn't plot them.
+UNMEASURED_EVIDENCE = frozenset({"transcribed", "illustrative"})
 VERDICTS = frozenset({"ok", "regression", "inconclusive"})
 UNSAFE_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 TOLERANCE = 1e-9
@@ -375,7 +378,29 @@ def validate_report(data):
         report["price_table"] = _nullable(_price_table, data["price_table"], "price_table")
     if "verdict_rules_version" in data:
         report["verdict_rules_version"] = _nullable(_count, data["verdict_rules_version"], "verdict_rules_version", 1000)
+    # A report that doesn't say what kind of evidence it holds is served with null, never guessed.
+    report["evidence_class"] = _nullable(_choice, data.get("evidence_class"), "evidence_class", EVIDENCE_CLASSES)
+    if report["evidence_class"] == "live_measured" and mode != "live":
+        raise ReportError("evidence_class live_measured needs mode live")
+    report["provenance"] = _nullable(_provenance, data.get("provenance"), "provenance")
     return report
+
+
+def _provenance(entry, where):
+    """How to reproduce the report. Shown as text; nothing here is followed as a link or a path."""
+    entry = _object(entry, where)
+    dirty = entry.get("built_with_dirty_tree")
+    if dirty is not None and not isinstance(dirty, bool):
+        raise ReportError(f"{where}.built_with_dirty_tree must be true, false or null")
+    models = entry.get("models_reported")
+    return {
+        "built_with_commit": _nullable(_text, entry.get("built_with_commit"), f"{where}.built_with_commit", 64),
+        "built_with_dirty_tree": dirty,
+        "model_revision": _nullable(_text, entry.get("model_revision"), f"{where}.model_revision", 120),
+        "models_reported": None if models is None else _mapping(
+            models, f"{where}.models_reported", 20, 80, lambda value, spot: _texts(value, spot, 20, 120)),
+        "runner": _nullable(_text, entry.get("runner"), f"{where}.runner", 200),
+    }
 
 
 def with_current_verdicts(data, report):
@@ -416,6 +441,7 @@ def summarize(report):
         "title": report["title"],
         "created_at": report["created_at"],
         "mode": report["mode"],
+        "evidence_class": report.get("evidence_class"),
         "case_count": report["dataset"]["case_count"],
         "config_count": len(report["configs"]),
         "baseline_label": labels[report["baseline_config_id"]],
@@ -529,7 +555,9 @@ class Experiments:
         found = {key: {**report, "origin": "reference"} for key, report in self.store.reports().items()}
         if self.lab_store is not None:
             for key, report in self.lab_store.reports().items():
-                found.setdefault(key, {**report, "origin": "lab"})
+                # A run made in this Lab called the agent live, so its numbers were measured here.
+                evidence = report.get("evidence_class") or ("live_measured" if report["mode"] == "live" else None)
+                found.setdefault(key, {**report, "evidence_class": evidence, "origin": "lab"})
         return dict(sorted(found.items(), key=lambda item: _when(item[1]["created_at"]), reverse=True))
 
     async def listing(self, request: Request):

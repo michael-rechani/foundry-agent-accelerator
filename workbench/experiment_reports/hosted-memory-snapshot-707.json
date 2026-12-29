@@ -4,6 +4,7 @@
   "title": "Hosted agent cold start: plain publish vs memory snapshot",
   "created_at": "2026-12-19T05:30:52Z",
   "mode": "imported",
+  "evidence_class": "transcribed",
   "notes": [
     "Built from the measurements in the description of PR #707 and the memory snapshot section of hosted-agents/README.md.",
     "Two scratch copies of customer-support-escalation, one published plain and one with Foundry's enable_memory_snapshot (preview), each from a fresh publish. 8 fresh sessions per variant, run interleaved. Each session had one cold first turn and one warm follow-up turn. The live agents were not touched, and both copies were deleted afterwards.",

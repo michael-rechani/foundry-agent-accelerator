@@ -4,6 +4,7 @@
   "title": "Model router or a fixed model? Support triage sample",
   "created_at": "2026-07-10T09:30:00Z",
   "mode": "recorded",
+  "evidence_class": "illustrative",
   "notes": [
     "This is a sample report with made-up numbers. No model was called to make it.",
     "Every config answered the same 40 cases, 3 times each. The imported run answered them once.",

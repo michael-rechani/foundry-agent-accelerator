@@ -4,6 +4,7 @@
   "title": "Recorded library runs: gpt-5.4-mini on the 20 library cases",
   "created_at": "2026-12-26T03:27:20Z",
   "mode": "imported",
+  "evidence_class": "recorded_from_live",
   "notes": [
     "Built from recorded evidence. No model was called and nothing was spent.",
     "Only one model was recorded, so there is nothing to compare it with."

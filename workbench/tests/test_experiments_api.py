@@ -269,6 +269,7 @@ class ValidationTests(unittest.TestCase):
             "title": "Model router or a fixed model? Support triage sample",
             "created_at": "2026-07-10T09:30:00Z",
             "mode": "recorded",
+            "evidence_class": "illustrative",
             "case_count": 40,
             "config_count": 5,
             "baseline_label": "Fixed small model (baseline)",
@@ -307,6 +308,19 @@ class ValidationTests(unittest.TestCase):
             with self.subTest(comparison["config_id"]):
                 self.assertEqual(comparison["stored_verdict"], comparison["verdict"])
                 self.assertNotIn("stored_reasons", comparison)
+
+    def test_evidence_class_and_provenance_are_checked_and_never_guessed(self):
+        self.assertEqual(validate_report(sample())["evidence_class"], "illustrative")
+        self.assertIsNone(validate_report(with_changes(lambda data: data.pop("evidence_class")))["evidence_class"])
+        for bad in ({"evidence_class": "simulated"}, {"evidence_class": "live_measured"},
+                    {"provenance": {"built_with_dirty_tree": "yes"}},
+                    {"provenance": {"models_reported": {"a": "gpt-4.1"}}}):
+            with self.subTest(bad), self.assertRaises(ReportError):
+                validate_report(with_changes(lambda data, bad=bad: data.update(bad)))
+        origin = {"built_with_commit": "abc", "built_with_dirty_tree": False, "model_revision": None,
+                  "models_reported": {"a": ["gpt-4.1-2025-04-14"]}, "runner": "x", "path": "/etc/passwd"}
+        served = validate_report(with_changes(lambda data: data.update(provenance=origin)))["provenance"]
+        self.assertEqual(served, {key: value for key, value in origin.items() if key != "path"})
 
     def test_a_report_the_rules_cannot_read_is_served_as_inconclusive_not_as_its_stored_verdict(self):
         data = sample()

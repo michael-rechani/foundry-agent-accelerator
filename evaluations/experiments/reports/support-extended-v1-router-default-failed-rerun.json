@@ -4,6 +4,7 @@
   "title": "Customer support: extended-v1 failed cases re-run with transcripts",
   "created_at": "2026-12-28T17:28:32Z",
   "mode": "live",
+  "evidence_class": "live_measured",
   "notes": [
     "Live run. About $0.03 of model calls at list prices."
   ],

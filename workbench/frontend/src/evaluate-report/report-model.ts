@@ -16,12 +16,14 @@ import {
   comparisonFor,
   dollars,
   isSafetyCategory,
+  isUnmeasured,
   percent,
   range,
   resultFor,
   routerRows,
   seconds,
   type Comparison,
+  type EvidenceClass,
   type ExperimentConfig,
   type ExperimentReport,
   type ExperimentResult,
@@ -42,8 +44,12 @@ export const readinessLabels: Record<Readiness, string> = {
 
 const trim = (value: number, digits: number) => Number(value.toFixed(digits))
 
-// The one rule that turns a report verdict into a readiness word.
-export function readinessFor(verdict: Verdict | null | undefined): Readiness {
+// The one rule that turns a report verdict into a readiness word. Copied or made-up numbers get none.
+export function readinessFor(
+  verdict: Verdict | null | undefined,
+  evidence?: EvidenceClass | null,
+): Readiness {
+  if (isUnmeasured(evidence)) return 'not-assessed'
   if (verdict === 'ok' || verdict === 'improvement') return 'ready'
   if (verdict === 'regression') return 'not-ready'
   if (verdict === 'inconclusive') return 'attention'
@@ -53,7 +59,12 @@ export function readinessFor(verdict: Verdict | null | undefined): Readiness {
 export function readinessSentence(
   readiness: Readiness,
   hasReference: boolean,
+  evidence?: EvidenceClass | null,
 ): string {
+  if (evidence === 'illustrative')
+    return 'These numbers are made up to show how a report reads, so no verdict is given.'
+  if (evidence === 'transcribed')
+    return 'These numbers were copied from a summary without the per-run rows, so no verdict is given.'
   switch (readiness) {
     case 'ready':
       return 'Stays within the limits set for this report. That is not a check of production readiness.'
@@ -88,6 +99,15 @@ export function storedVerdictNote(
   return `Recomputed with the current verdict rules. When this report was made, it said: ${then}.`
 }
 
+// For copied or made-up numbers, what the limits would have said, kept apart from any verdict.
+export function unmeasuredVerdictNote(
+  verdict: Verdict | null | undefined,
+  evidence: EvidenceClass | null,
+): string | null {
+  if (!isUnmeasured(evidence) || !verdict) return null
+  return `Against this report's limits, these numbers would read: ${readinessLabels[readinessFor(verdict)]}. That is not a measured result.`
+}
+
 export const listReadinessLabels: Record<ListReadiness, string> = {
   ...readinessLabels,
   mixed: 'Mixed results',
@@ -96,7 +116,9 @@ export const listReadinessLabels: Record<ListReadiness, string> = {
 // A report in the list has not been opened, so it is summed up from the count of each verdict.
 export function listReadiness(
   verdicts: ReportSummary['verdicts'],
+  evidence?: EvidenceClass | null,
 ): ListReadiness {
+  if (isUnmeasured(evidence)) return 'not-assessed'
   const total =
     verdicts.ok +
     verdicts.improvement +

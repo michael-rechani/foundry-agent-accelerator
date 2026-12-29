@@ -401,12 +401,29 @@ class StoredVerdictTests(unittest.TestCase):
     """The Markdown summary and the CI check both read the current rules and keep the stored verdict for audit."""
 
     def test_render_shows_the_current_verdict_and_names_a_stored_one_that_differs(self):
-        text = "\n".join(experiments_render.render(er.read_json(SAMPLE_REPORT)))
+        text = "\n".join(experiments_render.render({**er.read_json(SAMPLE_REPORT), "evidence_class": "recorded_from_live"}))
         self.assertIn("inconclusive (stored: ok)", text)
         self.assertIn("inconclusive (stored: regression)", text)
+        self.assertIn("## Verdicts", text)
         self.assertIn(f"Recomputed with verdict rules v{verdict.VERDICT_RULES_VERSION}", text)
         self.assertIn("does not certify production readiness", text)
         self.assertIn("differs from the current one", text)
+        self.assertNotIn(er.NOT_ASSESSED, text)
+
+    def test_render_does_not_assess_numbers_that_were_not_measured(self):
+        sample = er.read_json(SAMPLE_REPORT)
+        unsaid = {key: value for key, value in sample.items() if key != "evidence_class"}
+        for report in (sample, {**sample, "evidence_class": "transcribed"}, unsaid):
+            with self.subTest(report.get("evidence_class")):
+                lines = experiments_render.render(report)
+                rows = [line for line in lines if line.startswith("| ") and "(baseline)" not in line
+                        and not line.startswith("| Config") and not line.startswith("| Category")]
+                verdict_cells = [line.rstrip(" |").rsplit("| ", 1)[1] for line in rows if "x 12" in line]
+                self.assertEqual(verdict_cells, [er.NOT_ASSESSED] * 3)
+                text = "\n".join(lines)
+                self.assertIn(f"## {er.LIMITS_READING}", text)
+                self.assertNotIn("## Verdicts", text)
+                self.assertIn("no setup is assessed", text)
 
     def test_render_adds_no_stored_note_when_the_verdicts_agree(self):
         text = "\n".join(experiments_render.render(verdict.recompute(er.read_json(SAMPLE_REPORT))))
@@ -593,6 +610,7 @@ class ImportTests(unittest.TestCase):
         for index, half in enumerate((cases[::2], cases[1::2])):
             report = copy.deepcopy(whole)
             report["mode"] = "live"
+            report["evidence_class"] = "live_measured"
             part = report["results"][0]
             part["case_count"] = len(half)
             part["case_measurements"] = [row for row in part["case_measurements"] if row["case_id"] in half]
@@ -613,6 +631,8 @@ class ImportTests(unittest.TestCase):
             self.assertEqual(after[key], before[key], key)
         self.assertEqual(len(after["failed_cases"]), len(before["failed_cases"]))
         self.assertEqual([source["kind"] for source in pooled["sources"]], ["report", "report"])
+        self.assertEqual(pooled["evidence_class"], "live_measured")
+        self.assertEqual(pooled["provenance"]["runner"], "evaluations/experiments.py import (pooled live reports)")
 
     def test_pooling_refuses_overlapping_cases_and_imported_reports(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -621,6 +641,7 @@ class ImportTests(unittest.TestCase):
                 importer.from_reports([first, first], experiment_id="x")
             report = json.loads(first.read_text(encoding="utf-8"))
             report["mode"] = "imported"
+            report["evidence_class"] = "recorded_from_live"
             first.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "only live reports"):
                 importer.from_reports([first, first], experiment_id="x")
@@ -876,6 +897,20 @@ class ExecutorTests(unittest.TestCase):
         self.assertFalse(any("left out of the cost average" in note for note in report["notes"]))
         self.assertEqual(report["comparisons"][0]["verdict"], "inconclusive")
         self.assertIsNone(report["comparisons"][0]["cost_delta_pct"])
+
+    def test_a_live_report_records_its_evidence_class_and_how_to_reproduce_it(self):
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100)
+        tally.models = {"router": {"gpt-4.1": "gpt-4.1-2025-04-14"}, "plain": {}}
+        with mock.patch.object(er, "git_state", return_value=("abc123", True)):
+            report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                         definition_name="x.json", model_revision="2026-12-01")
+        self.assertEqual(er.errors(report), [])
+        self.assertEqual(report["evidence_class"], "live_measured")
+        self.assertEqual(report["provenance"], {
+            "built_with_commit": "abc123", "built_with_dirty_tree": True, "model_revision": "2026-12-01",
+            "models_reported": {"router": ["gpt-4.1-2025-04-14"]}, "runner": "evaluations/experiments.py run"})
+        text = "\n".join(experiments_render.render(report))
+        self.assertIn("Evidence: Measured in a live run. Built from commit `abc123` with uncommitted changes.", text)
 
     def test_a_model_without_a_price_is_logged_once_and_not_counted_against_the_cap(self):
         lines = []
@@ -1590,8 +1625,28 @@ class CliTests(unittest.TestCase):
             self.assertEqual(er.load_report(written)["baseline_config_id"], "router-default")
             self.assertEqual(er.load_report(router)["baseline_config_id"], "pin-gpt-4-1")
 
+    def test_cli_labels_verdicts_of_unmeasured_numbers_as_what_the_limits_would_say(self):
+        label = f"{er.LIMITS_READING}: "
+        with tempfile.TemporaryDirectory() as directory:
+            router = Path(directory) / "router.json"
+            code, text = self.main("import", str(SUMMARIES / "hosted-router-pin-706.json"), "--output", str(router))
+            self.assertEqual(code, 0, text)
+            verdict_lines = [line for line in text.splitlines() if " vs router-default: " in line]
+            self.assertTrue(verdict_lines)
+            self.assertTrue(all(line.strip().startswith(label) for line in verdict_lines), verdict_lines)
+        measured = self.comparison_report()
+        for evidence, labeled in (("recorded_from_live", False), ("transcribed", True), ("illustrative", True)):
+            with self.subTest(evidence):
+                code, text = self.compare_report({**measured, "evidence_class": evidence})
+                self.assertEqual(code, 0, text)
+                verdict_lines = [line for line in text.splitlines() if ": inconclusive" in line or ": ok" in line
+                                 or ": regression" in line]
+                self.assertTrue(verdict_lines)
+                self.assertEqual({line.startswith(label) for line in verdict_lines}, {labeled})
+
     def comparison_report(self, **candidate_changes):
         report = er.load_report(SAMPLE_REPORT)
+        report["evidence_class"] = "recorded_from_live"  # measured rows below, so the gate may judge them
         report["configs"] = report["configs"][:2]
         cases = report["dataset"]["case_count"]
         report["results"] = [
@@ -1649,6 +1704,16 @@ class CliTests(unittest.TestCase):
         code, text = self.compare_report(report, "--gate")
         self.assertEqual(code, 1, text)
         self.assertIn("no candidate comparisons", text)
+
+    def test_gate_refuses_evidence_this_tool_did_not_measure(self):
+        for evidence in ("transcribed", "illustrative", None):
+            with self.subTest(evidence):
+                report = {**self.comparison_report(), "evidence_class": evidence}
+                if evidence is None:
+                    del report["evidence_class"]
+                code, text = self.compare_report(report, "--gate")
+                self.assertEqual(code, 1, text)
+                self.assertIn(f"evidence is {evidence}" if evidence else "evidence is not recorded", text)
 
     def test_gate_reports_invalid_input_and_unknown_baselines_as_errors(self):
         invalid = self.comparison_report()

@@ -4,6 +4,7 @@
   "title": "#706 rerun: purchasing-order-assistant on the model router against five pinned models",
   "created_at": "2026-12-28T13:59:57Z",
   "mode": "live",
+  "evidence_class": "live_measured",
   "notes": [
     "Live run. About $1.60 of model calls at list prices.",
     "pin-gpt-5-4-nano: 2 of 25 runs have no timing and are left out of latency.",
