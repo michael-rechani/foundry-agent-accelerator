@@ -357,6 +357,12 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, 
         stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted)
     if report is None:
         return None
+    result = report["results"][0]
+    # The shared core writes null when nothing was measured; this report contract keeps the object with null values.
+    if result["pass_rate"] is None:
+        result["pass_rate"] = {"mean": None, "min": None, "max": None, "per_repeat": None}
+    if result["latency_s"] is None:
+        result["latency_s"] = {"p50": None, "p95": None, "first_reply_p50": None}
     report["evidence_class"] = "live_measured"
     report["provenance"] = er.provenance(
         RUNNER, models_reported={quick_check.CONFIG_ID: sorted(tally.models)} if tally.models else None)

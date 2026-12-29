@@ -12,6 +12,7 @@ so the Lab (async SDK) and the command line (sync SDK in a thread) verify a host
 from __future__ import annotations
 
 import asyncio
+import functools
 import re
 from collections import Counter
 
@@ -284,6 +285,39 @@ def check_hosted_model(prices, configured, usage):
         raise HostedModelMismatch(pricing.conversation_cost(prices, None, [usage], require_reported_model=True))
 
 
+def _session_id(session):
+    session_id = _field(session, "agent_session_id")
+    return session_id if isinstance(session_id, str) and session_id else None
+
+
+def _delete_when_created(delete, creating):
+    """Done-callback: delete the session `creating` made, if it made one and its loop still runs. Never raises."""
+    if creating.cancelled() or creating.exception() is not None:
+        return
+    session_id = _session_id(creating.result())
+    if session_id:
+        try:
+            creating.get_loop().create_task(delete(session_id))
+        except RuntimeError:
+            pass  # The loop is closed; nothing more can be sent.
+
+
+async def _interrupted_session_id(creating, delete):
+    """The id of the session a cancelled `create()` goes on to make, once it exists, or None.
+
+    Cancelling the wait doesn't stop the call itself (a thread, or a request already sent), so its session may still
+    be made. If this wait is cancelled too, the session is deleted when the call finishes instead.
+    """
+    try:
+        session = await asyncio.shield(creating)
+    except asyncio.CancelledError:
+        creating.add_done_callback(functools.partial(_delete_when_created, delete))
+        raise
+    except Exception:  # noqa: BLE001 - creation failed, so there is nothing to delete
+        return None
+    return _session_id(session)
+
+
 async def pinned_session_reply(version, *, create, refresh, respond, delete, poll_seconds=SESSION_POLL_SECONDS):
     """The reply to one question asked in a new session pinned to a hosted `version`; the session is always deleted.
 
@@ -291,13 +325,15 @@ async def pinned_session_reply(version, *, create, refresh, respond, delete, pol
     in it and `delete(session_id)` removes a session (best effort, never raising); all are awaitable. Raises
     HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this session, so an
     answer is never attributed to a version that may not have produced it. A session the reply names instead is
-    deleted too, so nothing is left allocated.
+    deleted too, and so is a session whose creation was interrupted by a timeout or a stop, so nothing is left
+    allocated.
     """
-    session = await create()
-    session_id = _field(session, "agent_session_id")
-    foreign = None
+    creating = asyncio.ensure_future(create())
+    session_id = foreign = None
     try:
-        if not isinstance(session_id, str) or not session_id:
+        session = await asyncio.shield(creating)
+        session_id = _session_id(session)
+        if session_id is None:
             raise HostedVersionUnverified()
         while _field(session, "status") not in HOSTED_READY_STATES:
             if _field(session, "status") != "creating":
@@ -314,5 +350,7 @@ async def pinned_session_reply(version, *, create, refresh, respond, delete, pol
             raise HostedVersionUnverified()
         return response
     finally:
+        if session_id is None:
+            session_id = await _interrupted_session_id(creating, delete)
         for stale in dict.fromkeys(item for item in (session_id, foreign) if isinstance(item, str) and item):
             await asyncio.shield(delete(stale))

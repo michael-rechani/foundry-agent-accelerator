@@ -1,3 +1,4 @@
+import asyncio
 import json
 import unittest
 from types import SimpleNamespace
@@ -179,6 +180,34 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                             "travel", "2", "Example question?", max_output_tokens=4096)
                 self.assertEqual([call.args for call in self.project.agents.delete_session.await_args_list],
                                  [("travel", session) for session in deleted])
+
+    async def test_a_session_created_after_its_question_was_interrupted_is_still_deleted(self):
+        async def slow_create(name, *, version_indicator):
+            await asyncio.sleep(0.05)
+            return {"agent_session_id": "session-1", "status": "active",
+                    "version_indicator": {"agent_version": version_indicator.agent_version}}
+
+        with self.subTest("timed out while creating"):
+            self.hosted_session()
+            self.project.agents.create_session = slow_create
+            with self.assertRaises(TimeoutError):
+                async with asyncio.timeout(0.01):
+                    await self.gateway.quick_check_hosted("travel", "2", "Example question?", max_output_tokens=4096)
+            self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
+            self.project.get_openai_client.assert_not_called()
+        with self.subTest("stopped again while waiting for the session"):
+            self.hosted_session()
+            self.project.agents.create_session = slow_create
+            asking = asyncio.create_task(
+                self.gateway.quick_check_hosted("travel", "2", "Example question?", max_output_tokens=4096))
+            await asyncio.sleep(0.01)
+            asking.cancel()
+            await asyncio.sleep(0)
+            asking.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asking
+            await asyncio.sleep(0.1)
+            self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
 
     async def test_hosted_quick_check_refuses_a_session_pinned_elsewhere(self):
         for pinned, status in (("1", "active"), ("2", "failed")):

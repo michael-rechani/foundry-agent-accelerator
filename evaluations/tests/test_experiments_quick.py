@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -68,12 +69,12 @@ class FakeFoundry:
 class FakeAgents:
     """The sync SDK's `project.agents` for one hosted agent: sessions start ready and pinned as asked, unless told."""
 
-    def __init__(self, *, served="2", model_setting=MODEL, pinned=None):
+    def __init__(self, *, served="2", model_setting=MODEL, pinned=None, create_seconds=0):
         self.definition = {"version": "2", "definition": {
             "kind": "hosted", "environment_variables": {"FOUNDRY_MODEL_NAME": model_setting} if model_setting else {}}}
         rules = [{"agent_version": item, "traffic_percentage": 100 // len(served)} for item in served.split(",")]
         self.record = {"agent_endpoint": {"version_selector": {"version_selection_rules": rules}}}
-        self.pinned = pinned
+        self.pinned, self.create_seconds = pinned, create_seconds
         self.pins, self.deleted = [], []
 
     def get_version(self, agent_name, agent_version):
@@ -84,6 +85,7 @@ class FakeAgents:
 
     def create_session(self, name, *, version_indicator):
         self.pins.append(version_indicator.agent_version)
+        time.sleep(self.create_seconds)  # a slow call keeps running in its thread after the question gives up
         return {"agent_session_id": f"session-{len(self.pins)}", "status": "active",
                 "version_indicator": {"agent_version": self.pinned or version_indicator.agent_version}}
 
@@ -341,6 +343,17 @@ class QuickCheckCliTest(unittest.TestCase):
                     self.assertEqual(report["dataset"]["case_count"], 1)
                     self.assertEqual(report["provenance"]["models_reported"],
                                      {scoring_contract.QUICK_CHECK_CONFIG: [MODEL]})
+
+    def test_a_hosted_session_created_after_its_question_timed_out_is_still_deleted(self):
+        project = FakeHostedProject([], create_seconds=0.2)
+        code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(3, ("", "", "")), "--live",
+                          "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output),
+                          "--timeout", "0.05"], project)
+        self.assertEqual(code, 1)
+        self.assertIn(quick.STOP_NOTES["unavailable"], self.report()["notes"])
+        self.assertEqual(project.agents.pins, ["2", "2"])
+        self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+        self.assertEqual(project.requests, [])
 
     def test_two_unreachable_answers_in_a_row_stop_the_run(self):
         foundry = FakeFoundry([answered("fine"), TimeoutError(), Problem(500), answered("never asked")])
