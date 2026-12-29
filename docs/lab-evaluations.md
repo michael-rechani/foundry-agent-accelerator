@@ -41,8 +41,9 @@ A hosted version runs only when the Lab can tie each answer to it:
   this repository's publishers set. No other hosted setting is read or returned.
   The cost cap budgets the version as a tool-using agent. If the agent doesn't report
   priceable usage, the run stops with `unpriced_usage`. If it reports a different model
-  than `FOUNDRY_MODEL_NAME`, the answer isn't scored, its cost is counted, and the run
-  stops with `model_mismatch`. Container compute, tool fees
+  than `FOUNDRY_MODEL_NAME` (ignoring case and a date suffix), the reply didn't come from
+  the configuration the start check priced: the answer isn't scored, its cost is still
+  counted, and the run stops with `version_unverified`. Container compute, tool fees
   and model calls the agent doesn't report are not included.
 - Reply time includes starting each fresh session.
 

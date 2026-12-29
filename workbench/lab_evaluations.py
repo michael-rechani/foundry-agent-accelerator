@@ -149,7 +149,7 @@ class HostedModelMismatch(Exception):
     """A hosted reply reported a different model than the one priced at start. Carries its list-price cost, if any."""
 
     def __init__(self, cost):
-        super().__init__("model_mismatch")
+        super().__init__("version_unverified")
         self.cost = cost
 
 
@@ -424,10 +424,8 @@ def stop_message(reason):
         "busy": "The model was too busy, so the run stopped. The report covers the questions answered so far.",
         "unavailable": "The agent could not be reached, so the run stopped. The report covers the questions answered so far.",
         "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
-        "version_unverified": ("The Lab couldn't confirm that the pinned hosted version answered, so that answer was "
-                               "not scored and no further questions were sent."),
-        "model_mismatch": ("The hosted agent answered with a different model than the one its cost was checked "
-                           "against, so that answer was not scored and no further questions were sent."),
+        "version_unverified": ("The Lab couldn't confirm that the pinned hosted version answered with its configured "
+                               "model, so that answer was not scored and no further questions were sent."),
     }.get(reason)
 
 
@@ -1009,10 +1007,11 @@ class LabEvaluations:
                 except asyncio.CancelledError:
                     raise
                 except HostedModelMismatch as mismatch:
-                    # The call was billed at the reported model's price; count it (or its worst case) without scoring.
+                    # The reply didn't come from the configuration checked at start, so it is unverified. The call was
+                    # still billed at the reported model's price; count it (or its worst case) without scoring.
                     asking = False
                     run.add_cost(mismatch.cost, worst_case)
-                    run.stop_reason, charge = "model_mismatch", None
+                    run.stop_reason, charge = "version_unverified", None
                     break
                 except HostedVersionUnverified:
                     # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
