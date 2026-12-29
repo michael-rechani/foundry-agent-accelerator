@@ -40,7 +40,8 @@ from agent_templates import TEMPLATES
 from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, run_preview, summarize_usage, tool_specs
 from library_rules import DEPLOYMENT_NAME
 from library_runs import (
-    ENV_ENDPOINT, PacedClient, Pacer, Stop, in_ci, parse_limits, resolve_models, say, validate_endpoint,
+    ENV_ENDPOINT, PacedClient, Pacer, Stop, in_ci, parse_limits, resolve_models, responses_sender, say,
+    validate_endpoint,
 )
 from safety_errors import ContentFilterBlocked
 
@@ -336,9 +337,10 @@ def save(report, output):
 
 
 @contextlib.contextmanager
-def open_live(endpoint):
-    """Open the Foundry project and yield (an async function that sends one Responses API request,
-    the OpenAI client that runs evaluations). The Azure SDK is imported here so the plan and the tests need none."""
+def open_live(endpoint, *, stream=False):
+    """Open the Foundry project and yield (an async function that sends one Responses API request, streamed when
+    `stream` (library_runs.responses_sender), the OpenAI client that runs evaluations). The Azure SDK is imported
+    here so the plan and the tests need none."""
     try:
         from azure.ai.projects import AIProjectClient
         from azure.identity import DefaultAzureCredential
@@ -350,10 +352,7 @@ def open_live(endpoint):
                         connection_timeout=30, read_timeout=60) as project,
         project.get_openai_client(timeout=240, max_retries=0) as client,
     ):
-        async def send(options):
-            return await asyncio.to_thread(client.responses.create, **options)
-
-        yield send, client
+        yield responses_sender(client, stream=stream), client
 
 
 def limit_value(text):

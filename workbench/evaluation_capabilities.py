@@ -5,6 +5,8 @@ can act, a next step. A target that cannot run carries a `blocker` instead of ev
 results it cannot produce. Pure functions: no Azure calls, no prompts or replies.
 """
 
+from benchmark_core import quick_check
+
 AVAILABLE, ESTIMATED, UNAVAILABLE, NOT_APPLICABLE = "available", "estimated", "unavailable", "notApplicable"
 
 
@@ -61,10 +63,12 @@ def assess_foundry_version(version, *, priced):
         (_item("firstToken", "Time to first token", UNAVAILABLE,
                "Hosted versions are asked without streaming, so each reply can be matched to its pinned session. "
                "The Lab can't see when the first token arrived.",
-               "Use reply time as the speed signal for hosted versions.") if hosted
+               "Use reply time as the speed signal for hosted versions.") if hosted and not quick_check.HOSTED_STREAMING
          else _item("firstToken", "Time to first token", AVAILABLE,
-                    "Each reply is streamed, and timed from sending the question to the first words of the answer. "
-                    "A reply with no text has none.")),
+                    "Each reply is streamed in its pinned session, and timed from sending the question, once the "
+                    "session is ready, to the first words of the answer. A reply with no text has none." if hosted
+                    else "Each reply is streamed, and timed from sending the question to the first words of the "
+                         "answer. A reply with no text has none.")),
         _item("tokens", "Token usage", AVAILABLE,
               "As reported by the agent. Its container may make model calls it doesn't report." if hosted
               else "Reported by Foundry for each reply."),

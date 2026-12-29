@@ -215,11 +215,12 @@ def open_foundry(endpoint):
 
 
 class FoundryClient:
-    def __init__(self, project, *, endpoint=None, async_client=None):
+    def __init__(self, project, *, endpoint=None, async_client=None, async_project=None):
         """`project` is the sync project client (versions, hosted sessions). Streamed asks use the async SDK: pass
-        `async_client` (an AsyncOpenAI-like client), or `endpoint` to open one inside the loop."""
+        `async_client` (an AsyncOpenAI-like client) and, for streamed hosted asks, `async_project` (whose
+        get_openai_client(agent_name=...) opens one), or `endpoint` to open both inside the loop."""
         self.project, self.endpoint = project, endpoint
-        self.async_client, self.async_stack = async_client, None
+        self.async_client, self.async_project, self.async_stack = async_client, async_project, None
 
     async def version(self, name, version):
         details = await asyncio.to_thread(self.project.agents.get_version, agent_name=name, agent_version=version)
@@ -235,11 +236,22 @@ class FoundryClient:
 
         agents = self.project.agents
 
+        options = {"input": prompt, "store": False, "max_output_tokens": quick_check.OUTPUT_TOKENS}
+
         def respond(session_id):
             with self.project.get_openai_client(agent_name=name, timeout=DEFAULT_TIMEOUT_SECONDS,
                                                 max_retries=0) as client:
-                return client.responses.create(input=prompt, store=False, max_output_tokens=quick_check.OUTPUT_TOKENS,
-                                               extra_body={"agent_session_id": session_id})
+                return client.responses.create(**options, extra_body={"agent_session_id": session_id}), None
+
+        async def respond_streamed(session_id):
+            # On the async SDK, like `ask`, so a stopped question closes its stream at once.
+            await self._async_responses()
+            async with self.async_project.get_openai_client(agent_name=name, timeout=DEFAULT_TIMEOUT_SECONDS,
+                                                            max_retries=0) as client:
+                started = streaming.CLOCK()
+                stream = await client.responses.create(**options, stream=True,
+                                                       extra_body={"agent_session_id": session_id})
+                return await streaming.read_stream(stream, started=started)
 
         async def delete(session_id):
             try:
@@ -256,9 +268,11 @@ class FoundryClient:
             create=lambda: asyncio.get_running_loop().run_in_executor(None, functools.partial(
                 agents.create_session, name, version_indicator=VersionRefIndicator(agent_version=version))),
             refresh=lambda session_id: asyncio.to_thread(agents.get_session, name, session_id),
-            respond=lambda session_id: asyncio.to_thread(respond, session_id),
+            respond=respond_streamed if quick_check.HOSTED_STREAMING
+            else lambda session_id: asyncio.to_thread(respond, session_id),
             delete=delete)
-        return self._read(response, name)
+        response, first_token_seconds = response
+        return (*self._read(response, name), first_token_seconds)
 
     async def _async_responses(self):
         """The async OpenAI client for streamed asks, opened inside the running loop on first use; `aclose` closes it.
@@ -276,6 +290,7 @@ class FoundryClient:
                 project = await stack.enter_async_context(AIProjectClient(
                     endpoint=self.endpoint, credential=credential, allow_preview=True, retry_total=0,
                     connection_timeout=30, read_timeout=60))
+                self.async_project = project
                 self.async_client = await stack.enter_async_context(
                     project.get_openai_client(timeout=DEFAULT_TIMEOUT_SECONDS, max_retries=0))
             except BaseException:
@@ -286,6 +301,8 @@ class FoundryClient:
 
     async def aclose(self):
         stack, self.async_stack, self.async_client = self.async_stack, None, None
+        if stack is not None:
+            self.async_project = None
         if stack is not None:
             await stack.aclose()
 

@@ -448,15 +448,33 @@ concurrent-load throughput.
 
 `first_reply_p50` and `first_reply_p95` are streaming time to first token
 (TTFT), and `first_reply_measured` counts the replies they come from. Only a
-streamed reply is timed: Quick Check streams prompt-agent replies, while hosted
-versions and the runner's multi-call conversations don't, so they record
-`first_reply_measured: 0` and null percentiles, never 0 seconds. TTFT is timed
+streamed reply is timed. Quick Check streams prompt-agent replies.
+`experiments.py run` streams every call and times each conversation's first
+model call only: from sending it to the first words of its answer. A first call
+that writes no text, such as a tool call in a template with tools, leaves that
+conversation not measured. Later calls and follow-up turns are never counted.
+Hosted Quick Check replies aren't streamed yet, because a pinned session is
+verified by the session id echoed in the reply, and a live check has to confirm
+that a streamed reply still carries it
+([#949](https://github.com/michael-rechani/foundry-agent-accelerator/issues/949)).
+Until then they record `first_reply_measured: 0` and null percentiles, never
+0 seconds. With streaming on, a streamed hosted reply that doesn't name its
+session is still never scored. TTFT is timed
 with a high-resolution clock (`time.perf_counter`), and a reading no later than
 the send time is recorded as not measured rather than 0. In a streamed reply, an
 `error` event with a content-filter code is a blocked question; a connection
 lost after the stream started, before its final event, is an incomplete answer
-(`error_incomplete`), not an unreachable agent. Timeouts and stops keep their
-classes, and a stopped question closes its stream at once.
+(`error_incomplete`), not an unreachable agent. A timeout while reading an
+open stream is still a timeout (`error_timeout`). Stops keep their class, and a
+stopped question closes its stream at once. A request that fails while it is
+being opened can be sent again under the usual retry rules. Once its stream has
+opened, it never is, because the reply may already be billed. In
+`experiments.py run`, a reply that breaks off or times out mid-stream fails that
+one question as an infrastructure error, which is left out of the pass rate.
+The run then goes on. Its cost is unknown, so it is listed as an unpriced call,
+and `--require-priced` stops the run after it. Reading stops at the reply's
+final event, so a connection lost after that event keeps the finished reply and
+its usage.
 
 ### Reliability
 

@@ -364,7 +364,9 @@ class FoundryGateway:
         """Call one hosted version through a new session pinned to it, then delete the session.
 
         Raises HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this
-        session, so an answer is never attributed to a version that may not have produced it.
+        session, so an answer is never attributed to a version that may not have produced it. Returns (status, text,
+        usage record, incomplete reason, seconds to first token or None); the reply is streamed and timed only when
+        quick_check.HOSTED_STREAMING is on, from asking the question (after the session is ready).
         """
         from azure.ai.projects.models import VersionRefIndicator
 
@@ -374,12 +376,14 @@ class FoundryGateway:
             client = project.get_openai_client(
                 agent_name=name, timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
             )
-            return await client.responses.create(
-                input=prompt, store=False, max_output_tokens=max_output_tokens,
-                extra_body={"agent_session_id": session_id},
-            )
+            options = {"input": prompt, "store": False, "max_output_tokens": max_output_tokens,
+                       "extra_body": {"agent_session_id": session_id}}
+            if not quick_check.HOSTED_STREAMING:
+                return await client.responses.create(**options), None
+            started = streaming.CLOCK()
+            return await streaming.read_stream(await client.responses.create(**options, stream=True), started=started)
 
-        response = await quick_check.pinned_session_reply(
+        response, first_token_seconds = await quick_check.pinned_session_reply(
             version,
             create=lambda: project.agents.create_session(name, version_indicator=VersionRefIndicator(agent_version=version)),
             refresh=lambda session_id: project.agents.get_session(name, session_id),
@@ -389,7 +393,8 @@ class FoundryGateway:
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         return (response.status, _response_text(response, response.output),
-                usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"))
+                usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"),
+                first_token_seconds)
 
     async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution.

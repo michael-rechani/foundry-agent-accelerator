@@ -378,6 +378,11 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
 # a session pinned to it, and only an answer that names that session counts.
 HOSTED_READY_STATES = frozenset({"active", "idle"})
 SESSION_POLL_SECONDS = 0.5
+# Stream hosted replies, so they are timed to their first token (#949). Off until a live check confirms that a
+# streamed reply's final Response still names its session (`agent_session_id`); until then hosted replies aren't
+# streamed and their time to first token is not measured. Either way a reply that doesn't name its session is never
+# scored (pinned_session_reply), so turning this on can only cost answers, never attribute one to the wrong version.
+HOSTED_STREAMING = False
 
 
 class HostedModelMismatch(Exception):
@@ -495,7 +500,8 @@ async def pinned_session_reply(version, *, create, refresh, respond, delete, pol
     """The reply to one question asked in a new session pinned to a hosted `version`; the session is always deleted.
 
     `create()` makes the pinned session, `refresh(session_id)` reads it again, `respond(session_id)` asks the question
-    in it and `delete(session_id)` removes a session (best effort, never raising); all are awaitable. Raises
+    in it and returns (the final Response, seconds to first token or None), and `delete(session_id)` removes a
+    session (best effort, never raising); all are awaitable. Returns what `respond` returned. Raises
     HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this session, so an
     answer is never attributed to a version that may not have produced it. A session the reply names instead is
     deleted too, and so is a session whose creation was interrupted by a timeout or a stop, so nothing is left
@@ -515,13 +521,13 @@ async def pinned_session_reply(version, *, create, refresh, respond, delete, pol
             session = await refresh(session_id)
         if str(_field(_field(session, "version_indicator"), "agent_version")) != version:
             raise HostedVersionUnverified()
-        response = await respond(session_id)
+        response, first_token_seconds = await respond(session_id)
         answered_in = (getattr(response, "model_extra", None) or {}).get("agent_session_id")
         if answered_in != session_id:
             if isinstance(answered_in, str) and answered_in:
                 foreign = answered_in
             raise HostedVersionUnverified()
-        return response
+        return response, first_token_seconds
     finally:
         interrupted = None
         if session_id is None:

@@ -25,6 +25,8 @@ import experiments_stats as stats
 import experiments_verdict as verdict
 import library_runs as lr
 import scorecards
+import scoring_contract
+from benchmark_core.targets import TurnFailed
 from tests.test_foundry_evaluators import FakeEvals, Result
 from tests.test_library_runs import ENDPOINT, FakeClock, FakeFoundry, HttpError
 from tests.test_library_runs import message as reply
@@ -1190,11 +1192,60 @@ class ExecutorTests(unittest.TestCase):
                                                 "timeout_rate": 0.0, "retried": 1, "retry_rate": 0.25, "retries": 2})
         self.assertEqual([row["retries"] for row in first["case_measurements"] if "retries" in row], [2])
         self.assertEqual(other["reliability"]["retries"], 0)
-        # Neither config streams through the experiment runner, so time to first token is not measured, not 0.
+        # These fake sends don't stream, so time to first token is not measured, not 0.
         for result in report["results"]:
             self.assertEqual((result["latency_s"]["first_reply_p50"], result["latency_s"]["first_reply_measured"]),
                              (None, 0))
             self.assertIsNotNone(result["case_agreement"])
+
+    def test_a_streamed_run_is_timed_to_the_first_token_of_each_conversations_first_call(self):
+        # #949: only the first model call of a conversation counts. Here each conversation opens with a tool call;
+        # a streamed tool call writes no text first, so it has no time to first token and the run is not measured.
+        plain = ModelFoundry.send
+        for first_call, expected in ((0.3, 0.3), (None, None)):
+            with self.subTest(first_call=first_call):
+                async def streamed(foundry, options, first_call=first_call):
+                    opens = len(options["input"]) == 1
+                    return await plain(foundry, options), (first_call if opens else 9.0)
+
+                with mock.patch.object(ModelFoundry, "send", streamed):
+                    experiment, dataset_id, cases, _, tally = fake_live(cap=100)
+                runs = [run for rows in tally.runs.values() for run in rows]
+                self.assertEqual({run.first_reply_seconds for run in runs}, {expected})
+                report = runner.build_report(experiment, cases, dataset_id, tally, PRICES,
+                                             created_at="2026-12-19T10:00:00Z", definition_name="fake.json")
+                self.assertEqual(er.errors(report), [])
+                for result in report["results"]:
+                    self.assertEqual(result["latency_s"]["first_reply_measured"], 4 if expected else 0)
+                    self.assertEqual(result["latency_s"]["first_reply_p50"], expected)
+
+    def test_a_reply_that_breaks_off_mid_stream_fails_that_question_and_the_experiment_carries_on(self):
+        # #980 review: a broken stream is scored as an incomplete answer, never sent again, and doesn't abort.
+        plain, broke = ModelFoundry.send, []
+
+        async def breaks_once(foundry, options):
+            if not broke:
+                broke.append(options)
+                raise TurnFailed("incomplete")
+            return await plain(foundry, options)
+
+        _, _, _, baseline, _ = fake_live(cap=100)
+        with mock.patch.object(ModelFoundry, "send", breaks_once):
+            experiment, dataset_id, cases, foundry, tally = fake_live(cap=100)
+        runs = [run for rows in tally.runs.values() for run in rows]
+        self.assertEqual(len(runs), 8)
+        self.assertEqual([run.outcome for run in runs].count(scoring_contract.ERROR_INCOMPLETE), 1)
+        broken_config = next(config for config, rows in tally.runs.items()
+                             if any(run.outcome == scoring_contract.ERROR_INCOMPLETE for run in rows))
+        # Its cost is unknown, so it is listed as unpriced rather than counted as free.
+        self.assertEqual(tally.unpriced_calls(broken_config), 1)
+        # Nothing was sent again: the broken question's later calls never happened, the rest all ran.
+        self.assertLess(len(foundry.calls), len(baseline.calls))
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        broken = next(result for result in report["results"] if result["config_id"] == broken_config)
+        self.assertEqual((broken["reliability"]["errors"], broken["reliability"]["retries"]), (1, 0))
 
     def test_a_pin_given_without_a_mode_still_builds_a_valid_report(self):
         definition = copy.deepcopy(LIVE_EXPERIMENT)

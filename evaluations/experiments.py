@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import json
 import math
 import os
@@ -245,7 +246,9 @@ def finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, ch
     created_at = er.now_utc()
     judge_config = experiment["judge"]
     if open_client is None:
-        open_client = foundry_evaluators.open_live if judge_config else library_runs.open_live_client
+        # Streamed, so each conversation's first call is timed to its first token (benchmark_core.streaming).
+        opener = foundry_evaluators.open_live if judge_config else library_runs.open_live_client
+        open_client = functools.partial(opener, stream=True)
     try:
         if count:
             with open_client(endpoint) as connection:
