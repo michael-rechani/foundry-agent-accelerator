@@ -52,6 +52,16 @@ def record_request_failure(request, problem, dependency):
     request.state.failure = {**failure_fields(problem), "dependency": dependency}
 
 
+def field_paths(keys, nested=None):
+    """Dotted JSON paths a body accepts: each key, or for a key in `nested`, the paths of the object(s) it holds.
+
+    Arrays add no path segment. The Front Door firewall exclusions and their guard test compare against these.
+    """
+    nested = nested or {}
+    return frozenset(path for key in keys
+                     for path in ([f"{key}.{inner}" for inner in nested[key]] if key in nested else [key]))
+
+
 def request_allowed(request, origins):
     """Require the Lab header (which forces a CORS preflight this app never grants), no cross-site fetch, and an allowed origin."""
     return (

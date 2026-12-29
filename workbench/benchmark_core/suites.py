@@ -38,6 +38,7 @@ MAX_REPORTED_PROBLEMS = 20
 CSV, JSONL = "csv", "jsonl"
 FORMATS = (CSV, JSONL)
 QUESTION, EXPECTED_POINT = "question", "expected_point"
+COLUMN_KEYS = frozenset({QUESTION, EXPECTED_POINT})
 METADATA_PREFIX = "metadata."
 METADATA_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}\Z")
 # The same characters the Lab refuses in a typed question: controls (but tab and newline) and bidi overrides.
@@ -206,7 +207,7 @@ def parse_csv(text, columns=None):
     if columns:
         question_column = columns.get(QUESTION)
         point_column = columns.get(EXPECTED_POINT) or None
-        if (set(columns) - {QUESTION, EXPECTED_POINT} or question_column not in header
+        if (set(columns) - COLUMN_KEYS or question_column not in header
                 or (point_column is not None and (point_column not in header or point_column == question_column))):
             raise SuiteError([Problem(None, "Map the question column, and optionally a different expected-point "
                                             "column, to columns in the file's header.")], columns=header,

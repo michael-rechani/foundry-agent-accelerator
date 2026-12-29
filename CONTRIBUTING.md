@@ -103,7 +103,10 @@ an attack and get an HTML `403` before the request reaches the Lab. When a new
    dotted path with arrays left out, such as `turns.question`.
 2. Declare the route and its fields in `ROUTES` in
    [`workbench/tests/test_waf_exclusions.py`](workbench/tests/test_waf_exclusions.py).
-   The test fails when a write route is missing or the two lists disagree.
+   A route without a request model exports the field paths its validator
+   accepts, such as `RUN_FIELDS` in `workbench/lab_evaluations.py`. The test
+   fails when a write route or an accepted field isn't declared, or when the
+   two lists disagree.
 
 Exclude free-text fields only. IDs, flags, numbers and choice values stay
 inspected. See [two different 403s](docs/ingress-access.md#operate-and-recover-front-door)

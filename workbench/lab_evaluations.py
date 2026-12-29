@@ -43,7 +43,8 @@ from experiments_api import EvaluationReportsUnavailable, ExperimentReports, Rep
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS
 from model_budget import ModelBudgetWait, estimate_input_tokens
-from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
+from request_guard import (RateGate, RequestRejected, field_paths, is_content_filter_error, read_json_body,
+                           request_allowed)
 from usage_limits import ANONYMOUS_CALLER, Denial, caller_key
 import evaluate_trends
 import scoring_contract
@@ -76,6 +77,13 @@ MAX_QUESTION_CHARACTERS = quick_check.MAX_QUESTION_CHARACTERS
 MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
 MAX_BODY_BYTES = 131072
+RUN_KEYS = frozenset({"agent", "testSetId", "customQuestions", "agentSource", "suite", "keepText", "repeats",
+                      "benchmark"})
+AGENT_SOURCE_KEYS = frozenset({"name", "instructions"})
+SUITE_REFERENCE_KEYS = frozenset({"id", "version", "fingerprint"})
+# A custom question is a plain string or an object, so `customQuestions` itself holds text too.
+RUN_FIELDS = field_paths(RUN_KEYS, {"customQuestions": quick_check.QUESTION_FIELDS, "agentSource": AGENT_SOURCE_KEYS,
+                                    "suite": SUITE_REFERENCE_KEYS}) | {"customQuestions"}
 # The estimate assumes a typical call (benchmark_core.pricing). The cap counts measured cost, and this guess only
 # where a cost is unknown.
 FOUNDRY_OUTPUT_TOKENS = quick_check.OUTPUT_TOKENS
@@ -1015,8 +1023,7 @@ class LabEvaluations:
         except (ValueError, UnicodeError):
             return self.fail(request, 400, "invalid")
         if (not isinstance(data, dict)
-                or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource",
-                                                              "suite", "keepText", "repeats", "benchmark"}
+                or not {"agent", "testSetId"} <= set(data) <= RUN_KEYS
                 or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)
                 or not isinstance(data.get("keepText", False), bool)
                 or not isinstance(data.get("benchmark", False), bool)
@@ -1031,7 +1038,7 @@ class LabEvaluations:
             return self.fail(request, 403, "entra_signin_required", message=TEXT_SIGNIN_MESSAGE)
         if data["agent"] == IMPORTED:
             source = data.get("agentSource")
-            if (not isinstance(source, dict) or set(source) != {"name", "instructions"}
+            if (not isinstance(source, dict) or set(source) != AGENT_SOURCE_KEYS
                     or not isinstance(source["name"], str) or not source["name"].strip()
                     or len(source["name"].strip()) > 80 or CONTROL.search(source["name"])
                     or not isinstance(source["instructions"], str) or len(source["instructions"].strip()) < 10
@@ -1056,7 +1063,7 @@ class LabEvaluations:
         if "suite" in data:
             reference = data["suite"]
             if (not chosen.needs_questions or "customQuestions" in data or not isinstance(reference, dict)
-                    or set(reference) != {"id", "version", "fingerprint"} or not isinstance(reference["id"], str)
+                    or set(reference) != SUITE_REFERENCE_KEYS or not isinstance(reference["id"], str)
                     or type(reference["version"]) is not int or not isinstance(reference["fingerprint"], str)
                     or not benchmark_suites.FINGERPRINT.fullmatch(reference["fingerprint"])):
                 return self.fail(request, 400, "invalid")

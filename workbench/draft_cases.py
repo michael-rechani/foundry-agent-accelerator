@@ -10,12 +10,15 @@ import re
 
 from case_scoring import GUARDS
 from library_rules import CATEGORIES
+from request_guard import field_paths
 
 MIN_CASES = 3
 MAX_CASES = 8
 CASE_KEYS = {"id", "category", "input", "checks", "rubric"}
 # Patterns (must_not_match, must_not_claim) are deliberately absent: they stay with reviewed cases.
 CHECK_KEYS = {"must_include", "must_include_any", "guards", "asks_question", "expected_tools"}
+# The paths of a case sent back to the Lab to run or revise.
+CASE_FIELDS = field_paths(CASE_KEYS, {"checks": CHECK_KEYS})
 ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 MAX_INPUT, MAX_RUBRIC, MAX_TEXT = 1500, 500, 120
 

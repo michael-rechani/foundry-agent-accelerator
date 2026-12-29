@@ -37,13 +37,15 @@ from draft_revision import is_test_fact, squash
 from lab_evaluations import FOUNDRY_PREFIX, IMPORTED
 from library_preview import DESIGNER_ID, preview_agent, summarize_usage
 from model_budget import ModelBudgetWait, estimate_input_tokens
-from request_guard import (RateGate, RequestRejected, is_content_filter_error, read_json_body, record_request_failure,
-                           request_allowed)
+from request_guard import (RateGate, RequestRejected, field_paths, is_content_filter_error, read_json_body,
+                           record_request_failure, request_allowed)
 from usage_limits import Denial, caller_key
 
 LOGGER = logging.getLogger("uvicorn.error")
 
 MAX_BODY_BYTES = 16384
+REQUEST_KEYS = frozenset({"agent", "confirmCost", "instructions"})
+REQUEST_FIELDS = field_paths(REQUEST_KEYS)
 MIN_SOURCE_CHARACTERS, MAX_SOURCE_CHARACTERS = 10, 4000
 # Sent as max_output_tokens: a draft's reply, reasoning included, can't be longer, so its cost has a ceiling.
 DRAFT_OUTPUT_TOKENS = 4000
@@ -317,8 +319,7 @@ class BenchmarkDrafts:
             data = json.loads(await read_json_body(request, MAX_BODY_BYTES, wrong_type=(400, "invalid")))
         except (RequestRejected, ValueError, UnicodeError):
             return self.fail(request, 400, "invalid")
-        if (not isinstance(data, dict) or not {"agent", "confirmCost"} <= set(data) <= {"agent", "confirmCost",
-                                                                                         "instructions"}
+        if (not isinstance(data, dict) or not {"agent", "confirmCost"} <= set(data) <= REQUEST_KEYS
                 or not isinstance(data["agent"], str) or not 1 <= len(data["agent"]) <= 200
                 or data["confirmCost"] is not True):
             return self.fail(request, 400, "invalid")
