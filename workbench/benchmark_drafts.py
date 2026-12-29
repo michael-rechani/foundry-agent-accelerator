@@ -193,8 +193,9 @@ def proposals_from(cases, source):
 
     A case in the wrong shape is rejected, never raised. Its expected point is the first word or phrase the checks
     expect that isn't a made-up fact (draft_revision.is_test_fact) missing from both the source and the question, and
-    doesn't read as a description of the answer (suites.looks_like_description), since it's matched literally. A
-    case whose only expected words are descriptions keeps its question with no expected point."""
+    doesn't open with a verb describing the answer (suites.starts_by_describing), since it's matched literally. A
+    case whose only expected words are such descriptions keeps its question with no expected point. Long phrases
+    that only might be descriptions are kept; the review page warns about them."""
     known = squash(source)
     proposals, rejected = [], []
     for case in cases:
@@ -213,7 +214,7 @@ def proposals_from(cases, source):
         if points and not grounded:
             rejected.append({"id": identifier, "problems": [UNGROUNDED]})
             continue
-        point = next((item for item in grounded if not suites.looks_like_description(item)), "")
+        point = next((item for item in grounded if not suites.starts_by_describing(item)), "")
         candidate = suites.make_case(question, point, {"category": case["category"], "source": SOURCE_METADATA})
         try:
             suites.check_cases([candidate])
@@ -370,7 +371,7 @@ class BenchmarkDrafts:
             extra = {**problem.extra, **({"spend": spend} if spend else {})}
             return self.fail(request, status, problem.code, retry_after=retry, **extra)
         try:
-            cases, dropped = parse_cases(reply, tools)
+            cases, dropped = parse_cases(reply, tools, allow_empty_checks=True)
             proposals, unfit = proposals_from(cases, instructions)
         except (CaseDraftError, TypeError, AttributeError, KeyError, ValueError):
             proposals, dropped, unfit = [], [], []

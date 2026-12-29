@@ -48,14 +48,13 @@ QUOTE_HINT = ("Put a field that contains a comma in double quotes, and give ever
               "(leave expected_point empty if it has none).")
 # An expected point is words the answer must contain, matched literally. These spot one written as a description of
 # a good answer instead ("Offers a refund and asks for a photo"), which a good answer almost never contains word for
-# word. Each of the first three words is matched whole, after lowercasing A-Z only, so this and
-# looksLikeAnswerDescription in workbench/frontend/src/benchmarks/literal-check.ts agree on every Unicode word.
-# Keep the two in step.
+# word. Words are matched whole after lowercasing A-Z only, so this and looksLikeAnswerDescription in
+# workbench/frontend/src/benchmarks/literal-check.ts agree on every Unicode word. Keep the two in step.
 MAX_LITERAL_WORDS = 5
-DESCRIBING_VERBS = re.compile(
-    r"(?:describes?|explains?|mentions?|summari[sz]es?|states?|lists?|identif(?:y|ies)|includes?|offers|asks|"
-    r"provides|suggests|recommends|apologi[sz]es|confirms|acknowledges|tells|says|gives|refuses|declines|directs|"
-    r"escalates|informs|advises|reassures|outlines|clarifies|responds|should|must)")
+# Verbs that only describe an answer, anywhere in its first three words.
+DESCRIBING_VERBS = re.compile(r"(?:describes?|explains?|mentions?|summari[sz]es?|identif(?:y|ies)|apologi[sz]es|acknowledges|recommends|suggests|clarifies|reassures|escalates|informs|advises|confirms|responds|provides|refuses|declines)")
+# Verbs that are also everyday nouns ("United States", "list price"): only as the first word.
+LEADING_VERBS = re.compile(r"(?:states|lists|includes|offers|asks|tells|says|gives|directs|outlines|should|must)")
 ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 WORD = re.compile(r"[^\W_]+")
 
@@ -101,11 +100,22 @@ def _unguard(value):
     return value[1:] if value.startswith("'") and value[1:].lstrip("'").startswith(FORMULA_START) else value
 
 
+def _words(text):
+    return [word.translate(ASCII_LOWER) for word in WORD.findall(text or "")]
+
+
+def starts_by_describing(expected_point):
+    """True when an expected point opens with a verb describing the answer ("Offers a refund"): almost certainly a
+    description, never words a good answer contains. Drafting drops these; other phrases only get a warning."""
+    words = _words(expected_point)
+    return len(words) >= 2 and bool(DESCRIBING_VERBS.fullmatch(words[0]) or LEADING_VERBS.fullmatch(words[0]))
+
+
 def looks_like_description(expected_point):
-    """True when an expected point reads as a description of a good answer rather than words from one."""
-    words = WORD.findall(expected_point or "")
-    return len(words) > MAX_LITERAL_WORDS or (
-        len(words) >= 2 and any(DESCRIBING_VERBS.fullmatch(word.translate(ASCII_LOWER)) for word in words[:3]))
+    """True when an expected point reads as a description of a good answer rather than words from one. Advisory."""
+    words = _words(expected_point)
+    return len(words) > MAX_LITERAL_WORDS or starts_by_describing(expected_point) or (
+        len(words) >= 2 and any(DESCRIBING_VERBS.fullmatch(word) for word in words[:3]))
 
 
 def make_case(question, expected_point="", metadata=None):

@@ -130,8 +130,9 @@ The scorecard reads **Quick Check — indicative**, names `agent@version`, and d
 the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
 In **Words the answer must contain**, enter a short phrase the agent should actually say,
 such as `30 days`, not a description like “Describes the refund policy.” The inline
-preview shows what will be checked and warns about description-like text: more than five words, or a
-describing verb such as “offers”, “asks” or “explains” near the start. It's a warning, not a block. Leave it blank
+preview shows what will be checked and warns about description-like text: more than five words, a
+describing verb such as “offers” or “asks” as the first word, or one such as “explains” in the first three words.
+Words that are also nouns, as in “United States” or “list price”, aren't flagged. It's a warning, not a block. Leave it blank
 to check only for a reply. Quick Check has no judge-based check.
 Neither check measures correctness or readiness to ship. The per-question view distinguishes
 text mismatches, content filters, incomplete replies, timeouts and request failures. Only
@@ -488,8 +489,10 @@ It needs saved suites, Lab runs and Entra sign-in, because the only thing it kee
   counted. The fact rule reuses `is_test_fact` from `workbench/draft_revision.py`. If fewer than three proposals
   remain, the draft is reported as unusable, with its cost. The drafter is told to propose short literal words (one
   to five) that any good answer would contain, such as `30 days` or a ticket id, never a description of the answer,
-  and to say in each reason why a good answer contains them. A proposed phrase that still reads as a description is
-  not used; that question keeps no words to find, and the person can add some while editing.
+  and to say in each reason why a good answer contains them. A proposed phrase that opens with a verb describing the
+  answer is not used; that question keeps no words to find, and the person can add some while editing. Other
+  phrases the warning flags are kept for the person to judge. A draft may include questions with no checks at all,
+  which save with no words to find, so a reply without literal words doesn't waste the call.
 - **Save.** Only approved questions are saved, as a new suite version with metadata `category` and
   `source: ai-draft`. Unreviewed and rejected ones are dropped. Nothing runs until the person continues to **Run**
   and starts it.

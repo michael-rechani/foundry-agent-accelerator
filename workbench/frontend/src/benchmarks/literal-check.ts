@@ -6,11 +6,14 @@ export const literalCheckHelp =
 export const literalCheckWarning =
   'This looks like a description of a good answer, not words from one. The answer must contain these exact words to pass, so a good answer that says it differently fails. Enter a short phrase the agent should actually say, such as 30 days. No judge-based check is available for these questions.'
 
-// Verbs that describe what an answer does rather than quote it, matched against a whole word after lowercasing
-// A-Z only, so the page and the Lab agree on every Unicode word. Keep in step with DESCRIBING_VERBS in
-// workbench/benchmark_core/suites.py.
+// Words are matched whole after lowercasing A-Z only, so the page and the Lab agree on every Unicode word. Keep in
+// step with workbench/benchmark_core/suites.py.
+// Verbs that only describe an answer, anywhere in its first three words.
 const describingVerb =
-  /^(?:describes?|explains?|mentions?|summari[sz]es?|states?|lists?|identif(?:y|ies)|includes?|offers|asks|provides|suggests|recommends|apologi[sz]es|confirms|acknowledges|tells|says|gives|refuses|declines|directs|escalates|informs|advises|reassures|outlines|clarifies|responds|should|must)$/
+  /^(?:describes?|explains?|mentions?|summari[sz]es?|identif(?:y|ies)|apologi[sz]es|acknowledges|recommends|suggests|clarifies|reassures|escalates|informs|advises|confirms|responds|provides|refuses|declines)$/
+// Verbs that are also everyday nouns ("United States", "list price"): only as the first word.
+const leadingVerb =
+  /^(?:states|lists|includes|offers|asks|tells|says|gives|directs|outlines|should|must)$/
 
 const asciiLower = (word: string) =>
   word.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
@@ -24,10 +27,11 @@ export function normalizeTypedCheckPhrase(value: string): string {
 }
 
 export function looksLikeAnswerDescription(value: string): boolean {
-  const words = value.match(/[\p{L}\p{N}]+/gu) ?? []
+  const words = (value.match(/[\p{L}\p{N}]+/gu) ?? []).map(asciiLower)
   return (
     words.length > MAX_LITERAL_WORDS ||
     (words.length >= 2 &&
-      words.slice(0, 3).some((word) => describingVerb.test(asciiLower(word))))
+      (leadingVerb.test(words[0]) ||
+        words.slice(0, 3).some((word) => describingVerb.test(word))))
   )
 }

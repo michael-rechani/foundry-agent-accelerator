@@ -55,6 +55,10 @@ describe('looksLikeAnswerDescription', () => {
       // Unicode words: never a verb, whatever their case or accents, as in the Lab.
       'listés ici',
       'İncludes taxes',
+      // Verbs that are also nouns count only as the first word, as in the Lab.
+      'United States',
+      'list price',
+      'price lists',
     ]) {
       assert.equal(looksLikeAnswerDescription(phrase), false, phrase)
     }

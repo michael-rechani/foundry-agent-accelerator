@@ -277,10 +277,14 @@ class DescriptionTests(unittest.TestCase):
                        "Refund within thirty days of purchase", "\u201cMentions receipts\u201d"):
             with self.subTest(phrase=phrase):
                 self.assertTrue(suites.looks_like_description(phrase))
+        self.assertFalse(suites.starts_by_describing("Refund within thirty days of purchase"))
+        self.assertTrue(suites.starts_by_describing("Offers a refund"))
         for phrase in ("", "  ", "30 days", "ACCT-DEMO-4091", "order number", "PDF and Word", "listserv settings",
                        "policy summary", "Special refund window", "photo of the damage",
                        # Unicode words: never a verb, whatever their case or accents, as on the page.
-                       "list\u00e9s ici", "\u0130ncludes taxes"):
+                       "list\u00e9s ici", "\u0130ncludes taxes",
+                       # Verbs that are also nouns count only as the first word.
+                       "United States", "list price", "price lists"):
             with self.subTest(phrase=phrase):
                 self.assertFalse(suites.looks_like_description(phrase))
 

@@ -222,6 +222,22 @@ class DraftTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(item["id"], item["expectedPoint"]) for item in proposals],
                          [("mixed", "photo"), ("described", "")])
         self.assertEqual(rejected, [])
+        # Only a phrase that opens with a describing verb is dropped; a long or noun-like one is kept for review.
+        proposals, _ = bd.proposals_from([
+            {**CASES[1], "id": f"kept-{number}", "checks": {"must_include": [point]}}
+            for number, point in enumerate(("United States", "list price", "Refund within thirty days of purchase"))],
+            "United States list price")
+        self.assertEqual([item["expectedPoint"] for item in proposals],
+                         ["United States", "list price", "Refund within thirty days of purchase"])
+
+    async def test_three_reply_only_questions_draft_without_wasting_the_call(self):
+        client = self.build()
+        bare = [{key: value for key, value in item.items() if key != "checks"} for item in CASES[:3]]
+        bare[2] = {**bare[2], "checks": {"must_include": []}}
+        self.reply(json.dumps({"cases": bare}))
+        response = await self.draft(client)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([item["expectedPoint"] for item in response.json()["proposals"]], ["", "", ""])
 
     async def test_output_is_capped_and_the_worst_case_comes_from_the_request_actually_sent(self):
         client = self.build()
