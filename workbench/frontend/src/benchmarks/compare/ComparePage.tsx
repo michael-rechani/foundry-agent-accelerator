@@ -9,6 +9,7 @@ import {
   outcomeLabels,
   percent,
   seconds,
+  verdictLabels,
   type ExperimentReport,
   type Verdict,
 } from '../../experiments'
@@ -30,9 +31,11 @@ import type { BenchmarkEvidence } from '../benchmark-evidence'
 import {
   MAX_RUNS,
   MIN_RUNS,
+  baselineKey,
   caseFlips,
   compareNextStep,
   deltaRows,
+  latestTrackedRun,
   parseCompareResponse,
   parseCompareRuns,
   setupMetrics,
@@ -661,6 +664,173 @@ export type CompareSelection = {
   query: Query | null
 }
 
+const trackedBaselinesKey = 'ai-foundry-lab-tracked-baselines'
+
+function TrackedRun({
+  baseline,
+  candidate,
+}: {
+  baseline: CompareRun
+  candidate?: CompareRun
+}) {
+  const query = useMemo(
+    () =>
+      candidate
+        ? { ids: [baseline.id, candidate.id], baseline: baseline.id }
+        : null,
+    [baseline.id, candidate],
+  )
+  const check = useComparison(query)
+  const found = check.value
+  const delta =
+    found?.status === 'matched'
+      ? deltaRows(found.report, found.paired)[0]
+      : null
+  const verdict =
+    delta?.verdict === 'ok'
+      ? (delta.paired?.trackingVerdict ?? delta.verdict)
+      : delta?.verdict
+  if (!candidate) return <p>No later saved run for this agent and test set.</p>
+  return (
+    <>
+      <p role="status">
+        {candidate.label} · {runWhen(candidate)}:{' '}
+        {check.error
+          ? 'Check unavailable'
+          : !found
+            ? 'Checking…'
+            : verdict
+              ? verdictLabels[verdict]
+              : 'Not comparable'}
+      </p>
+      {check.error && (
+        <p role="alert">
+          {check.error}{' '}
+          <button type="button" className="ev-button" onClick={check.retry}>
+            Try again
+          </button>
+        </p>
+      )}
+      {found?.status === 'mismatch' && <Mismatch reasons={found.reasons} />}
+      {delta?.comparison && (
+        <details>
+          <summary>Why this verdict?</summary>
+          <ul>
+            {delta.comparison.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}
+
+function TrackedBaselines({
+  runs,
+  selected,
+}: {
+  runs: CompareRun[]
+  selected: CompareRun | undefined
+}) {
+  const [stored, setStored] = useState(() => {
+    try {
+      const saved: unknown = JSON.parse(
+        localStorage.getItem(trackedBaselinesKey) ?? '[]',
+      )
+      return {
+        ids: Array.isArray(saved)
+          ? saved.filter((id): id is string => typeof id === 'string')
+          : [],
+        error: '',
+      }
+    } catch {
+      return {
+        ids: [],
+        error: 'Saved baseline pins could not be read in this browser.',
+      }
+    }
+  })
+  const byId = new Map(runs.map((run) => [run.id, run]))
+  const pin =
+    selected && selected.agent && selected.fingerprint && !selected.unavailable
+      ? selected
+      : null
+  function save(ids: string[]) {
+    try {
+      localStorage.setItem(trackedBaselinesKey, JSON.stringify(ids))
+      setStored({ ids, error: '' })
+    } catch {
+      setStored((before) => ({
+        ...before,
+        error: 'Baseline pins could not be saved in this browser.',
+      }))
+    }
+  }
+  return (
+    <section className="cmp-picker" aria-labelledby="cmp-tracking-title">
+      <h2 id="cmp-tracking-title">Track regressions</h2>
+      <p>
+        Pick a run below to pin it as a baseline in this browser. When you open
+        Compare, the Lab checks the newest later run for the same agent and test
+        set. No new runs start.
+      </p>
+      {pin && (
+        <button
+          type="button"
+          className="ev-button"
+          disabled={stored.ids.includes(pin.id)}
+          onClick={() =>
+            save([
+              ...stored.ids.filter((id) => {
+                const existing = byId.get(id)
+                return !existing || baselineKey(existing) !== baselineKey(pin)
+              }),
+              pin.id,
+            ])
+          }
+        >
+          {stored.ids.includes(pin.id)
+            ? 'Baseline pinned'
+            : `Pin ${pin.label} as baseline`}
+        </button>
+      )}
+      {stored.error && <p role="alert">{stored.error}</p>}
+      {stored.ids.map((id) => {
+        const baseline = byId.get(id)
+        const label = baseline?.label ?? id
+        return (
+          <div className="cmp-group" key={id}>
+            <h3>{label}</h3>
+            {baseline ? (
+              <>
+                <p>
+                  {baseline.datasetId} · {runWhen(baseline)} · fingerprint{' '}
+                  <code>{baseline.fingerprint}</code>
+                </p>
+                <TrackedRun
+                  baseline={baseline}
+                  candidate={latestTrackedRun(baseline, runs)}
+                />
+              </>
+            ) : (
+              <p>The pinned run is no longer available.</p>
+            )}
+            <button
+              type="button"
+              className="ev-button"
+              aria-label={`Unpin ${label}`}
+              onClick={() => save(stored.ids.filter((item) => item !== id))}
+            >
+              Unpin baseline
+            </button>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 export function ComparePage({
   onEvidence,
   saved,
@@ -728,6 +898,12 @@ export function ComparePage({
         <p role="status" className="visually-hidden">
           {announcement}
         </p>
+        {runs && (
+          <TrackedBaselines
+            runs={runs}
+            selected={runs.find((run) => run.id === chosenBaseline)}
+          />
+        )}
         {list.error ? (
           <div role="alert" className="ev-problem">
             <p>{list.error}</p>

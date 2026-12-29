@@ -153,7 +153,8 @@
           0.5
         ],
         "adjusted_for": 1,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "ok"
       }
     },
     "report": {
@@ -808,7 +809,8 @@
           0.3333333333333333
         ],
         "adjusted_for": 1,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "inconclusive"
       }
     },
     "report": {
@@ -1360,7 +1362,8 @@
           0.5
         ],
         "adjusted_for": 2,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "ok"
       },
       "lab-run-support-v3": {
         "evidence": "paired",
@@ -1370,7 +1373,8 @@
           0.0
         ],
         "adjusted_for": 2,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "regression"
       }
     },
     "report": {

@@ -41,6 +41,28 @@ async function compare(page: Page, labels: string[]) {
   await page.getByRole('button', { name: /^Compare \d runs$/ }).click()
 }
 
+test('a pinned baseline automatically checks the latest saved run after reload', async ({
+  page,
+}) => {
+  const state = await openCompare(page)
+  await pick(page, 'Support agent v1').check()
+  await page
+    .getByRole('button', { name: 'Pin Support agent v1 as baseline' })
+    .click()
+  const tracking = page.getByRole('region', { name: 'Track regressions' })
+  await expect(tracking.getByRole('status')).toContainText('Inconclusive')
+  expect(state.requests.at(-1)?.searchParams.get('ids')).toBe(
+    'lab-run-support-v1,lab-run-support-mini',
+  )
+
+  await page.reload()
+  await expect(tracking.getByRole('status')).toContainText('Inconclusive')
+  await tracking.getByRole('button', { name: 'Unpin Support agent v1' }).click()
+  await expect(tracking.getByRole('status')).toHaveCount(0)
+  await page.reload()
+  await expect(tracking.getByRole('status')).toHaveCount(0)
+})
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`compares two runs of one test set in ${colorScheme}`, async ({
     page,

@@ -158,7 +158,7 @@ def merged_report(reports, baseline_id):
 
 
 def compare(reports, baseline_id):
-    """{"status": "mismatch", "reasons": [...]} or {"status": "matched", "report": ..., "paired": ...}.
+    """Return mismatch reasons, or the merged report, recomputed comparisons and paired evidence.
 
     The merged report has no comparisons: the route serves them the way Analyze does (with_current_verdicts), from
     verdict_rules with the default limits. `paired` holds, per compared run, the evidence behind its pass-rate
@@ -178,5 +178,13 @@ def compare(reports, baseline_id):
             "pass_rate_delta_ci95": summary["pass_rate_delta_ci95"] if summary else None,
             "adjusted_for": summary["bootstrap"]["comparisons"] if summary else len(comparisons),
             "safety_regressions": entry["safety_regressions"],
+            "tracking_verdict": tracking_verdict(entry["verdict"], summary and summary["pass_rate_delta_ci95"]),
         }
-    return {"status": "matched", "report": report, "paired": paired}
+    return {"status": "matched", "report": report, "paired": paired, "comparisons": comparisons}
+
+
+def tracking_verdict(verdict, interval):
+    """Keep the current gate verdict; label a pass-rate gain only when its paired interval is above zero."""
+    if verdict == "ok" and interval and interval[0] > 0:
+        return "improvement"
+    return verdict

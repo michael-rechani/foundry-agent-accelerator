@@ -48,6 +48,7 @@ python evaluations/experiments.py render evaluations/experiments/reports/support
 | `run <experiment.json>` | Prints the plan. With `--live` and `--max-cost-usd`, runs it. | Dry run: none. Live: billable. |
 | `import <evidence files...>` | Builds a report from evidence that already exists. | None, no model calls. |
 | `compare <report.json> [--baseline ID] [--gate]` | Recomputes the comparisons and verdicts. `--gate` fails unless every candidate is `ok`. | None, offline. |
+| `regression <baseline.json> <candidate.json>` | Gates one saved, single-setup report against another using the Lab's Compare rules. | None, offline. |
 | `render <report.json>` | Prints a markdown summary. | None, offline. |
 | `quick --agent NAME --version V --question "..."` | Quick Check of one pinned Foundry Prompt or hosted agent version with up to five questions, scored like the Lab's. With `--live` and `--max-cost-usd`, asks it. See [Quick Check from the command line](lab-evaluations.md#quick-check-from-the-command-line). | Plan: none. Live: billable. |
 
@@ -266,6 +267,14 @@ only the comparisons actually judged; it does not prove unmeasured quality or
 safety. Review the report's thresholds and evidence before relying on it.
 Existing threshold options such as `--max-cost-increase-pct` still apply.
 Without `--gate`, `compare` keeps its informational exit behavior.
+
+To gate two separate saved reports, keep the baseline report as a CI artifact
+and run `python evaluations/experiments.py regression baseline.json candidate.json`.
+Exit `0` means within limits or improved, `1` means regressed or inconclusive,
+and `2` means invalid or incomparable. The command prints the same mismatch
+reasons as the Lab's Compare step. It labels an otherwise within-limits run
+improved only when the paired pass-rate interval is entirely above zero. It
+does not run either agent or write a report.
 
 The repository's Validate workflow runs fixture tests for the gate
 and validates committed report contracts offline. It does not generate fresh

@@ -213,6 +213,10 @@ browser check. There are no mobile checks, per repo policy.
 
 **S15 ([#911](https://github.com/michael-rechani/foundry-agent-accelerator/issues/911)). Regression**: pin a baseline run per suite and agent, then compare the latest versions against it. Scheduled checks reuse Foundry continuous-eval rules (`continuous_evaluation.py`) where the target qualifies. Trends gains a per-suite line with a baseline band. Depends on S10, S14. Size M–L.
 
+The initial slice adds browser-local baseline pins in Compare and an offline
+CLI gate. The Trends band and approved continuous evaluation remain follow-ups
+tracked in #911.
+
 **S16 ([#912](https://github.com/michael-rechani/foundry-agent-accelerator/issues/912)). AI-generated cases with approval**: generate candidate cases from the agent's instructions and tools by reusing `workbench/draft_cases.py` and `draft_revision.py`. Each case shows a reason, needs per-case approve/edit/reject, and generation spend is labelled. Depends on S14. Size M.
 
 **S17 ([#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896)). Customer endpoint adapter ([#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896))** (needs-approval): a Responses-compatible HTTPS `TargetAdapter` with runtime-supplied, destination-scoped credentials, a destination allowlist, and no Foundry token forwarding. Depends on S2. Size M–L.
