@@ -100,7 +100,7 @@
 .benchmark-page h1 {
   margin: 0 0 14px;
   color: var(--text);
-  font-size: clamp(36px, 4vw, 56px);
+  font-size: 36px;
   line-height: 1.05;
   letter-spacing: -0.035em;
   text-wrap: balance;
@@ -144,7 +144,8 @@
   text-underline-offset: 3px;
 }
 
-.benchmark-aside a {
+.benchmark-aside a,
+.benchmark-aside button {
   margin-top: 12px;
 }
 
@@ -171,7 +172,7 @@
 }
 
 .benchmark-levels {
-  margin-top: 56px;
+  margin-top: 28px;
 }
 
 .benchmark-levels dl,
@@ -232,4 +233,122 @@
 
 .benchmark-guidance a {
   flex: none;
+}
+
+.benchmark-connection {
+  max-width: 740px;
+  margin-top: 28px;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.benchmark-field {
+  display: grid;
+  gap: 8px;
+  margin-block: 20px;
+  font-weight: 600;
+}
+
+.benchmark-field select {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--field-line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.benchmark-field select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.benchmark-controls {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.benchmark-page .benchmark-privacy {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.benchmark-recent {
+  margin-top: 28px;
+}
+
+.benchmark-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.benchmark-section-heading a {
+  color: var(--accent);
+}
+
+.benchmark-recent > p {
+  font-size: 13px;
+}
+
+.benchmark-runs {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.benchmark-runs th,
+.benchmark-runs td {
+  text-align: left;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.benchmark-runs th:first-child {
+  max-width: 230px;
+  overflow-wrap: anywhere;
+}
+
+.benchmark-runs small {
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.benchmark-runs thead {
+  background: var(--surface-subtle);
+}
+
+.benchmark-origin {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.benchmark-empty {
+  border-block: 1px solid var(--line);
+  padding-block: 20px;
+  margin-top: 14px;
+}
+
+.benchmark-empty h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.benchmark-target {
+  padding: 10px 32px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-secondary);
+  background: var(--surface-subtle);
+  font-size: 13px;
 }

@@ -38,7 +38,12 @@ import { PerformanceView } from './PerformanceView'
 import { EvaluateReportPage } from './evaluate-report/EvaluateReportPage'
 import { TrendsView } from './evaluate-report/trends/TrendsView'
 import { reportIdOf } from './evaluate-report/trends/trends-model'
-import { EvaluateAgentView } from './EvaluateAgentView'
+import { EvaluateAgentView, RunPanel } from './EvaluateAgentView'
+import { ConnectStep } from './benchmarks/ConnectStep'
+import {
+  emptyBenchmarkDraft,
+  type BenchmarkDraft,
+} from './benchmarks/benchmark-draft'
 import { useReportList } from './experiments-client'
 import { reportForAgent } from './experiments'
 import type { Measurement } from './performance-stats'
@@ -97,10 +102,15 @@ export default function ChatWorkspace() {
   const [evaluateReportId, setEvaluateReportId] = useState('')
   const [evaluateAgent, setEvaluateAgent] = useState('')
   const [evaluateRunId, setEvaluateRunId] = useState('')
-  const [seenView, setSeenView] = useState(view)
-  if (seenView !== view) {
-    setSeenView(view)
-    if (view !== 'evaluate') setEvaluateRunId('')
+  const [benchmarkDraft, setBenchmarkDraft] = useState(emptyBenchmarkDraft)
+  const updateBenchmarkDraft = useCallback((next: BenchmarkDraft) => {
+    setBenchmarkDraft(next)
+    setEvaluateAgent(next.agent)
+  }, [])
+  const [seenBenchmarkView, setSeenBenchmarkView] = useState(view)
+  if (seenBenchmarkView !== view) {
+    setSeenBenchmarkView(view)
+    if (view === 'configure') setEvaluateRunId('')
   }
   const {
     library,
@@ -850,7 +860,11 @@ export default function ChatWorkspace() {
         <ChatTopbar
           view={view}
           detail={
-            view === 'history' && ownerScopedHistory ? 'Recent chats' : ''
+            view === 'experiments' && evaluateRunId
+              ? 'Analyze your run'
+              : view === 'history' && ownerScopedHistory
+                ? 'Recent chats'
+                : ''
           }
           config={config}
           agent={agent}
@@ -920,10 +934,27 @@ export default function ChatWorkspace() {
           />
         )}
         {benchmarkViews.includes(view) && <BenchmarkNavigation view={view} />}
+        {benchmarkDraft.agent &&
+          benchmarkViews.includes(view) &&
+          view !== 'benchmarks' && (
+            <div className="benchmark-target">
+              Target:{' '}
+              <strong>
+                {benchmarkDraft.agent.replace(/^foundry:/, '')}
+                {benchmarkDraft.version
+                  ? ` · Version ${benchmarkDraft.version}`
+                  : ''}
+              </strong>
+              {' · '}Questions and configuration stay in memory in this tab
+              only.
+            </div>
+          )}
         {(view === 'evaluate' ||
           view === 'experiments' ||
           view === 'trends' ||
-          view === 'performance') && <BenchmarkGuidance view={view} />}
+          view === 'performance') && (
+          <BenchmarkGuidance view={view} labRun={!!evaluateRunId} />
+        )}
         {config && libraryViews.includes(view) && (
           <BuildModeBar
             view={view}
@@ -1075,27 +1106,85 @@ export default function ChatWorkspace() {
             }
           />
         ) : view === 'benchmarks' ? (
-          <BenchmarkOverview />
-        ) : view === 'connect' ||
-          view === 'configure' ||
-          view === 'compare' ||
-          view === 'improve' ? (
+          <BenchmarkOverview
+            onRecorded={() => {
+              setEvaluateRunId('')
+              setView('experiments')
+            }}
+            onOpenRun={(item) => {
+              setEvaluateRunId(item.runId)
+              setEvaluateAgent(item.agent)
+              setView('experiments')
+            }}
+          />
+        ) : view === 'connect' ? (
+          <ConnectStep
+            draft={benchmarkDraft}
+            onChange={updateBenchmarkDraft}
+            onContinue={() => {
+              setEvaluateRunId('')
+              setEvaluateAgent(benchmarkDraft.agent)
+              setView('configure')
+            }}
+            onLabAgents={() => {
+              setBenchmarkDraft(emptyBenchmarkDraft())
+              setEvaluateRunId('')
+              setEvaluateAgent('')
+              setView('configure')
+            }}
+          />
+        ) : view === 'compare' || view === 'improve' ? (
           <UpcomingBenchmarkStep view={view} />
-        ) : view === 'evaluate' ? (
+        ) : view === 'evaluate' || view === 'configure' ? (
           <EvaluateAgentView
+            key={view}
             initialAgent={evaluateAgent}
-            initialRunId={evaluateRunId}
+            initialRunId={view === 'configure' ? '' : evaluateRunId}
+            draft={benchmarkDraft}
+            onDraftChange={updateBenchmarkDraft}
+            stage={view === 'configure' ? 'configure' : undefined}
+            onContinue={() => setView('evaluate')}
+            onRunOpened={setEvaluateRunId}
             importedBlueprint={conversation.importedBlueprint}
             referenceReportFor={(agentId) =>
               reportForAgent(reportList.reports, agentId) || undefined
             }
             onOpenReference={(reportId, agentId) => {
+              setEvaluateRunId('')
               setEvaluateReportId(reportId)
               setEvaluateAgent(agentId)
               setView('experiments')
             }}
             onOpenChat={(agentId) => newChat(agentId, true)}
           />
+        ) : view === 'experiments' && evaluateRunId ? (
+          <main className="secondary-view eval-view">
+            <div className="section-heading">
+              <h1>Analyze your run</h1>
+              <p>
+                Review the actual run’s checks, latency and estimated cost.
+                Change your test configuration and run again to investigate a
+                failure.
+              </p>
+            </div>
+            <RunPanel
+              runId={evaluateRunId}
+              agentLabel={(id) => id.replace(/^foundry:/, '')}
+              onBack={() => {
+                setEvaluateRunId('')
+                setView('configure')
+              }}
+            />
+            <button
+              className="eval-secondary"
+              onClick={() => {
+                setEvaluateRunId('')
+                setView('experiments')
+              }}
+            >
+              Browse recorded scorecards
+            </button>
+          </main>
         ) : view === 'experiments' ? (
           <EvaluateReportPage
             list={reportList}
@@ -1114,6 +1203,7 @@ export default function ChatWorkspace() {
             onOpenRun={({ runId, origin, agent: runAgent }) => {
               setEvaluateAgent(runAgent)
               if (origin === 'reference') {
+                setEvaluateRunId('')
                 setEvaluateReportId(reportIdOf(runId))
                 setView('experiments')
               } else {

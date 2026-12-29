@@ -1,5 +1,7 @@
 import { ArrowRight } from 'lucide-react'
 import { viewHashes, type View } from '../navigation'
+import { useEvaluateRun, useSavedRuns } from '../evaluate-client'
+import { stateWords, usdApprox, type SavedRun } from '../evaluate'
 import './benchmarks.css'
 
 const steps = [
@@ -60,7 +62,90 @@ function Action({ to, children }: { to: View; children: string }) {
   )
 }
 
-export function BenchmarkOverview() {
+function OverviewRun({
+  item,
+  latest,
+  onOpen,
+}: {
+  item: SavedRun
+  latest: boolean
+  onOpen: (item: SavedRun) => void
+}) {
+  const { run, error, retry } = useEvaluateRun(item.runId)
+  const result = run?.report?.results[0]
+  const rate = result?.pass_rate?.mean
+  const latency = result?.latency_s?.p50
+  const cost = result?.cost_per_100_conversations_usd
+  return (
+    <tr>
+      <th scope="row">
+        <button className="inline-link" onClick={() => onOpen(item)}>
+          {item.label || item.agent}
+        </button>
+        <small>
+          {item.agent}
+          {latest ? ' · Latest for this agent' : ''}
+        </small>
+      </th>
+      <td>
+        <span className="benchmark-origin">Lab run</span>
+        <small>{stateWords[run?.state ?? item.state]}</small>
+      </td>
+      <td>
+        {rate == null ? 'Not measured' : `${Math.round(rate * 100)}%`}
+        <small>
+          {result
+            ? `${result.case_count} cases · ${result.repeats} repeats`
+            : 'Checked pass rate'}
+        </small>
+      </td>
+      <td>
+        {latency == null ? 'Not measured' : `${latency.toFixed(2)} s`}
+        <small>P50 reply time</small>
+      </td>
+      <td>
+        {cost == null ? 'Not measured' : usdApprox(cost / 100)}
+        <small>Est. cost / task</small>
+      </td>
+      <td>
+        {error ? (
+          <>
+            <span role="alert">{error}</span>
+            <button className="inline-link" onClick={retry}>
+              Retry
+            </button>
+          </>
+        ) : !run ? (
+          <span role="status">Loading metrics…</span>
+        ) : (
+          <button className="eval-secondary" onClick={() => onOpen(item)}>
+            Open result
+          </button>
+        )}
+      </td>
+    </tr>
+  )
+}
+
+export function BenchmarkOverview({
+  onOpenRun,
+  onRecorded,
+}: {
+  onOpenRun: (item: SavedRun) => void
+  onRecorded: () => void
+}) {
+  const saved = useSavedRuns(true, '')
+  const ordered = [...(saved.value ?? [])].sort((a, b) =>
+    (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''),
+  )
+  const runs = ordered
+    .filter(
+      (item, index) =>
+        !ordered
+          .slice(0, index)
+          .some((earlier) => earlier.agent === item.agent),
+    )
+    .slice(0, 6)
   return (
     <main className="secondary-view benchmark-page">
       <div className="benchmark-width">
@@ -71,7 +156,7 @@ export function BenchmarkOverview() {
               Test how an agent handles a task, then use the results to decide
               what to change.
             </p>
-            <Action to="evaluate">Open Quick Check</Action>
+            <Action to="connect">Start a Quick Check</Action>
           </div>
           <aside
             className="benchmark-aside"
@@ -82,9 +167,71 @@ export function BenchmarkOverview() {
               A Quick Check tests one target. A recorded scorecard is evidence
               from an earlier run, not a result from your agent.
             </p>
-            <a href={viewHashes.experiments}>Browse recorded scorecards</a>
+            <button className="inline-link" onClick={onRecorded}>
+              Browse recorded scorecards
+            </button>
           </aside>
         </div>
+        <section
+          className="benchmark-recent"
+          aria-labelledby="benchmark-recent"
+        >
+          <div className="benchmark-section-heading">
+            <h2 id="benchmark-recent">Recent runs</h2>
+            <a href={viewHashes.trends}>View all in Trends</a>
+          </div>
+          <p>
+            Saved in this Lab. Pass rate describes the configured checks, not
+            semantic correctness. Missing metrics are not zero.
+          </p>
+          {saved.error ? (
+            <div role="alert">
+              <p>{saved.error}</p>
+              <button className="eval-secondary" onClick={saved.retry}>
+                Reload runs
+              </button>
+            </div>
+          ) : !saved.value ? (
+            <p role="status">Loading recent runs…</p>
+          ) : !runs.length ? (
+            <div className="benchmark-empty">
+              <h3>No runs in this Lab yet</h3>
+              <p>
+                Connect an agent and configure a few questions. Your first
+                result will appear here; browsing recorded scorecards does not
+                create a run.
+              </p>
+              <Action to="connect">Connect an agent</Action>
+            </div>
+          ) : (
+            <table className="benchmark-runs" aria-label="Recent Lab runs">
+              <thead>
+                <tr>
+                  <th scope="col">Agent / version</th>
+                  <th scope="col">Origin / status</th>
+                  <th scope="col">Checked pass rate</th>
+                  <th scope="col">Latency</th>
+                  <th scope="col">Cost</th>
+                  <th scope="col">Next action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.map((item, index) => (
+                  <OverviewRun
+                    key={item.runId}
+                    item={item}
+                    latest={
+                      !runs
+                        .slice(0, index)
+                        .some((earlier) => earlier.agent === item.agent)
+                    }
+                    onOpen={onOpenRun}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
         <section
           className="benchmark-levels"
           aria-labelledby="benchmark-levels"
@@ -122,22 +269,6 @@ export function BenchmarkOverview() {
 }
 
 const upcoming = {
-  connect: {
-    title: 'Choose an agent to test',
-    why: 'Know which agent and version a result belongs to before you run a check.',
-    detail:
-      'Connecting additional Foundry projects or customer endpoints from this step is not available yet. Quick Check lists the targets your Lab can already use.',
-    next: 'configure',
-    action: 'Continue to Configure',
-  },
-  configure: {
-    title: 'Decide what to test',
-    why: 'Pick questions and checks that reflect the tasks your agent needs to handle.',
-    detail:
-      'Reusable test suites and dataset imports are not available here yet. You can enter cases and review run limits in Quick Check.',
-    next: 'evaluate',
-    action: 'Configure a Quick Check',
-  },
   compare: {
     title: 'Compare under the same conditions',
     why: 'A fair comparison uses the same cases and checks for every target.',
@@ -198,8 +329,27 @@ const guidance = {
   },
 } as const
 
-export function BenchmarkGuidance({ view }: { view: keyof typeof guidance }) {
-  const content = guidance[view]
+export function BenchmarkGuidance({
+  view,
+  labRun = false,
+}: {
+  view: keyof typeof guidance
+  labRun?: boolean
+}) {
+  const content =
+    view === 'evaluate' && labRun
+      ? {
+          text: 'Follow the run you started, then review its actual case evidence.',
+          next: 'experiments' as const,
+          action: 'Analyze this run',
+        }
+      : view === 'experiments' && labRun
+        ? {
+            text: 'Analyze the run you started. Use case evidence to decide what to change, then retest the same pinned target.',
+            next: 'configure' as const,
+            action: 'Review configuration',
+          }
+        : guidance[view]
   return (
     <div className="benchmark-guidance">
       <div className="benchmark-width">

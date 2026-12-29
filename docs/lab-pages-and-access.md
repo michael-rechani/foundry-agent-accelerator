@@ -42,9 +42,17 @@ Agent library, and Troubleshoot one click away. See the
 
 - **Benchmarks:** Start a Quick Check or inspect existing evidence. The guided
   shell is **Connect → Configure → Run → Analyze → Compare → Improve**.
-  Run opens the existing evaluation tool; Analyze opens recorded scorecards.
-  Connect, Configure, Compare, and Improve describe what's coming and link to
-  a working next step. They don't connect resources or run background tests.
+  Connect discovers agents and released versions in the configured Foundry
+  project using the existing read-only discovery API. Choose a supported
+  Prompt version and pin it explicitly. Configure keeps that target while you
+  choose cases, expected points, and review the cost. Run starts only after
+  confirmation. Analyze opens that actual run; recorded scorecards remain
+  separately reachable. Target, cases, and expected points stay in memory
+  across steps, not in browser storage; reloading discards unsent configuration.
+  Compare and Improve explain the upcoming functionality and link to Trends
+  and existing scorecards today. The overview shows the latest saved run for
+  up to six agent/version targets with checked pass rate, P50 latency, and
+  estimated cost per task, or an honest empty/loading/error state.
 - **Chat:** the calm prompt-first start screen, with a **Voice Live** tab.
 - **Agent library:** the four flagship specialists, **Let the Lab choose**
   (Auto-Route), and any published agents, each with its purpose, kind (Hosted or

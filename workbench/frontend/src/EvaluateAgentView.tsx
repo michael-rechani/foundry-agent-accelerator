@@ -12,6 +12,7 @@ import {
 import { LabRunReport } from './evaluate-report/LabRunReport'
 import type { ImportedBlueprint } from './bundle-import'
 import { crumbs } from './navigation'
+import type { BenchmarkDraft } from './benchmarks/benchmark-draft'
 import {
   EvaluateError,
   problemText,
@@ -102,7 +103,7 @@ function Problem({
   )
 }
 
-function RunPanel({
+export function RunPanel({
   runId,
   agentLabel,
   onBack,
@@ -286,6 +287,11 @@ export function EvaluateAgentView({
   referenceReportFor,
   onOpenReference,
   onOpenChat,
+  draft,
+  onDraftChange,
+  stage,
+  onContinue,
+  onRunOpened,
 }: {
   initialAgent?: string
   // Opens straight onto this run's report, for example from a point on the Trends tab.
@@ -295,18 +301,31 @@ export function EvaluateAgentView({
   referenceReportFor: (agentId: string) => string | undefined
   onOpenReference: (reportId: string, agentId: string) => void
   onOpenChat: (agentId: string) => void
+  draft?: BenchmarkDraft
+  onDraftChange?: (draft: BenchmarkDraft) => void
+  stage?: 'configure'
+  onContinue?: () => void
+  onRunOpened?: (runId: string) => void
 }) {
   const agentId = useId()
   const versionId = useId()
   const questionsId = useId()
   const questionsHintId = useId()
   const blockId = useId()
-  const [pickedAgent, setPickedAgent] = useState(initialAgent)
-  const [pickedVersion, setPickedVersion] = useState('')
-  const [pickedSet, setPickedSet] = useState('')
-  const [questionText, setQuestionText] = useState('')
+  const compatibleDraft =
+    !initialAgent || initialAgent === draft?.agent ? draft : undefined
+  const [pickedAgent, setPickedAgent] = useState(
+    initialAgent || compatibleDraft?.agent || '',
+  )
+  const [pickedVersion, setPickedVersion] = useState(
+    compatibleDraft?.version ?? '',
+  )
+  const [pickedSet, setPickedSet] = useState(compatibleDraft?.testSet ?? '')
+  const [questionText, setQuestionText] = useState(
+    compatibleDraft?.questions ?? '',
+  )
   const [expectedPoints, setExpectedPoints] = useState<Map<string, string>>(
-    () => new Map(),
+    () => compatibleDraft?.expectedPoints ?? new Map(),
   )
   const [runId, setRunId] = useState<string | null>(initialRunId || null)
   const [starting, setStarting] = useState(false)
@@ -355,6 +374,24 @@ export function EvaluateAgentView({
       ? foundryTarget(foundryName, version.version)
       : ''
     : (agent?.id ?? '')
+  useEffect(() => {
+    onDraftChange?.({
+      agent: agent?.id ?? pickedAgent,
+      version: version?.version ?? pickedVersion,
+      testSet: pickedSet,
+      questions: questionText,
+      expectedPoints,
+    })
+  }, [
+    agent?.id,
+    version?.version,
+    pickedAgent,
+    pickedVersion,
+    pickedSet,
+    questionText,
+    expectedPoints,
+    onDraftChange,
+  ])
   const unknownRequested =
     !!initialAgent &&
     agents.value !== null &&
@@ -396,12 +433,18 @@ export function EvaluateAgentView({
 
   const back = () => {
     setRunId(null)
+    onRunOpened?.('')
     setSavedKey((value) => value + 1)
     requestAnimationFrame(() => headingRef.current?.focus())
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (stage === 'configure') {
+      if (target && set && !questionIssue && !(own && !questions.length))
+        onContinue?.()
+      return
+    }
     if (!agent || !set || !ready) return
     setStarting(true)
     setStartError('')
@@ -419,7 +462,10 @@ export function EvaluateAgentView({
           }
         : undefined,
     )
-      .then(setRunId)
+      .then((id) => {
+        setRunId(id)
+        onRunOpened?.(id)
+      })
       .catch((problem) => {
         setStartError(
           problem instanceof EvaluateError && problem.problem
@@ -434,7 +480,7 @@ export function EvaluateAgentView({
     <main className="secondary-view experiments-view eval-view">
       <div className="section-heading">
         <h1 ref={headingRef} tabIndex={-1}>
-          {crumbs.evaluate[1]}
+          {stage === 'configure' ? 'Configure your check' : crumbs.evaluate[1]}
         </h1>
         <p>
           {foundry
@@ -876,7 +922,14 @@ export function EvaluateAgentView({
                 <button
                   type="submit"
                   className="eval-primary"
-                  disabled={!ready}
+                  disabled={
+                    stage === 'configure'
+                      ? !target ||
+                        !set ||
+                        !!questionIssue ||
+                        !!(own && !questions.length)
+                      : !ready
+                  }
                   aria-describedby={
                     blocked || !status.value ? blockId : undefined
                   }
@@ -890,11 +943,13 @@ export function EvaluateAgentView({
                   ) : (
                     <Play size={14} aria-hidden="true" />
                   )}
-                  {starting
-                    ? 'Starting\u2026'
-                    : foundry
-                      ? 'Start Quick Check'
-                      : 'Start evaluation'}
+                  {stage === 'configure'
+                    ? 'Continue to Run'
+                    : starting
+                      ? 'Starting\u2026'
+                      : foundry
+                        ? 'Start Quick Check'
+                        : 'Start evaluation'}
                 </button>
                 <span className="eval-hint">
                   {foundry
@@ -940,7 +995,10 @@ export function EvaluateAgentView({
                       type="button"
                       className="eval-secondary"
                       aria-label={`Open the run for ${item.label || labelFor(item.agent)}`}
-                      onClick={() => setRunId(item.runId)}
+                      onClick={() => {
+                        setRunId(item.runId)
+                        onRunOpened?.(item.runId)
+                      }}
                     >
                       Open
                     </button>
