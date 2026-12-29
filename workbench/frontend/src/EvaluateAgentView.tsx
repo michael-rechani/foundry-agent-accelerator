@@ -1039,9 +1039,7 @@ export function EvaluateAgentView({
                       <p id={runTypeId} className="eval-hint">
                         {isBenchmark
                           ? `Asks ${questionCount || set?.caseCount || 0} questions \u00d7 ${asked} = ${(questionCount || set?.caseCount || 0) * asked} answers and counts every one, blocked and unanswered included. Benchmarks of one test set can be compared.`
-                          : foundry
-                            ? `Asks each question ${asked === 1 ? 'once' : `${asked} times`} and checks only answers that came back, so it can\u2019t be compared. Choose Benchmark to compare versions.`
-                            : 'Asks each question once. Choose Benchmark to compare versions.'}
+                          : `Asks each question ${asked === 1 ? 'once' : `${asked} times`}${foundry ? ' and checks only answers that came back, so it can\u2019t be compared' : ''}. Choose Benchmark to compare versions.`}
                       </p>
                     </fieldset>
                   ) : (
