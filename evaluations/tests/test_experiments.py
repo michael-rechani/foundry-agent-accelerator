@@ -155,6 +155,34 @@ class BuildResultTests(unittest.TestCase):
         self.assertEqual(sum(result["outcome_counts"].values()), 4)
         self.assertEqual(notes, [])
 
+    def test_the_report_check_refuses_a_pass_rate_the_outcome_counts_do_not_give(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "library-recorded.json")
+        result = report["results"][0]
+        runs, failed = result["repeats"] * result["case_count"], len(result["failed_cases"])
+        result["outcome_counts"] = {"passed": runs - failed, "failed_check": failed, "blocked_content_filter": 0,
+                                    "unanswered": 0, "error_timeout": 0, "error_incomplete": 0,
+                                    "error_unreachable": 0}
+        self.assertFalse([problem for problem in er.errors(report) if "passed / scored" in problem])
+        result["pass_rate"]["mean"] = round(result["pass_rate"]["mean"] - 0.05, 4)
+        self.assertTrue([problem for problem in er.errors(report) if "passed / scored" in problem])
+
+    def test_an_infrastructure_error_is_left_out_of_the_paired_verdict_and_named(self):
+        import verdict_rules
+
+        cases = [f"c{n}" for n in range(6)]
+        baseline, _ = stats.build_result("base", [run_of(c, r) for r in (1, 2, 3) for c in cases])
+        runs = [run_of(c, r, passed=not (c == "c0" and r == 1), failures=("the agent did not answer in time",)
+                       if c == "c0" and r == 1 else ()) for r in (1, 2, 3) for c in cases]
+        candidate, _ = stats.build_result("cand", runs)
+        candidate["failed_cases"][0]["outcome"] = "error_timeout"
+        candidate["pass_rate"]["mean"] = 1.0
+        limits = verdict_rules.thresholds_from({"max_p50_latency_increase_pct": None, "max_cost_increase_pct": None})
+        compared = verdict_rules.compare_pair(candidate, baseline, limits)
+        self.assertEqual(compared["verdict"], "ok", compared["reasons"])
+        self.assertTrue(any(reason.startswith("1 answer got no reply") for reason in compared["reasons"]))
+        candidate["failed_cases"][0]["outcome"] = "failed_check"
+        self.assertNotEqual(verdict_rules.compare_pair(candidate, baseline, limits)["verdict"], "ok")
+
     def test_what_was_not_measured_stays_none_and_never_becomes_zero(self):
         bare = [run_of("a", 1), run_of("a", 2)]
         result, _ = stats.build_result("cfg", bare)

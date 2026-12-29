@@ -20,6 +20,10 @@ export type FixturePoint = {
   slowReplyMs: number | null
   costPer100: number | null
   blocked: number
+  // Optional, as from a server before errors were counted apart.
+  errored?: number | null
+  scoring?: 'current' | 'legacy'
+  inconclusive?: boolean
 }
 
 export type FixtureResponse = {

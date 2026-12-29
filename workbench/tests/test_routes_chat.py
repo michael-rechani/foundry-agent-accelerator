@@ -547,6 +547,25 @@ class StreamingReviewTests(CapturedLabLogs, unittest.TestCase):
 
         asyncio.run(exercise())
 
+    def test_an_evaluation_turn_names_an_empty_answer_apart_from_an_incomplete_call(self):
+        from lab_evaluations import EvaluationTurnFailed
+
+        async def exercise():
+            reviews = ChatReviews(self.settings, {}, self.gateway, AsyncMock(), RateGate(20, 1), MagicMock(),
+                                  availability=AsyncMock())
+            reviews.budgets = MagicMock(try_admit=MagicMock(return_value=None))
+            agent = {"id": "customer-support-escalation", "agent": "customer-support-escalation-agent",
+                     "tools": {}, "model": "gpt-test"}
+            codes = []
+            for reply in (("completed", "  ", []), ("incomplete", "partial", [])):
+                self.gateway.review = AsyncMock(return_value=reply)
+                with self.assertRaises(EvaluationTurnFailed) as raised:
+                    await reviews.evaluation_turn(agent, "Review")
+                codes.append(raised.exception.args[0])
+            return codes
+
+        self.assertEqual(asyncio.run(exercise()), ["empty_response", "incomplete_response"])
+
 
 class ModelLimitTests(CapturedLabLogs, unittest.TestCase):
     """Chat turns are admitted per model deployment before any model call (#108)."""

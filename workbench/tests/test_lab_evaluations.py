@@ -630,9 +630,34 @@ class RunTests(Harness):
         self.assertEqual(sorted(case["outcome"] for case in result["failed_cases"]),
                          ["error_timeout", "error_unreachable"])
         self.assertIn("left out of the pass rate", json.dumps(body["report"]["notes"]))
+        # Two errors leave 3 answers, fewer than scoring_contract.MIN_SCORED: the 100% is not a result.
+        self.assertTrue(body["report"]["limits"][0].startswith("Inconclusive: 2 of 5 questions"))
+        self.assertIn("3 scored conversations is a small sample", json.dumps(body["report"]["limits"]))
         headline = (await client.get("/api/evaluate/runs")).json()[0]["headline"]
-        self.assertTrue(headline.startswith("3 of 3 passed · 5 questions · 2 not answered (errors)"), headline)
+        self.assertTrue(headline.startswith("3 of 3 passed · 5 questions · 2 not answered (errors) · inconclusive"),
+                        headline)
         self.assertNotIn("secret detail", json.dumps(body))
+
+    async def test_an_empty_or_oversized_answer_is_the_agents_answer_not_an_error(self):
+        codes = iter(["empty_response", "response_too_large", "incomplete_response", None, None])
+
+        async def mixed(agent, prompt):
+            code = next(codes)
+            if code:
+                raise lab.EvaluationTurnFailed(code)
+            return reply("answer")
+
+        client = self.build(turn=mixed)
+        started = await self.start(client, test_set="custom", customQuestions=FIVE)
+        body = await self.finished(client, started.json()["runId"])
+        result = body["report"]["results"][0]
+        self.assertEqual(body["state"], "done")
+        self.assertEqual({name: count for name, count in result["outcome_counts"].items() if count},
+                         {"passed": 2, "unanswered": 2, "error_incomplete": 1})
+        # Unanswered stays in the rate as not passed: 2 of 4, not 2 of 2.
+        self.assertEqual(result["pass_rate"]["mean"], 0.5)
+        self.assertEqual({case["reason"] for case in result["failed_cases"] if case["outcome"] == "unanswered"},
+                         {lab.EMPTY_ANSWER_REASON, lab.TOO_LARGE_REASON})
 
     async def test_a_stopped_run_headline_names_the_questions_asked_of_those_planned(self):
         async def down(agent, prompt):

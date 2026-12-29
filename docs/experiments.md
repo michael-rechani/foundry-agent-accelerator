@@ -278,8 +278,11 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
   by outcome (`passed`, `failed_check`, `blocked_content_filter`, `unanswered`
   and the infrastructure errors `error_timeout`, `error_incomplete` and
   `error_unreachable`); when it is present, the counts must add up to the
-  attempts and the failed cases must match. Each failed case can carry its
-  `outcome`. The names are the ones in
+  attempts and the failed cases must match, and the pass rate must be passed /
+  scored (Quick Check also leaves out blocked and unanswered questions). Each
+  failed case can carry its `outcome`. The verdict rules (v3) leave
+  infrastructure-error rows out of the paired comparison and say how many
+  there were. The names are the ones in
   [`workbench/scoring_contract.py`](../workbench/scoring_contract.py), which
   the Lab uses too. An optional `case_measurements` array identifies each attempt by
   `case_id`, `category` and `repeat` (starting at 1), with `passed`, `latency_s`,

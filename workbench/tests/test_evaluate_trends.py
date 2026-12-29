@@ -149,7 +149,9 @@ class RouteTests(Harness):
             "runId": run_id("0613"), "finishedAt": "2030-06-13T12:00:00+00:00", "agent": "document-intake",
             "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.6, "typicalReplyMs": 2000.0,
             "slowReplyMs": 5500.0, "costPer100": 1.25, "blocked": 1,
-            "plannedCases": 5, "completion": "complete", "hasReport": True})
+            "plannedCases": 5, "completion": "complete", "hasReport": True,
+            # A Lab report without outcome counts is from before errors were counted apart.
+            "errored": None, "scoring": "legacy", "inconclusive": False})
         self.assertEqual(body["points"][1]["testSet"], "ref-set")
         self.assertEqual(body["points"][1]["finishedAt"], "2030-06-12T08:00:00+00:00")
 
@@ -209,7 +211,8 @@ class RouteTests(Harness):
 
 class CommittedReportTests(unittest.TestCase):
     def test_blocked_counts_come_from_typed_outcomes_when_a_report_has_them(self):
-        typed = report("typed", "2030-06-12T08:00:00+00:00", cases=5, failed=["reworded filter message", "broke a rule"])
+        typed = report("typed", "2030-06-12T08:00:00+00:00", cases=5, rate=0.6,
+                       failed=["reworded filter message", "broke a rule"])
         result = typed["results"][0]
         result["failed_cases"][0]["outcome"] = "blocked_content_filter"
         result["outcome_counts"] = {"passed": 3, "failed_check": 1, "blocked_content_filter": 1, "unanswered": 0,
@@ -217,6 +220,40 @@ class CommittedReportTests(unittest.TestCase):
         self.assertEqual(trends.points_from_report(lab.validate_report(typed), "lab")[0].blocked, 1)
         legacy = report("legacy", "2030-06-12T08:00:00+00:00", failed=[lab.BLOCKED_REASON, "broke a rule"])
         self.assertEqual(trends.points_from_report(lab.validate_report(legacy), "lab")[0].blocked, 1)
+
+    @staticmethod
+    def timed_out(experiment_id, cases, errors):
+        """A Lab report where every answer passed and `errors` questions timed out."""
+        document = report(experiment_id, "2030-06-12T08:00:00+00:00", cases=cases, rate=1.0,
+                          failed=["the agent did not answer in time"] * errors)
+        result = document["results"][0]
+        for case in result["failed_cases"]:
+            case["outcome"] = "error_timeout"
+        result["outcome_counts"] = {"passed": cases - errors, "failed_check": 0, "blocked_content_filter": 0,
+                                    "unanswered": 0, "error_timeout": errors, "error_incomplete": 0,
+                                    "error_unreachable": 0}
+        return lab.validate_report(document)
+
+    def test_an_every_other_timeout_run_is_inconclusive_not_a_perfect_score(self):
+        point = trends.points_from_report(self.timed_out("flaky", 10, 5), "lab")[0]
+        self.assertEqual((point.pass_rate, point.errored, point.scoring, point.inconclusive), (1.0, 5, "current", True))
+        self.assertEqual(point.as_json()["errored"], 5)
+        steady = trends.points_from_report(self.timed_out("steady", 10, 1), "lab")[0]
+        self.assertEqual((steady.errored, steady.inconclusive), (1, False))
+
+    def test_a_lab_report_without_outcome_counts_uses_the_legacy_definition(self):
+        old = lab.validate_report(report("old", "2030-06-12T08:00:00+00:00", failed=["broke a rule"]))
+        self.assertEqual([(p.errored, p.scoring) for p in trends.points_from_report(old, "lab")], [(None, "legacy")])
+        # Offline experiments stop on an error, so a reference report has none and needs no other definition.
+        self.assertEqual([(p.errored, p.scoring) for p in trends.points_from_report(old, "reference")],
+                         [(0, "current")])
+
+    def test_a_logged_event_without_an_error_count_is_legacy(self):
+        row = {"RunId": run_id("0614"), "Agent": "document-intake", "TestSet": "standard", "Cases": 5,
+               "FinishedAt": "2030-06-14T09:30:00Z", "Outcome": "done"}
+        self.assertEqual(trends.logged_point(row).scoring, "legacy")
+        counted = trends.logged_point({**row, "Errored": 3, "Inconclusive": True})
+        self.assertEqual((counted.errored, counted.scoring, counted.inconclusive), (3, "current", True))
 
     def test_the_committed_sample_and_transcribed_reports_give_no_trend_points(self):
         folder = Path(__file__).resolve().parents[1] / "experiment_reports"
@@ -313,7 +350,8 @@ class ReaderTests(unittest.TestCase):
             "runId": run_id("0614"), "finishedAt": "2030-06-14T09:30:00+00:00", "agent": "document-intake",
             "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.8, "typicalReplyMs": 1500.0,
             "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1,
-            "plannedCases": 5, "completion": "complete", "hasReport": False})
+            "plannedCases": 5, "completion": "complete", "hasReport": False,
+            "errored": None, "scoring": "legacy", "inconclusive": False})
         self.assertEqual(found[1].test_set, "custom-20300613120000-000001")
         self.assertEqual((found[1].completion, found[1].planned_cases), ("partial", None))
         self.assertEqual(found[2].completion, "unknown")
@@ -435,6 +473,7 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "evaluate.run.outcome": "done", "evaluate.cases": 1, "evaluate.cases.planned": 1, "evaluate.pass_rate": 1.0,
             "evaluate.reply.typical_ms": 1500.0, "evaluate.reply.slow_ms": 1500.0,
             "evaluate.cost_per_100_usd": attributes["evaluate.cost_per_100_usd"], "evaluate.blocked": 0,
+            "evaluate.errored": 0, "evaluate.inconclusive": False,
             "evaluate.finished_at": attributes["evaluate.finished_at"]})
         self.assertNotIn(MARKER, repr(spans[0].to_json()))
 
@@ -508,7 +547,7 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         attributes = dict(self.exporter.get_finished_spans()[0].attributes)
         self.assertEqual(attributes, {
             "evaluate.run.id": run_id("0613"), "gen_ai.agent.name": "unknown", "evaluate.test_set.id": "unknown",
-            "evaluate.run.outcome": "unknown"})
+            "evaluate.run.outcome": "unknown", "evaluate.inconclusive": False})
 
 
 if __name__ == "__main__":

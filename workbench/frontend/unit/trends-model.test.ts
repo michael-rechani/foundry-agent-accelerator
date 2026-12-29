@@ -464,6 +464,49 @@ describe('deltas', () => {
     assert.match(rows[1].detail, /Partial run: 1 of 40 cases attempted/)
   })
 
+  it('never plots or compares an inconclusive run, and never compares across scoring rules', () => {
+    const [base] = fixturePoints({ origin: 'lab', runs: 1 })
+    const run = (daysAgo: number, patch: Partial<typeof base> = {}) => ({
+      ...base,
+      runId: `run-${daysAgo}`,
+      finishedAt: new Date(
+        Date.parse(FIXTURE_NOW) - daysAgo * DAY,
+      ).toISOString(),
+      errored: 0,
+      scoring: 'current' as const,
+      ...patch,
+    })
+    // Every other question timed out, so the answers left all passed.
+    const flaky = { passRate: 1, errored: 5, inconclusive: true }
+    const data = parseTrends(
+      fixtureTrends([
+        run(45, { passRate: 0.7 }),
+        run(4, { passRate: 0.8 }),
+        run(1, flaky),
+      ]),
+    )
+    const kpis = computeKpis(data, filters, UTC)
+    assert.equal(kpis.passRate.value, 0.8)
+    assert.equal(kpis.passRate.delta?.text, '+10 pts')
+    assert.deepEqual(kpis.passRate.spark.values, [0.8, null])
+    const { rows } = toRows(selectPoints(data, filters), UTC)
+    assert.deepEqual(toSeries(rows).passRate, [0.8, null])
+    assert.match(rows[1].detail, /5 not answered \(errors\) · inconclusive/)
+
+    const crossed = parseTrends(
+      fixtureTrends([
+        run(45, { passRate: 0.7, errored: null, scoring: 'legacy' }),
+        run(4, { passRate: 0.8 }),
+      ]),
+    )
+    const across = computeKpis(crossed, filters, UTC)
+    assert.equal(across.passRate.delta, null)
+    assert.match(across.passRate.caption, /different rule for errors/)
+    const legacyRow = toRows(selectPoints(crossed, filters, 'previous'), UTC)
+      .rows[0]
+    assert.match(legacyRow.detail, /scored before errors were counted apart/)
+  })
+
   it('reports a measure that no run in range has as not measured', () => {
     const data = parseTrends(
       fixtureTrends(fixturePoints({ runs: 3, unmeasured: [0, 1, 2] })),

@@ -95,15 +95,32 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ReportError):
             validate_report(data)
 
-    def test_outcome_counts_are_optional_and_must_add_up(self):
-        data = sample()
+    @staticmethod
+    def with_counts(data):
+        """The sample's first result with outcome counts that match its failures and a pass rate that follows."""
         result = data["results"][0]
         runs = result["repeats"] * result["case_count"]
         failed = len(result["failed_cases"])
+        rate = (runs - failed) / runs
+        result["pass_rate"] = {"mean": rate, "min": rate, "max": rate}
+        result["outcome_counts"] = {"passed": runs - failed, "failed_check": failed, "blocked_content_filter": 0,
+                                    "unanswered": 0, "error_timeout": 0, "error_incomplete": 0,
+                                    "error_unreachable": 0}
+        return result, runs, failed
+
+    def test_outcome_counts_must_explain_the_pass_rate(self):
+        data = sample()
+        result, runs, failed = self.with_counts(data)
+        validate_report(data)
+        result["pass_rate"] = {"mean": result["pass_rate"]["mean"] - 0.1, "min": 0, "max": 1}
+        with self.assertRaisesRegex(ReportError, "passed / scored"):
+            validate_report(data)
+
+    def test_outcome_counts_are_optional_and_must_add_up(self):
+        data = sample()
         self.assertNotIn("outcome_counts", validate_report(data)["results"][0])
-        counts = {"passed": runs - failed, "failed_check": failed, "blocked_content_filter": 0, "unanswered": 0,
-                  "error_timeout": 0, "error_incomplete": 0, "error_unreachable": 0}
-        result["outcome_counts"] = counts
+        result, runs, failed = self.with_counts(data)
+        counts = dict(result["outcome_counts"])
         result["failed_cases"][0]["outcome"] = "failed_check"
         checked = validate_report(data)["results"][0]
         self.assertEqual(checked["outcome_counts"], counts)

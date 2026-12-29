@@ -55,6 +55,52 @@ export const OUTCOMES = [
 
 export type Outcome = (typeof OUTCOMES)[number]
 
+// The outcomes that are not the agent's answer, left out of every pass rate (scoring_contract.INFRASTRUCTURE).
+export const INFRASTRUCTURE: readonly Outcome[] = [
+  'error_timeout',
+  'error_incomplete',
+  'error_unreachable',
+]
+// Quick Check also leaves out what it could not check (scoring_contract.NOT_CHECKED).
+const NOT_CHECKED: readonly Outcome[] = [
+  ...INFRASTRUCTURE,
+  'blocked_content_filter',
+  'unanswered',
+]
+// scoring_contract.MAX_ERROR_SHARE and MIN_SCORED.
+export const MAX_ERROR_SHARE = 0.1
+export const MIN_SCORED = 5
+
+export type ErrorSummary = {
+  attempted: number
+  // In the pass rate's denominator.
+  scored: number
+  // No answer because of a timeout, an incomplete reply or an unreachable agent.
+  errored: number
+  // Too many errors to read the pass rate as a result.
+  inconclusive: boolean
+}
+
+// What the outcome counts say about errors, or null for a report without them.
+export function errorSummary(
+  result: ExperimentResult | null,
+): ErrorSummary | null {
+  const counts = result?.outcome_counts
+  if (!result || !counts) return null
+  const excluded =
+    result.config_id === 'foundry-quick-check' ? NOT_CHECKED : INFRASTRUCTURE
+  const attempted = OUTCOMES.reduce((sum, name) => sum + counts[name], 0)
+  const scored = OUTCOMES.filter((name) => !excluded.includes(name)).reduce(
+    (sum, name) => sum + counts[name],
+    0,
+  )
+  const errored = INFRASTRUCTURE.reduce((sum, name) => sum + counts[name], 0)
+  const inconclusive =
+    errored > 0 &&
+    (scored < MIN_SCORED || errored > MAX_ERROR_SHARE * attempted)
+  return { attempted, scored, errored, inconclusive }
+}
+
 export type FailedCase = {
   case_id: string
   category: string

@@ -847,12 +847,28 @@ class CliTests(unittest.TestCase):
             path.write_text("\n".join(json.dumps(row) for _ in range(2)), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "answered more than once"):
                 self.run_cli("score", str(path))
+            # A row without a run is run 1.
+            path.write_text("\n".join(json.dumps(line) for line in (row, row | {"run": 1})), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "answered more than once in run 1"):
+                self.run_cli("score", str(path))
+
+    def test_score_lists_a_case_missing_from_one_run_even_when_another_run_answered_it(self):
+        cases = [case["id"] for case in lc.load_cases()["cases"] if case["template_id"] == "document-intake"]
+        rows = [{"case_id": case_id, "text": "x", "run": run} for run in (1, 2) for case_id in cases
+                if (case_id, run) != (cases[0], 2)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "answers.jsonl"
+            path.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+            code, out, _ = self.run_cli("score", str(path))
+        self.assertEqual(code, 1)
+        self.assertIn(f"1 case of the agents in this file has no answer here, so it is not in that count: "
+                      f"{cases[0]} (run 2)", out)
 
     def test_the_recorded_evidence_scores_with_every_case_answered(self):
         for name in ("library-acceptance.jsonl", "library-repeat.jsonl"):
             with self.subTest(name):
                 code, out, _ = self.run_cli("score", str(lc.ROOT / "evaluations" / "evidence" / name))
-                self.assertNotIn("have no answer here", out)
+                self.assertNotIn("no answer here", out)
 
     def test_score_rejects_unknown_case(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -324,6 +324,9 @@ def _create_instruments(meter: Any) -> dict[str, Any]:
             "evaluate.cases", unit="{case}", description="Cases asked in finished Lab evaluation runs."),
         "blocked": meter.create_counter(
             "evaluate.blocked", unit="{case}", description="Cases a content filter blocked in finished Lab evaluation runs."),
+        "errored": meter.create_counter(
+            "evaluate.errored", unit="{case}",
+            description="Cases with no answer because of a timeout, an incomplete reply or an unreachable agent."),
     }
 
 
@@ -705,6 +708,8 @@ class LabTelemetry:
         outcome: Any,
         model: Any = None,
         planned_cases: Any = None,
+        errored: Any = None,
+        inconclusive: Any = False,
     ) -> None:
         """Emit one metadata-only `evaluate.run.completed` span and the run's metrics.
 
@@ -725,6 +730,7 @@ class LabTelemetry:
             "evaluate.reply.slow_ms": _safe_number(slow_reply_ms, 1e9),
             "evaluate.cost_per_100_usd": _safe_number(cost_per_100, 1e9),
             "evaluate.blocked": _safe_count(blocked),
+            "evaluate.errored": _safe_count(errored),
             "evaluate.finished_at": _safe_time(finished_at),
         }
         attributes: dict[str, Any] = {
@@ -732,6 +738,7 @@ class LabTelemetry:
             "gen_ai.agent.name": safe_agent,
             "evaluate.test_set.id": safe_test_set,
             "evaluate.run.outcome": safe_outcome,
+            "evaluate.inconclusive": inconclusive is True,
             **{key: value for key, value in values.items() if value is not None},
         }
         try:
@@ -755,9 +762,12 @@ class LabTelemetry:
             for kind, key in (("typical", "evaluate.reply.typical_ms"), ("slow", "evaluate.reply.slow_ms")):
                 self._observe("reply", values[key], {**labels, "evaluate.reply.kind": kind})
             self._observe("cost", values["evaluate.cost_per_100_usd"], labels)
-            self._observe("pass_rate", values["evaluate.pass_rate"], labels)
+            if inconclusive is not True:
+                # An inconclusive pass rate would pull a dashboard's average without being a result.
+                self._observe("pass_rate", values["evaluate.pass_rate"], labels)
             self._count("cases", values["evaluate.cases"] or 0, labels)
             self._count("blocked", values["evaluate.blocked"] or 0, labels)
+            self._count("errored", values["evaluate.errored"] or 0, labels)
         except Exception as exc:
             LOGGER.warning(json.dumps({
                 "event": "workbench_telemetry_evaluation_error",

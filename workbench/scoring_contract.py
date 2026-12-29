@@ -26,6 +26,15 @@ INFRASTRUCTURE = frozenset({ERROR_TIMEOUT, ERROR_INCOMPLETE, ERROR_UNREACHABLE})
 # The outcomes Quick Check leaves out of its check rate: it checks only answers that came back.
 NOT_CHECKED = INFRASTRUCTURE | {BLOCKED, UNANSWERED}
 
+# The configuration id of a Quick Check result (lab_evaluations.FOUNDRY_QUICK_CHECK), whose rate leaves out NOT_CHECKED.
+QUICK_CHECK_CONFIG = "foundry-quick-check"
+# Errors hide flakiness: past this share of the questions asked, or when fewer than MIN_SCORED answers are left to
+# score, a run with errors is inconclusive. Its pass rate is shown with that label and is never compared.
+MAX_ERROR_SHARE = 0.10
+MIN_SCORED = 5
+# How far a stored pass rate may sit from passed / scored. Reports round rates to four places.
+RATE_TOLERANCE = 0.0005 + 1e-9
+
 LABELS = {
     PASSED: "passed",
     FAILED_CHECK: "did not pass a check",
@@ -55,6 +64,34 @@ def pass_rate(counts, excluded=INFRASTRUCTURE):
     """passed / scored, or None when nothing was scored."""
     denominator = scored(counts, excluded)
     return counts[PASSED] / denominator if denominator else None
+
+
+def excluded_for(config_id):
+    """The outcomes a result's pass rate leaves out: Quick Check checks only answers that came back."""
+    return NOT_CHECKED if config_id == QUICK_CHECK_CONFIG else INFRASTRUCTURE
+
+
+def errored(counts):
+    """The questions that got no answer because of an infrastructure error."""
+    return sum(counts[name] for name in sorted(INFRASTRUCTURE))
+
+
+def inconclusive(counts, excluded=INFRASTRUCTURE):
+    """Whether errors leave too little to read the pass rate as a result. A run with no errors never is."""
+    errors = errored(counts)
+    if not errors:
+        return False
+    return scored(counts, excluded) < MIN_SCORED or errors > MAX_ERROR_SHARE * sum(counts.values())
+
+
+def rate_problem(counts, mean, config_id):
+    """Why a stored pass-rate mean doesn't follow from the counts, or None when it does."""
+    expected = pass_rate(counts, excluded_for(config_id))
+    if expected is None:
+        return None if mean is None else "pass_rate is set, but no answer was scored"
+    if mean is None or abs(mean - expected) > RATE_TOLERANCE:
+        return f"pass_rate.mean must be passed / scored = {expected:.4f}, not {mean}"
+    return None
 
 
 def describe(counts):

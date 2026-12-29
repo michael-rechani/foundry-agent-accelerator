@@ -26,6 +26,13 @@ from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+WORKBENCH_DIR = HERE.parent / "workbench"
+if str(WORKBENCH_DIR) not in sys.path:
+    sys.path.insert(0, str(WORKBENCH_DIR))
+
+# The outcome names and pass-rate denominators live with the Lab, which writes reports with them too.
+import scoring_contract  # noqa: E402
+
 SCHEMA_PATH = HERE / "experiment-report.schema.json"
 REPORTS_DIR = HERE / "experiments" / "reports"
 SCHEMA_VERSION = 1
@@ -292,6 +299,11 @@ def _result_problems(where, result, categories):
         for name, value in typed.items():
             if value > counts[name]:
                 problems.append(f"{where}.failed_cases: {value} listed as {name}, but outcome_counts has {counts[name]}")
+        if sum(counts.values()) == runs:
+            rate = result["pass_rate"]
+            problem = scoring_contract.rate_problem(counts, None if rate is None else rate["mean"], result["config_id"])
+            if problem:
+                problems.append(f"{where}.outcome_counts: {problem}")
     return problems
 
 

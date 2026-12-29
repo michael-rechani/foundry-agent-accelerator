@@ -63,10 +63,12 @@ python -m unittest test_library_checks
   quote totals, budget deltas, and split-order policy blocks returned by
   `calculate_order_quote`.
   `score` rejects a file that answers the same case twice in one run (the
-  row's optional `run` field), because a duplicate would count twice. Its
-  summary, `X/Y answers screened as passing`, counts only the answers in the
-  file. It then lists any case of the same agents that has no answer there,
-  and exits with an error when one is missing or any answer did not pass.
+  row's optional `run` field; a row without one is run 1), because a
+  duplicate would count twice. Its summary, `X/Y answers screened as
+  passing`, counts only the answers in the file. It then lists any case of
+  the same agents that has no answer in a run the file covers, naming the run
+  when the file holds more than run 1, and exits with an error when one is
+  missing or any answer did not pass.
 
 ### Conversation cases
 

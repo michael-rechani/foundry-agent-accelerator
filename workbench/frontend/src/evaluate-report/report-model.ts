@@ -15,6 +15,7 @@ import {
   change,
   comparisonFor,
   dollars,
+  errorSummary,
   isSafetyCategory,
   isUnmeasured,
   percent,
@@ -171,38 +172,56 @@ export function confidenceFor(
 ): Confidence {
   const cases = result?.case_count || report.dataset.case_count
   const repeats = result?.repeats ?? 0
-  const runs = cases * repeats
+  const errors = errorSummary(result)
+  // With outcome counts, the evidence is the answers that were scored, not every question asked.
+  const runs = errors ? errors.scored : cases * repeats
   const needCases = report.thresholds?.min_cases
   const needRepeats = report.thresholds?.min_repeats
-  const small =
+  const inconclusive = errors?.inconclusive ?? false
+  const belowMinimum =
     (typeof needCases === 'number' && cases < needCases) ||
     (typeof needRepeats === 'number' && repeats < needRepeats)
+  const small = inconclusive || belowMinimum
   const lines = [
-    repeats
-      ? `Based on ${plural(runs, 'run')}: ${plural(cases, 'case')}, each answered ${plural(repeats, 'time')}.`
-      : `Based on ${plural(cases, 'case')}. The report does not say how often each was answered.`,
+    errors?.errored
+      ? `Based on ${plural(runs, 'scored run')}. ${plural(errors.errored, 'more run')} got no answer because of a timeout, an incomplete reply or an unreachable agent, and ${errors.errored === 1 ? 'is' : 'are'} not in the pass rate.`
+      : repeats
+        ? `Based on ${plural(runs, 'run')}: ${plural(cases, 'case')}, each answered ${plural(repeats, 'time')}.`
+        : `Based on ${plural(cases, 'case')}. The report does not say how often each was answered.`,
     'A run is one case answered once. A repeat is the whole test set answered once more.',
   ]
+  if (inconclusive)
+    lines.push(
+      'Inconclusive: errors this often can hide an unreliable agent, and too few answers are left to read the pass rate as a result.',
+    )
   if (typeof needCases === 'number' || typeof needRepeats === 'number') {
     const minimum = [
       typeof needRepeats === 'number' && plural(needRepeats, 'repeat'),
       typeof needCases === 'number' && plural(needCases, 'case'),
     ].filter(Boolean)
     lines.push(
-      small
+      belowMinimum
         ? `This is below the report's minimum of ${minimum.join(' and ')}, so read the result as a first look.`
         : `This meets the report's minimum of ${minimum.join(' and ')}.`,
     )
   } else {
     lines.push('The report sets no minimum sample size.')
   }
-  const size = repeats ? plural(runs, 'run') : plural(cases, 'case')
+  const size = errors?.errored
+    ? plural(runs, 'scored run')
+    : repeats
+      ? plural(runs, 'run')
+      : plural(cases, 'case')
   return {
     runs,
     cases,
     repeats,
     small,
-    badge: small ? `${size}, small sample` : size,
+    badge: inconclusive
+      ? `${size}, inconclusive`
+      : small
+        ? `${size}, small sample`
+        : size,
     lines,
   }
 }
@@ -315,25 +334,34 @@ export function tiles(
     !identical &&
     percent(rate.min) === percent(rate.max)
   const repeats = repeatSeries(result)
+  const errors = errorSummary(result)
+  const spreadNote = sameEveryRun
+    ? 'Same in every run'
+    : roundsAlike
+      ? `Runs differed by less than a tenth of a point around ${percent(rate?.min ?? null)}`
+      : identical
+        ? null
+        : spread
+          ? `Runs ranged from ${spread}`
+          : null
+  // Errors are left out of the rate, so the tile says how many there were and never lets them hide.
+  const errorNote = !errors?.errored
+    ? null
+    : errors.inconclusive
+      ? `Inconclusive: ${errors.errored} of ${errors.attempted} not answered (errors)`
+      : `${errors.errored} not answered (errors), not in this rate`
   return [
     {
       key: 'quality',
       label: 'Quality',
       value: rate?.mean == null ? null : percent(rate.mean),
       unit: 'of checks passed',
-      note: sameEveryRun
-        ? 'Same in every run'
-        : roundsAlike
-          ? `Runs differed by less than a tenth of a point around ${percent(rate?.min ?? null)}`
-          : identical
-            ? null
-            : spread
-              ? `Runs ranged from ${spread}`
-              : null,
+      note: errorNote ?? spreadNote,
       delta: comparison ? pointsText(comparison.pass_rate_delta) : null,
-      pill: comparison
-        ? pillFor(comparison.pass_rate_delta, 'points', 'higher')
-        : null,
+      pill:
+        comparison && !errors?.inconclusive
+          ? pillFor(comparison.pass_rate_delta, 'points', 'higher')
+          : null,
       series: repeats.unmeasured === 0 ? repeats.points : [],
     },
     {

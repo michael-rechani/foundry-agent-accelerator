@@ -200,7 +200,7 @@ def _failed_case(entry, where):
     return failed
 
 
-def _outcome_counts(entry, where, runs, failed_cases):
+def _outcome_counts(entry, where, runs, failed_cases, pass_rate=None, config_id=None):
     entry = _object(entry, where)
     if set(entry) != set(scoring_contract.OUTCOMES):
         raise ReportError(f"{where} must list exactly the outcomes {', '.join(scoring_contract.OUTCOMES)}")
@@ -212,6 +212,9 @@ def _outcome_counts(entry, where, runs, failed_cases):
     typed = Counter(case["outcome"] for case in failed_cases if "outcome" in case)
     if any(value > counts[name] for name, value in typed.items()):
         raise ReportError(f"{where} doesn't match the outcomes of the failed cases")
+    problem = scoring_contract.rate_problem(counts, None if pass_rate is None else pass_rate["mean"], config_id)
+    if problem:
+        raise ReportError(f"{where}: {problem}")
     return counts
 
 
@@ -274,7 +277,8 @@ def _result(entry, where, config_ids):
             entry["case_measurements"], f"{where}.case_measurements", result["repeats"], result["case_count"])
     if "outcome_counts" in entry:
         result["outcome_counts"] = _outcome_counts(entry["outcome_counts"], f"{where}.outcome_counts",
-                                                   result["repeats"] * result["case_count"], result["failed_cases"])
+                                                   result["repeats"] * result["case_count"], result["failed_cases"],
+                                                   result["pass_rate"], result["config_id"])
     return result
 
 

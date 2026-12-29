@@ -74,7 +74,7 @@ MAX_UNREACHED_IN_A_ROW = 2
 STANDARD, SAMPLES, CUSTOM = "standard", "samples", "custom"
 IMPORTED = "imported-blueprint"
 FOUNDRY_PREFIX = "foundry:"
-FOUNDRY_QUICK_CHECK = "foundry-quick-check"
+FOUNDRY_QUICK_CHECK = scoring_contract.QUICK_CHECK_CONFIG
 RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
@@ -84,6 +84,15 @@ BLOCKED_REASON = "blocked by the platform content filter; the agent did not answ
 OUTPUT_LIMIT_REASON = "the reply hit Quick Check's output limit before any answer text was returned"
 INCOMPLETE_REASON = "the agent gave no complete answer"
 EMPTY_ANSWER_REASON = "the answer was empty"
+TOO_LARGE_REASON = "the answer was too large to check"
+# EvaluationTurnFailed codes for a call that completed: the agent answered, but with nothing the Lab can check.
+# They are the agent's answer (unanswered, not passed), not an infrastructure error.
+UNANSWERED_CODES = {"empty_response": EMPTY_ANSWER_REASON, "response_too_large": TOO_LARGE_REASON}
+INCONCLUSIVE_LIMIT = (
+    "Inconclusive: {errored} of {attempted} questions got no answer because of a timeout, an incomplete reply or an "
+    "unreachable agent. Too few answers are left to read the pass rate as a result, and errors this often can hide "
+    "an unreliable agent. Run it again when the agent answers reliably."
+)
 BLOCKED_LIMIT = (
     "A question the platform's content filter rejected is not a pass and not an agent failure: the agent never "
     "answered it. It is listed in the failed cases as blocked and counts as not passed in the pass rate, so read "
@@ -479,7 +488,8 @@ def build_report(run, prices, dataset_version):
         "the answer is correct.",
         "Speed is the time the agent took to answer. It does not include the time to open the page.",
         "Cost is at list prices and ignores any discount. It counts tokens only.",
-        f"{attempted} conversations is a small sample, so a few answers can move the pass rate a lot.",
+        f"{len(scored)} scored {'conversation is' if len(scored) == 1 else 'conversations is'} a small sample, "
+        "so a few answers can move the pass rate a lot.",
     ]
     if foundry and run.uses_tools:
         limits.append("Agent-managed tools may have their own costs. Those are not included in this estimate.")
@@ -511,6 +521,9 @@ def build_report(run, prices, dataset_version):
         limits.append("The cost could not be worked out for every answer, so cost per 100 conversations is not shown.")
     if blocked and not foundry:
         limits.append(BLOCKED_LIMIT)
+    if scoring_contract.inconclusive(counts, excluded):
+        # First, because it changes how everything after it reads.
+        limits.insert(0, INCONCLUSIVE_LIMIT.format(errored=errored, attempted=attempted))
     report = {
         "schema_version": 1,
         "experiment_id": run.run_id,
@@ -585,6 +598,9 @@ def headline(run):
                  else f"{attempted} questions"]
         if attempted > scored:
             parts.append(f"{attempted - scored} not answered (errors)")
+    counts = result["outcome_counts"]
+    if scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result["config_id"])):
+        parts.append("inconclusive")
     cost = result["cost_per_100_conversations_usd"]
     parts.append("cost unknown" if cost is None else f"${cost:.2f} per 100 conversations")
     if run.state == "stopped":
@@ -1011,7 +1027,7 @@ class LabEvaluations:
                         self.limits.refund(charge)
                         run.stop_reason, charge = "busy", None
                         break
-                    unreached = 0 if outcome.blocked else unreached + 1
+                    unreached = unreached + 1 if outcome.error else 0
                     run.outcomes.append(outcome)
                 else:
                     unreached = 0
@@ -1052,6 +1068,9 @@ class LabEvaluations:
         if isinstance(problem, TimeoutError):
             reason, error = "the agent did not answer in time", scoring_contract.ERROR_TIMEOUT
         elif isinstance(problem, EvaluationTurnFailed):
+            code = problem.args[0] if problem.args else None
+            if getattr(problem, "outcome", None) is None and code in UNANSWERED_CODES:
+                return Outcome(case["id"], case["category"], False, UNANSWERED_CODES[code]), False
             reason, error = INCOMPLETE_REASON, scoring_contract.ERROR_INCOMPLETE
         else:
             reason, error = "the agent could not be reached", scoring_contract.ERROR_UNREACHABLE
@@ -1115,6 +1134,7 @@ class LabEvaluations:
                     planned_cases=point.planned_cases,
                     pass_rate=point.pass_rate, typical_reply_ms=point.typical_reply_ms,
                     slow_reply_ms=point.slow_reply_ms, cost_per_100=point.cost_per_100, blocked=point.blocked,
+                    errored=point.errored, inconclusive=point.inconclusive,
                     finished_at=run.finished_at, outcome=run.state, model=run.deployment)
         except Exception as problem:
             LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_telemetry_failed", "run_id": run.run_id,

@@ -203,9 +203,9 @@ its `outcome`.
 | `passed` | The answer passed its checks. | Yes, as passed. |
 | `failed_check` | The agent answered and the answer did not pass a check. | Yes, as not passed. |
 | `blocked_content_filter` | The platform content filter blocked the request or reply. | Yes, as not passed. It is not an agent failure. |
-| `unanswered` | The agent replied with no answer text. | Yes, as not passed. |
+| `unanswered` | The agent finished with no answer text, or with an answer too large to check. | Yes, as not passed. |
 | `error_timeout` | The question timed out. | No. |
-| `error_incomplete` | The reply did not complete. | No. |
+| `error_incomplete` | The reply did not complete (its status was not `completed`). | No. |
 | `error_unreachable` | The agent could not be reached. | No. |
 
 The three `error_*` outcomes are infrastructure errors, not the agent's answer, so the pass rate leaves them out and
@@ -213,6 +213,13 @@ the report notes how many there were. Quick Check checks only answers that came 
 and unanswered questions. The run list headline reads `X of Y passed · N questions`, where Y is the questions in the
 pass rate. When some questions errored, it adds `K not answered (errors)`. When a run stopped early, it reads
 `A of P questions asked`.
+
+Leaving errors out must not hide an unreliable agent. A run is **inconclusive** when more than 10% of its questions
+errored, or when any errored and fewer than 5 answers are left to score (`MAX_ERROR_SHARE` and `MIN_SCORED` in
+`scoring_contract.py`). Its report opens the limits with that, its headline ends in `inconclusive`, the quality tile
+says `Inconclusive: K of N not answered (errors)`, and the sample badge says `inconclusive`. Any errors at all are
+named on the quality tile. The sample badge counts the scored runs, not every question asked. Both report checkers
+refuse a report whose pass rate isn't passed / scored from its `outcome_counts`.
 
 Above the cases that did not pass, a stacked bar shows passed, did not pass, blocked and no answer (error, not
 scored), and a strip shows the typical
@@ -230,7 +237,12 @@ rate, reply time and estimated cost move over time. `agent` is optional and `day
 `400 invalid`.
 
 Each point is `{runId, finishedAt, agent, testSet, origin, cases, passRate, typicalReplyMs, slowReplyMs, costPer100,
-blocked}`. `origin` is `lab` for a saved Lab run and `reference` for a committed report. A reference report
+blocked, errored, scoring, inconclusive}`. `errored` counts questions with no answer because of an infrastructure
+error, or is `null` when the run doesn't say. `scoring` is `legacy` for a Lab run saved or logged before errors were
+counted apart (when they counted as not passed), and `current` otherwise. `inconclusive` marks a run with too many
+errors to read its pass rate. Trends never plots an inconclusive pass rate, and never compares a pass rate with
+one scored by the other rule: the run's details say `inconclusive` or `scored before errors were counted apart`.
+`origin` is `lab` for a saved Lab run and `reference` for a committed report. A reference report
 whose numbers were not measured (`evidence_class` `transcribed` or `illustrative`, or no class at all) gives no
 points. The numbers come from the same readers as the scorecard, so they match it. A value that a run does not have
 stays `null`; Trends does not fill it in. `agents` lists every agent with a point in the window, ignoring the `agent`
@@ -246,9 +258,11 @@ with the previous period use only results from the same test set.
 
 When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_STRING`), each finished Lab run
 sends one `evaluate.run.completed` event. It holds only the run id, agent id, test set id, case count, pass rate,
-typical and slow reply times, cost per 100 conversations, blocked count, outcome and finish time. It never holds
+typical and slow reply times, cost per 100 conversations, blocked and errored counts, whether the run was
+inconclusive, outcome and finish time. It never holds
 questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
-cost and pass rate, plus case and blocked counters, labeled only by agent, test set, outcome and model. Nothing is sent
+cost and pass rate (left out for an inconclusive run), plus case, blocked and errored counters, labeled only by agent,
+test set, outcome and model. Nothing is sent
 when telemetry is off, and no new setting is needed. The metric list and how to send them to an OTLP endpoint are in
 [Lab telemetry metrics](lab-telemetry.md).
 

@@ -1,7 +1,7 @@
 // The numbers behind the visual summary above the cases list. Only values the
 // report holds; a value it does not hold stays null so the page can say so.
 // Uses erasable TypeScript only so `node --test` can import it directly.
-import type { ExperimentResult } from '../experiments.ts'
+import { INFRASTRUCTURE, type ExperimentResult } from '../experiments.ts'
 import { isBlockedReason } from './report-model.ts'
 
 export type RunBreakdown = {
@@ -14,11 +14,7 @@ export type RunBreakdown = {
   total: number
 }
 
-const ERRORS = [
-  'error_timeout',
-  'error_incomplete',
-  'error_unreachable',
-] as const
+const ERRORS = INFRASTRUCTURE
 
 // Every question asked in every run, split into passed, did not pass, blocked and
 // errored. Blocked runs count as not passed in the pass rate but are kept apart here.

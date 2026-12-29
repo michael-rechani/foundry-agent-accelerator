@@ -739,6 +739,9 @@ class ChatReviews:
             if agent.get("simulation"):
                 options["instructions"] = demo_policy(PROMPT_ONLY_ID) + agent["instructions"]
             status, text, output = await call(agent, prompt, **options)
+        if status == "completed" and (not isinstance(text, str) or not text.strip()):
+            # The agent finished and said nothing: its answer, not an incomplete call.
+            raise EvaluationTurnFailed("empty_response")
         result, error_code = self._finalize_result("evaluation", started, agent, deployment, usage, status, text, output)
         if error_code is not None:
             raise EvaluationTurnFailed(error_code)
