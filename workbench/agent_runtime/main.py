@@ -615,7 +615,9 @@ def build_agent(credential, environment=None):
     tools = report_input_errors(tools)
     options = {"store": False}
     if tools:
-        options["allow_multiple_tool_calls"] = True
+        # model-router doesn't say which model answered a call that returns several tool calls at once (no model and
+        # no routing trace), so the Lab couldn't price that call. One tool call per call names it (#985).
+        options["allow_multiple_tool_calls"] = "router" not in config["FOUNDRY_MODEL_NAME"].lower()
     if tools and config["AGENT_INCLUDE_ENCRYPTED_REASONING"]:
         options["include"] = ["reasoning.encrypted_content"]
     knowledge_note = (

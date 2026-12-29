@@ -168,6 +168,15 @@ class RuntimeTests(unittest.TestCase):
                 self.assertNotIn("Foundry-Features", client.call_args.kwargs["default_headers"] or {})
         credential.get_token.assert_not_called()
 
+    def test_a_router_deployment_asks_for_one_tool_call_at_a_time(self):
+        # #985: a router names neither the model nor its routing trace for a call that returns parallel tool calls.
+        from agent_framework import Agent
+
+        for model, parallel in (("model-router", False), ("Model-Router-Triage", False), ("gpt-4.1-mini", True)):
+            with self.subTest(model=model), patch("agent_framework.Agent", wraps=Agent) as constructor:
+                build_agent(MagicMock(), {**environment("customer-support-escalation"), "FOUNDRY_MODEL_NAME": model})
+                self.assertIs(constructor.call_args.kwargs["default_options"]["allow_multiple_tool_calls"], parallel)
+
     def test_router_affinity_header_is_only_sent_for_router_deployments(self):
         from agent_runtime.main import router_request_headers
 
@@ -263,7 +272,8 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(request["model"], "model-router")
                     self.assertIs(request["store"], False)
                     self.assertTrue(request["tools"])
-                    self.assertIs(request["parallel_tool_calls"], True)
+                    # A router is asked for one tool call per call, so each call names its model (#985).
+                    self.assertIs(request["parallel_tool_calls"], False)
                     self.assertEqual(
                         agent.client.client.default_headers["Foundry-Features"], "ModelRouterControls=V1Preview",
                     )
