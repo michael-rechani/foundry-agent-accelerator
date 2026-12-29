@@ -55,6 +55,71 @@
 .turn-chip svg {
   color: var(--muted);
 }
+.chat-model-routing {
+  min-width: 0;
+}
+.chat-model-routing .chat-strip-model {
+  max-width: 100%;
+}
+.chat-model-routing .chat-strip-model span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-model-routing .chat-strip-model:hover,
+.chat-model-routing:has(:popover-open) .chat-strip-model {
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+.chat-model-routing-panel {
+  position: fixed;
+  position-anchor: auto;
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  margin: 6px 0 0;
+  width: 320px;
+  max-height: 260px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 12px 14px;
+  border: 1px solid var(--lab-card-line);
+  border-radius: var(--lab-radius);
+  background: var(--lab-card-bg);
+  color: var(--text-secondary);
+  box-shadow: var(--lab-shadow);
+  font-size: 13px;
+}
+.chat-model-routing-panel h2 {
+  color: var(--text);
+  font-size: 13px;
+}
+.chat-model-routing-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.chat-model-routing-heading button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 4px;
+  background: transparent;
+}
+.chat-model-routing-heading button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.chat-model-routing-panel p {
+  margin-top: 5px;
+}
+.chat-model-routing-panel ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-model-routing-panel li + li {
+  margin-top: 4px;
+}
 .chat-strip-evaluate {
   display: inline-flex;
   align-items: center;

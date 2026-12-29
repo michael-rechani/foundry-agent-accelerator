@@ -5,6 +5,7 @@ import {
   formatModelRoutingBadge,
   parseModelObservation,
   readModelObservation,
+  summarizeConversationRouting,
 } from '../src/model-observation.ts'
 
 const usage = {
@@ -27,6 +28,55 @@ const observation = {
     { reported_model: null, model_status: 'invalid', usage: null },
   ],
 }
+
+describe('conversation routing', () => {
+  it('distinguishes no replies from a reply without a reported model', () => {
+    assert.deepEqual(summarizeConversationRouting('model-router', []), {
+      summary: 'See which model answers',
+      replies: [],
+    })
+    const result = summarizeConversationRouting('model-router', [
+      null,
+      {
+        deployment: 'model-router',
+        calls: [{ ...call, reported_model: 'model-router' }],
+      },
+    ])
+    assert.equal(result.summary, 'not reported (last reply)')
+    assert.deepEqual(
+      result.replies.map((reply) => reply.label),
+      ['not reported', 'not reported'],
+    )
+  })
+
+  it('preserves reported models per reply in order and marks incomplete reports', () => {
+    const result = summarizeConversationRouting('model-router', [
+      { ...observation, calls: [call] },
+      {
+        ...observation,
+        calls: [
+          { ...call, reported_model: 'gpt-4.1-mini' },
+          ...observation.calls,
+          call,
+        ],
+      },
+    ])
+    assert.equal(result.summary, 'gpt-4.1-mini + 1 more (last reply)')
+    assert.deepEqual(
+      result.replies.map((reply) => reply.label),
+      ['gpt-4.1', 'gpt-4.1-mini, gpt-4.1 (some calls not reported)'],
+    )
+  })
+
+  it('does not present a different deployment’s reply as a route', () => {
+    const result = summarizeConversationRouting('model-router', [
+      { deployment: 'gpt-4.1', calls: [call] },
+    ])
+    assert.equal(result.summary, 'See reply models')
+    assert.equal(result.replies[0].deployment, 'gpt-4.1')
+    assert.equal(result.replies[0].label, 'gpt-4.1')
+  })
+})
 
 describe('model observations', () => {
   it('keeps bounded, reported calls and nullable token counts', () => {

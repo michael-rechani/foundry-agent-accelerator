@@ -16,6 +16,7 @@ import {
 } from './ChatError'
 import { ChatMessages } from './ChatMessages'
 import { ChatLandingActions } from './ChatLandingActions'
+import { ChatModelRouting } from './ChatModelRouting'
 import { ChatStarters, ChatWelcome } from './ChatWelcome'
 import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
@@ -23,6 +24,7 @@ import type { chatLimits } from './chat-helpers'
 import { withRating } from './answer-feedback'
 import type { DemoScenario } from './demo-scenarios'
 import { composePromptWithAttachment } from './file-attachments'
+import { isModelRouterDeployment } from './model-prices'
 import type { Conversation } from './use-conversation'
 import type { Agent, Config } from './workspace-config'
 
@@ -441,12 +443,14 @@ export function ChatConversation({
                 <strong className="chat-strip-name">{agent.label}</strong>
               </>
             )}
-            {headerModel && (
+            {headerModel && isModelRouterDeployment(headerModel) ? (
+              <ChatModelRouting deployment={headerModel} turns={turns} />
+            ) : headerModel ? (
               <span className="chat-strip-model" title="Model">
                 <Cpu size={12} aria-hidden="true" />
                 {headerModel}
               </span>
-            )}
+            ) : null}
             {onEvaluate && (
               <button
                 type="button"

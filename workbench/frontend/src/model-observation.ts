@@ -1,4 +1,5 @@
 import type { Usage } from './token-usage'
+import { isModelRouterDeployment } from './model-prices.ts'
 
 export type ModelCall = {
   reported_model: string | null
@@ -162,4 +163,38 @@ export function formatModelRoutingBadge(
     text,
     title,
   }
+}
+
+export function summarizeConversationRouting(
+  deployment: string,
+  observations: readonly (ModelObservation | null | undefined)[],
+) {
+  const replies = observations.map((observation) => {
+    const models = distinctReportedModels(observation ?? null).filter(
+      (model) => !isModelRouterDeployment(model),
+    )
+    const missingCall = observation?.calls.some(
+      (call) =>
+        call.model_status !== 'reported' ||
+        !call.reported_model ||
+        isModelRouterDeployment(call.reported_model),
+    )
+    return {
+      deployment: observation?.deployment,
+      models,
+      label:
+        models.length === 0
+          ? 'not reported'
+          : `${models.join(', ')}${missingCall ? ' (some calls not reported)' : ''}`,
+    }
+  })
+  const last = replies.at(-1)
+  let summary = 'See which model answers'
+  if (last) {
+    summary =
+      last.deployment && last.deployment !== deployment
+        ? 'See reply models'
+        : `${last.models[0] ?? 'not reported'}${last.models.length > 1 ? ` + ${last.models.length - 1} more` : ''} (last reply)`
+  }
+  return { summary, replies }
 }
