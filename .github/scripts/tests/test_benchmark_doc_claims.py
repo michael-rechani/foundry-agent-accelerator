@@ -15,8 +15,8 @@ from check_markdown_links import prose_lines
 
 ROOT = Path(__file__).resolve().parents[3]
 OVERCLAIMS = re.compile(
-    r"\b(?:ready\s+to\s+ship|ship[-\s]+ready|production[-\s]+ready|safe\s+to\s+(?:ship|deploy)"
-    r"|ready\s+for\s+production|approved\s+for\s+production"
+    r"\b(?:ready[-\s]+to[-\s]+ship|ship[-\s]+ready|production[-\s]+ready|safe[-\s]+to[-\s]+(?:ship|deploy)"
+    r"|ready[-\s]+for[-\s]+production|approved[-\s]+for[-\s]+production"
     r"|(?:is(?:\s+still)?|still)\s+the\s+right\s+default"
     r"|quality:\s*(?:\*\*)?\s*no\s+difference|no\s+(?:measured\s+)?difference\s+between"
     r"|small\s+models\s+fail\s+on\s+safety|gains\s+nothing\s+here"
@@ -94,6 +94,8 @@ class BenchmarkDocClaimsTests(unittest.TestCase):
                 "- This agent is ready to\n"
                 "  ship and gpt-4.1 is clearly better.\n"
                 "- There is no measured difference between them.\n"
+                "- A ready-to-ship agent, ready-for-production and safe-to-deploy,\n"
+                "  approved-for-production.\n"
             ),
             [
                 (3, "Quality: no difference"),
@@ -101,6 +103,10 @@ class BenchmarkDocClaimsTests(unittest.TestCase):
                 (6, "ready to ship"),
                 (7, "clearly better"),
                 (8, "no measured difference between"),
+                (9, "ready-to-ship"),
+                (9, "ready-for-production"),
+                (9, "safe-to-deploy"),
+                (10, "approved-for-production"),
             ],
         )
 
