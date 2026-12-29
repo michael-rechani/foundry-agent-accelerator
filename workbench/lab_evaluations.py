@@ -1166,7 +1166,7 @@ class LabEvaluations:
             self.check_hosted_model(agent, usage)
         no_answer, output_limited = quick_check.read_reply(status, text, incomplete_reason)
         return {"text": text, "receipts": [], "elapsed_s": time.perf_counter() - started,
-                "usage": [usage], "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited,
+                "usage": quick_check.usage_list(usage), "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited,
                 # Set only for a streamed reply (benchmark_core.streaming); otherwise not measured.
                 "first_token_s": timing[0] if timing else None}
 
@@ -1710,6 +1710,10 @@ class LabRunPolicy(runner.Policy):
         run.in_flight = False
         self.charge, self.asking = None, False
         if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:
+            return "unpriced_usage"
+        if (outcome.cost is None and outcome.cost_at_most is None and outcome.input_tokens is not None
+                and outcome.output_tokens is not None):
+            # Reported tokens that can be neither priced nor bounded (a model with no list price): the cap can't hold.
             return "unpriced_usage"
         if run.counted_usd >= run.cap_usd:
             return "cost_cap"

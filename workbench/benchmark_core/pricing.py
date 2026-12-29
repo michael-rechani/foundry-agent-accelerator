@@ -114,13 +114,27 @@ def _is_count(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def call_cost_at_most(prices, deployment, record, *, require_reported_model=False):
+# Said wherever a routed call that named no model is counted at its ceiling.
+CEILING_ASSUMPTION = ("A routing deployment's own model list can't be read here, so a routed call that named no model "
+                      "is counted at the dearest model in the price list, plus the router fee.")
+
+
+def ceiling_models(prices, candidates=None):
+    """The models a routed call that named no model is bounded at: `candidates` when the set is known (a pinned model
+    or a declared model list), else every model in the price list (CEILING_ASSUMPTION). The price list has no flag
+    for which models a router may serve, and a deployment can be given any of them, so none is left out."""
+    if candidates:
+        return list(candidates)
+    return sorted(name for name in prices["models"] if not is_router(name))
+
+
+def call_cost_at_most(prices, deployment, record, *, require_reported_model=False, candidates=None):
     """The most one call can have cost from its reported token counts, or None when even that can't be bounded.
 
     The exact cost when `conversation_cost` can price it. Otherwise, with both token counts reported, all input is
     priced as uncached (cached input is never dearer). A call through model-router that names no model is priced at
-    the dearest model the router picks from by default, plus the router fee. A hosted agent's reply names the agent,
-    not the routed model, and sums all of a turn's model calls, so this bound is all the Lab can know about it.
+    the dearest of `ceiling_models(prices, candidates)`, plus the router fee. A call that names a model with no
+    price has no bound.
     """
     exact = conversation_cost(prices, deployment, [record], require_reported_model=require_reported_model)
     if exact is not None:
@@ -133,18 +147,19 @@ def call_cost_at_most(prices, deployment, record, *, require_reported_model=Fals
     if isinstance(reported, str) and reported and not is_router(reported):
         models = [reported]
     elif routed:
-        models = router_candidates(prices)
+        models = ceiling_models(prices, candidates)
     else:
         models = [] if require_reported_model or deployment is None else [deployment]
     costs = [call_cost(prices, model, input_tokens, 0, output_tokens, routed=routed) for model in models]
     return max(costs) if costs and None not in costs else None
 
 
-def cost_at_most(prices, deployment, records, *, require_reported_model=False):
+def cost_at_most(prices, deployment, records, *, require_reported_model=False, candidates=None):
     """`call_cost_at_most` summed over one conversation's calls, or None when any call can't be bounded."""
     if not records:
         return None
-    bounds = [call_cost_at_most(prices, deployment, record, require_reported_model=require_reported_model)
+    bounds = [call_cost_at_most(prices, deployment, record, require_reported_model=require_reported_model,
+                                candidates=candidates)
               for record in records]
     return None if None in bounds else sum(bounds)
 

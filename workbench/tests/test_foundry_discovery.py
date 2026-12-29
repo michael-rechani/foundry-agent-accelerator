@@ -287,8 +287,8 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             self.project.get_openai_client.return_value = client
             status, text, usage, reason, first_token = await self.gateway.quick_check_agent(
                 "travel", "2", "Example question?", max_output_tokens=4096)
-        self.assertEqual((status, reason, text, usage["reported_model"]),
-                         ("incomplete", "max_output_tokens", "Example answer", "gpt-4.1-mini"))
+        self.assertEqual((status, reason, text, [record["reported_model"] for record in usage]),
+                         ("incomplete", "max_output_tokens", "Example answer", ["gpt-4.1-mini"]))
         self.assertIsInstance(first_token, float)
         self.assertGreaterEqual(first_token, 0.0)
         self.assertEqual(requests, [{

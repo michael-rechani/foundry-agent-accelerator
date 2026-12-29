@@ -45,10 +45,11 @@ from library_checks import CASES_PATH, case_input, case_turns, load_cases, score
 import intent_router
 from agent_runtime.demo_tools import create_demo_tools
 from agent_templates import TEMPLATES
-from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, summarize_usage, tool_specs, usage_record
+from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, summarize_usage, tool_specs, usage_record, usage_records
 from library_rules import DEPLOYMENT_NAME
 from safety_errors import ContentFilterBlocked, response_content_filtered
-from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, call_cost_at_most
+from benchmark_core.pricing import (CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, CEILING_ASSUMPTION, call_cost_at_most,
+                                    ceiling_models)
 from benchmark_core import runner
 import scoring_contract
 
@@ -791,7 +792,7 @@ class ConfiguredClient:
             raise Aborted(str(stop), stop.code) from None
         if not self.calls:
             self.first_reply_seconds = getattr(self.inner, "first_token_seconds", None)
-        self.calls.append(usage_record(response, agent_name=self.agent_name))
+        self.calls.extend(usage_records(response, agent_name=self.agent_name))
         return response
 
 
@@ -833,13 +834,38 @@ def _cap_cost(prices, config, call, answering=None):
     return cost
 
 
-def _routed_at_most(prices, config, call, answering=None):
-    """The most a routed call that named no priced model can have cost: its reported tokens at the dearest model the
-    router picks from by default, plus the router fee. A hosted agent's reply names the agent, not the model. None
-    when the call isn't routed or its tokens weren't reported."""
-    if not is_router(config["model"]):
-        return None
-    return call_cost_at_most(prices, config["model"], {**call, "reported_model": answering or call["reported_model"]})
+def _pinned(config):
+    match = PIN.fullmatch(str((config.get("router") or {}).get("profile") or ""))
+    return match.group(1) if match else None
+
+
+def _ceiling_candidates(config):
+    """The models a routed call of this config can have been answered by, when that is known: a pinned model or the
+    experiment's declared router_models. None otherwise (pricing.CEILING_ASSUMPTION)."""
+    pinned = _pinned(config)
+    return [pinned] if pinned else list(config.get("router_models") or []) or None
+
+
+def _names_model(call):
+    model = call["reported_model"]
+    return isinstance(model, str) and bool(model) and not is_router(model)
+
+
+def _routed_ceiling(prices, config, call):
+    """The most one routed call that named no model can have cost, bounded on its own: other calls of the same
+    conversation can be routed elsewhere, so the model that answered is not assumed. None without token counts."""
+    return call_cost_at_most(prices, config["model"], {**call, "reported_model": None},
+                             candidates=_ceiling_candidates(config))
+
+
+def _no_usage_reserve(prices, config):
+    """What a call that reported no token counts at all (a reply that broke off) counts against the cap: one call
+    of the estimate's size at the dearest model it can have used, as the Lab counts its worst case. None when no
+    such model has a price."""
+    routed = is_router(config["model"])
+    models = ceiling_models(prices, _ceiling_candidates(config)) if routed else [config["model"]]
+    costs = [run_cost(prices, model, CALL_INPUT_TOKENS, 0, CALL_OUTPUT_TOKENS, routed=routed) for model in models]
+    return None if not costs or None in costs else max(costs)
 
 
 def unpriced_reason(prices, config, call, answering=None):
@@ -886,8 +912,10 @@ class Tally:
         self.priced, self.unpriced, self.substituted = {}, {}, {}
         self.judge_spent, self.judge_unconfirmed, self.judged, self.judge_receipts = 0.0, 0.0, {}, []
         self.pending_judge, self.models, self.interrupted_spent = {}, {}, 0.0
-        # Routed calls that named no model: the most they can have cost, counted against the cap but not as spend.
+        # What the cap counts beyond spend for calls whose own model or tokens weren't reported: their ceiling.
         self.unpriced_at_most = 0.0
+        # The first usage that could neither be priced nor bounded; a capped run stops on it.
+        self.unbounded = None
         self.checkpoint = checkpoint
         self.transcripts = []
 
@@ -947,7 +975,7 @@ class Tally:
                           "No judge batch was sent.")
         if counted >= self.cap:
             raise Aborted(f"The cost cap of ${self.cap:,.2f} was reached (about ${self.spent:,.2f} spent"
-                          + (f", and up to ${self.unpriced_at_most:,.2f} for routed calls that named no model"
+                          + (f", and up to ${self.unpriced_at_most:,.2f} for calls that named no model or no tokens"
                              if self.unpriced_at_most else "") + "). "
                           "The runs finished so far were saved.")
 
@@ -1162,19 +1190,30 @@ class ConfigRun(runner.Policy):
         costs = [_call_cost(self.prices, config, call, answering) for call in calls]
         if finished is not None:
             finished.cost_usd = None if not costs or None in costs else sum(costs)
+        pinned = _pinned(config)
         for call in calls:
             reason = unpriced_reason(self.prices, config, call, answering)
-            bound = (_routed_at_most(self.prices, config, call, answering)
-                     if reason and _cap_cost(self.prices, config, call, answering) is None else None)
-            if bound is not None:
-                self.tally.unpriced_at_most += bound
+            counted = _cap_cost(self.prices, config, call, answering)
+            ceiling = None
+            if self.routed and not pinned and not _names_model(call):
+                # A tool round that named only the router is priced at the model that answered, but it may have been
+                # routed elsewhere, so the cap counts its own ceiling.
+                ceiling = _routed_ceiling(self.prices, config, call)
+            elif counted is None and reason and self.routed and not _names_model(call):
+                ceiling = _routed_ceiling(self.prices, config, call)
+            if ceiling is None and counted is None and (call["input_tokens"] is None or call["output_tokens"] is None):
+                ceiling = _no_usage_reserve(self.prices, config)
+            if ceiling is None and counted is None and self.tally.unbounded is None:
+                self.tally.unbounded = f"{config['id']}: {reason or 'no price'}"
+            margin = max(0.0, ceiling - (counted or 0.0)) if ceiling is not None else 0.0
+            self.tally.unpriced_at_most += margin
             if self.tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
                 self.log(f"  {config['id']}: {reason}. "
                          + ("These calls have no cost in the report, but count against the cap as if none of "
                             "their input was cached." if reason == NO_CACHED_COUNT
                             else "These calls have no cost in the report and are not in the spend, but count against "
-                            "the cap at the dearest model the router picks from." if bound is not None
-                            else "Calls like this are not counted in the spend or against the cap."))
+                            "the cap at the most they can have cost." if ceiling is not None
+                            else "Calls like this can't be priced or bounded, so a capped run stops."))
         self.tally.spent += sum(cost for call in calls
                                 if (cost := _cap_cost(self.prices, config, call, answering)) is not None)
         self.tally.observe_models(config, calls)
@@ -1189,6 +1228,9 @@ class ConfigRun(runner.Policy):
         outcome = "BLOCKED by the content filter" if run.blocked else "pass" if run.passed else "FAIL"
         self.log(f"  {config_id}: repeat {repeat}, {case['id']}: {outcome}")
         tally.check_cap()
+        if tally.cap is not None and tally.unbounded:
+            raise Aborted(f"{tally.unbounded}. Foundry reported usage that can be neither priced nor bounded, so the "
+                          "cost cap can't be kept; no further billable calls were sent.")
         if self.require_priced and tally.unpriced_calls(config_id):
             raise Aborted("Agent spend is unknown; no further billable calls were sent.")
         if self.judge is not None and attempt.answered:
@@ -1260,12 +1302,15 @@ def spend_note(tally):
     """The notes line about spend. It says so when some calls could not be priced and are not in the number."""
     priced, unpriced = tally.priced_calls(), tally.unpriced_calls()
     if not unpriced:
-        return f"Live run. About ${tally.spent:,.2f} of model calls at list prices."
-    note = (f"Live run. About ${tally.spent:,.2f} at list prices, counting only the {priced} model calls that could "
-            f"be priced. The other {unpriced} had no price and are not counted, so the real spend is higher.")
+        note = f"Live run. About ${tally.spent:,.2f} of model calls at list prices."
+    else:
+        note = (f"Live run. About ${tally.spent:,.2f} at list prices, counting only the {priced} model calls that "
+                f"could be priced. The other {unpriced} had no price and are not counted, so the real spend is higher.")
     if tally.unpriced_at_most:
-        note += (f" The cost cap also counted up to ${tally.unpriced_at_most:,.2f} for routed calls that named no "
-                 "model: their reported tokens at the dearest model the router picks from, plus the router fee.")
+        note += (f" The cost cap also counted up to ${tally.unpriced_at_most:,.2f} more for calls that didn't name "
+                 "their own model or report tokens: each at the most it can have cost, with all input uncached, at "
+                 "the dearest model it could have been routed to. When an experiment declares no router_models, "
+                 + CEILING_ASSUMPTION[0].lower() + CEILING_ASSUMPTION[1:])
     return note
 
 

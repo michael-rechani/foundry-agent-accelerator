@@ -56,6 +56,16 @@ def routed_replies():
             ("completed", "Never asked", usage("gpt-5-mini"), None)]
 
 
+def breakdown_replies():
+    """Replies whose usage lists each model call (library_preview.usage_records reads a hosted runtime's breakdown):
+    a tool round and an answer, routed to different models."""
+    def calls(answer_model):
+        return [{"input_tokens": 900, "cached_tokens": 0, "output_tokens": 40, "reported_model": "gpt-4.1-nano"},
+                {"input_tokens": 1300, "cached_tokens": 256, "output_tokens": 120, "reported_model": answer_model}]
+    return [("completed", "Open 9AM to 5pm", calls("gpt-5-mini-2025-08-07"), None),
+            ("completed", "Returns within 30 days", calls("gpt-5.4-nano"), None)]
+
+
 def repeated_replies():
     """Two questions asked three times: the first passes every time, the second only in repeats 1 and 3."""
     usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": MODEL}
@@ -223,6 +233,24 @@ class QuickCheckParityTests(lab_tests.Harness):
         self.assertTrue(any(line.startswith("No repeat finished, so nothing was scored and no report was written. "
                                             "Spent about $0.0") for line in self.said), self.said)
 
+    async def test_a_reply_that_lists_its_model_calls_is_priced_per_call_the_same_on_both(self):
+        # #986: a hosted library agent's reply lists each routed call, so each is priced at its own model plus the fee.
+        lab_report, code, cli_report, _ = await self.run_both("model-router", breakdown_replies,
+                                                              questions=QUESTIONS[:2])
+        self.assertEqual(code, 0)
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        tool_round = pricing.call_cost(prices, "gpt-4.1-nano", 900, 0, 40, routed=True)
+        expected = [tool_round + pricing.call_cost(prices, model, 1300, 256, 120, routed=True)
+                    for model in ("gpt-5-mini", "gpt-5.4-nano")]
+        for report in (lab_report, cli_report):
+            result = report["results"][0]
+            for measured, cost in zip([item["cost_usd"] for item in result["case_measurements"]], expected, strict=True):
+                self.assertAlmostEqual(measured, cost, 6)
+            self.assertEqual(result["router_picks"], {"gpt-5-mini": 1, "gpt-5.4-nano": 1})
+        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (0, 0))
+        self.assertAlmostEqual(self.lab_run["spentUsd"], sum(expected), 6)
+        self.assertAlmostEqual(self.cli_tally.spent, sum(expected), 9)
+
     async def test_a_router_records_which_model_answered_and_prices_it_with_the_router_fee(self):
         lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies)
         self.assertEqual(code, 1)  # the reply that named only the router can't be priced, so the run stopped
@@ -241,10 +269,10 @@ class QuickCheckParityTests(lab_tests.Harness):
             self.assertAlmostEqual(costs[1], pricing.call_cost(prices, "gpt-5.4-nano", 1200, 0, 100, routed=True), 6)
             self.assertIsNone(costs[3])
         self.assertEqual(lab_report["results"][0]["router_picks"], cli_report["results"][0]["router_picks"])
-        # The reply that named only the router counts against the cap at the dearest default pick plus the fee, from
-        # its own tokens, the same on both, rather than at the flat estimate.
+        # The reply that named only the router counts against the cap at the dearest model in the price list plus the
+        # fee, from its own tokens, the same on both (the deployment's model list is unknown).
         dearest = max(pricing.call_cost(prices, model, 1200, 0, 100, routed=True)
-                      for model in pricing.router_candidates(prices))
+                      for model in pricing.ceiling_models(prices))
         self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (1, 1))
         self.assertAlmostEqual(self.lab_run["unknownCostEstimateUsd"], round(dearest, 6), 6)
         self.assertAlmostEqual(self.cli_tally.unknown_worst, dearest, 9)

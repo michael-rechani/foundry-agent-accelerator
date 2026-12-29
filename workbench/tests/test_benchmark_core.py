@@ -335,11 +335,16 @@ class PricingTests(unittest.TestCase):
         prices = {"routing_fee": {"per_million_input_tokens_usd": 0.14}, "models": {
             "cheap": {"input": 0.1, "output": 0.4, "routed_by_default": True},
             "dear": {"input": 2.0, "cached_input": 0.5, "output": 10.0, "routed_by_default": True},
-            "pinned-only": {"input": 50.0, "output": 50.0}}}
+            "not-a-default": {"input": 50.0, "output": 50.0}}}
         hosted = {"input_tokens": 3795, "cached_tokens": 0, "output_tokens": 1016, "reported_model": None}
         self.assertIsNone(pricing.conversation_cost(prices, "model-router", [hosted]))
-        dearest = (3795 * (2.0 + 0.14) + 1016 * 10.0) / 1_000_000
+        # #986 review: a deployment's model list is unknown, so the ceiling is the dearest model in the price list,
+        # not the dearest default pick; a known candidate set narrows it.
+        dearest = (3795 * (50.0 + 0.14) + 1016 * 50.0) / 1_000_000
         self.assertAlmostEqual(pricing.cost_at_most(prices, "model-router", [hosted, hosted]), 2 * dearest, 9)
+        self.assertAlmostEqual(pricing.cost_at_most(prices, "model-router", [hosted], candidates=["cheap", "dear"]),
+                               (3795 * (2.0 + 0.14) + 1016 * 10.0) / 1_000_000, 9)
+        self.assertIsNone(pricing.cost_at_most(prices, "model-router", [hosted], candidates=["dear", "unlisted"]))
         # Known costs stay exact; a known model with no cached count is priced as if nothing was cached.
         picked = {**hosted, "reported_model": "cheap"}
         self.assertEqual(pricing.cost_at_most(prices, "model-router", [picked]),

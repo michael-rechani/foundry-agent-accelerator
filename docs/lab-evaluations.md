@@ -61,9 +61,13 @@ A hosted version runs only when the Lab can tie each answer to it:
   counted, and the run stops with `version_unverified`. When `FOUNDRY_MODEL_NAME` is a
   model router, the model it picked answers instead: the start check budgets the router's
   default candidates, each reply is priced as its picked model plus the router fee, and
-  the pick is shown in **Answered by**, as for a Prompt agent behind a router. A reply
-  that names only the router has no priceable model, so the run stops with
-  `unpriced_usage`. Container compute, tool fees
+  the pick is shown in **Answered by**, as for a Prompt agent behind a router. A hosted
+  agent built from this repository's runtime lists each model call of the reply in its
+  `lab_model_calls` metadata (model names and token counts only, never text), so each
+  call, tool rounds included, is priced as the model that made it plus the router fee.
+  The Lab uses that list only when its token counts add up exactly to the reply's usage.
+  A reply without it (for example, an agent published before the list was added) names
+  no priceable model, so the run stops with `unpriced_usage`. Container compute, tool fees
   and model calls the agent doesn't report are not included.
 - Reply time includes starting each fresh session.
 
@@ -307,10 +311,17 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
     It counts toward the cap separately from list-price estimates based on reported token usage. Neither figure is
     a billing total.
   - An unknown cost counts at the most its reported tokens can have cost, when they were reported, with all
-    input priced as uncached. A model-router reply that names no model counts at the dearest model the router
-    picks from by default, plus the router fee. That's the usual case for a library agent on `model-router`,
-    because a hosted agent's reply names the agent, not the model, and sums every model call of the question. The
-    question's cost stays unknown. Only the cap counts it.
+    input priced as uncached. A model-router reply that names no model counts at the dearest model in the price
+    list, plus the router fee: the Lab can't read which models a routing deployment may pick, and a deployment's
+    own model list can include dearer models than the default. The question's cost stays unknown. Only the cap
+    counts it.
+  - A library agent's hosted reply names the agent, not the model, and sums every model call of the question.
+    The Lab's hosted runtime therefore lists each call's model and token counts in the reply's `lab_model_calls`
+    metadata (names and counts only), and the Lab prices each call at its own model, plus the router fee. Agents
+    published before that list was added report no model until they are published again, so their questions
+    count at the ceiling above.
+  - When reported tokens can be neither priced nor bounded (for example, a reply names a model with no list
+    price), the run stops with `unpriced_usage` before asking another question.
   - With no token counts, the question counts at the worst-case estimate. That assumes a typical call size, not
     the largest possible one, so a very long question or reply can cost more than its estimate.
 - **Concurrency.** By default, up to three active runs per Lab and one per signed-in caller (`busy`). Without sign-in,

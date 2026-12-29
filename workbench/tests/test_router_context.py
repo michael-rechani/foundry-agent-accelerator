@@ -96,7 +96,7 @@ class RouterMiddlewareTests(unittest.TestCase):
         self.assertEqual(router_context.router_chat_middleware("gpt-4.1-mini"), [])
         self.assertEqual(router_context.router_chat_middleware(None), [])
 
-    def run_agent(self, session_id, stream=False):
+    def run_agent(self, session_id, stream=False, collected=None):
         from agent_framework import Agent
         from agent_framework.openai import OpenAIChatClient
         from openai import AsyncOpenAI
@@ -119,6 +119,12 @@ class RouterMiddlewareTests(unittest.TestCase):
             return httpx.Response(200, content=body.encode(), headers={"content-type": "text/event-stream"})
 
         async def exercise():
+            token = None
+            if collected is not None:
+                from azure.ai.agentserver.core import FoundryAgentRequestContext
+                from azure.ai.agentserver.core._request_context import set_request_context
+
+                token = set_request_context(FoundryAgentRequestContext(session_id=session_id))
             http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
             client = OpenAIChatClient(
                 model="model-router", async_client=AsyncOpenAI(base_url="http://fake.local/v1/", api_key="x", http_client=http),
@@ -131,6 +137,11 @@ class RouterMiddlewareTests(unittest.TestCase):
             else:
                 await agent.run("Secret prompt text")
             await http.aclose()
+            if token is not None:
+                from azure.ai.agentserver.core._request_context import reset_request_context
+
+                collected.append(router_context.take_model_calls())
+                reset_request_context(token)
 
         with patch.object(router_context, "platform_session_id", return_value=session_id), \
                 self.assertLogs("agent_runtime.router", level="INFO") as logs:
@@ -155,9 +166,104 @@ class RouterMiddlewareTests(unittest.TestCase):
                 self.assertNotIn("Reply text", logs[0])
                 self.assertNotIn("agent-session-123", logs[0])
 
+    def test_each_model_call_of_a_hosted_request_is_collected_with_its_model_and_counts_only(self):
+        # #986: the hosted reply names the agent, so the runtime collects each routed call's model and tokens.
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                collected = []
+                self.run_agent("agent-session-123", stream, collected)
+                self.assertEqual(collected, [[["gpt-fictional-b-2026-01-01", 100, 64, 5]]])
+                self.assertIsNone(router_context.take_model_calls())
+
     def test_calls_without_a_hosted_session_are_still_logged_without_a_session_key(self):
         _, logs = self.run_agent(None)
         self.assertNotIn("session_key", json.loads(logs[0].split("router_turn ", 1)[1]))
+
+
+class ReplyModelCallsTests(unittest.TestCase):
+    """#986: each hosted reply lists its model calls in its public metadata, so the Lab can price a routed turn."""
+
+    def call(self, model="gpt-5-mini-2025-08-07", input_tokens=1000, output_tokens=200, details=None):
+        usage = {"input_tokens": input_tokens, "output_tokens": output_tokens}
+        if details is not None:
+            usage["input_tokens_details"] = details
+        return SimpleNamespace(model=model, usage=usage)
+
+    def test_a_call_is_its_model_and_counts_and_an_omitted_cached_count_is_zero(self):
+        self.assertEqual(router_context.model_call(self.call()), ["gpt-5-mini-2025-08-07", 1000, 0, 200])
+        self.assertEqual(router_context.model_call(self.call(details={})), ["gpt-5-mini-2025-08-07", 1000, 0, 200])
+        self.assertEqual(router_context.model_call(self.call(details={"cached_tokens": 512})),
+                         ["gpt-5-mini-2025-08-07", 1000, 512, 200])
+        # Nothing else is made up: a missing model or token count, or an impossible cached count, is no record.
+        for odd in (self.call(model=None), self.call(model=" "), self.call(input_tokens=None),
+                    self.call(output_tokens=-1), self.call(details={"cached_tokens": 2000}),
+                    self.call(details={"cached_tokens": "5"}), SimpleNamespace(model="gpt-5-mini")):
+            with self.subTest(odd=odd):
+                self.assertIsNone(router_context.model_call(odd))
+
+    def test_the_value_lists_calls_in_order_or_totals_per_model_and_is_never_partial(self):
+        calls = [["model-a", 10, 0, 1], ["model-b", 20, 5, 2], ["model-a", 30, 0, 3]]
+        self.assertEqual(json.loads(router_context.model_calls_value(calls)), {"v": 1, "calls": calls})
+        self.assertIsNone(router_context.model_calls_value([calls[0], None]))
+        self.assertIsNone(router_context.model_calls_value([]))
+        many = [["gpt-5-mini-2025-08-07", 1000, 0, 100], ["gpt-4.1-nano-2025-04-14", 900, 0, 90]] * 8
+        value = router_context.model_calls_value(many)
+        self.assertLessEqual(len(value), router_context.MAX_METADATA_VALUE)
+        self.assertEqual(json.loads(value), {"v": 1, "models": [["gpt-5-mini-2025-08-07", 8, 8000, 0, 800],
+                                                               ["gpt-4.1-nano-2025-04-14", 8, 7200, 0, 720]]})
+
+    def test_a_finished_reply_carries_its_calls_and_the_lab_reads_them_only_when_they_add_up(self):
+        import library_preview
+        from azure.ai.agentserver.core import FoundryAgentRequestContext
+        from azure.ai.agentserver.core._request_context import reset_request_context, set_request_context
+        from azure.ai.agentserver.responses.streaming import ResponseEventStream
+
+        self.assertTrue(router_context.install_reply_model_calls())
+        self.assertTrue(router_context.install_reply_model_calls())  # idempotent
+        token = set_request_context(FoundryAgentRequestContext(session_id="session-1"))
+        try:
+            router_context.record_model_call(self.call(model="model-router-2025-11-18", input_tokens=1800,
+                                                       output_tokens=120))
+            router_context.record_model_call(self.call(input_tokens=1995, output_tokens=896,
+                                                       details={"cached_tokens": 1024}))
+            stream = ResponseEventStream(response_id="caresp_" + "1" * 48, model="customer-support-escalation:3")
+            stream.emit_created()
+            stream.emit_in_progress()
+            completed = stream.emit_completed()
+        finally:
+            reset_request_context(token)
+        response = completed["response"] if isinstance(completed, dict) else completed.response
+        metadata = response["metadata"]
+        self.assertEqual(list(metadata), [router_context.MODEL_CALLS_KEY])
+        self.assertNotIn("Secret", metadata[router_context.MODEL_CALLS_KEY])
+
+        def reply(metadata, input_tokens=3795, output_tokens=1016):
+            return SimpleNamespace(model="customer-support-escalation:3", metadata=metadata, model_extra={},
+                                   usage={"input_tokens": input_tokens, "output_tokens": output_tokens,
+                                          "input_tokens_details": {"cached_tokens": 1024}})
+
+        records = library_preview.usage_records(reply(metadata), agent_name="customer-support-escalation")
+        self.assertEqual([(r["reported_model"], r["input_tokens"], r["cached_tokens"], r["output_tokens"])
+                          for r in records],
+                         [("model-router-2025-11-18", 1800, 0, 120), ("gpt-5-mini-2025-08-07", 1995, 1024, 896)])
+        # A breakdown that doesn't add up to the reply's own usage, or is malformed, is not trusted: one record,
+        # with no model, so the cost stays unknown.
+        for odd in (reply(metadata, input_tokens=3796), reply({router_context.MODEL_CALLS_KEY: "{not json"}),
+                    reply({router_context.MODEL_CALLS_KEY: '{"v":1,"calls":[["agent:3",3795,0,1016]]}'}),
+                    reply({router_context.MODEL_CALLS_KEY: '{"v":2,"calls":[["gpt-5-mini",3795,0,1016]]}'}),
+                    reply({router_context.MODEL_CALLS_KEY: '{"v":1,"calls":[["gpt-5-mini",3795,4000,1016]]}'})):
+            with self.subTest(odd=odd.metadata):
+                fallback = library_preview.usage_records(odd, agent_name="customer-support-escalation")
+                self.assertEqual(len(fallback), 1)
+                self.assertIsNone(fallback[0]["reported_model"])
+
+    def test_a_request_with_no_recorded_calls_leaves_the_reply_metadata_alone(self):
+        envelope = {"metadata": {"kept": "yes"}}
+        self.assertFalse(router_context.add_model_calls(envelope, None))
+        self.assertFalse(router_context.add_model_calls(envelope, [None]))
+        self.assertEqual(envelope, {"metadata": {"kept": "yes"}})
+        full = {"metadata": {f"k{index}": "v" for index in range(router_context.MAX_METADATA_KEYS)}}
+        self.assertFalse(router_context.add_model_calls(full, [["gpt-5-mini", 1, 0, 1]]))
 
 
 if __name__ == "__main__":

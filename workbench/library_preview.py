@@ -10,7 +10,7 @@ import re
 
 from agent_runtime.demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools
 from agent_runtime.main import demo_policy
-from agent_runtime.router_context import log_lab_routing
+from agent_runtime.router_context import MODEL_CALLS_KEY, log_lab_routing
 from agent_templates import TEMPLATES, is_available
 from library_rules import REPORTED_MODEL_NAME
 from safety_errors import CONTENT_FILTER_CODES, ContentFilterBlocked, response_content_filtered
@@ -149,6 +149,64 @@ def usage_record(response, *, agent_name=None):
         "reported_model": reported_model,
         "model_status": "reported" if reported_model is not None else "invalid" if invalid_model else "not_reported",
     }
+
+
+def _metadata_value(response, key):
+    extra = getattr(response, "model_extra", None)
+    for container in (getattr(response, "metadata", None), extra.get("metadata") if isinstance(extra, dict) else None):
+        if isinstance(container, dict) and isinstance(container.get(key), str):
+            return container[key]
+    return None
+
+
+def _model_calls(response, total, agent_name):
+    """Per-model usage records from the hosted runtime's breakdown, or None unless it is well formed and its token
+    counts add up exactly to the reply's own usage (`total`, a usage_record)."""
+    raw = _metadata_value(response, MODEL_CALLS_KEY)
+    if raw is None or total["input_tokens"] is None or total["output_tokens"] is None:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("v") != 1:
+        return None
+    if isinstance(data.get("calls"), list):
+        entries = [[entry[0], 1, *entry[1:]] if isinstance(entry, list) and len(entry) == 4 else None
+                   for entry in data["calls"]]
+    elif isinstance(data.get("models"), list):
+        entries = data["models"]
+    else:
+        return None
+    records = []
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) != 5:
+            return None
+        model, calls, input_tokens, cached, output_tokens = entry
+        counts = (calls, input_tokens, cached, output_tokens)
+        if any(type(count) is not int or count < 0 for count in counts) or calls < 1 or cached > input_tokens:
+            return None
+        reported, invalid = _normalize_reported_model(model, agent_name=agent_name)
+        if reported is None or invalid:
+            return None
+        records.append({"input_tokens": input_tokens, "output_tokens": output_tokens,
+                        "total_tokens": input_tokens + output_tokens, "cached_tokens": cached,
+                        "reasoning_tokens": None, "reported_model": reported, "model_status": "reported",
+                        "calls": calls})
+    if not records or (sum(record["input_tokens"] for record in records),
+                       sum(record["output_tokens"] for record in records)) != (total["input_tokens"],
+                                                                                total["output_tokens"]):
+        return None
+    return records
+
+
+def usage_records(response, *, agent_name=None):
+    """The usage records of one reply: one per model that answered when a hosted agent's reply carries its
+    runtime's per-call breakdown (so a routed turn is priced at the models that answered it), else one record."""
+    total = usage_record(response, agent_name=agent_name)
+    if total["reported_model"] is None:
+        return _model_calls(response, total, agent_name) or [total]
+    return [total]
 
 
 def summarize_usage(records):

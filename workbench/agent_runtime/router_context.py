@@ -4,18 +4,33 @@ This stays outside main.py so the runtime hook is a single line. Everything here
 a missing session id or an unexpected response shape never fails a model call, and nothing from
 a prompt, a document or a reply is logged.
 
-It only reads. A per-conversation router session id and prompt cache key were measured on a scratch
+It only reads model calls. A per-conversation router session id and prompt cache key were measured on a scratch
 hosted agent and did not raise cache hits or cut latency, so they are not sent.
+
+A hosted reply names the agent, not the model the router picked, and its usage sums every model call of the turn, so
+the Lab couldn't price it. `install_reply_model_calls` adds each call's reported model and token counts to the reply's
+public metadata under MODEL_CALLS_KEY (names and counts only, never text), and the Lab prices each call at the model
+that answered it (library_preview.usage_records).
 """
+import collections
 import contextlib
 import hashlib
 import json
 import logging
 import os
+import threading
 
 LOGGER = logging.getLogger("agent_runtime.router")
 LAB_LOGGER = "uvicorn.error"
 MAX_TEXT = 64
+# The reply metadata key, and the Responses API's limits on a metadata value and on the number of keys.
+MODEL_CALLS_KEY = "lab_model_calls"
+MAX_METADATA_VALUE = 512
+MAX_METADATA_KEYS = 16
+# Requests whose model calls are being collected; bounded so a reply that never finishes can't leak.
+MAX_OPEN_REQUESTS = 256
+_OPEN = collections.OrderedDict()
+_LOCK = threading.Lock()
 
 
 def platform_session_id():
@@ -85,6 +100,139 @@ def routing_summary(response):
     return summary or None
 
 
+def _count(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def model_call(response):
+    """(reported model, input, cached, output tokens) for one model call, or None when any of them is missing.
+
+    The service leaves out the cached-token count when nothing was cached, so an omitted count is 0. Nothing else
+    is filled in.
+    """
+    model = _field(response, "model")
+    usage = _field(response, "usage")
+    input_tokens, output_tokens = _count(_field(usage, "input_tokens")), _count(_field(usage, "output_tokens"))
+    if not isinstance(model, str) or not model.strip() or len(model) > MAX_TEXT or None in (input_tokens, output_tokens):
+        return None
+    details = _field(usage, "input_tokens_details")
+    raw_cached = _field(details, "cached_tokens") if details is not None else None
+    cached = 0 if raw_cached is None else _count(raw_cached)
+    if cached is None or cached > input_tokens:
+        return None
+    return [model.strip(), input_tokens, cached, output_tokens]
+
+
+def model_calls_value(calls):
+    """The metadata value for one reply's model calls: a JSON list of [model, input, cached, output] in call order,
+    or, if that is too long, one [model, calls, input, cached, output] total per model with the last call's model
+    last. None when a call wasn't fully reported (an incomplete breakdown must not look complete)."""
+    if not calls or any(call is None for call in calls):
+        return None
+    value = json.dumps({"v": 1, "calls": calls}, separators=(",", ":"))
+    if len(value) <= MAX_METADATA_VALUE:
+        return value
+    totals = {}
+    for model, *counts in calls:
+        total = totals.pop(model, [model, 0, 0, 0, 0])
+        total[1] += 1
+        for index, count in enumerate(counts, start=2):
+            total[index] += count
+        totals[model] = total  # re-inserted, so the last call's model ends up last
+    value = json.dumps({"v": 1, "models": list(totals.values())}, separators=(",", ":"))
+    return value if len(value) <= MAX_METADATA_VALUE else None
+
+
+def _request_key():
+    """(id, context) of the hosted request being served, or None. Outside a request the host returns one shared,
+    empty context, so a context with nothing set is no request: calls of different requests must never mix."""
+    try:
+        from azure.ai.agentserver.core import get_request_context
+
+        context = get_request_context()
+        if all(getattr(context, name, None) is None
+               for name in ("call_id", "user_id", "session_id", "original_subject")):
+            return None
+    except Exception:
+        return None
+    return (id(context), context)
+
+
+def record_model_call(response, request=None):
+    """Remember one model call of the current hosted request. Never raises."""
+    request = request or _request_key()
+    if request is None:
+        return
+    with _LOCK:
+        entry = _OPEN.get(request[0])
+        if entry is None or entry[0] is not request[1]:
+            entry = (request[1], [])
+            _OPEN[request[0]] = entry
+            while len(_OPEN) > MAX_OPEN_REQUESTS:
+                _OPEN.popitem(last=False)
+        try:
+            entry[1].append(model_call(response))
+        except Exception:
+            entry[1].append(None)
+
+
+def take_model_calls(request=None):
+    """The current request's model calls, removed from the collector, or None."""
+    request = request or _request_key()
+    if request is None:
+        return None
+    with _LOCK:
+        entry = _OPEN.get(request[0])
+        if entry is None or entry[0] is not request[1]:
+            return None
+        del _OPEN[request[0]]
+        return entry[1]
+
+
+def add_model_calls(response_envelope, calls):
+    """Put one reply's model calls in its public metadata (a dict of str to str), within the API's limits."""
+    value = model_calls_value(calls)
+    if value is None or not isinstance(response_envelope, dict):
+        return False
+    metadata = response_envelope.get("metadata")
+    metadata = dict(metadata) if isinstance(metadata, dict) else {}
+    if MODEL_CALLS_KEY not in metadata and len(metadata) >= MAX_METADATA_KEYS:
+        return False
+    metadata[MODEL_CALLS_KEY] = value
+    response_envelope["metadata"] = metadata
+    return True
+
+
+def install_reply_model_calls():
+    """Make each finished hosted reply carry its model calls (see the module docstring). Idempotent; never raises.
+
+    It wraps ResponseEventStream.emit_completed and emit_incomplete, which build the final reply from the stream's
+    public `response` envelope, so the calls are added just before the reply is sent.
+    """
+    try:
+        from azure.ai.agentserver.responses.streaming import ResponseEventStream
+    except Exception:
+        try:
+            from azure.ai.agentserver.responses import ResponseEventStream
+        except Exception:
+            return False
+    for name in ("emit_completed", "emit_incomplete"):
+        original = getattr(ResponseEventStream, name, None)
+        if original is None or getattr(original, "_lab_model_calls", False):
+            continue
+
+        def emit(self, *args, _original=original, **kwargs):
+            with contextlib.suppress(Exception):
+                calls = take_model_calls()
+                if calls:
+                    add_model_calls(self.response, calls)
+            return _original(self, *args, **kwargs)
+
+        emit._lab_model_calls = True
+        setattr(ResponseEventStream, name, emit)
+    return True
+
+
 def log_routing(response, key, logger=None):
     summary = routing_summary(response)
     if summary is None:
@@ -129,21 +277,26 @@ def router_chat_middleware(model_name):
         async def process(self, context, call_next):
             await call_next()
             key = conversation_key(platform_session_id())
+            request = _request_key()
             result = getattr(context, "result", None)
             if getattr(context, "stream", False):
                 if hasattr(result, "with_update_transform"):
-                    result.with_update_transform(_watch_completed(key))
+                    result.with_update_transform(_watch_completed(key, request))
             else:
-                log_routing(getattr(result, "raw_representation", None), key)
+                response = getattr(result, "raw_representation", None)
+                record_model_call(response, request)
+                log_routing(response, key)
 
     return [RouterLogMiddleware()]
 
 
-def _watch_completed(key):
+def _watch_completed(key, request=None):
     def watch(update):
         event = getattr(update, "raw_representation", None)
-        if getattr(event, "type", None) == "response.completed":
-            log_routing(getattr(event, "response", None), key)
+        if getattr(event, "type", None) in ("response.completed", "response.incomplete"):
+            response = getattr(event, "response", None)
+            record_model_call(response, request)
+            log_routing(response, key)
         return update
 
     return watch

@@ -707,27 +707,41 @@ stored:
   the configuration's cost per 100 conversations is unknown and a note says how
   many runs lacked one. Recording library answers refuses such a run instead of
   saving a made-up 0; run the same command again to retry it.
-- **A call with no price is not counted.** If a model call can't be priced
-  (for example, the router picks a model the price file doesn't list), that call
-  doesn't count toward tracked spend or the stopping threshold. The report shows
-  no cost for that setup, names what could not be priced in its limits, and says in its notes how
-  many calls were counted. The real spend is then higher than the number shown.
+- **A call with no price stops a capped run.** If a model call can't be priced
+  or bounded (for example, the router picks a model the price file doesn't
+  list), that call doesn't count toward tracked spend, and a run with a
+  stopping threshold stops after that conversation with "no further billable
+  calls were sent", because the threshold can no longer be kept. Without a
+  threshold the run goes on. The report shows no cost for that setup, names what
+  could not be priced in its limits, and says in its notes how many calls were
+  counted. The real spend is then higher than the number shown.
 - **Tool-call rounds are priced at the model that answered.** When the router
   replies with tool calls, the service reports the router's own name, not the
   model it picked. A router call that reports only that name is priced at the
   model that wrote the final answer in the same run, plus the router fee, and
-  counts toward tracked spend and the stopping threshold. The report's limits
-  say so. For a pinned model this is exact; when the router chooses, it is an
-  estimate. If a run has
+  counts toward tracked spend. The report's limits say so. For a pinned model
+  this is exact. When the router chooses, it is an estimate, because each call
+  can be routed to a different model, so the stopping threshold counts each such
+  call at its own ceiling (below) instead. If a run has
   no call that names a model, its router calls stay unpriced, with the reason
   "only the router's name was reported".
 - **A routed call that names no model still counts toward the threshold.** A
   deployed hosted agent's reply names the agent, not the model the router
   picked. A router call with no priceable model but with reported token counts
   stays unpriced and out of tracked spend. It still counts toward the stopping
-  threshold at the most those tokens can have cost: the dearest model the
-  router picks from by default, with all input uncached, plus the router fee.
-  The spend note says how much the threshold counted this way.
+  threshold at the most those tokens can have cost, with all input uncached,
+  plus the router fee. Each call is bounded on its own, at the dearest of the
+  models it could have been routed to: the pinned model, else the experiment's
+  `router_models`, else every model in the price file, because a deployment's
+  own model list can't be read and may include dearer models than the default.
+  A call that broke off with no token counts counts as one call of the
+  estimate's size at that dearest model. The spend note says how much the
+  threshold counted this way and which assumption it used.
+- **Hosted agents list their model calls.** A deployed hosted agent built from
+  this repository's runtime adds `lab_model_calls` metadata to each reply: the
+  model and token counts of each call it made, never text. `run` uses it when the
+  counts add up exactly to the reply's usage, so each call is priced at its own
+  model. Agents published before it was added need publishing again.
 - **Use a project you may spend on.** The endpoint comes from `--endpoint` or
   `FOUNDRY_PROJECT_ENDPOINT`, and must be an HTTPS Foundry project URL. Quota
   and rate limits are in [Model retirement and quota](model-retirement-and-quota.md).

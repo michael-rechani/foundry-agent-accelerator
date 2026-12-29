@@ -31,6 +31,7 @@ from library_preview import (
     consume_response_stream,
     run_preview,
     usage_record,
+    usage_records,
 )
 from mcp_tools import MCPToolPlane
 from model_budget import ModelBudgetWait
@@ -365,7 +366,7 @@ class FoundryGateway:
 
         Raises HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this
         session, so an answer is never attributed to a version that may not have produced it. Returns (status, text,
-        usage record, incomplete reason, seconds to first token or None); the reply is streamed and timed only when
+        usage records, incomplete reason, seconds to first token or None); the reply is streamed and timed only when
         quick_check.HOSTED_STREAMING is on, from asking the question (after the session is ready).
         """
         from azure.ai.projects.models import VersionRefIndicator
@@ -393,14 +394,14 @@ class FoundryGateway:
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         return (response.status, _response_text(response, response.output),
-                usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"),
+                usage_records(response, agent_name=name), _field(response.incomplete_details, "reason"),
                 first_token_seconds)
 
     async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution.
 
         The reply is streamed so its time to first token is measured (benchmark_core.streaming). Returns (status,
-        text, usage record, incomplete reason, seconds to first token or None).
+        text, usage records, incomplete reason, seconds to first token or None).
         """
         client = self._review_project().get_openai_client(
             timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
@@ -413,7 +414,7 @@ class FoundryGateway:
         response, first_token_seconds = await streaming.read_stream(stream, started=started)
         if response_content_filtered(response):
             raise ContentFilterBlocked()
-        return (response.status, _response_text(response, response.output), usage_record(response, agent_name=name),
+        return (response.status, _response_text(response, response.output), usage_records(response, agent_name=name),
                 _field(response.incomplete_details, "reason"), first_token_seconds)
 
     def _direct_model_client(self, *, timeout):
@@ -531,10 +532,10 @@ class FoundryGateway:
                 if response is not None and response_content_filtered(response):
                     raise ContentFilterBlocked("content_filter")
                 if response is not None:
-                    usage_entry = usage_record(response, agent_name=agent.get("agent"))
+                    usage_entries = usage_records(response, agent_name=agent.get("agent"))
                     if usage is not None:
-                        usage.append(usage_entry)
-                    trace_recorder.record_usage([usage_entry])
+                        usage.extend(usage_entries)
+                    trace_recorder.record_usage(usage_entries)
 
                 incomplete = response is None or response.status != "completed" or not text.strip()
                 rate_limited = _is_rate_limited_response(
@@ -565,10 +566,10 @@ class FoundryGateway:
                     if response is not None and response_content_filtered(response):
                         raise ContentFilterBlocked("content_filter")
                     if response is not None:
-                        usage_entry = usage_record(response, agent_name=agent.get("agent"))
+                        usage_entries = usage_records(response, agent_name=agent.get("agent"))
                         if usage is not None:
-                            usage.append(usage_entry)
-                        trace_recorder.record_usage([usage_entry])
+                            usage.extend(usage_entries)
+                        trace_recorder.record_usage(usage_entries)
                     incomplete = response is None or response.status != "completed" or not text.strip()
                     rate_limited = _is_rate_limited_response(
                         response, stream_error_code, bool(retry_diagnostics.get("rate_limited")),
