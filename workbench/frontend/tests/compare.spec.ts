@@ -249,7 +249,9 @@ test('has polished loading, empty and error states', async ({ page }) => {
   await expect(
     page.getByRole('heading', { name: 'No runs can be compared yet' }),
   ).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Open Run' })).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Set up a Benchmark' }),
+  ).toHaveAttribute('href', '#benchmarks/configure')
 
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await openCompare(page, { failRunsOnce: true })

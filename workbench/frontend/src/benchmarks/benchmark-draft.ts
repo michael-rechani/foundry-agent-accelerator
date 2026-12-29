@@ -7,8 +7,10 @@ export type BenchmarkDraft = {
   questions: string
   expectedPoints: Map<string, string>
   suite: SuiteChoice | null
-  // How many times a Quick Check asks each question.
+  // How many times a Quick Check or a Benchmark asks each question.
   repeats: number
+  // Run as a Benchmark (the Standard checks or a saved suite only).
+  benchmark: boolean
 }
 
 export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
@@ -19,6 +21,7 @@ export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
   expectedPoints: new Map(),
   suite: null,
   repeats: 1,
+  benchmark: false,
 })
 
 export function draftForRun(

@@ -15,7 +15,9 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 import benchmark_suites
+import evaluate_trends
 import lab_evaluations as lab
+import scoring_contract
 from agent_creation import CreationSettings
 from app import Settings, create_app
 from benchmark_core import datasets, pricing, suites
@@ -1544,6 +1546,215 @@ class DurableRunTests(Harness):
         self.assertEqual(result["state"], "interrupted")
         self.assertEqual(result["cases"], checkpoint["cases"])
         self.assertNotIn("report", result)
+
+
+class BenchmarkTests(Harness):
+    """A Benchmark run: a fixed test set asked several times, scored the standard way, comparable in Compare."""
+
+    SUPPORT = {"id": "customer-support-escalation", "label": "Support escalation", "tools": {}, "prompts": []}
+
+    async def benchmark(self, client, agent, test_set="standard", repeats=3, **extra):
+        started = await self.start(client, agent, test_set, benchmark=True, repeats=repeats, **extra)
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.finished(client, started.json()["runId"])
+        self.assertEqual(done["state"], "done", done)
+        return done
+
+    async def compare(self, client, *runs):
+        ids = ",".join(run["runId"] for run in runs)
+        return (await client.get("/api/comparisons", params={"ids": ids, "baseline": runs[0]["runId"]})).json()
+
+    async def test_standard_check_benchmarks_of_two_agents_on_one_template_compare(self):
+        client = self.build()
+        library = await self.benchmark(client, "document-intake")
+        own = await self.benchmark(client, OWN["id"])
+        cases = len(lab.standard_cases(CASES, "document-intake"))
+        self.assertEqual(len(self.calls), 2 * 3 * cases)
+        for done in (library, own):
+            self.assertEqual((done["progress"], done["benchmark"], done["repeats"]),
+                             ({"done": 3 * cases, "total": 3 * cases}, True, 3))
+            report = done["report"]
+            result = report["results"][0]
+            self.assertEqual((result["repeats"], result["case_count"]), (3, cases))
+            self.assertNotIn("scoring_mode", result)
+            self.assertEqual((report["dataset"]["id"], report["mode"], report["evidence_class"]),
+                             ("lab-standard-document-intake", "live", "live_measured"))
+            self.assertIn("Benchmark", report["title"])
+        self.assertEqual(library["report"]["dataset"]["fingerprint"], own["report"]["dataset"]["fingerprint"])
+        listed = {run["id"]: run for run in (await client.get("/api/comparisons/runs")).json()["runs"]}
+        self.assertIsNone(listed[library["runId"]]["unavailable"])
+        self.assertIsNone(listed[own["runId"]]["unavailable"])
+        compared = await self.compare(client, library, own)
+        self.assertEqual(compared["status"], "matched", compared)
+        self.assertEqual(compared["paired"][own["runId"]]["evidence"], "paired")
+        self.assertEqual([config["id"] for config in compared["report"]["configs"]], [library["runId"], own["runId"]])
+
+    async def test_a_different_template_is_a_different_test_set_and_is_refused(self):
+        self.agents = [AGENT, self.SUPPORT]
+        client = self.build()
+        intake = await self.benchmark(client, "document-intake")
+        support = await self.benchmark(client, self.SUPPORT["id"])
+        self.assertEqual(support["report"]["dataset"]["id"], "lab-standard-customer-support-escalation")
+        compared = await self.compare(client, intake, support)
+        self.assertEqual(compared["status"], "mismatch")
+        self.assertIn("different test sets", compared["reasons"][0])
+        self.assertNotIn("report", compared)
+
+    async def test_only_a_fixed_test_set_with_three_to_five_repeats_can_be_benchmarked(self):
+        client = self.build()
+        refused = [
+            await self.start(client, "document-intake", "custom", customQuestions=FIVE, benchmark=True, repeats=3),
+            await self.start(client, "document-intake", benchmark=True, repeats=2),
+            await self.start(client, "document-intake", benchmark=True),
+            await self.start(client, "document-intake", benchmark=True, repeats=6),
+            await self.start(client, "document-intake", benchmark="yes", repeats=3),
+            await self.start(client, "document-intake", repeats=3),
+            await self.start(client, "made-up-agent", benchmark=True, repeats=3),
+            await self.start(client, "document-intake", "samples", benchmark=True, repeats=3),
+        ]
+        self.assertEqual([item.status_code for item in refused], [400] * len(refused))
+        for problem in refused[:3]:
+            self.assertIn("saved suite", problem.json()["error"]["message"])
+        self.assertEqual(self.calls, [])
+
+    async def test_the_estimate_cap_and_daily_budget_cover_every_repeat(self):
+        cases = len(lab.standard_cases(CASES, "document-intake"))
+        one = lab.estimate(lab.load_json(lab.PRICES_PATH), "gpt-4.1-mini", cases * 5, False)["usdAtMost"]
+        client = self.build(cap=one * 0.99)
+        over = await self.start(client, "document-intake", benchmark=True, repeats=5)
+        self.assertEqual(over.status_code, 429)
+        self.assertIn("fewer repeats", over.json()["error"]["message"])
+        self.assertEqual((await self.start(client, "document-intake")).status_code, 202)
+        self.limits = UsageLimits(200, cases * 3 - 1)
+        client = self.build(limits=self.limits)
+        self.assertEqual((await self.start(client, "document-intake", benchmark=True, repeats=3)).status_code, 429)
+
+    def suite_service(self, *versions):
+        settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",),
+                            entra_auth=EntraAuthSettings(enabled=True), benchmark_suites_enabled=True)
+        service = benchmark_suites.BenchmarkSuites(settings, benchmark_suites.FileSuites(self.folder.name))
+        owner = benchmark_suites.person_key("44444444-4444-4444-4444-444444444444")
+        now = benchmark_suites.utc_now()
+        made = {}
+        for version in versions:
+            cases = [suites.make_case(f"Suite question {number} v{version}?", MARKER if number == 1 else "")
+                     for number in range(1, 6)]
+            service.store.create({"id": f"{SUITE}-v{version}", "suiteId": SUITE, "version": version,
+                                  "createdBy": owner, "name": "Support", "fingerprint": suites.fingerprint(cases),
+                                  "cases": cases, "createdAt": benchmark_suites.iso(now),
+                                  "expiresAt": benchmark_suites.iso(now + datetime.timedelta(days=1))})
+            made[version] = {"id": SUITE, "version": version, "fingerprint": suites.fingerprint(cases)}
+        service.store.write_counter(SUITE, benchmark_suites.counter_record(SUITE, max(versions), owner, None))
+        return service, made
+
+    async def test_foundry_benchmarks_of_one_suite_version_compare_and_count_every_question(self):
+        service, made = self.suite_service(3, 4)
+        gateway = FoundryQuickCheckTests.gateway(self)
+        answer = ("completed", MARKER, {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100,
+                                        "reported_model": "gpt-4.1-mini"}, None)
+
+        async def ask(name, version, prompt, **_):
+            if prompt.startswith("Suite question 5"):
+                raise ContentFilterBlocked()
+            return answer
+
+        gateway.quick_check_agent = AsyncMock(side_effect=ask)
+        client = self.build(foundry_gateway=gateway, suites=service)
+        client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
+        first = await self.benchmark(client, "foundry:sample@2", "custom", suite=made[3])
+        second = await self.benchmark(client, "foundry:sample@2", "custom", suite=made[3])
+        newer = await self.benchmark(client, "foundry:sample@2", "custom", suite=made[4])
+        report = first["report"]
+        result = report["results"][0]
+        self.assertEqual((report["baseline_config_id"], result["repeats"]), ("this-agent", 3))
+        self.assertNotIn("scoring_mode", result)
+        self.assertEqual((report["dataset"]["id"], report["dataset"]["fingerprint"]),
+                         (f"{SUITE}-v3", made[3]["fingerprint"]))
+        # The blocked question counts as not passed: 4 of 5 questions pass in every repeat.
+        self.assertEqual(result["pass_rate"]["mean"], 0.8)
+        self.assertEqual(result["outcome_counts"][scoring_contract.BLOCKED], 3)
+        self.assertTrue(first["report"]["notes"][1].startswith("Benchmark: 5 of 5 questions were asked 3 of 3 planned"))
+        matched = await self.compare(client, first, second)
+        self.assertEqual(matched["status"], "matched", matched)
+        refused = await self.compare(client, first, newer)
+        self.assertEqual(refused["status"], "mismatch")
+        self.assertIn("different versions of the same saved suite (v3, v4)", refused["reasons"][0])
+        # Expected-point checks are counted per answered attempt, like answer-only checks: question 1 has an expected
+        # point and is answered 3 times; questions 2 to 4 are answered 9 times; question 5 is blocked every time.
+        self.assertIn("Checks used: expected-point text matches: 3; answer-only checks: 9.", report["notes"])
+        # A library agent asked the same suite version gets the same cases, so the runs pair case by case.
+        library = await self.benchmark(client, "document-intake", "custom", suite=made[3])
+        self.assertEqual(library["report"]["dataset"]["categories"], report["dataset"]["categories"])
+        across = await self.compare(client, first, library)
+        self.assertEqual(across["status"], "matched", across)
+        self.assertEqual(across["paired"][library["runId"]]["evidence"], "paired")
+        # Trends never uses a Quick Check of the same suite as the baseline of a Benchmark.
+        self.assertEqual(evaluate_trends.points_from_report(report, "lab")[0].scoring_mode, "standard")
+        # The suite itself is stored in the same folder; the runs and reports must hold no question or answer text.
+        for payload in (saved_text(Path(self.folder.name) / "reports"), saved_text(Path(self.folder.name) / "runs"),
+                        str(first)):
+            self.assertNotIn(MARKER, payload)
+            self.assertNotIn("Suite question 1", payload)
+
+    async def test_a_quick_check_of_the_same_suite_stays_out_of_compare(self):
+        service, made = self.suite_service(3)
+        client = self.build(foundry_gateway=FoundryQuickCheckTests.gateway(self), suites=service)
+        client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
+        quick = await self.start(client, "foundry:sample@2", "custom", suite=made[3])
+        done = await self.finished(client, quick.json()["runId"])
+        self.assertEqual(done["report"]["results"][0]["scoring_mode"], "quick_check")
+        point = evaluate_trends.points_from_report(done["report"], "lab")[0]
+        self.assertEqual((point.scoring_mode, point.as_json()["scoringMode"]), ("quick_check", "quick_check"))
+        listed = {run["id"]: run for run in (await client.get("/api/comparisons/runs")).json()["runs"]}
+        self.assertIn("Quick Check", listed[done["runId"]]["unavailable"])
+
+    def stopped_run(self, answered):
+        cases = lab.standard_cases(CASES, "document-intake")
+        test_set = lab.TestSet(lab.STANDARD, "Standard checks", "", cases)
+        run = lab.Run("lab-run-20260101000000-abcdef", AGENT, "Document intake", test_set, cases, "caller", 1.0,
+                      lab.now_iso(), "gpt-4.1-mini", False, benchmark=True, repeats=3, stop_reason="cost_cap")
+        for index in range(answered):
+            case = cases[index % len(cases)]
+            run.outcomes.append(lab.Outcome(case["id"], case["category"], True, answered=True, seconds=1.0,
+                                            cost=0.001, repeat=index // len(cases) + 1))
+        return run, cases
+
+    def test_a_benchmark_that_stopped_mid_repeat_reports_only_complete_repeats(self):
+        count = len(lab.standard_cases(CASES, "document-intake"))
+        run, cases = self.stopped_run(count + 2)
+        run.report = lab.build_report(run, lab.load_json(lab.PRICES_PATH), CASES["dataset_version"])
+        result = run.report["results"][0]
+        self.assertEqual((result["repeats"], result["case_count"]), (1, len(cases)))
+        self.assertTrue(any(note.startswith(f"Repeat 2 stopped after 2 of {len(cases)} questions")
+                            for note in run.report["notes"]))
+        self.assertTrue(lab.headline(run).startswith(f"Benchmark · {count} of {count} passed · "
+                                                     f"{count + 2} of {count * 3} answers"))
+
+    def test_a_benchmark_counts_retries_sent_for_the_question_it_stopped_on(self):
+        run, _ = self.stopped_run(len(lab.standard_cases(CASES, "document-intake")))
+        run.stopped_retries = 2
+        report = lab.build_report(run, lab.load_json(lab.PRICES_PATH), CASES["dataset_version"])
+        self.assertEqual(report["results"][0]["reliability"]["retries_before_stop"], 2)
+
+    def test_the_standard_checks_fingerprint_covers_what_each_case_asks_and_checks(self):
+        cases = lab.standard_cases(CASES, "document-intake")
+        version = CASES["dataset_version"]
+        same = lab.fixed_set_fingerprint(version, [dict(case) for case in cases])
+        self.assertEqual(same, lab.fixed_set_fingerprint(version, cases))
+        changed = []
+        for key, value in (("prompt", "A different question."), ("input", "Different sample input."),
+                           ("category", "other"), ("checks", {"must_include": ["something else"]})):
+            edited = [dict(case) for case in cases]
+            edited[0][key] = value
+            changed.append(lab.fixed_set_fingerprint(version, edited))
+        self.assertNotIn(same, changed)
+        self.assertEqual(len(set(changed)), len(changed))
+        self.assertNotEqual(same, lab.fixed_set_fingerprint(version + "-next", cases))
+        self.assertRegex(same, r"\A[0-9a-f]{16}\Z")
+
+    def test_a_benchmark_stopped_in_its_first_repeat_is_not_scored(self):
+        run, _ = self.stopped_run(2)
+        self.assertIsNone(lab.build_report(run, lab.load_json(lab.PRICES_PATH), CASES["dataset_version"]))
 
 
 class UnitTests(unittest.TestCase):

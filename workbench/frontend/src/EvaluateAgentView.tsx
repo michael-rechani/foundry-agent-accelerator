@@ -44,6 +44,7 @@ import {
   callsLabel,
   estimateFor,
   MAX_REPEATS,
+  BENCHMARK_MIN_REPEATS,
   foundryTarget,
   isFinal,
   ownQuestions,
@@ -170,16 +171,19 @@ export function RunPanel({
         {backLabel}
       </button>
       <h2 id="eval-run-title" ref={titleRef} tabIndex={-1}>
-        {foundry
-          ? `Quick Check for ${name}`
-          : run && isFinal(run.state)
-            ? `Run for ${name}`
-            : `Evaluating ${name}`}
+        {run?.benchmark
+          ? `Benchmark for ${name}`
+          : foundry
+            ? `Quick Check for ${name}`
+            : run && isFinal(run.state)
+              ? `Run for ${name}`
+              : `Evaluating ${name}`}
       </h2>
       {run && (
         <p className="eval-run-meta">
           <StateChip state={run.state} />
           {run.testSetLabel && <span>{run.testSetLabel}</span>}
+          {run.benchmark && <span>Benchmark · {run.repeats} repeats</span>}
           {run.startedAt && <span>Started {when(run.startedAt)}</span>}
         </p>
       )}
@@ -189,7 +193,7 @@ export function RunPanel({
           Loading the run&hellip;
         </p>
       )}
-      {live && foundry && (
+      {live && foundry && !run.benchmark && (
         <p className="eval-hint">
           The pinned Foundry version is answering live. The scorecard will show
           which basic checks passed, not whether answers were correct.
@@ -328,6 +332,11 @@ export function EvaluateAgentView({
   const [starting, setStarting] = useState(false)
   const [keepText, setKeepText] = useState(false)
   const [repeats, setRepeats] = useState(compatibleDraft?.repeats ?? 1)
+  const [benchmark, setBenchmark] = useState(
+    compatibleDraft?.benchmark ?? false,
+  )
+  const runTypeId = useId()
+  const benchmarkRepeatsId = useId()
   const [startError, setStartError] = useState('')
   const [savedKey, setSavedKey] = useState(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -389,6 +398,7 @@ export function EvaluateAgentView({
       expectedPoints,
       suite,
       repeats,
+      benchmark,
     })
   }, [
     runId,
@@ -401,6 +411,7 @@ export function EvaluateAgentView({
     expectedPoints,
     suite,
     repeats,
+    benchmark,
     onDraftChange,
   ])
   const unknownRequested =
@@ -420,12 +431,23 @@ export function EvaluateAgentView({
   const questionCount = chosenSuite ? chosenSuite.caseCount : questions.length
   const questionIssue = chosenSuite ? '' : questionsProblem(questions, own)
   // Repeats are a Quick Check option: each of your questions asked again, in a new conversation every time.
-  const asked = foundry && own ? repeats : 1
+  // A Benchmark asks a fixed test set (the Standard checks or a saved suite version) at least 3 times.
+  const canBenchmark = set?.id === 'standard' || !!chosenSuite
+  const isBenchmark = canBenchmark && benchmark
+  const asked = isBenchmark
+    ? Math.max(repeats, BENCHMARK_MIN_REPEATS)
+    : foundry && own
+      ? repeats
+      : 1
+  const benchmarkRepeatChoices = Array.from(
+    { length: MAX_REPEATS - BENCHMARK_MIN_REPEATS + 1 },
+    (_, offset) => BENCHMARK_MIN_REPEATS + offset,
+  )
   const estimate = set ? estimateFor(set, questionCount, asked) : null
   const blocked = blockedStart(
     status.value,
     estimate,
-    own ? questionCount * asked : (set?.caseCount ?? 0),
+    (own ? questionCount : (set?.caseCount ?? 0)) * asked,
   )
   const labelFor = (id: string) =>
     id.startsWith('foundry:')
@@ -488,6 +510,7 @@ export function EvaluateAgentView({
         : undefined,
       keepText && !!status.value?.keepText?.signedIn,
       asked,
+      isBenchmark,
     )
       .then((id) => {
         onRunOpened(id, own ? submitted : undefined)
@@ -955,6 +978,83 @@ export function EvaluateAgentView({
                   )}
                 </section>
               )}
+              {set && (
+                <div className="eval-step eval-run-step">
+                  {canBenchmark ? (
+                    <fieldset
+                      className="eval-run-type"
+                      aria-describedby={runTypeId}
+                    >
+                      <legend>How to run it</legend>
+                      <div className="eval-run-options">
+                        <label className="eval-run-option">
+                          <input
+                            type="radio"
+                            name="eval-run-type"
+                            checked={!isBenchmark}
+                            onChange={() => {
+                              setBenchmark(false)
+                              setRepeats(1)
+                              setStartError('')
+                            }}
+                          />
+                          <span className="visually-hidden">Run type: </span>
+                          {foundry ? 'Quick Check' : 'One pass'}
+                        </label>
+                        <label className="eval-run-option">
+                          <input
+                            type="radio"
+                            name="eval-run-type"
+                            checked={isBenchmark}
+                            onChange={() => {
+                              setBenchmark(true)
+                              setRepeats(
+                                Math.max(repeats, BENCHMARK_MIN_REPEATS),
+                              )
+                              setStartError('')
+                            }}
+                          />
+                          <span className="visually-hidden">Run type: </span>
+                          Benchmark
+                        </label>
+                        {isBenchmark && (
+                          <span className="eval-repeats">
+                            <label htmlFor={benchmarkRepeatsId}>Repeats</label>
+                            <select
+                              id={benchmarkRepeatsId}
+                              value={asked}
+                              onChange={(event) =>
+                                setRepeats(Number(event.target.value))
+                              }
+                            >
+                              {benchmarkRepeatChoices.map((count) => (
+                                <option key={count} value={count}>
+                                  {count} times
+                                </option>
+                              ))}
+                            </select>
+                          </span>
+                        )}
+                      </div>
+                      <p id={runTypeId} className="eval-hint">
+                        {isBenchmark
+                          ? `Asks ${questionCount || set?.caseCount || 0} questions \u00d7 ${asked} = ${(questionCount || set?.caseCount || 0) * asked} answers and counts every one, blocked and unanswered included. Benchmarks of one test set can be compared.`
+                          : foundry
+                            ? `Asks each question ${asked === 1 ? 'once' : `${asked} times`} and checks only answers that came back, so it can\u2019t be compared. Choose Benchmark to compare versions.`
+                            : 'Asks each question once. Choose Benchmark to compare versions.'}
+                      </p>
+                    </fieldset>
+                  ) : (
+                    set && (
+                      <p className="eval-hint eval-run-type-note">
+                        {own
+                          ? `${foundry ? 'Typed questions run as a Quick Check and' : 'Typed questions'} can’t be compared. Save them as a suite to run a Benchmark you can compare.`
+                          : 'Benchmarks need the Standard checks or a saved suite.'}
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
             </div>
 
             <section
@@ -967,7 +1067,7 @@ export function EvaluateAgentView({
                 </span>
                 Check the cost, then start
               </h2>
-              {foundry && own && (
+              {foundry && own && !isBenchmark && (
                 <div className="eval-field eval-repeats">
                   <label htmlFor={repeatsId}>Ask each question</label>
                   <select
@@ -1111,9 +1211,11 @@ export function EvaluateAgentView({
                     ? 'Continue to Run'
                     : starting
                       ? 'Starting\u2026'
-                      : foundry
-                        ? 'Start Quick Check'
-                        : 'Start evaluation'}
+                      : isBenchmark
+                        ? 'Start Benchmark'
+                        : foundry
+                          ? 'Start Quick Check'
+                          : 'Start evaluation'}
                 </button>
                 <span className="eval-hint">
                   {foundry

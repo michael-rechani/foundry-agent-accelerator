@@ -327,6 +327,35 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
 
 Reports identify the checks actually used on answers. They do not include questions, expected points, or replies.
 
+## Benchmark runs
+
+A one-pass run asks each question once. For a Foundry agent that's a Quick Check, which checks only the answers that
+came back, so it can't be compared, even when you ask each question several times. To compare agents or versions,
+choose **Benchmark** under **How to run it** in Configure or Run. A Benchmark:
+
+- needs a fixed test set: the **Standard checks** or a [saved suite](#imported-questions-and-saved-suites) version.
+  Typed questions aren't stored, so the Lab can't show that two runs of them asked the same thing; save them as a
+  suite to benchmark them.
+- asks every question 3 to 5 times (default 3; the verdict rules need 3 repeats), one conversation per answer, in
+  order: every question once, then every question again. It uses the same repeats as a Quick Check.
+- counts every answer the standard way, for any target, Foundry agents included. Blocked and unanswered questions
+  count as not passed. Errors (a timeout, an incomplete reply, an unreachable agent) are shown and left out of the pass
+  rate, and too many of them make the run inconclusive.
+- uses the same run loop, durable run record, cost cap, daily budget, sign-in rules, streaming and reliability as any
+  other run. The estimate, the cap check and the daily-budget check cover every repeat before anything is sent.
+- scores only repeats that asked every question, like a Quick Check with repeats. A repeat cut short is left out and
+  named in the notes, and its cost still counts. A Benchmark stopped during its first repeat has no scorecard.
+- reports `dataset.id` (`lab-standard-<template>` for the Standard checks, `<suite id>-v<version>` for a suite),
+  `dataset.fingerprint` (for the Standard checks, a hash of every resolved case: its prompt, sample input, category
+  and checks), `mode: "live"` and `evidence_class: "live_measured"`, so two Benchmarks of the same test set
+  match in [Compare](#compare). Two Benchmarks of different versions of one saved suite are refused with the reason.
+
+The Standard checks belong to an agent template, so a Benchmark of an agent made from a template matches one of the
+library agent itself, but agents built on different templates asked different questions. Compare refuses those runs as
+different test sets. Use a saved suite to compare agents built on different templates. A Benchmark of a saved suite
+asks the same cases, with the same categories, whatever the target, so a library agent and a Foundry agent pair case
+by case.
+
 ## Imported questions and saved suites
 
 In **Configure**, choose **Your own questions**, then **Import CSV or JSONL** to upload or paste a file. Nothing is
@@ -470,8 +499,8 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/agents?source=foundry` | `[{name, kind, latestVersion}]` for the connected project. |
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model, runnable, blocker, evidence}]` for the selected agent. `blocker` is `{reason, next}` or `null`; `evidence` is `[{id, label, status, detail, next}]` with `status` `available`, `estimated`, `unavailable` or `notApplicable`, and is empty when `runnable` is false. Both discovery reads can return `foundry_permission_missing`, `foundry_identity_unavailable`, `foundry_network_unreachable` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
-| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?, suite?, keepText?}`. `keepText: true` keeps the run's text for its signed-in owner; see [Keep question and answer text](#keep-question-and-answer-text). Custom questions may be strings or `{question, expectedPoint?}` objects. `suite` is `{id, version, fingerprint}` of a saved suite in this Lab and replaces `customQuestions` for `custom`; a missing suite returns `404 suite_not_found`, a version whose fingerprint differs returns `409 suite_changed`, and a request without a signed-in person returns `403 entra_signin_required`. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
-| `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is their worst-case estimate counted toward `capUsd`. `suite` is `{suiteId, version, fingerprint}` when the run asked a saved suite. |
+| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?, suite?, keepText?, repeats?, benchmark?}`. `repeats` (1 to 5) asks each question that many times; more than 1 needs a Foundry Quick Check or a Benchmark. `benchmark: true` runs a [Benchmark](#benchmark-runs); it needs `testSetId: "standard"` or a `suite` and `repeats` of at least 3, and returns `400 invalid` otherwise. `keepText: true` keeps the run's text for its signed-in owner; see [Keep question and answer text](#keep-question-and-answer-text). Custom questions may be strings or `{question, expectedPoint?}` objects. `suite` is `{id, version, fingerprint}` of a saved suite in this Lab and replaces `customQuestions` for `custom`; a missing suite returns `404 suite_not_found`, a version whose fingerprint differs returns `409 suite_changed`, and a request without a signed-in person returns `403 entra_signin_required`. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
+| `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is their worst-case estimate counted toward `capUsd`. `suite` is `{suiteId, version, fingerprint}` when the run asked a saved suite. `repeats` is how many times each question is asked, and `benchmark: true` marks a Benchmark; `progress.total` counts every answer. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the caller who started an active run can stop it. A response can still be `running` while the worker is canceling; keep polling to see its final state. The report covers the completed attempts. |
 | `GET /api/evaluate/runs/{runId}/text` | The owner's kept text, `{runId, expiresAt, cases: [{index, caseId, question, answer}]}`, with `Cache-Control: no-store`. `403 entra_signin_required` without sign-in; `404 not_found` for anyone else, after expiry, after deletion, or when no text was kept. |
 | `DELETE /api/evaluate/runs/{runId}/text` | `{deleted: true}`, or `403 entra_signin_required` / `404 not_found` as above. |
@@ -652,9 +681,11 @@ and the server refuses runs whose dataset ids or fingerprints differ, or that we
 refused comparison says why (for example, different test sets, or different versions of the same saved suite
 `suite-<id>-v<N>`) and shows no verdict. These runs can never be compared, and the picker lists them with the reason:
 
-- Custom questions: the Lab doesn't store them, so it can't prove two runs asked the same ones.
+- Custom questions: the Lab doesn't store them, so it can't prove two runs asked the same ones. Save them as a
+  suite and run a [Benchmark](#benchmark-runs).
 - Reports that already compare several setups: open them on Analyze.
-- Quick Check runs: their check rate leaves out blocked and unanswered questions.
+- Quick Check runs: their check rate leaves out blocked and unanswered questions. Run the same suite as a
+  Benchmark instead.
 - Reports whose numbers weren't measured from individual answers.
 
 A comparison shows:
@@ -724,6 +755,10 @@ Trends applies these guards:
   **and** the same setup; a part that wasn't recorded counts as unknown, so it never matches a recorded one. The
   **Setup** filter charts one setup at a time, and a note says when the charts mix setups. Each configuration of a
   reference report is its own setup, so a router pinned to one model is never averaged with the default router.
+- **Same scoring.** `scoringMode` is `quick_check` or `standard`. A Quick Check leaves blocked and unanswered
+  questions out of its rate, so a pass rate is only compared with earlier runs scored the same way: a Quick Check of a
+  saved suite is never the baseline of a Benchmark of it. A run that doesn't say its mode isn't compared with one
+  that does.
 - **At least 3 comparable earlier runs.** With fewer, a tile shows the latest value and says how many comparable
   runs there were, but no change.
 - **Uncertainty.** `scored` and `passed` are the answers behind a pass rate. The pass-rate tile gives `k of n answers
@@ -741,8 +776,8 @@ from the pass rate when that gives a whole number. A legacy Lab run has no count
 When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_STRING`), each finished Lab run
 sends one `evaluate.run.completed` event. It holds only the run id, agent id, test set id, case count, pass rate,
 typical and slow reply times, cost per 100 conversations, blocked, errored, scored and passed counts, whether the run
-was inconclusive, outcome and finish time, and its setup: the model, the instructions fingerprint and the test set
-fingerprint. It never holds
+was inconclusive, outcome and finish time, its scoring mode (`quick_check` or `standard`), and its setup: the model, the
+instructions fingerprint and the test set fingerprint. It never holds
 questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
 cost and pass rate (left out for an inconclusive run), plus case, blocked and errored counters, labeled only by agent,
 test set (`suite` for any saved suite; the span keeps the exact version), outcome and model. Nothing is sent

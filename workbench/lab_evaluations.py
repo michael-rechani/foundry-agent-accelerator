@@ -69,6 +69,9 @@ DEFAULT_RUN_CAP_USD = 1.0
 MAX_RUN_CAP_USD = 100.0
 MAX_CUSTOM_QUESTIONS = quick_check.MAX_QUESTIONS
 MAX_REPEATS = quick_check.MAX_REPEATS
+# A Benchmark asks every question of a fixed test set several times and scores every answer the standard way, so two
+# Benchmarks of one test set can be compared. The verdict rules need 3 repeats (verdict_rules.DEFAULT_MIN_REPEATS).
+BENCHMARK_MIN_REPEATS = 3
 MAX_QUESTION_CHARACTERS = quick_check.MAX_QUESTION_CHARACTERS
 MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
@@ -230,6 +233,14 @@ def sample_cases(agent):
         if isinstance(text, str) and text.strip():
             found.append({"id": f"sample-{len(found) + 1}", "category": "sample", "prompt": text.strip(), "checks": None})
     return tuple(found[:MAX_SAMPLES])
+
+
+def fixed_set_fingerprint(dataset_version, cases):
+    """The fingerprint of a fixed test set as asked: every resolved case (prompt, category, checks and any template
+    sample input), so a changed question or check changes it, not only a changed case id or dataset version."""
+    canonical = json.dumps([dataset_version, list(cases)], sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+                           default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
 def template_of(agent):
@@ -401,8 +412,10 @@ class Run:
     checkpoint_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # The saved suite version a run asked: {suiteId, version, fingerprint}, never its questions or name.
     suite: dict | None = None
-    # How many times each question is asked (Foundry Quick Check only), each time in a new conversation.
+    # How many times each question is asked (a Foundry Quick Check or a Benchmark), each time in a new conversation.
     repeats: int = 1
+    # A Benchmark asks a fixed test set `repeats` times, scored the standard way, never as a Quick Check.
+    benchmark: bool = False
 
     @property
     def progress(self):
@@ -476,11 +489,12 @@ def build_report(run, prices, dataset_version):
     outcomes = run.outcomes
     if not outcomes:
         return None
+    benchmark = getattr(run, "benchmark", False)
     tool_names = sorted(run.agent.get("tools") or {})[:30]
     suite = getattr(run, "suite", None)
     suite_note = (f"Questions from saved suite {suite['suiteId']} version {suite['version']} "
                   f"(fingerprint {suite['fingerprint']}).") if suite else None
-    if run.agent.get("foundry"):
+    if run.agent.get("foundry") and not benchmark:
         # Quick Check's rules are shared with the command line: benchmark_core.quick_check.
         report = quick_check.report(
             run_id=run.run_id, label=run.label, model=run.deployment, cases=run.cases,
@@ -496,23 +510,46 @@ def build_report(run, prices, dataset_version):
             extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
             runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats)
         return validate_report(report) if report is not None else None
+    # Only a repeat that asked every question is scored, the rule Quick Check uses, so every question counts the same
+    # number of times. When no repeat finished, there is nothing to score; the spend still counts.
+    whole = {attempt.repeat for attempt in quick_check.scored_attempts(
+        [attempt_of(outcome) for outcome in outcomes], run.cases, getattr(run, "repeats", 1))}
+    cut_short = [outcome for outcome in outcomes if outcome.repeat not in whole]
+    outcomes = [outcome for outcome in outcomes if outcome.repeat in whole]
+    if not outcomes:
+        return None
     attempted = len(outcomes)
+    categories = {outcome.case_id: outcome.category for outcome in outcomes}
+    asked_cases = len(categories)
+    repeats = len(whole)
+    # With repeats, a count is of answers (a question asked once), not of questions.
+    noun = "questions" if repeats == 1 else "answers"
     foundry = False
+    hosted_foundry = bool(run.agent.get("foundry"))
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
     # The rollup the experiment runner uses too: one denominator, one set of rounding and missing-value rules.
-    result, _ = build_result(config_id, [attempt_of(outcome) for outcome in outcomes])
+    result, _ = build_result(config_id, [attempt_of(outcome) for outcome in outcomes],
+                             stopped_retries=getattr(run, "stopped_retries", 0))
     answered = [outcome for outcome in outcomes if outcome.answered]
     counts = result["outcome_counts"]
     excluded = scoring_contract.INFRASTRUCTURE
     scored = scoring_contract.scored(counts, excluded)
     errored = scoring_contract.errored(counts)
-    by_category = Counter(outcome.category for outcome in outcomes)
+    by_category = Counter(categories.values())
     blocked = counts[scoring_contract.BLOCKED]
     checked = run.test_set.id != CUSTOM and run.test_set.id != SAMPLES
     notes = [
         "Run in this Lab. It is saved with the Lab's other runs and is not one of the committed reference reports.",
-        f"{attempted} of {len(run.cases)} questions were asked, one conversation each, one time.",
+        f"{attempted} of {len(run.cases)} questions were asked, one conversation each, one time." if not benchmark
+        else f"Benchmark: {asked_cases} of {len(run.cases)} questions were asked {repeats} of {run.repeats} planned "
+             "times each, one conversation per answer. Every answer counts: blocked and unanswered questions count as "
+             "not passed, and errors are shown but left out of the pass rate.",
     ]
+    if cut_short:
+        one = len(cut_short) == 1
+        notes.append(f"Repeat {cut_short[0].repeat} stopped after {len(cut_short)} of {len(run.cases)} questions. "
+                     f"{'That answer is' if one else 'Those answers are'} left out of the scores so every question "
+                     f"counts the same number of times, but {'its' if one else 'their'} cost is in the run's spend.")
     if suite_note:
         notes.append(suite_note)
     if run.stop_reason:
@@ -526,7 +563,7 @@ def build_report(run, prices, dataset_version):
                      "This is not a simulation, a benchmark, or a release decision.")
     if blocked:
         notes.append(
-            f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent did not "
+            f"{blocked} of {attempted} {noun} were blocked by the platform content filter, so the agent did not "
             "answer them. "
             + ("They are not included in the check rate." if foundry else
                "They are not passes and are counted as not passed in the pass rate, but they are not agent failures."))
@@ -539,17 +576,18 @@ def build_report(run, prices, dataset_version):
         f"{scored} scored {'conversation is' if scored == 1 else 'conversations is'} a small sample, "
         "so a few answers can move the pass rate a lot.",
     ]
-    if foundry and run.uses_tools:
+    if hosted_foundry and run.uses_tools:
         limits.append("Agent-managed tools may have their own costs. Those are not included in this estimate.")
     if run.agent.get("hosted"):
         limits.append("Each question ran in a new session pinned to this hosted version. Container compute and model "
                       "calls the agent didn't report are not included in cost.")
-    if foundry and any(outcome.output_limited for outcome in outcomes):
-        limits.append("Replies that hit Quick Check's output limit are checked only on the text returned. "
+    if hosted_foundry and any(outcome.output_limited for outcome in outcomes):
+        limits.append("Replies that hit the Lab's output limit are checked only on the text returned. "
                       "If no text was returned, there is no answer to check.")
-    answered_cases = {outcome.case_id for outcome in answered}
     if run.test_set.id == CUSTOM:
-        points = sum(bool(case.get("expected_point")) for case in run.cases if case["id"] in answered_cases)
+        # Per answered attempt, like the answer-only count, so a question asked 3 times counts 3 checks.
+        expects = {case["id"]: bool(case.get("expected_point")) for case in run.cases}
+        points = sum(expects.get(outcome.case_id, False) for outcome in answered)
         notes.append(
             f"Checks used: answer contains (literal text): {points}; answer present: {len(answered) - points}."
             if foundry else f"Checks used: expected-point text matches: {points}; answer-only checks: {len(answered) - points}.")
@@ -559,11 +597,12 @@ def build_report(run, prices, dataset_version):
     elif run.test_set.id == SAMPLES:
         notes.append(f"Checks used: {len(answered)} answer-only checks.")
     else:
-        notes.append(f"Checks used: fixed checks on {len(answered)} answers.")
+        notes.append(f"Checks used: fixed checks on {len(answered)} answers"
+                     + (f" ({asked_cases} questions, each asked {repeats} times)." if repeats > 1 else "."))
     if len(answered) < attempted:
-        notes.append(f"{attempted - len(answered)} questions had no answer to check.")
+        notes.append(f"{attempted - len(answered)} {noun} had no answer to check.")
     if errored and not foundry:
-        notes.append(f"{errored} of {attempted} questions got no answer because of a timeout, an incomplete reply or "
+        notes.append(f"{errored} of {attempted} {noun} got no answer because of a timeout, an incomplete reply or "
                      "an unreachable agent. That is not the agent's answer, so they are left out of the pass rate.")
     notes.append(f"Outcomes: {scoring_contract.describe(counts)}.")
     if not answered:
@@ -578,18 +617,19 @@ def build_report(run, prices, dataset_version):
     report = {
         "schema_version": 1,
         "experiment_id": run.run_id,
-        "title": f"{run.label}: Quick Check — indicative" if foundry else f"{run.label}: run in this Lab",
+        "title": f"{run.label}: Quick Check — indicative" if foundry
+        else f"{run.label}: Benchmark in this Lab" if benchmark else f"{run.label}: run in this Lab",
         "created_at": run.finished_at or now_iso(),
         "mode": "live",
+        "evidence_class": "live_measured",
         "notes": notes,
         "dataset": {
             "id": f"{suite['suiteId']}-v{suite['version']}" if suite
             else f"lab-custom-{run.run_id}" if run.test_set.id == CUSTOM
             else f"lab-{run.test_set.id}-{template_of(run.agent)}"[:120],
             "fingerprint": suite["fingerprint"] if suite else None if run.test_set.id == CUSTOM
-            else hashlib.sha256(json.dumps(
-                [dataset_version, [case["id"] for case in run.cases]]).encode()).hexdigest()[:16],
-            "case_count": attempted,
+            else fixed_set_fingerprint(dataset_version, run.cases),
+            "case_count": asked_cases,
             "categories": dict(by_category),
         },
         "baseline_config_id": config_id,
@@ -609,19 +649,26 @@ def build_report(run, prices, dataset_version):
 
 def headline(run):
     result = run.report["results"][0]
-    if run.agent.get("foundry"):
+    if run.agent.get("foundry") and not run.benchmark:
         # The same attempts the report scores: a repeat cut short is left out of both.
         parts = [quick_check.checked_line(quick_check.scored_attempts(
             [attempt_of(outcome) for outcome in run.outcomes], run.cases, run.repeats))]
     else:
         counts = result["outcome_counts"]
         scored = scoring_contract.scored(counts)
-        attempted = len(run.outcomes)
-        parts = [f"{counts[scoring_contract.PASSED]} of {scored} passed" if scored else "No answers scored",
-                 f"{attempted} of {len(run.cases)} questions asked" if attempted < len(run.cases)
-                 else f"{attempted} questions"]
-        if attempted > scored:
-            parts.append(f"{attempted - scored} not answered (errors)")
+        attempted, planned = len(run.outcomes), len(run.cases) * run.repeats
+        if run.benchmark:
+            asked = (f"{len(run.cases)} questions × {run.repeats}" if attempted >= planned
+                     else f"{attempted} of {planned} answers ({len(run.cases)} questions × {run.repeats})")
+        else:
+            asked = (f"{attempted} of {len(run.cases)} questions asked" if attempted < len(run.cases)
+                     else f"{attempted} questions")
+        parts = [f"{counts[scoring_contract.PASSED]} of {scored} passed" if scored else "No answers scored", asked]
+        if run.benchmark:
+            parts.insert(0, "Benchmark")
+        errors = scoring_contract.errored(counts)
+        if errors:
+            parts.append(f"{errors} not answered (errors)")
     counts = result["outcome_counts"]
     if scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result.get("scoring_mode"))):
         parts.append("inconclusive")
@@ -969,12 +1016,14 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid")
         if (not isinstance(data, dict)
                 or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource",
-                                                              "suite", "keepText", "repeats"}
+                                                              "suite", "keepText", "repeats", "benchmark"}
                 or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)
                 or not isinstance(data.get("keepText", False), bool)
+                or not isinstance(data.get("benchmark", False), bool)
                 or type(data.get("repeats", 1)) is not int or not 1 <= data.get("repeats", 1) <= MAX_REPEATS):
             return self.fail(request, 400, "invalid")
         repeats = data.get("repeats", 1)
+        benchmark = data.get("benchmark", False)
         keep_text = data.get("keepText", False)
         if keep_text and not self.settings.lab_evaluation_text_retention_enabled:
             return self.fail(request, 409, "text_retention_off")
@@ -998,8 +1047,8 @@ class LabEvaluations:
                 return self.discovery_error(request, problem)
         chosen = next((item for item in test_sets_for(agent, self.cases_file) if item.id == data["testSetId"]), None) \
             if agent else None
-        # Repeats are a Quick Check option: a library run asks its fixed test set once.
-        if chosen is None or (repeats > 1 and not agent.get("foundry")):
+        # Repeats are a Quick Check or Benchmark option: any other library run asks its test set once.
+        if chosen is None or (repeats > 1 and not agent.get("foundry") and not benchmark):
             return self.fail(request, 400, "invalid")
         cases = chosen.cases
         caller = self.caller(request)
@@ -1021,7 +1070,9 @@ class LabEvaluations:
                 return self.fail(request, 404, "suite_not_found")
             if suite["fingerprint"] != reference["fingerprint"]:
                 return self.fail(request, 409, "suite_changed")
-            cases = custom_cases(suites.quick_check_questions(suite["cases"]), foundry=agent.get("foundry", False))
+            # A Benchmark's cases are the same for every target, so runs of one suite pair case by case.
+            cases = custom_cases(suites.quick_check_questions(suite["cases"]),
+                                 foundry=agent.get("foundry", False) or benchmark)
         elif chosen.needs_questions:
             questions = self.valid_questions(data.get("customQuestions"))
             if questions is None:
@@ -1029,6 +1080,12 @@ class LabEvaluations:
             cases = custom_cases(questions, foundry=agent.get("foundry", False))
         elif "customQuestions" in data:
             return self.fail(request, 400, "invalid")
+        # Only a fixed test set can be benchmarked: the Standard checks or a saved suite version. Typed questions
+        # aren't stored, so two runs of them could never be shown to have asked the same thing.
+        if benchmark and (repeats < BENCHMARK_MIN_REPEATS or (suite is None and chosen.id != STANDARD)):
+            return self.fail(request, 400, "invalid", message=(
+                f"A Benchmark needs the Standard checks or a saved suite, asked {BENCHMARK_MIN_REPEATS} to "
+                f"{MAX_REPEATS} times. Save your questions as a suite to benchmark them."))
         if not self.write_gate.try_admit():
             return self.fail(request, 429, "busy", retry_after=30)
         active = self.active_runs()
@@ -1044,7 +1101,8 @@ class LabEvaluations:
         if plan["usdAtMost"] > cap:
             return self.fail(request, 429, "over_budget", message=(
                 f"This run could cost up to ${plan['usdAtMost']:.10g}, which is over the ${cap:.10g} cap. "
-                + ("Choose fewer questions or repeats." if repeats > 1 else "Choose fewer questions.")))
+                + ("Choose fewer repeats or a smaller suite." if benchmark
+                   else "Choose fewer questions or repeats." if repeats > 1 else "Choose fewer questions.")))
         remaining = self.limits.remaining(caller)
         denial = self.limits.check(caller)
         if denial is not None or (remaining is not None and remaining < turns):
@@ -1056,7 +1114,7 @@ class LabEvaluations:
                   agent=agent, label=agent["label"], test_set=chosen, cases=cases, caller=caller, cap_usd=cap,
                   started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent),
                   suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
-                  keep_text=keep_text, repeats=repeats)
+                  keep_text=keep_text, repeats=repeats, benchmark=benchmark)
         self.runs[run.run_id] = run
         try:
             meta = self.meta(run)
@@ -1077,7 +1135,8 @@ class LabEvaluations:
             self.kept_text.open(run.run_id, caller)
         run.task = asyncio.create_task(self.execute(run))
         LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_started", "run_id": run.run_id,
-                                "test_set": chosen.id, "questions": len(cases), "repeats": repeats}))
+                                "test_set": chosen.id, "questions": len(cases), "repeats": repeats,
+                                "benchmark": benchmark}))
         return JSONResponse({"runId": run.run_id}, status_code=202)
 
     # The run ----------------------------------------------------------------------------------------------------
@@ -1256,7 +1315,7 @@ class LabEvaluations:
                     slow_reply_ms=point.slow_reply_ms, cost_per_100=point.cost_per_100, blocked=point.blocked,
                     errored=point.errored, inconclusive=point.inconclusive, scored=point.scored, passed=point.passed,
                     instructions_version=point.instructions_version, dataset_fingerprint=point.dataset_fingerprint,
-                    finished_at=run.finished_at, outcome=run.state, model=run.deployment)
+                    scoring_mode=point.scoring_mode, finished_at=run.finished_at, outcome=run.state, model=run.deployment)
         except Exception as problem:
             LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_telemetry_failed", "run_id": run.run_id,
                                        "error_type": type(problem).__name__}))
@@ -1279,7 +1338,8 @@ class LabEvaluations:
                 "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error, "keepText": run.keep_text,
-                "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {})
+                "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {}) | (
+                    {"benchmark": True} if run.benchmark else {})
 
     @staticmethod
     def log_save_failure(run, problem):
@@ -1487,7 +1547,7 @@ class LabEvaluations:
                                               "startedAt", "finishedAt", "stopReason", "message")}
         # Runs saved before these were recorded don't have them.
         result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "cases", "label",
-                                                  "testSetLabel", "inFlight", "keepText", "repeats") if key in meta})
+                                                  "testSetLabel", "inFlight", "keepText", "repeats", "benchmark") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
         if meta.get("suite"):

@@ -154,7 +154,7 @@ class RouteTests(Harness):
             "slowReplyMs": 5500.0, "costPer100": 1.25, "blocked": 1,
             "plannedCases": 5, "completion": "complete", "hasReport": True,
             # A Lab report without outcome counts is from before errors were counted apart.
-            "errored": None, "scoring": "legacy", "inconclusive": False,
+            "errored": None, "scoring": "legacy", "scoringMode": "standard", "inconclusive": False,
             # A legacy Lab report has no outcome counts, so its answers can't be counted.
             "model": "m", "instructionsVersion": None, "datasetFingerprint": None, "variant": None, "scored": None, "passed": None})
         self.assertEqual(body["points"][1]["testSet"], "ref-set")
@@ -386,6 +386,10 @@ class SetupAndCountTests(unittest.TestCase):
                          (5, 4, "gpt-5.4", "sha256:0123456789ab", "a" * 16))
         bad = trends.logged_point({**row, "Passed": 6, "Model": "bad model!", "InstructionsVersion": "x"})
         self.assertEqual((bad.scored, bad.passed, bad.model, bad.instructions_version), (None, None, None, None))
+        # The scoring mode is read only when it is one the Lab writes; older events don't say.
+        self.assertIsNone(point.scoring_mode)
+        for logged, read in (("quick_check", "quick_check"), ("standard", "standard"), ("other", None)):
+            self.assertEqual(trends.logged_point({**row, "ScoringMode": logged}).scoring_mode, read)
 
     def test_a_lab_report_fingerprints_the_instructions_that_answered(self):
         self.assertRegex(lab.instructions_version({"instructions": "Answer briefly."}), r"\Asha256:[0-9a-f]{12}\Z")
@@ -478,7 +482,7 @@ class ReaderTests(unittest.TestCase):
             "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.8, "typicalReplyMs": 1500.0,
             "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1,
             "plannedCases": 5, "completion": "complete", "hasReport": False,
-            "errored": None, "scoring": "legacy", "inconclusive": False,
+            "errored": None, "scoring": "legacy", "scoringMode": None, "inconclusive": False,
             "model": None, "instructionsVersion": None, "datasetFingerprint": None, "variant": None, "scored": None, "passed": None})
         self.assertEqual(found[1].test_set, "custom-20300613120000-000001")
         self.assertEqual((found[1].completion, found[1].planned_cases), ("partial", None))
@@ -604,6 +608,7 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "evaluate.errored": 0, "evaluate.inconclusive": False, "evaluate.scored": 1, "evaluate.passed": 1,
             "gen_ai.request.model": "gpt-4.1-mini",
             "evaluate.dataset.fingerprint": attributes["evaluate.dataset.fingerprint"],
+            "evaluate.scoring_mode": "standard",
             "evaluate.finished_at": attributes["evaluate.finished_at"]})
         self.assertRegex(attributes["evaluate.dataset.fingerprint"], r"\A[0-9a-f]{16}\Z")
         self.assertNotIn(MARKER, repr(spans[0].to_json()))

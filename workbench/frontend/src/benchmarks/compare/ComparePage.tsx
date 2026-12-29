@@ -181,12 +181,13 @@ function Picker({
         <div className="benchmark-empty">
           <h3>No runs can be compared yet</h3>
           <p>
-            Compare needs at least two saved runs of the same standard test set.
-            Run the same test set against two versions or setups, then come
-            back.
+            Compare needs at least two Benchmark runs of the same saved suite
+            version or the Standard checks. Quick Checks and typed questions
+            can&rsquo;t be matched. Run a Benchmark for each version or setup,
+            then come back.
           </p>
-          <a className="benchmark-action" href={viewHashes.evaluate}>
-            Open Run
+          <a className="benchmark-action" href={viewHashes.configure}>
+            Set up a Benchmark
           </a>
         </div>
       ) : (
@@ -201,7 +202,8 @@ function Picker({
             </legend>
             {group.runs.length < MIN_RUNS && (
               <p className="cmp-quiet">
-                Only one run of this test set. Run it again to compare.
+                Only one run of this test set. Run this suite again as a
+                Benchmark to compare.
               </p>
             )}
             <ul>

@@ -288,9 +288,12 @@ export function BenchmarkOverview({
             <div>
               <dt>Benchmark</dt>
               <dd>
-                Reuse the same test suite and conditions to compare targets.
+                Ask a saved suite or the Standard checks several times, scored
+                the same way every time, so you can compare targets.
               </dd>
-              <dd className="benchmark-level-status">Coming next</dd>
+              <dd className="benchmark-level-status">
+                <a href={viewHashes.configure}>Set up a Benchmark</a>
+              </dd>
             </div>
             <div>
               <dt>Regression</dt>

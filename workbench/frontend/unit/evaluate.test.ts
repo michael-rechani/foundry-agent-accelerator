@@ -310,8 +310,17 @@ describe('own questions', () => {
     assert.equal(repeated.calls, 12)
     assert.equal(repeated.callsAtMost, 18)
     assert.ok(Math.abs((repeated.usdAtMost ?? 0) - 0.6) < 1e-9)
-    // A listed test set is priced as listed; repeats are a Quick Check option.
-    assert.deepEqual(estimateFor(set, 3, 3), estimate)
+    // A listed test set is priced as listed once, and once per repeat for a Benchmark.
+    assert.deepEqual(estimateFor(set, 3, 1), estimate)
+    const benchmark = estimateFor(set, 0, 3)
+    assert.equal(benchmark.calls, 60)
+    assert.equal(benchmark.callsAtMost, 72)
+    assert.ok(Math.abs((benchmark.usdAtMost ?? 0) - 3) < 1e-9)
+    assert.equal(
+      estimateFor({ ...set, estimate: { ...estimate, usdAtMost: null } }, 0, 3)
+        .usdAtMost,
+      null,
+    )
 
     const run = parseRun({
       runId: 'r',
@@ -339,6 +348,9 @@ describe('own questions', () => {
       assert.equal(once.repeats, 1)
       assert.equal(caseLabel(once, 4), 'Case 4')
     }
+    assert.equal(run.benchmark, false)
+    assert.equal(parseRun({ ...run, benchmark: true }).benchmark, true)
+    assert.equal(parseRun({ ...run, benchmark: 'yes' }).benchmark, false)
   })
 
   it('keeps a missing price missing', () => {
