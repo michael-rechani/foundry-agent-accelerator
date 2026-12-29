@@ -1,12 +1,17 @@
 """The shared benchmark engine core (#899): failure taxonomy, pricing, the run loop and the single data files."""
 
 import asyncio
+import time
 import types
 import unittest
 
+import httpx
+import openai
+
 import scoring_contract
-from benchmark_core import datasets, pricing, runner
+from benchmark_core import datasets, pricing, results, runner, streaming
 from benchmark_core.targets import TurnFailed, classify_failure
+from safety_errors import ContentFilterBlocked
 
 
 class ClassifyFailureTests(unittest.TestCase):
@@ -143,6 +148,136 @@ class RunLoopTests(unittest.TestCase):
         result, _ = loop([LookupError("other version")], policy=policy)
         self.assertEqual((result.attempts, result.stop_reason), ([], "version_unverified"))
 
+    def test_retries_are_recorded_on_the_attempt_and_a_timeout_after_them_is_classified(self):
+        policy = RecordingPolicy()
+        result, asked = loop([Busy(), Busy(), "ok", Busy(), asyncio.TimeoutError()], policy=policy)
+        self.assertEqual(asked, [("a", 1)] * 3 + [("b", 1)] * 2)
+        self.assertEqual([(a.retries, a.scored) for a in result.attempts],
+                         [(2, "scored ok"), (1, scoring_contract.ERROR_TIMEOUT)])
+        rollup, _ = results.build_result("cfg", [
+            results.Attempt(case_id=a.case["id"], category=None, repeat=1, passed=a.answered, retries=a.retries,
+                            outcome=None if a.answered else a.failure.outcome, seconds=1.0 if a.answered else None)
+            for a in result.attempts])
+        self.assertEqual(rollup["reliability"], {"attempts": 2, "errors": 1, "error_rate": 0.5, "timeouts": 1,
+                                                 "timeout_rate": 0.5, "retried": 2, "retry_rate": 1.0, "retries": 3})
+
+    def test_a_callers_own_pacing_is_not_counted_as_a_retry(self):
+        class Pacing(RecordingPolicy):
+            def retried(self, problem):
+                return False
+
+        result, _ = loop([Busy(), "ok", "ok"], policy=Pacing())
+        self.assertEqual([a.retries for a in result.attempts], [0, 0])
+
+
+class Event(dict):
+    """A streamed Responses API event, as the SDK's typed events read through attributes."""
+    __getattr__ = dict.get
+
+
+class StreamingTests(unittest.TestCase):
+    """Time to first token comes from a streamed reply: the first text, not the first event or the whole reply."""
+
+    FINAL = types.SimpleNamespace(status="completed", output_text="Open 9am")
+
+    class Stream:
+        """An async event stream like the SDK's; `fail` is raised after the events, as a dropped connection would."""
+
+        def __init__(self, events, fail=None):
+            self.events, self.fail, self.closed = iter(events), fail, False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self.events)
+            except StopIteration:
+                if self.fail is not None:
+                    raise self.fail from None
+                raise StopAsyncIteration from None
+
+        async def close(self):
+            self.closed = True
+
+    def events(self, clock, *, text=True, final="response.completed"):
+        def at(moment, event):
+            clock.now = moment
+            return Event(event)
+
+        yield at(0.1, {"type": "response.created"})
+        yield at(0.4, {"type": "response.output_item.added"})
+        if text:
+            yield at(0.7, {"type": "response.output_text.delta", "delta": ""})
+            yield at(0.9, {"type": "response.output_text.delta", "delta": "Open"})
+            yield at(1.5, {"type": "response.output_text.delta", "delta": " 9am"})
+        if final:
+            yield at(2.0, {"type": final, "response": self.FINAL})
+
+    def clock(self):
+        clock = types.SimpleNamespace(now=0.0)
+        return clock, lambda: clock.now
+
+    def read(self, events, *, fail=None, started=0.0, clock=lambda: 1.0):
+        stream = self.Stream(events, fail)
+        try:
+            return asyncio.run(streaming.read_stream(stream, started=started, clock=clock))
+        finally:
+            self.assertTrue(stream.closed)
+
+    def test_the_first_text_starts_the_clock_closes_the_stream_and_returns_the_final_reply(self):
+        clock, read = self.clock()
+        response, first = self.read(self.events(clock), clock=read)
+        self.assertIs(response, self.FINAL)
+        self.assertAlmostEqual(first, 0.9)
+
+    def test_a_reply_with_no_text_has_no_time_to_first_token_not_zero(self):
+        clock, read = self.clock()
+        response, first = self.read(self.events(clock, text=False), clock=read)
+        self.assertIs(response, self.FINAL)
+        self.assertIsNone(first)
+
+    def test_a_first_token_the_clock_cannot_tell_from_the_start_is_not_measured(self):
+        # A coarse clock (time.monotonic ticks every ~16 ms on Windows) can read the same before and after.
+        for reading in (5.0, 4.9):
+            with self.subTest(reading=reading):
+                _, first = self.read(self.events(types.SimpleNamespace(now=0)), started=5.0, clock=lambda reading=reading: reading)
+                self.assertIsNone(first)
+        self.assertIs(streaming.CLOCK, time.perf_counter)
+
+    def test_a_stream_without_a_final_reply_is_an_incomplete_answer(self):
+        for events in ([Event(type="response.created")], [Event(type="error", message="quoted question")],
+                       [Event(type="error", code="server_error", message="quoted question")]):
+            with self.subTest(events=events), self.assertRaises(TurnFailed) as raised:
+                self.read(events)
+            self.assertEqual(classify_failure(raised.exception).outcome, scoring_contract.ERROR_INCOMPLETE)
+            self.assertNotIn("quoted", str(raised.exception))
+
+    def test_a_content_filter_error_event_is_blocked_not_incomplete(self):
+        for event in (Event(type="error", code="content_filter", message="quoted question"),
+                      Event(type="error", code="ResponsibleAIPolicyViolation"),
+                      Event(type="error", error={"code": "content_filter"})):
+            with self.subTest(event=event), self.assertRaises(ContentFilterBlocked) as raised:
+                self.read([Event(type="response.created"), event])
+            self.assertEqual(classify_failure(raised.exception).outcome, scoring_contract.BLOCKED)
+            self.assertNotIn("quoted", str(raised.exception))
+
+    def test_a_connection_dropped_mid_stream_is_incomplete_and_timeouts_keep_their_class(self):
+        request = httpx.Request("POST", "https://example.invalid/openai/v1/responses")
+        started = [Event(type="response.created"), Event(type="response.output_text.delta", delta="Open")]
+        for dropped in (httpx.RemoteProtocolError("peer closed connection"), httpx.ReadError("reset"),
+                        openai.APIConnectionError(request=request), ConnectionResetError()):
+            with self.subTest(dropped=type(dropped).__name__), self.assertRaises(TurnFailed) as raised:
+                self.read(started, fail=dropped)
+            self.assertEqual(classify_failure(raised.exception).outcome, scoring_contract.ERROR_INCOMPLETE)
+        for kept in (httpx.ReadTimeout("slow"), openai.APITimeoutError(request=request), TimeoutError()):
+            with self.subTest(kept=type(kept).__name__), self.assertRaises(type(kept)):
+                self.read(started, fail=kept)
+
+    def test_an_incomplete_final_reply_is_returned_for_the_usual_reading(self):
+        clock, read = self.clock()
+        response, _ = self.read(self.events(clock, final="response.incomplete"), clock=read)
+        self.assertIs(response, self.FINAL)
 
 class PricingTests(unittest.TestCase):
     PRICES = {"models": {"gpt-5.4": {"input": 2.0, "cached_input": 0.5, "output": 8.0}}}

@@ -21,6 +21,7 @@ import {
   readinessFor,
   readinessLabels,
   readinessSentence,
+  reliabilityRows,
   repeatSeries,
   runsSentence,
   setupRows,
@@ -694,6 +695,115 @@ describe('chart data', () => {
       answeredBy(provenance(['gpt-4.1-mini']), result(null, [null])),
       null,
     )
+  })
+
+  it('reads reliability from the report and never shows a missing time as 0', () => {
+    const parsed = report()
+    const base = parsed.results[0]
+    // Reports made before reliability was recorded show no panel at all.
+    assert.equal(reliabilityRows({ ...base, reliability: undefined }), null)
+    const rows = (changes: Record<string, unknown>) =>
+      Object.fromEntries(
+        (
+          reliabilityRows({
+            ...base,
+            reliability: {
+              attempts: 4,
+              errors: 1,
+              error_rate: 0.25,
+              timeouts: 1,
+              timeout_rate: 0.25,
+              retried: 1,
+              retry_rate: 0.25,
+              retries: 3,
+            },
+            ...changes,
+          } as typeof base) ?? []
+        ).map((row) => [row.key, row]),
+      )
+    const replies = (latencies: (number | null)[]) =>
+      latencies.map((latency_s, index) => ({
+        case_id: `c${index}`,
+        category: 'x',
+        repeat: 1,
+        latency_s,
+        input_tokens: null,
+        output_tokens: null,
+        cost_usd: null,
+      }))
+    const unstreamed = rows({
+      case_measurements: replies([2, 3]),
+      latency_s: {
+        p50: 2,
+        p95: 3,
+        first_reply_p50: null,
+        first_reply_measured: 0,
+      },
+      case_agreement: null,
+      cost_per_successful_task_usd: null,
+      outcome_counts: { ...base.outcome_counts, passed: 0 },
+    })
+    assert.equal(unstreamed.errors.value, '1 of 4')
+    assert.equal(unstreamed.errors.tone, 'watch')
+    assert.equal(unstreamed.retries.value, '1 of 4 (3 retries)')
+    assert.equal(unstreamed.first.value, null)
+    assert.match(unstreamed.first.detail, /^These replies were not streamed/)
+    assert.equal(unstreamed.agreement.value, null)
+    assert.match(unstreamed.agreement.detail, /Run two or more repeats/)
+    assert.match(unstreamed.success.detail, /No answer passed/)
+    const unanswered = rows({
+      latency_s: { p50: null, p95: null, first_reply_p50: null },
+      case_measurements: replies([null]),
+    })
+    assert.equal(unanswered.first.value, null)
+    assert.equal(
+      unanswered.first.detail,
+      'No reply came back, so there was nothing to time.',
+    )
+
+    const streamed = rows({
+      latency_s: {
+        p50: 2,
+        p95: 3,
+        first_reply_p50: 0.42,
+        first_reply_measured: 2,
+      },
+      case_measurements: replies([1, 2, 3]),
+      case_agreement: { cases: 4, agreeing: 3, rate: 0.75 },
+      cost_per_successful_task_usd: 0.0012,
+    })
+    assert.equal(streamed.first.value, '0.4 s')
+    assert.match(
+      streamed.first.detail,
+      /measured on 2 of 3 replies\. The rest were not streamed\./,
+    )
+    assert.equal(streamed.agreement.value, '3 of 4')
+    assert.equal(streamed.agreement.tone, 'watch')
+    assert.equal(streamed.success.value, '$0.0012')
+  })
+
+  it('parses reliability and drops a block whose counts are not whole', () => {
+    const fresh = structuredClone(raw)
+    Object.assign(fresh.results[0], {
+      reliability: {
+        attempts: 2,
+        errors: 0,
+        error_rate: 0,
+        timeouts: 0,
+        timeout_rate: 0,
+        retried: 1,
+        retry_rate: 0.5,
+        retries: 1,
+      },
+      case_agreement: { cases: 2, agreeing: 2, rate: 1 },
+      cost_per_successful_task_usd: 0.002,
+    })
+    const parsed = parseReport(fresh).results[0]
+    assert.equal(parsed.reliability?.retry_rate, 0.5)
+    assert.deepEqual(parsed.case_agreement, { cases: 2, agreeing: 2, rate: 1 })
+    assert.equal(parsed.cost_per_successful_task_usd, 0.002)
+    fresh.results[0].reliability.errors = 0.5
+    assert.equal(parseReport(fresh).results[0].reliability, null)
   })
 
   it('names each verdict in neutral words', () => {

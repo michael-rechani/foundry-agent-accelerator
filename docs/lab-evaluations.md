@@ -58,7 +58,7 @@ versions, the same cached read also fetches the endpoint's routing. Each kind of
 | --- | --- | --- |
 | Answer checks | Available | Literal "answer contains" text match, not a judgment of correctness. |
 | Reply time | Available | Measured from the Lab for the whole reply, including network time. |
-| Time to first token | Not available | Quick Check waits for the whole reply. |
+| Time to first token | Available | Each reply is streamed; the Lab times the first words of the answer. Hosted versions: not available (asked without streaming so each reply can be matched to its pinned session). |
 | Token usage | Available | Reported by Foundry for each reply. |
 | Cost | Estimated | List price times reported tokens. Tool fees are not included. |
 | Tool calls | Not available, or not applicable without tools | Only the final answer is recorded. |
@@ -351,7 +351,25 @@ refuse a report whose pass rate isn't passed / scored from its `outcome_counts`.
 
 Above the cases that did not pass, a stacked bar shows passed, did not pass, blocked and no answer (error, not
 scored), and a strip shows the typical
-and slow reply time of the run. The Lab does not measure streaming time to first token (TTFT) yet.
+and slow reply time of the run.
+
+The **Reliability** panel sits under the tiles, so a fast, cheap agent can't hide one that often fails:
+
+- **Errors**: questions that timed out, were cut short or couldn't reach the agent, out of every question asked.
+  Content-filter blocks aren't errors. Questions a run stopped before asking aren't counted.
+- **Timeouts**: the share of errors where no reply came back in time.
+- **Retried**: questions the agent's service had to be asked again (a 429 or a service error, then a successful
+  or failed retry). The Lab pacing itself to stay under its own model budget isn't a retry. Quick Check doesn't
+  retry a busy service (the run stops instead), so it shows 0 there; `experiments.py run` records real retries.
+- **First words**: typical time to first token (TTFT), measured only on streamed replies. A reply that wasn't
+  streamed is **not measured**, never 0. Prompt-agent Quick Checks stream; hosted versions and multi-call
+  `experiments.py run` conversations don't, so they show reply time only.
+- **Same result every repeat**: the share of questions with the same outcome on every repeat. It needs two or more
+  repeats, so a one-repeat Quick Check shows not measured.
+- **Cost per passed question**: the list-price cost of every answer divided by the answers that passed. It's not
+  measured when any answer has no price or none passed.
+
+Older reports have no reliability block, and the panel stays hidden for them.
 In **Analyze**, the **Failure heatmap** lines up cases by repeat and, when present,
 by setup. Use the category and outcome filters to spot patterns, or use the arrow
 keys to move between cells and Enter to open case details. Category rollups count

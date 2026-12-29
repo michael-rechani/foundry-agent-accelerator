@@ -58,9 +58,13 @@ def assess_foundry_version(version, *, priced):
         _item("replyTime", "Reply time", AVAILABLE,
               "Measured from the Lab for the whole reply, including network time."
               + (" Each question starts a fresh session, so this includes start-up time." if hosted else "")),
-        _item("firstToken", "Time to first token", UNAVAILABLE,
-              "Quick Check waits for the whole reply, so it can't see when the first token arrived.",
-              "Use reply time as the speed signal for now."),
+        (_item("firstToken", "Time to first token", UNAVAILABLE,
+               "Hosted versions are asked without streaming, so each reply can be matched to its pinned session. "
+               "The Lab can't see when the first token arrived.",
+               "Use reply time as the speed signal for hosted versions.") if hosted
+         else _item("firstToken", "Time to first token", AVAILABLE,
+                    "Each reply is streamed, and timed from sending the question to the first words of the answer. "
+                    "A reply with no text has none.")),
         _item("tokens", "Token usage", AVAILABLE,
               "As reported by the agent. Its container may make model calls it doesn't report." if hosted
               else "Reported by Foundry for each reply."),

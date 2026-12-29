@@ -332,6 +332,39 @@ def _result_problems(where, result, categories):
             problem = scoring_contract.rate_problem(counts, None if rate is None else rate["mean"], result["config_id"])
             if problem:
                 problems.append(f"{where}.outcome_counts: {problem}")
+    problems += _reliability_problems(where, result, runs, counts)
+    return problems
+
+
+def _reliability_problems(where, result, runs, counts):
+    """The reliability block must count the same runs as the outcomes, so its rates can't hide an error."""
+    problems = []
+    block = result.get("reliability")
+    if block is not None:
+        if block["attempts"] != runs:
+            problems.append(f"{where}.reliability: counts {block['attempts']} attempts, not the {runs} runs")
+        if counts is not None and (
+                block["errors"] != sum(counts[name] for name in scoring_contract.INFRASTRUCTURE)
+                or block["timeouts"] != counts[scoring_contract.ERROR_TIMEOUT]):
+            problems.append(f"{where}.reliability: errors or timeouts don't match outcome_counts")
+        for count, rate in (("errors", "error_rate"), ("timeouts", "timeout_rate"), ("retried", "retry_rate")):
+            expected = block[count] / block["attempts"] if block["attempts"] else None
+            if (expected is None) != (block[rate] is None) or (
+                    expected is not None and abs(block[rate] - expected) > scoring_contract.RATE_TOLERANCE):
+                problems.append(f"{where}.reliability.{rate}: isn't {count} over attempts")
+        if block["retries"] < block["retried"]:
+            problems.append(f"{where}.reliability: fewer retries than retried runs")
+    agreement = result.get("case_agreement")
+    if agreement is not None:
+        if agreement["agreeing"] > agreement["cases"] or agreement["cases"] > result["case_count"]:
+            problems.append(f"{where}.case_agreement: more agreeing cases than cases")
+        elif (agreement["rate"] is None) != (agreement["cases"] == 0) or (
+                agreement["cases"] and abs(agreement["rate"] - agreement["agreeing"] / agreement["cases"])
+                > scoring_contract.RATE_TOLERANCE):
+            problems.append(f"{where}.case_agreement.rate: isn't agreeing over cases")
+    latency = result["latency_s"]
+    if latency.get("first_reply_measured", 0) > runs:
+        problems.append(f"{where}.latency_s.first_reply_measured: more than the {runs} runs")
     return problems
 
 

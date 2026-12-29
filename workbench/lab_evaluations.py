@@ -326,6 +326,10 @@ class Outcome:
     # The model that wrote the answer, as the service reported it (a name only), or None when it reported none.
     answered_by: str | None = None
     attempt_ms: int | None = None
+    # Time to first token of a streamed reply, or None when it wasn't measured.
+    first_reply_seconds: float | None = None
+    # Times the question was sent again after the target was busy (the Lab's own pacing isn't counted).
+    retries: int = 0
 
     @property
     def kind(self):
@@ -406,6 +410,7 @@ def attempt_of(outcome):
     reason = BLOCKED_REASON if outcome.blocked else outcome.reason
     return Attempt(case_id=outcome.case_id, category=outcome.category, repeat=1, passed=outcome.passed,
                    failures=() if outcome.passed or not reason else (reason,), seconds=outcome.seconds,
+                   first_reply_seconds=outcome.first_reply_seconds, retries=outcome.retries,
                    input_tokens=outcome.input_tokens, output_tokens=outcome.output_tokens, cost_usd=outcome.cost,
                    blocked=outcome.blocked, outcome=outcome.kind, output_limited=outcome.output_limited,
                    routed_model=outcome.answered_by)
@@ -984,17 +989,19 @@ class LabEvaluations:
                 agent["model"], None, estimated_tokens=estimate_input_tokens(prompt) + FOUNDRY_OUTPUT_TOKENS)
             if wait:
                 raise ModelBudgetWait(wait)
-        started = time.monotonic()
+        started = time.perf_counter()
         async with asyncio.timeout(self.settings.timeout):
             call = (self.project_gateway().quick_check_hosted if agent.get("hosted")
                     else self.project_gateway().quick_check_agent)
-            status, text, usage, incomplete_reason = await call(
+            status, text, usage, incomplete_reason, *timing = await call(
                 agent["agent"], agent["version"], prompt, max_output_tokens=FOUNDRY_OUTPUT_TOKENS)
         if agent.get("hosted"):
             self.check_hosted_model(agent, usage)
         no_answer, output_limited = quick_check.read_reply(status, text, incomplete_reason)
-        return {"text": text, "receipts": [], "elapsed_s": time.monotonic() - started,
-                "usage": [usage], "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited}
+        return {"text": text, "receipts": [], "elapsed_s": time.perf_counter() - started,
+                "usage": [usage], "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited,
+                # Set only for a streamed reply (benchmark_core.streaming); otherwise not measured.
+                "first_token_s": timing[0] if timing else None}
 
     def check_hosted_model(self, agent, usage):
         """A hosted container may call a model other than the one the start check priced; never score that reply."""
@@ -1011,7 +1018,8 @@ class LabEvaluations:
             passed, failures = score(case, text, reply["receipts"])
         return Outcome(case["id"], case["category"], passed, no_answer or ("" if passed else plain_reasons(failures)),
                        answered=not no_answer, output_limited=reply.get("output_limited", False),
-                       seconds=reply["elapsed_s"], input_tokens=summed(reply["usage"], "input_tokens"),
+                       seconds=reply["elapsed_s"], first_reply_seconds=reply.get("first_token_s"),
+                       input_tokens=summed(reply["usage"], "input_tokens"),
                        output_tokens=summed(reply["usage"], "output_tokens"),
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
                                      require_reported_model=bool(run.agent.get("foundry"))),
@@ -1456,8 +1464,11 @@ class LabRunPolicy(runner.Policy):
 
     def score(self, attempt):
         if attempt.answered:
-            return self.evaluations.judge(self.run, attempt.case, attempt.reply)
-        return self.evaluations.failed_outcome(attempt.case, attempt.failure)
+            outcome = self.evaluations.judge(self.run, attempt.case, attempt.reply)
+        else:
+            outcome = self.evaluations.failed_outcome(attempt.case, attempt.failure)
+        outcome.retries = attempt.retries
+        return outcome
 
     def before(self, case, repeat):
         run = self.run
@@ -1503,6 +1514,10 @@ class LabRunPolicy(runner.Policy):
         if isinstance(problem, ModelBudgetWait):
             return min(max(problem.retry_after, 1), MAX_BUSY_WAIT_SECONDS)
         return None
+
+    def retried(self, problem):
+        # A budget wait is the Lab pacing itself before anything was sent, not the target failing.
+        return not isinstance(problem, ModelBudgetWait)
 
     def busy(self, problem):
         # After the Lab's own busy retries nothing was sent. An HTTP 429 from a call with tools may follow an earlier

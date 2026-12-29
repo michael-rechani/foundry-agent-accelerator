@@ -16,7 +16,7 @@ from agent_runtime.mcp_client import (
     validate_token_scope,
 )
 from agent_runtime.router_context import log_lab_routing
-from benchmark_core import quick_check
+from benchmark_core import quick_check, streaming
 from benchmark_core.targets import response_text as _response_text
 from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from intent_router import (
@@ -392,18 +392,24 @@ class FoundryGateway:
                 usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"))
 
     async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
-        """Call one pinned Prompt agent, without a stored response or client-side tool execution."""
+        """Call one pinned Prompt agent, without a stored response or client-side tool execution.
+
+        The reply is streamed so its time to first token is measured (benchmark_core.streaming). Returns (status,
+        text, usage record, incomplete reason, seconds to first token or None).
+        """
         client = self._review_project().get_openai_client(
             timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
         )
-        response = await client.responses.create(
-            input=prompt, store=False, max_output_tokens=max_output_tokens,
+        started = streaming.CLOCK()
+        stream = await client.responses.create(
+            input=prompt, store=False, max_output_tokens=max_output_tokens, stream=True,
             extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}},
         )
+        response, first_token_seconds = await streaming.read_stream(stream, started=started)
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         return (response.status, _response_text(response, response.output), usage_record(response, agent_name=name),
-                _field(response.incomplete_details, "reason"))
+                _field(response.incomplete_details, "reason"), first_token_seconds)
 
     def _direct_model_client(self, *, timeout):
         """Return the Responses client for direct model calls (library preview and auto-route triage).

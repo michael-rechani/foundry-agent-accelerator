@@ -8,6 +8,7 @@ import time
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from openai.types.responses import Response
 
@@ -15,6 +16,7 @@ import experiment_report as er
 import experiments
 import experiments_quick as quick
 import scoring_contract
+from benchmark_core import streaming
 from safety_errors import ContentFilterBlocked
 
 ENDPOINT = "https://contoso.services.ai.azure.com/api/projects/outdoor"
@@ -129,7 +131,7 @@ class FakeHostedProject:
     @contextlib.contextmanager
     def open(self, endpoint):
         self.opened.append(endpoint)
-        yield quick.FoundryClient(self, None)
+        yield quick.FoundryClient(self)
 
 
 def answered(text, *, model=MODEL, tokens=200):
@@ -152,6 +154,102 @@ def questions(count=5, expect=("9am", "", "", "", "")):
             argv += ["--expect", expect[number]]
     return argv
 
+
+class AsyncStream:
+    """An async event stream like the SDK's: `events` are yielded in order; `hang` waits forever after them."""
+
+    def __init__(self, events, *, clock=None, hang=False):
+        self.events, self.clock, self.hang = list(events), clock, hang
+        self.closed = False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.events:
+            at, event = self.events.pop(0)
+            if self.clock is not None:
+                self.clock.now = at
+            return event
+        if self.hang:
+            await asyncio.Event().wait()
+        raise StopAsyncIteration
+
+    async def close(self):
+        self.closed = True
+
+
+class StreamingAskTest(unittest.TestCase):
+    """The command line asks a Prompt agent with a streamed reply on the async SDK, so time to first token comes from
+    the stream and a cancelled question closes its stream at once."""
+
+    FINAL = Response.construct(**{
+        "id": "resp-example", "status": "completed", "model": MODEL,
+        "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                    "content": [{"type": "output_text", "text": SECRET_REPLY, "annotations": []}]}],
+        "usage": {"input_tokens": 200, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 50,
+                  "total_tokens": 250}})
+
+    def client(self, stream, requests):
+        async def create(**request):
+            requests.append(request)
+            return stream
+
+        return quick.FoundryClient(None, async_client=types.SimpleNamespace(responses=types.SimpleNamespace(
+            create=create)))
+
+    def test_the_reply_is_streamed_and_timed_to_its_first_words(self):
+        clock, requests = types.SimpleNamespace(now=10.0), []
+        stream = AsyncStream([(10.1, types.SimpleNamespace(type="response.created")),
+                              (10.35, types.SimpleNamespace(type="response.output_text.delta", delta="Our")),
+                              (11.0, types.SimpleNamespace(type="response.completed", response=self.FINAL))],
+                             clock=clock)
+        with patch.object(streaming, "CLOCK", lambda: clock.now):
+            status, text, used, reason, first_token = asyncio.run(
+                self.client(stream, requests).ask("contoso-support", "2", "Hi?"))
+        self.assertEqual((status, text, used["reported_model"], reason), ("completed", SECRET_REPLY, MODEL, None))
+        self.assertAlmostEqual(first_token, 0.35)
+        self.assertTrue(requests[0]["stream"])
+        self.assertTrue(stream.closed)
+
+    def test_cancelling_a_question_closes_its_stream_at_once(self):
+        stream = AsyncStream([(0, types.SimpleNamespace(type="response.output_text.delta", delta="Our"))], hang=True)
+        client = self.client(stream, [])
+
+        async def cancel_midway():
+            asking = asyncio.create_task(client.ask("contoso-support", "2", "Hi?"))
+            await asyncio.sleep(0.01)
+            asking.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asking
+            return stream.closed
+
+        self.assertTrue(asyncio.run(cancel_midway()))
+
+    def test_the_async_clients_open_and_close_on_an_evaluations_only_install(self):
+        # The async Azure SDK needs aiohttp, which only evaluations/requirements.txt brings to this install. Opening
+        # the clients sends nothing; a missing package fails here with an ImportError.
+        client = quick.FoundryClient(None, endpoint=ENDPOINT)
+
+        async def open_and_close():
+            opened = await client._async_responses()
+            self.assertTrue(callable(opened.responses.create))
+            await client.aclose()
+
+        asyncio.run(open_and_close())
+        self.assertIsNone(client.async_client)
+
+    def test_a_streamed_question_that_times_out_is_closed_and_counted_at_its_worst_case(self):
+        stream = AsyncStream([(0, types.SimpleNamespace(type="response.output_text.delta", delta="Our"))], hang=True)
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        args = types.SimpleNamespace(agent="contoso-support", version="2")
+        cases = quick.quick_check.cases([{"question": "Hi?", "expectedPoint": ""}])
+        tally = asyncio.run(quick.ask_all(self.client(stream, []), args, cases, MODEL, False, prices, 1.0,
+                                          clock=time.perf_counter, seconds_allowed=0.05))
+        self.assertTrue(stream.closed)
+        self.assertEqual([attempt.outcome for attempt in tally.attempts], [scoring_contract.ERROR_TIMEOUT])
+        self.assertEqual(tally.spent, 0.0)
+        self.assertEqual(tally.unknown_worst, quick.worst_case(prices, MODEL, 1, False)["usdAtMost"])
 
 class QuickCheckCliTest(unittest.TestCase):
     def setUp(self):
@@ -361,7 +459,7 @@ class QuickCheckCliTest(unittest.TestCase):
         project = FakeHostedProject([], create_seconds=0.2)
 
         async def stop_twice():
-            asking = asyncio.create_task(quick.FoundryClient(project, None).ask_hosted("contoso-support", "2", "Hi?"))
+            asking = asyncio.create_task(quick.FoundryClient(project).ask_hosted("contoso-support", "2", "Hi?"))
             await asyncio.sleep(0.05)
             asking.cancel()
             await asyncio.sleep(0.01)

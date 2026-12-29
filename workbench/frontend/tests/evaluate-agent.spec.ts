@@ -88,9 +88,15 @@ for (const mode of ['light', 'dark']) {
           ...(!timedOut && { 'Answer present': null }),
         },
         judge_score: null,
+        // The answered reply was streamed, so it has a time to first token; the timed-out one has none.
         latency_s: timedOut
           ? null
-          : { p50: 2.4, p95: 2.4, first_reply_p50: null },
+          : {
+              p50: 2.4,
+              p95: 2.4,
+              first_reply_p50: 0.8,
+              first_reply_measured: 1,
+            },
         cold_start_s: null,
         tokens: timedOut ? null : { input_mean: 1200, output_mean: 4096 },
         cost_per_100_conversations_usd: timedOut ? null : 0.70336,
@@ -103,9 +109,33 @@ for (const mode of ['light', 'dark']) {
             input_tokens: timedOut ? null : 1200,
             output_tokens: timedOut ? null : 4096,
             cost_usd: timedOut ? null : 0.0070336,
-            ...(!timedOut && { output_limited: true }),
+            ...(!timedOut && { output_limited: true, first_reply_s: 0.8 }),
+            ...(timedOut && { retries: 1 }),
           },
         ],
+        reliability: timedOut
+          ? {
+              attempts: 1,
+              errors: 1,
+              error_rate: 1,
+              timeouts: 1,
+              timeout_rate: 1,
+              retried: 1,
+              retry_rate: 1,
+              retries: 1,
+            }
+          : {
+              attempts: 2,
+              errors: 0,
+              error_rate: 0,
+              timeouts: 0,
+              timeout_rate: 0,
+              retried: 0,
+              retry_rate: 0,
+              retries: 0,
+            },
+        case_agreement: null,
+        cost_per_successful_task_usd: timedOut ? null : 0.0070336,
         failed_cases: [
           {
             case_id: timedOut ? 'your-question-1' : 'your-question-2',
@@ -228,6 +258,19 @@ for (const mode of ['light', 'dark']) {
     await expect(quality.locator('.ev-tile-value')).toHaveText(
       timedOut ? '0' : '1',
     )
+    // Reliability counts every question; a time that wasn't measured says so, never 0.
+    const reliability = page.getByRole('region', { name: 'Reliability' })
+    const cell = (key: string) =>
+      reliability.locator(`[data-key="${key}"] .ev-reliability-value`)
+    await expect(cell('errors')).toHaveText(timedOut ? '1 of 1' : '0 of 2')
+    await expect(cell('retries')).toHaveText(timedOut ? '1 of 1' : '0 of 2')
+    await expect(cell('first')).toHaveText(timedOut ? 'Not measured' : '0.8 s')
+    await expect(cell('agreement')).toHaveText('Not measured')
+    await expect(reliability).toContainText('Run two or more repeats')
+    if (!timedOut)
+      await expect(quality.page().getByText('First words: 0.8 s')).toBeVisible()
+    await reliability.scrollIntoViewIfNeeded()
+    await shot(page, testInfo, `quick-check-reliability-${mode}`)
     const outcome = questions.getByText(
       timedOut ? 'Timed out' : 'Passed · Output limit',
       { exact: true },

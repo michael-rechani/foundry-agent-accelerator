@@ -465,6 +465,7 @@ class PacedClientTests(unittest.TestCase):
         self.assertEqual(clock.slept, [2.5])
         self.assertEqual(len(foundry.calls), 2)
         self.assertEqual(client.seconds, 1.5)
+        self.assertEqual(client.retries, 1)  # recorded on the run, so the report's retry rate counts it
         self.assertEqual(len(logs), 1)
         self.assertIn("HTTP 429", logs[0])
         self.assertIn("try 1 of 6", logs[0])

@@ -348,7 +348,8 @@ def describe(error):
 
 class PacedClient:
     """Stands in for the Responses client: paces each request, retries what can be retried, and
-    times what succeeds. `seconds` adds up the successful requests since it was last reset.
+    times what succeeds. `seconds` adds up the successful requests since it was last reset, and `retries` counts
+    the requests sent again since then.
 
     A request that names no model (one addressed to a deployed agent) passes `pace_key` instead: the name
     its limits are tracked under. The key is not sent."""
@@ -357,6 +358,7 @@ class PacedClient:
         self.responses = self
         self.send, self.pacer, self.clock, self.sleep, self.log = send, pacer, clock, sleep, log
         self.seconds = 0.0
+        self.retries = 0
 
     async def create(self, **options):
         model, attempt = options.pop("pace_key", None) or options["model"], 0
@@ -377,6 +379,7 @@ class PacedClient:
                                else scoring_contract.ERROR_UNREACHABLE) from None
                 self.log(f"  {describe(error)}; waiting {delay:.0f} s, then trying again (try {attempt} of {MAX_ATTEMPTS})")
                 await self.sleep(delay)
+                self.retries += 1
                 continue
             self.seconds += self.clock() - started
             reported = usage_record(response)
