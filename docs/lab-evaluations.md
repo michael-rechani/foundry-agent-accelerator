@@ -165,8 +165,8 @@ questions answered so far.
 
 The cases, reply reading, checks, outcomes, notes and limits come from
 `workbench/benchmark_core/quick_check.py`, the code the Lab runs, so the same replies get the
-same outcomes, check rate and cost in both; a parity test checks this. Only the run loop is the
-command's own. The report is written to `evaluations/results/quick-check/<id>.json`
+same outcomes, check rate and cost in both; a parity test checks this. The questions go through
+the shared run loop, `benchmark_core/runner.py`, with the Lab's stop rules. The report is written to `evaluations/results/quick-check/<id>.json`
 (ignored by Git) unless you pass `--output`. It is titled **Quick Check — indicative**, names
 `agent@version`, and records `evidence_class: live_measured` and
 `provenance.runner: evaluations/experiments.py quick`. It holds no question, expected point or

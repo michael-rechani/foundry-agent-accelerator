@@ -10,8 +10,9 @@ agent is asked only when its endpoint routes all traffic to the version, each qu
 that is deleted afterwards, and only a reply that names that session and the configured model counts.
 
 The cases, reply reading, checks, outcomes, notes, limits and report come from workbench/benchmark_core/quick_check.py,
-the same code the Lab runs, so the same answers score the same here and there. Only the run loop is this file's own,
-and it applies the Lab's stop rules. Question, expected point and reply text are never written or printed.
+the same code the Lab runs, so the same answers score the same here and there. Questions go through the shared run
+loop (workbench/benchmark_core/runner.py); QuickCheckPolicy applies the Lab's stop rules. Question, expected point
+and reply text are never written or printed.
 """
 from __future__ import annotations
 
@@ -28,8 +29,8 @@ import experiment_report as er
 import library_checks  # noqa: F401  (puts workbench/ on sys.path)
 import library_runs
 import scoring_contract
-from benchmark_core import datasets, pricing, quick_check
-from benchmark_core.targets import classify_failure, response_text
+from benchmark_core import datasets, pricing, quick_check, runner
+from benchmark_core.targets import response_text
 from foundry_reference import HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS, usage_record
 from safety_errors import ContentFilterBlocked, is_content_filter_error, response_content_filtered
@@ -275,75 +276,91 @@ class Tally:
             self.spent += cost
 
 
+class QuickCheckPolicy(runner.Policy):
+    """The command line's rules on the shared loop (benchmark_core.runner), matching the Lab's LabRunPolicy: the cost
+    cap, a refused sign-in, a target that stops answering, unpriced usage, and hosted replies it can't attribute."""
+
+    def __init__(self, client, args, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted):
+        self.ask_target = client.ask_hosted if hosted else client.ask
+        self.args, self.model, self.prices, self.cap = args, model, prices, cap
+        self.clock, self.seconds_allowed, self.hosted = clock, seconds_allowed, hosted
+        self.blocked = is_content_filter_error
+        self.tally = Tally()
+        self.worst = worst_case(prices, model, 1, uses_tools)["usdAtMost"]
+        self.unreached, self.asking = 0, False
+
+    async def ask(self, case, repeat):
+        started = self.clock()
+        async with asyncio.timeout(self.seconds_allowed):
+            status, text, usage, incomplete = await self.ask_target(self.args.agent, self.args.version, case["prompt"])
+        if self.hosted:
+            quick_check.check_hosted_model(self.prices, self.model, usage)
+        no_answer, output_limited = quick_check.read_reply(status, text, incomplete)
+        return {"text": text, "usage": usage, "no_answer": no_answer, "output_limited": output_limited,
+                "seconds": self.clock() - started}
+
+    def score(self, attempt):
+        if not attempt.answered:
+            return quick_check.failed(attempt.case, attempt.failure)
+        reply = attempt.reply
+        if isinstance(reply["usage"].get("reported_model"), str):
+            self.tally.models.add(reply["usage"]["reported_model"])
+        cost = pricing.conversation_cost(self.prices, self.model, [reply["usage"]], require_reported_model=True)
+        return quick_check.judged(attempt.case, reply["text"], no_answer=reply["no_answer"],
+                                  output_limited=reply["output_limited"], seconds=reply["seconds"],
+                                  usage=[reply["usage"]], cost=cost)
+
+    def before(self, case, repeat):
+        if self.tally.counted + self.worst > self.cap:
+            return "cost_cap"
+        self.asking = True
+        return None
+
+    def after(self, attempt):
+        tally, scored = self.tally, attempt.scored
+        unreached = not attempt.answered and attempt.failure.outcome not in (scoring_contract.BLOCKED,
+                                                                             scoring_contract.UNANSWERED)
+        self.unreached = self.unreached + 1 if unreached else 0
+        self.asking = False
+        tally.attempts.append(scored)
+        tally.add_cost(scored.cost_usd, self.worst)
+        library_runs.say(f"  question {len(tally.attempts)}: {scored.outcome.replace('_', ' ')}")
+        if scored.seconds is not None and scored.cost_usd is None:
+            return "unpriced_usage"
+        if tally.counted >= self.cap:
+            return "cost_cap"
+        if self.unreached >= MAX_UNREACHED_IN_A_ROW:
+            return "unavailable"
+        return None
+
+    def stop_for(self, problem):
+        if refused_sign_in(problem):
+            return "permission"
+        if isinstance(problem, quick_check.HostedModelMismatch):
+            # Not the configuration priced at start, so not scored; the call was still billed, so count it.
+            self.asking = False
+            self.tally.add_cost(problem.cost, self.worst)
+            return "version_unverified"
+        if isinstance(problem, HostedVersionUnverified):
+            # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
+            return "version_unverified"
+        return None
+
+
 async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted=False):
-    """Ask each case once with the Lab's stop rules. Returns the Tally; Ctrl+C stops it with stop reason 'user'."""
-    tally = Tally()
-    ask = client.ask_hosted if hosted else client.ask
-    worst = worst_case(prices, model, 1, uses_tools)["usdAtMost"]
-    unreached = 0
-    asking = False
+    """Ask each case once on the shared loop with the Lab's stop rules. Returns the Tally; Ctrl+C stops it with
+    stop reason 'user'."""
+    policy = QuickCheckPolicy(client, args, model, uses_tools, prices, cap, clock=clock,
+                              seconds_allowed=seconds_allowed, hosted=hosted)
     try:
-        for number, case in enumerate(cases, 1):
-            if tally.counted + worst > cap:
-                tally.stop_reason = "cost_cap"
-                break
-            asking = True
-            started = clock()
-            try:
-                async with asyncio.timeout(seconds_allowed):
-                    status, text, usage, incomplete = await ask(args.agent, args.version, case["prompt"])
-                if hosted:
-                    quick_check.check_hosted_model(prices, model, usage)
-                no_answer, output_limited = quick_check.read_reply(status, text, incomplete)
-            except asyncio.CancelledError:
-                raise
-            except quick_check.HostedModelMismatch as mismatch:
-                # Not the configuration priced at start, so not scored; the call was still billed, so count it.
-                asking = False
-                tally.add_cost(mismatch.cost, worst)
-                tally.stop_reason = "version_unverified"
-                break
-            except HostedVersionUnverified:
-                # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
-                tally.stop_reason = "version_unverified"
-                break
-            except Exception as problem:  # noqa: BLE001 - every failure is classified or stops the run
-                if refused_sign_in(problem):
-                    tally.stop_reason = "permission"
-                    break
-                failure = classify_failure(problem, is_blocked=is_content_filter_error)
-                if failure is None:
-                    tally.stop_reason = "busy"
-                    break
-                attempt = quick_check.failed(case, failure)
-                unreached = unreached + 1 if failure.outcome not in (scoring_contract.BLOCKED,
-                                                                     scoring_contract.UNANSWERED) else 0
-            else:
-                unreached = 0
-                if isinstance(usage.get("reported_model"), str):
-                    tally.models.add(usage["reported_model"])
-                cost = pricing.conversation_cost(prices, model, [usage], require_reported_model=True)
-                attempt = quick_check.judged(case, text, no_answer=no_answer, output_limited=output_limited,
-                                             seconds=clock() - started, usage=[usage], cost=cost)
-            asking = False
-            tally.attempts.append(attempt)
-            tally.add_cost(attempt.cost_usd, worst)
-            library_runs.say(f"  question {number}: {attempt.outcome.replace('_', ' ')}")
-            if attempt.seconds is not None and attempt.cost_usd is None:
-                tally.stop_reason = "unpriced_usage"
-                break
-            if tally.counted >= cap:
-                tally.stop_reason = "cost_cap"
-                break
-            if unreached >= MAX_UNREACHED_IN_A_ROW:
-                tally.stop_reason = "unavailable"
-                break
+        ended = await runner.run_cases(cases, policy.ask, policy.score, policy=policy)
+        policy.tally.stop_reason = ended.stop_reason
     except (asyncio.CancelledError, KeyboardInterrupt):
-        tally.stop_reason = tally.stop_reason or "user"
-    if asking:
+        policy.tally.stop_reason = policy.tally.stop_reason or "user"
+    if policy.asking:
         # The run ended during a question that may already have reached the model.
-        tally.add_cost(None, worst)
-    return tally
+        policy.tally.add_cost(None, policy.worst)
+    return policy.tally
 
 
 def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, hosted=False):
