@@ -159,8 +159,8 @@ Container Apps over Private Link.
 
 ## Why Microsoft Foundry for agent evaluation
 
-The accelerator builds on Foundry capabilities, without
-claiming that one run proves production readiness:
+The accelerator builds on Foundry capabilities to evaluate agents on the
+cases you choose:
 
 - **Governance:** Foundry agents run with managed identity and private
   networking; the [governance map](docs/governance.md) describes controls and
@@ -174,7 +174,9 @@ claiming that one run proves production readiness:
 - **Observability:** the Lab links agent activity to
   [Foundry tracing and Application Insights](docs/observability-integration.md).
 - **Model choice:** [experiments](docs/experiments.md) compare routed and
-  pinned model configurations against a baseline and report measured tradeoffs.
+  pinned models against a baseline using automated checks, measured reply
+  times and list-price cost estimates. Streaming time to first token (TTFT)
+  is not measured yet.
 
 Use [Foundry Benchmarks (preview)](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/benchmarks-in-microsoft-foundry-preview-standardized-model-and-agent-quality-che/4523711)
 for standardized checks and [model leaderboards](https://learn.microsoft.com/azure/foundry/concepts/model-benchmarks)

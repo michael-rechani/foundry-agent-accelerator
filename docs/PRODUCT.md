@@ -21,7 +21,7 @@ understand its limitations, and see what a person still has to decide.
 A customer-facing demonstration experience backed by reusable Microsoft
 Foundry hosted agents and Terraform/Azure Verified Modules infrastructure.
 This repository is a sample, not an official Microsoft product or a
-production-ready business application.
+business application qualified for production use.
 
 ## Operating Context
 

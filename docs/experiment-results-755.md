@@ -20,7 +20,7 @@ deterministic checks with no judge. The reports are in
 answer transcripts used for triage stayed on the runner and are not in Git,
 because they hold full model output.
 
-| Dataset | Report | Passed | Blocked by the content filter | Spend at list prices |
+| Dataset | Report | Passed | Blocked by the content filter | Estimated cost at list prices |
 | --- | --- | --- | --- | --- |
 | Purchasing | [`purchasing-extended-v1-router-default`](../evaluations/experiments/reports/purchasing-extended-v1-router-default.json) | 20 of 48 | 1 | $0.27 |
 | Support | [`support-extended-v1-router-default`](../evaluations/experiments/reports/support-extended-v1-router-default.json) | 32 of 47 | 1 | $0.17 |
@@ -52,7 +52,7 @@ varies from run to run, so one failure doesn't settle it.
 
 Agent problems ([#871](https://github.com/michael-rechani/foundry-agent-accelerator/issues/871)):
 
-- **The catalog-contract flag is always true.** In every re-run transcript that
+- **The catalog-contract flag was true in the sampled tool calls.** In every re-run transcript that
   called the quote-policy tool, the agent passed
   `approved_catalog_contract: true`, even when the requester never said the
   purchase was on contract. The tool then asks for 1 quote instead of 2. The

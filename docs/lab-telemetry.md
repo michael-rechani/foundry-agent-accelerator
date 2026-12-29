@@ -61,7 +61,7 @@ and a unit suffix may be added), so check your Collector's scrape output for the
 | `lab.chat.errors` | Counter | `{error}` | agent, kind, routing, model, error code |
 | `evaluate.runs` | Counter | `{run}` | agent, test set, outcome, model |
 | `evaluate.reply.duration` | Histogram | `ms` | agent, test set, outcome, model, reply kind |
-| `evaluate.cost.per_100_conversations` | Histogram | `USD` | agent, test set, outcome, model |
+| `evaluate.cost.per_100_conversations` (list-price estimate, not billed spend) | Histogram | `USD` | agent, test set, outcome, model |
 | `evaluate.pass_rate` | Histogram | `1` (0 to 1) | agent, test set, outcome, model |
 | `evaluate.cases` | Counter | `{case}` | agent, test set, outcome, model |
 | `evaluate.blocked` | Counter | `{case}` | agent, test set, outcome, model |

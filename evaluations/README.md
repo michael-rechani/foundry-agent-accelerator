@@ -63,8 +63,12 @@ Without the evaluation dependencies, the real SDK contract tests are skipped.
 With the pinned dependencies, [test_sdk_contract.py](tests/test_sdk_contract.py)
 uses real SDK serialization with **in-memory transports and placeholder credentials**,
 not Azure. These offline tests need no deployment, credential acquisition,
-endpoint invocation, cloud mutation, or live grading. A green offline run
-isn't evidence of model performance or a production-ready demo.
+endpoint invocation, cloud mutation, or live grading. Passing offline tests
+does not validate model performance or qualify an agent for production use.
+
+The [experiment runner](../docs/experiments.md#latency-and-concurrency) does
+not measure streaming time to first token (TTFT) yet. Its cost figures are
+list-price estimates, not billed amounts.
 
 ## Built-in agent evaluators (advisory, billable)
 
