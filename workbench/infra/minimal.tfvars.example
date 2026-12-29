@@ -1,17 +1,19 @@
-# Minimal Lab inputs for a new installation. Copy to dev.tfvars (ignored by Git) and replace every <...> value.
-# scripts/prepare-fresh-install.ps1 writes the same inputs as dev.tfvars.json for you; use this file to see what
-# each one means. dev.tfvars.example lists every optional setting. CI plans this file with mock providers
-# (tests/examples/minimal.tftest.hcl), so it stays valid.
+# Minimal Lab inputs for a new installation. For a manual setup, copy to dev.tfvars (ignored by Git)
+# and replace the example subscription, registry, and sign-in IDs. Use either this file or the
+# dev.tfvars.json from scripts/prepare-fresh-install.ps1, not both. See dev.tfvars.example for common
+# options. CI plans this file with mock providers (tests/examples/minimal.tftest.hcl).
 
 # The subscription that holds the platform (terraform/) and the Lab. az account show --query id
 subscription_id = "00000000-0000-0000-0000-000000000000"
 
 # A new, globally unique Container Registry name: 5-50 lowercase letters and digits. The Lab's image goes here,
-# behind a private endpoint. deploy.ps1 derives one from the subscription when it writes the inputs.
+# behind a private endpoint. The input writer derives a name from the subscription and environment.
 registry_name = "acrlabexample0001"
 
 # Read the resource group, networks, Foundry project and Cosmos DB names from the platform root's state, in the
-# account terraform/bootstrap created. {} uses bootstrap's defaults; set fields only if you changed them there.
+# account terraform/bootstrap created. The staged bootstrap command requires an explicit account and container,
+# so uncomment and fill in at least those fields when following the runbook. This is the platform state key,
+# not the Lab's own backend key. Both need private DNS, routing, and Entra blob access.
 platform_state = {
   # storage_account_name = "<state-account>"
   # container_name       = "<state-container>"
@@ -26,8 +28,11 @@ platform_state = {
 entra_auth_tenant_id = "00000000-0000-0000-0000-000000000001" # az account show --query tenantId -o tsv
 entra_auth_client_id = "00000000-0000-0000-0000-000000000002" # the app registration's Application (client) ID
 
-# Agent creation from the Lab stays off. Turning it on needs a creator group: allowed_creator_group_ids.
+# Agent creation from the Lab stays off. With sign-in on, enabling it normally needs creator group or user IDs.
 agent_creation_enabled = false
+
+# Evaluations, benchmark suites, and benchmark drafting are optional and off by default. Don't enable them for
+# a first reply. See docs/lab-evaluations.md for requirements and cost controls.
 
 # A monthly cost alert on the Lab's resource group. It's an email, not a spending cap.
 # lab_budget = {
@@ -36,5 +41,5 @@ agent_creation_enabled = false
 #   contact_emails = ["<you>@example.com"]
 # }
 
-# Not set here: image_digest. The image stage builds the Lab image and deploy.ps1 passes its sha256 digest to the
-# lab stage. The lab-foundation stage runs with bootstrap_only = true, before any image exists.
+# Not set here: image_digest. The image stage writes the immutable digest to image.auto.tfvars for the lab stage.
+# The lab-foundation stage runs with bootstrap_only = true, before any image exists.
