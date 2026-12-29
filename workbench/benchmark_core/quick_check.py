@@ -350,9 +350,12 @@ def check_hosted_model(prices, configured, usage):
     """Raise HostedModelMismatch when a hosted reply names a model other than `configured` (case and date aside).
 
     A reply that names no model passes here: its cost is unknown, so the run's unpriced-usage stop applies instead.
+    When `configured` is a model router, the model it picked is the answering model, not a mismatch: the reply is
+    priced as that model plus the router fee, and recorded as its pick, as for a Prompt agent behind a router. A reply
+    that names only the router counts as not reported and is unpriced.
     """
     reported = usage.get("reported_model")
-    if not isinstance(reported, str) or not reported:
+    if not isinstance(reported, str) or not reported or pricing.is_router(configured):
         return
     if MODEL_DATE.sub("", reported.lower()) != MODEL_DATE.sub("", str(configured or "").lower()):
         raise HostedModelMismatch(pricing.conversation_cost(prices, None, [usage], require_reported_model=True))

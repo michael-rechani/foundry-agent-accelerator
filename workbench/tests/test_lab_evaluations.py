@@ -18,7 +18,7 @@ import benchmark_suites
 import lab_evaluations as lab
 from agent_creation import CreationSettings
 from app import Settings, create_app
-from benchmark_core import suites
+from benchmark_core import datasets, pricing, suites
 from entra_auth import EntraAuthSettings
 from experiments_api import experiments_router, validate_report
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified
@@ -304,10 +304,10 @@ class FoundryQuickCheckTests(Harness):
         self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (409, "no_list_price"))
         gateway.quick_check_agent.assert_not_awaited()
 
-    def hosted(self, served="5", **reply):
+    def hosted(self, served="5", model="gpt-4.1-mini", **reply):
         gateway = self.gateway()
         gateway.list_agent_versions.return_value = [
-            {"version": "5", "kind": "hosted", "model": "gpt-4.1-mini", "uses_tools": False, "endpoint_version": served}]
+            {"version": "5", "kind": "hosted", "model": model, "uses_tools": False, "endpoint_version": served}]
         gateway.hosted_endpoint_version = AsyncMock(return_value=served)
         gateway.quick_check_hosted = AsyncMock(return_value=("completed", MARKER, {
             "input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": "gpt-4.1-mini", **reply}, None))
@@ -368,6 +368,23 @@ class FoundryQuickCheckTests(Harness):
         client = self.build(foundry_gateway=dated)
         started = await self.start(client, "foundry:sample@5", "custom", customQuestions=["First?"])
         self.assertEqual((await self.finished(client, started.json()["runId"]))["state"], "done")
+
+    async def test_hosted_router_picks_are_recorded_and_priced_with_the_router_fee(self):
+        # A hosted agent whose FOUNDRY_MODEL_NAME is a model router: its pick answers, it isn't a mismatch (#956).
+        gateway = self.hosted(model="model-router", reported_model="gpt-5-mini-2025-08-07")
+        client = self.build(foundry_gateway=gateway)
+        started = await self.start(client, "foundry:sample@5", "custom", customQuestions=["First?", "Second?"])
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.finished(client, started.json()["runId"])
+        self.assertEqual(done["state"], "done")
+        result = done["report"]["results"][0]
+        self.assertEqual(result["router_picks"], {"gpt-5-mini": 2})
+        self.assertIn("Answered by: gpt-5-mini (2 of 2).", done["report"]["notes"])
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        for row in result["case_measurements"]:
+            self.assertAlmostEqual(row["cost_usd"], pricing.call_cost(prices, "gpt-5-mini", 1200, 0, 100, routed=True),
+                                   6)
+        self.assertNotIn(MARKER, json.dumps(done))
 
     async def test_discovery_permission_error_keeps_the_library_list_available(self):
         gateway = self.gateway()

@@ -442,6 +442,24 @@ class QuickCheckCliTest(unittest.TestCase):
                     self.assertEqual(report["provenance"]["models_reported"],
                                      {scoring_contract.QUICK_CHECK_CONFIG: [MODEL]})
 
+    def test_hosted_router_picks_are_recorded_and_priced_with_the_router_fee(self):
+        # A hosted agent whose FOUNDRY_MODEL_NAME is a model router: its pick answers, it isn't a mismatch (#956).
+        project = FakeHostedProject([("gpt-5-mini-2025-08-07", "same"), ("gpt-5.4-nano", "same")],
+                                    model_setting="model-router")
+        code, out, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
+                            "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
+        self.assertEqual(code, 0)
+        report = self.report()
+        result = report["results"][0]
+        self.assertEqual(result["router_picks"], {"gpt-5-mini": 1, "gpt-5.4-nano": 1})
+        self.assertIn("Answered by: gpt-5-mini (1 of 2), gpt-5.4-nano (1 of 2).", out)
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        self.assertEqual([round(row["cost_usd"], 6) for row in result["case_measurements"]],
+                         [round(quick.pricing.call_cost(prices, model, 200, 0, 50, routed=True), 6)
+                          for model in ("gpt-5-mini", "gpt-5.4-nano")])
+        self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+        self.assertNotIn(SECRET_REPLY, self.output.read_text(encoding="utf-8"))
+
     def test_a_hosted_session_created_after_its_question_timed_out_is_still_deleted(self):
         project = FakeHostedProject([], create_seconds=0.2)
         code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(3, ("", "", "")), "--live",
