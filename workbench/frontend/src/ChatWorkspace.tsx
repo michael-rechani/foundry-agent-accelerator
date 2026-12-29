@@ -1248,6 +1248,13 @@ export default function ChatWorkspace() {
               setEvaluateAgent('')
               setView('configure')
             }}
+            onConfigureRun={(item) => {
+              const next = draftForRun(benchmarkDraft, item.agent)
+              setBenchmarkDraft(next)
+              setEvaluateAgent(next.agent)
+              setEvaluateRunId('')
+              setView('configure')
+            }}
             onRecorded={() => {
               setEvaluateRunId('')
               setReferenceEvidence(null)

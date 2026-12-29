@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { viewHashes, type View } from '../navigation'
+import { useFoundryVersions } from '../evaluate-client'
 import type { FoundryAgent, SavedRun } from '../evaluate'
 import {
   firstRunSteps,
@@ -41,6 +42,7 @@ export function FirstRunGuide({
   foundryPortal,
   onLabAgents,
   onOpenRun,
+  onConfigureRun,
 }: {
   status: Read<{ enabled: boolean; reason: string; foundryProject: string }>
   agents: Read<FoundryAgent[]>
@@ -49,9 +51,25 @@ export function FirstRunGuide({
   foundryPortal?: string | null
   onLabAgents: () => void
   onOpenRun: (item: SavedRun) => void
+  // Opens Configure on the same target as a finished run.
+  onConfigureRun: (item: SavedRun) => void
 }) {
   const headingId = useId()
-  const steps = firstRunSteps({ status, agents, draft, runs })
+  const pinnedName =
+    draft.agent.startsWith('foundry:') && draft.version
+      ? draft.agent.slice('foundry:'.length)
+      : ''
+  const versions = useFoundryVersions(pinnedName)
+  const pinRunnable = !pinnedName
+    ? true
+    : versions.error
+      ? versions.error
+      : versions.value
+        ? versions.value.some(
+            (item) => item.version === draft.version && item.runnable,
+          )
+        : null
+  const steps = firstRunSteps({ status, agents, draft, pinRunnable, runs })
   const done = steps.filter((step) => step.state === 'done').length
   const latest = latestFinished(runs.value)
   const active = runs.value?.find(
@@ -88,6 +106,12 @@ export function FirstRunGuide({
           </button>
         </>
       )
+    if (step.id === 'choose' && versions.error)
+      return (
+        <button className="eval-secondary" onClick={versions.retry}>
+          Reload versions
+        </button>
+      )
     if (step.state === 'later') return null
     if (step.id === 'choose') return <Go to="connect">Choose an agent</Go>
     if (step.id === 'run') {
@@ -108,7 +132,8 @@ export function FirstRunGuide({
     return null
   }
 
-  if (done === steps.length)
+  // A finished run is a first result whatever Foundry discovery says now; a Lab agent run counts too.
+  if (latest)
     return (
       <section className="first-run" aria-labelledby={headingId}>
         <h2 id={headingId}>What to do next</h2>
@@ -117,27 +142,30 @@ export function FirstRunGuide({
           they aren’t enough to decide a release.
         </p>
         <ul className="first-run-after">
-          {latest && (
-            <li>
-              <strong>Read the evidence</strong>
-              <span>
-                See which questions passed, reply times and estimated cost.
-              </span>
-              <button
-                className="eval-secondary"
-                onClick={() => onOpenRun(latest)}
-              >
-                Open latest result
-              </button>
-            </li>
-          )}
+          <li>
+            <strong>Read the evidence</strong>
+            <span>
+              See which questions passed, reply times and estimated cost.
+            </span>
+            <button
+              className="eval-secondary"
+              onClick={() => onOpenRun(latest)}
+            >
+              Open latest result
+            </button>
+          </li>
           <li>
             <strong>Run a fuller check</strong>
             <span>
               Add more questions with expected points, and test the same pinned
               version again.
             </span>
-            <a href={viewHashes.configure}>Configure another check</a>
+            <button
+              className="inline-link"
+              onClick={() => onConfigureRun(latest)}
+            >
+              Configure another check
+            </button>
           </li>
           <li>
             <strong>Compare over time</strong>

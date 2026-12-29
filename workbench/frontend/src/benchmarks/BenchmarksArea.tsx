@@ -1,4 +1,5 @@
 import { ArrowRight } from 'lucide-react'
+import { useState } from 'react'
 import { viewHashes, type View } from '../navigation'
 import {
   useEvaluateRun,
@@ -6,7 +7,7 @@ import {
   useFoundryAgents,
   useSavedRuns,
 } from '../evaluate-client'
-import { stateWords, usdApprox, type SavedRun } from '../evaluate'
+import { isFinal, stateWords, usdApprox, type SavedRun } from '../evaluate'
 import { formatPercent } from '../format-percent.ts'
 import { FirstRunGuide } from './FirstRunGuide'
 import './benchmarks.css'
@@ -139,15 +140,30 @@ export function BenchmarkOverview({
   foundryPortal,
   onLabAgents,
   onOpenRun,
+  onConfigureRun,
   onRecorded,
 }: {
   draft: { agent: string; version: string }
   foundryPortal?: string | null
   onLabAgents: () => void
   onOpenRun: (item: SavedRun) => void
+  onConfigureRun: (item: SavedRun) => void
   onRecorded: () => void
 }) {
-  const saved = useSavedRuns(true, '')
+  const [savedKey, setSavedKey] = useState(0)
+  const saved = useSavedRuns(true, String(savedKey))
+  // Follow a run that is still going, and read the saved list again once it ends.
+  const going = saved.value?.find(
+    (item) => item.state === 'queued' || item.state === 'running',
+  )
+  const followed = useEvaluateRun(going?.runId ?? null)
+  const [refreshedFor, setRefreshedFor] = useState('')
+  const ended =
+    going && followed.run && isFinal(followed.run.state) ? going.runId : ''
+  if (ended && refreshedFor !== ended) {
+    setRefreshedFor(ended)
+    setSavedKey((value) => value + 1)
+  }
   const status = useEvaluateStatus(true)
   const foundryAgents = useFoundryAgents(true)
   const ordered = [...(saved.value ?? [])].sort((a, b) =>
@@ -195,6 +211,7 @@ export function BenchmarkOverview({
           foundryPortal={foundryPortal}
           onLabAgents={onLabAgents}
           onOpenRun={onOpenRun}
+          onConfigureRun={onConfigureRun}
         />
         <section
           className="benchmark-recent"

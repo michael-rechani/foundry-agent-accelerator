@@ -17,6 +17,7 @@ const fresh: FirstRunInput = {
     error: '',
   },
   draft: { agent: '', version: '' },
+  pinRunnable: true,
   runs: { value: [], error: '' },
 }
 
@@ -127,6 +128,38 @@ describe('first-run checklist', () => {
     })
     assert.equal(done[3].state, 'done')
     assert.equal(done[3].detail, '1 run has finished with results.')
+  })
+
+  it('never counts a pin Quick Check cannot run, or one it has not checked yet', () => {
+    const pinned = {
+      ...fresh,
+      draft: { agent: 'foundry:support-agent', version: '2' },
+    }
+    const blocked = firstRunSteps({ ...pinned, pinRunnable: false })[2]
+    assert.equal(blocked.state, 'next')
+    assert.equal(
+      blocked.detail,
+      'Quick Check can’t run support-agent · version 2. Choose another version.',
+    )
+    // An earlier run doesn't make an unusable pin count.
+    assert.equal(
+      firstRunSteps({
+        ...pinned,
+        pinRunnable: false,
+        runs: { value: [saved({ state: 'failed' })], error: '' },
+      })[2].state,
+      'next',
+    )
+    assert.equal(
+      firstRunSteps({ ...pinned, pinRunnable: null })[2].state,
+      'checking',
+    )
+    const unread = firstRunSteps({
+      ...pinned,
+      pinRunnable: 'Foundry versions did not load. Try again.',
+    })[2]
+    assert.equal(unread.state, 'attention')
+    assert.equal(unread.detail, 'Foundry versions did not load. Try again.')
   })
 
   it('opens the latest finished run, not a newer unfinished one', () => {

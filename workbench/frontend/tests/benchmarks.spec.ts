@@ -835,4 +835,124 @@ test('Connect pins a runnable hosted version and explains one it cannot run', as
     ),
   ).toBeVisible()
   await expect(go).toBeDisabled()
+  // The blocked choice stays on Connect; it never becomes the shared pin.
+  await benchmarkNav(page).getByRole('link', { name: 'Overview' }).click()
+  const choose = step(page, 'Pick an agent and version')
+  await expect(choose).toContainText('Next')
+  await expect(choose).not.toContainText('Done')
+  await expect(choose).not.toContainText('version 2')
+  await expect(
+    choose.getByRole('link', { name: 'Choose an agent' }),
+  ).toBeVisible()
+  await benchmarkNav(page)
+    .getByRole('list', { name: 'Benchmark workflow' })
+    .getByRole('link', { name: 'Configure' })
+    .click()
+  await expect(page.getByLabel('Foundry version')).toHaveValue('1')
+})
+
+test('starter questions never reuse an earlier expected point', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  const evaluation = await mockEvaluate(page, discovered)
+  await page.goto('/#benchmarks/connect')
+  await page
+    .getByRole('combobox', { name: 'Foundry agent', exact: true })
+    .selectOption('support-agent')
+  await page.getByRole('button', { name: 'Continue to Configure' }).click()
+  const questions = page.getByRole('textbox', {
+    name: 'Your own test questions',
+    exact: true,
+  })
+  await questions.fill('What can you help me with?')
+  await page
+    .getByLabel('Expected point for question 1 (optional)')
+    .fill('refunds')
+  await questions.fill('')
+  await page.getByRole('button', { name: 'Use starter questions' }).click()
+  await expect(
+    page.getByLabel('Expected point for question 1 (optional)'),
+  ).toHaveValue('')
+  await page.getByRole('button', { name: 'Continue to Run' }).click()
+  await page.getByRole('button', { name: 'Start Quick Check' }).click()
+  await expect.poll(() => evaluation.starts.length).toBe(1)
+  expect(evaluation.starts[0]).toMatchObject({
+    customQuestions: [
+      'What can you help me with?',
+      'What kinds of requests should I not bring to you?',
+      'Give me a short example of a task you handle well.',
+    ],
+  })
+})
+
+test('a finished Lab agent run unlocks next steps without Foundry, and configures that agent again', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    saved: [
+      {
+        runId: 'run-1',
+        agent: 'created-my-agent',
+        label: 'My own agent',
+        state: 'done',
+        finishedAt,
+      },
+    ],
+    polls: [run({ agent: 'created-my-agent', state: 'done' })],
+  })
+  await page.route('**/api/evaluate/agents?source=foundry', (route) =>
+    route.fulfill({
+      status: 403,
+      json: {
+        error: {
+          code: 'foundry_permission_missing',
+          message: 'Give the Lab identity the Foundry User role.',
+        },
+      },
+    }),
+  )
+  await page.goto('/#benchmarks')
+  const next = page.getByRole('region', { name: 'What to do next' })
+  await expect(next).toBeVisible()
+  await expect(checklist(page)).toHaveCount(0)
+  await next.getByRole('button', { name: 'Configure another check' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Configure your check' }),
+  ).toBeVisible()
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+    'created-my-agent',
+  )
+})
+
+test('the checklist reads saved runs again when a run it follows ends', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    ...discovered,
+    polls: [run({ agent: `foundry:${target}`, state: 'done', finishedAt })],
+  })
+  let reads = 0
+  await page.route('**/api/evaluate/runs', (route) => {
+    reads++
+    return route.fulfill({
+      json: [
+        {
+          runId: 'run-1',
+          agent: `foundry:${target}`,
+          label: target,
+          ...(reads === 1
+            ? { state: 'running', finishedAt: null }
+            : { state: 'done', finishedAt }),
+        },
+      ],
+    })
+  })
+  await page.goto('/#benchmarks')
+  await expect(
+    page.getByRole('region', { name: 'What to do next' }),
+  ).toBeVisible()
+  expect(reads).toBeGreaterThan(1)
 })

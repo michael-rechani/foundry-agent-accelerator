@@ -20,6 +20,8 @@ export type FirstRunInput = {
   status: Read<{ enabled: boolean; reason: string; foundryProject: string }>
   agents: Read<FoundryAgent[]>
   draft: { agent: string; version: string }
+  // Whether Quick Check can run the pinned Foundry version: null while its versions load, or why they didn't load.
+  pinRunnable: boolean | null | string
   runs: Read<SavedRun[]>
 }
 
@@ -43,6 +45,7 @@ export function firstRunSteps({
   status,
   agents,
   draft,
+  pinRunnable,
   runs,
 }: FirstRunInput): FirstRunStep[] {
   const project = status.value?.foundryProject ?? ''
@@ -56,6 +59,7 @@ export function firstRunSteps({
       item.state === 'stopped' ||
       item.state === 'interrupted',
   )
+  const foundryPin = draft.agent.startsWith('foundry:') && !!draft.version
   const chosen = draft.agent.startsWith('foundry:')
     ? draft.version
       ? `${display(draft.agent)} · version ${draft.version}`
@@ -119,13 +123,30 @@ export function firstRunSteps({
     {
       id: 'choose',
       title: 'Pick an agent and version',
-      detail: chosen
-        ? `Chosen: ${chosen}.`
-        : tested
-          ? `Your latest run tested ${tested.label || display(tested.agent)}.`
-          : 'Choose the agent and the exact version to test, so every result names what was checked.',
+      detail:
+        foundryPin && typeof pinRunnable === 'string'
+          ? pinRunnable
+          : foundryPin && pinRunnable === null
+            ? `Checking that Quick Check can run ${chosen}…`
+            : foundryPin && !pinRunnable
+              ? `Quick Check can’t run ${chosen}. Choose another version.`
+              : chosen
+                ? `Chosen: ${chosen}.`
+                : tested
+                  ? `Your latest run tested ${tested.label || display(tested.agent)}.`
+                  : 'Choose the agent and the exact version to test, so every result names what was checked.',
     },
-    chosen || tested ? 'done' : null,
+    foundryPin
+      ? typeof pinRunnable === 'string'
+        ? 'attention'
+        : pinRunnable === null
+          ? 'checking'
+          : pinRunnable
+            ? 'done'
+            : null
+      : chosen || tested
+        ? 'done'
+        : null,
   )
   add(
     {
