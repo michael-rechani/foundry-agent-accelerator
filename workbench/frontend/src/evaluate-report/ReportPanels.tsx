@@ -140,7 +140,7 @@ function CompareWithReference({
       delta: null,
     },
     {
-      label: 'Cost per 100 conversations',
+      label: 'Estimated cost per 100 conversations',
       pick: (result) => dollars(result.cost_per_100_conversations_usd),
       delta: changeText(comparison.cost_delta_pct, 'percent'),
     },
@@ -170,7 +170,7 @@ function CompareWithReference({
     },
     {
       key: 'cost',
-      title: 'Cost per 100 conversations',
+      title: 'Estimated cost per 100 conversations',
       pick: (row: SetupRow) => row.cost,
       text: (value: number | null) => dollars(value),
     },

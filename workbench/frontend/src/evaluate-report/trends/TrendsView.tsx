@@ -288,14 +288,14 @@ function Charts({
           tone: 'blue',
         })}
         {tile({
-          label: 'Cost per 100',
+          label: 'Estimated cost',
           icon: 'cost',
-          unit: 'conversations, latest complete run',
+          unit: 'per 100 conversations at list prices, latest complete run',
           note: kpis.costPer100.when,
           kpi: kpis.costPer100,
           format: formatCost,
           context: 'compared with the previous period',
-          sparkLabel: 'Cost per 100 conversations over the range',
+          sparkLabel: 'Estimated cost per 100 conversations over the range',
           tone: 'lime',
         })}
         <KpiTile
@@ -382,14 +382,17 @@ function Charts({
             format={formatReply}
           />
         </ChartCard>
-        <ChartCard title="Cost" hint="Cost per 100 conversations, run by run.">
+        <ChartCard
+          title="Estimated cost"
+          hint="Cost per 100 conversations at list prices, run by run. An estimate, not a bill."
+        >
           <TimeSeriesChart
             {...common}
-            title="Cost per 100 conversations"
+            title="Estimated cost per 100 conversations"
             series={[
               {
                 id: 'cost',
-                name: 'Cost per 100',
+                name: 'Estimated cost per 100',
                 tone: 'lime',
                 values: series.costPer100,
               },

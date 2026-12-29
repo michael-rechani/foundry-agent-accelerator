@@ -17,6 +17,16 @@ EVIDENCE_WORDS = {
 MAX_FAILED_SHOWN = 5
 
 
+def cost_note(prices):
+    """Cost is token counts times list prices, never a bill. Names the price table when the report has one."""
+    source = ""
+    if prices:
+        parts = [prices.get("currency"), " ".join(filter(None, (prices.get("region"), prices.get("deployment_type"))))]
+        source = f" ({', '.join(filter(None, parts))}; retrieved {prices.get('retrieved_on') or 'on an unknown date'})"
+    return (f"Cost is an estimate: token counts times list prices{source}. It is not a billed amount. A run without "
+            "a cached-token count has no cost.")
+
+
 def _cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
@@ -94,7 +104,7 @@ def render(report):
     rows = []
     judged = any(result["judge_score"] is not None for result in results.values())
     header = ["Config", "Repeats x cases", "Pass rate", *(["Judge mean (scale)"] if judged else []),
-              "p50 s", "p95 s", "Cold start s", "Cost per 100 chats", "Verdict"]
+              "p50 s", "p95 s", "Cold start s", "Est. cost per 100 chats", "Verdict"]
     for config_id, config in configs.items():
         result = results[config_id]
         comparison = verdicts.get(config_id)
@@ -105,6 +115,7 @@ def render(report):
                      _seconds(result["cold_start_s"]), _dollars(result["cost_per_100_conversations_usd"]),
                      (NOT_ASSESSED if unmeasured else _verdict_cell(comparison)) if comparison else "baseline"])
     lines += _table(header, rows)
+    lines += ["", cost_note(report.get("price_table"))]
     names = sorted({name for result in results.values() for name in result["category_pass_rates"]}
                    | set(dataset["categories"]))
     if names:

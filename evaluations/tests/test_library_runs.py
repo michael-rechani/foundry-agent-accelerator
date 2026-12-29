@@ -1261,12 +1261,13 @@ class ResumeTests(Recording):
                 self.assertIn(reason, result.err)
                 self.assertFalse(self.files.journal(DOC).exists())
 
-    def test_a_missing_cached_count_is_recorded_as_zero(self):
+    def test_a_missing_cached_count_is_not_saved_as_a_made_up_zero(self):
+        before = self.snapshot()
         usage = {"input_tokens": 100, "output_tokens": 50, "total_tokens": 150}
         result = self.record(foundry=self.foundry([message(f"Answer {number}", usage=usage) for number in range(1, 11)]))
-        self.assertEqual((result.code, result.err), (0, ""))
-        rows = self.rows(self.files.metrics, DOC) + self.rows(self.files.repeats, DOC)
-        self.assertEqual({row["cached_tokens"] for row in rows}, {0})
+        self.assertEqual(result.code, 1)
+        self.assertIn("didn't report a cached token count, so its cost can't be recorded", result.err)
+        self.assertEqual(self.snapshot(), before)
 
 
 class SafetyTests(Recording):

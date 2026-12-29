@@ -372,6 +372,15 @@ describe('confidence', () => {
   })
 })
 
+describe('cost', () => {
+  it('labels cost as an estimate at list prices', () => {
+    const result = subjectOf(report(), 'large-fixed').result
+    const cost = tiles(result, null).find((tile) => tile.key === 'cost')!
+    assert.equal(cost.label, 'Estimated cost')
+    assert.equal(cost.unit, 'per 100 conversations, at list prices')
+  })
+})
+
 describe('chart data', () => {
   it('turns a change into a signed pill and reads speed and cost as lower is better', () => {
     assert.deepEqual(pillFor(0.25, 'points', 'higher'), {

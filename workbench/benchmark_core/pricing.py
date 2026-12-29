@@ -1,7 +1,9 @@
 """List-price cost of model calls, from the one price file (datasets.PRICES_PATH).
 
 `token_cost` is strict: it raises for a model with no price or cached tokens above the input. `call_cost` and
-`conversation_cost` are for measurements: anything that can't be priced is None, never 0.
+`conversation_cost` are for measurements: anything that can't be priced is None, never 0. That includes a call with no
+cached-token count: cached input is billed at a different rate, so taking the count as 0 would make a number up.
+Every cost here is an estimate at list prices, never a billed amount.
 """
 from __future__ import annotations
 
@@ -66,13 +68,13 @@ def call_cost(prices, model, input_tokens, cached_tokens, output_tokens, *, rout
     `model` is the model that answered. A call through model-router also pays the router's fee on its input tokens,
     so the cost is unknown when the price list has no fee.
     """
-    if model is None or input_tokens is None or output_tokens is None:
+    if model is None or input_tokens is None or cached_tokens is None or output_tokens is None:
         return None
     rate = find_rate(prices["models"], model)
     if rate is None:
         return None
     try:
-        cost = rate_cost(rate, input_tokens, cached_tokens or 0, output_tokens, model=model)
+        cost = rate_cost(rate, input_tokens, cached_tokens, output_tokens, model=model)
     except ValueError:
         return None
     if routed:
@@ -96,10 +98,10 @@ def conversation_cost(prices, deployment, records, *, require_reported_model=Fal
     fallback = None if require_reported_model or routed else deployment
     total = 0.0
     for record in records:
-        input_tokens, output_tokens = record.get("input_tokens"), record.get("output_tokens")
-        if not isinstance(input_tokens, int) or not isinstance(output_tokens, int):
+        counts = [record.get(key) for key in ("input_tokens", "cached_tokens", "output_tokens")]
+        if any(not isinstance(count, int) or isinstance(count, bool) for count in counts):
             return None
-        cached = record.get("cached_tokens") if isinstance(record.get("cached_tokens"), int) else 0
+        input_tokens, cached, output_tokens = counts
         cost = call_cost(prices, record.get("reported_model") or fallback, input_tokens, cached, output_tokens,
                          routed=routed)
         if cost is None:

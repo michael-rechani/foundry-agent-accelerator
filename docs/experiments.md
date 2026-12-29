@@ -515,6 +515,16 @@ report. These are the only label changes:
   runs, so treat it as a guide. A router run is priced as the dearest model it
   may pick, plus the router's per-token fee. A model with no listed price gives
   no estimate, and a live run refuses to start.
+- **Measured cost is an estimate too.** It is the reported token counts times
+  list prices, never a billed amount, and the Markdown report says so under its
+  results table ("Est. cost per 100 chats"). Cached input has its own price, so
+  a call that reports no cached-token count has no cost: it stays unknown rather
+  than being priced as if nothing was cached. It still counts against the cost
+  cap at its upper bound, priced as if none of its input was cached, and the
+  run log names the reason ("no cached-token count reported"). When any answered run has no cost,
+  the configuration's cost per 100 conversations is unknown and a note says how
+  many runs lacked one. Recording library answers refuses such a run instead of
+  saving a made-up 0; run the same command again to retry it.
 - **A call with no price is not counted.** If a model call can't be priced
   (for example, the router picks a model the price file doesn't list), that call
   doesn't count toward tracked spend or the stopping threshold. The report shows

@@ -257,7 +257,10 @@ scored), and a strip shows the typical
 and slow reply time of the run. The Lab does not measure streaming time to first token (TTFT) yet.
 Each case that did not pass has a **View trace** button that opens the step-by-step
 trace. New Lab reports keep reply time, input and output token counts, and estimated list-price cost for each
-attempted case, including passes. Missing measurements stay unknown, not zero. When a report has no matching
+attempted case, including passes. Missing measurements stay unknown, not zero. Cost is labeled **Estimated cost** on
+the scorecard and in Trends: it is token counts times list prices, not a bill. A reply that reports no cached-token
+count has no cost, because cached input has its own price. Like any unknown cost, it counts toward the run's cap at
+its worst case, and a Foundry Quick Check stops with `unpriced_usage`. When a report has no matching
 case record, the trace labels the run median time and average tokens and cost instead. Blocked cases show no
 answer measurements. The trace does not show the question or the answer.
 

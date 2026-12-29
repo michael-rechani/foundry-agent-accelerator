@@ -35,7 +35,7 @@ CASES = lab.load_json(lab.CASES_PATH)
 
 def reply(text="ok", tokens=(1000, 200), deployment="gpt-4.1-mini"):
     return {"text": text, "receipts": [], "elapsed_s": 1.5, "deployment": deployment,
-            "usage": [{"input_tokens": tokens[0], "output_tokens": tokens[1], "reported_model": deployment}]}
+            "usage": [{"input_tokens": tokens[0], "cached_tokens": 0, "output_tokens": tokens[1], "reported_model": deployment}]}
 
 
 def answer_for(prompt):
@@ -118,7 +118,7 @@ class FoundryQuickCheckTests(Harness):
         ])
         gateway.hosted_endpoint_version = AsyncMock(return_value="3")
         gateway.quick_check_agent = AsyncMock(return_value=("completed", MARKER, {
-            "input_tokens": 1200, "output_tokens": 100, "reported_model": "gpt-4.1-mini",
+            "input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": "gpt-4.1-mini",
         }, None))
         return gateway
 
@@ -155,7 +155,7 @@ class FoundryQuickCheckTests(Harness):
 
     async def test_output_limits_keep_partial_evidence_and_do_not_stop_later_questions(self):
         gateway = self.gateway("gpt-5-mini")
-        usage = {"input_tokens": 1200, "output_tokens": 4096, "reported_model": "gpt-5-mini"}
+        usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 4096, "reported_model": "gpt-5-mini"}
         gateway.quick_check_agent.side_effect = [
             ("incomplete", MARKER, usage, "max_output_tokens"),
             ("incomplete", "", usage, "max_output_tokens"),
@@ -256,7 +256,7 @@ class FoundryQuickCheckTests(Harness):
             {"version": "5", "kind": "hosted", "model": "gpt-4.1-mini", "uses_tools": False, "endpoint_version": served}]
         gateway.hosted_endpoint_version = AsyncMock(return_value=served)
         gateway.quick_check_hosted = AsyncMock(return_value=("completed", MARKER, {
-            "input_tokens": 1200, "output_tokens": 100, "reported_model": "gpt-4.1-mini", **reply}, None))
+            "input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": "gpt-4.1-mini", **reply}, None))
         return gateway
 
     async def test_hosted_version_served_alone_runs_through_its_pinned_session(self):
@@ -958,12 +958,12 @@ class UnitTests(unittest.TestCase):
 
     def test_cost_counts_every_call_and_is_unknown_without_usage(self):
         prices = lab.load_json(lab.PRICES_PATH)
-        one = {"input_tokens": 1_000_000, "output_tokens": 0, "reported_model": "gpt-4.1-mini"}
+        one = {"input_tokens": 1_000_000, "cached_tokens": 0, "output_tokens": 0, "reported_model": "gpt-4.1-mini"}
         self.assertAlmostEqual(lab.run_cost(prices, "gpt-4.1-mini", [one]), 0.4)
         self.assertAlmostEqual(lab.run_cost(prices, "gpt-4.1-mini", [one, one]), 0.8)
         self.assertAlmostEqual(lab.run_cost(prices, "model-router", [one]), 0.4 + 0.14)
         self.assertIsNone(lab.run_cost(prices, "gpt-4.1-mini", []))
-        self.assertIsNone(lab.run_cost(prices, "gpt-4.1-mini", [{"input_tokens": None, "output_tokens": 1}]))
+        self.assertIsNone(lab.run_cost(prices, "gpt-4.1-mini", [{"input_tokens": None, "cached_tokens": 0, "output_tokens": 1}]))
         self.assertIsNone(lab.run_cost(prices, "unlisted-model", [{**one, "reported_model": "unlisted-model"}]))
 
     def test_failure_reasons_come_from_a_fixed_list_and_never_quote_text(self):
@@ -1067,7 +1067,7 @@ class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_the_real_app_lists_library_agents_and_runs_one_through_the_gateway(self):
         async def review(agent, prompt, **options):
-            options["usage"].append({"input_tokens": 500, "output_tokens": 100, "reported_model": "gpt-4.1-mini"})
+            options["usage"].append({"input_tokens": 500, "cached_tokens": 0, "output_tokens": 100, "reported_model": "gpt-4.1-mini"})
             return "completed", MARKER, []
 
         self.gateway.review.side_effect = review

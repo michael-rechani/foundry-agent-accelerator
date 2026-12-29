@@ -80,6 +80,7 @@ MAX_INSTRUCTIONS_CHARS = 100_000
 RECEIPT_CHECKS = ("expected_tools", "expected_verified_tools", "expected_calculator_result",
                   "expected_calculator_lines", "expected_calculator_reconciliation", "expected_quote_result")
 MODEL_DATE = re.compile(r"-20\d{2}-\d{2}-\d{2}$")
+NO_CACHED_COUNT = "no cached-token count reported"
 BLOCKED_LIMIT = ("A case the platform's content filter rejected is not a pass and not an agent failure: the agent "
                  "never answered it. It is listed in the failed cases as blocked and counts as not passed in the "
                  "pass rate, so read the pass rate with that in mind.")
@@ -732,8 +733,17 @@ def _priced_as(config, call, answering):
 
 def _call_cost(prices, config, call, answering=None):
     model, _ = _priced_as(config, call, answering)
-    return run_cost(prices, model, call["input_tokens"], call["cached_tokens"] or 0, call["output_tokens"],
+    return run_cost(prices, model, call["input_tokens"], call["cached_tokens"], call["output_tokens"],
                     routed=is_router(config["model"]))
+
+
+def _cap_cost(prices, config, call, answering=None):
+    """What a call counts against the cost cap. A call with no cached-token count has no cost, but still counts at
+    its upper bound: priced as if none of its input was cached, since cached input is never dearer."""
+    cost = _call_cost(prices, config, call, answering)
+    if cost is None and call["cached_tokens"] is None:
+        cost = _call_cost(prices, config, {**call, "cached_tokens": 0}, answering)
+    return cost
 
 
 def unpriced_reason(prices, config, call, answering=None):
@@ -745,6 +755,8 @@ def unpriced_reason(prices, config, call, answering=None):
         return None
     if call["input_tokens"] is None or call["output_tokens"] is None:
         return "no token counts reported"
+    if call["cached_tokens"] is None and _cap_cost(prices, config, call, answering) is not None:
+        return NO_CACHED_COUNT
     reported, _ = _priced_as(config, call, answering)
     if reported is None:
         return "no model name reported"
@@ -905,8 +917,9 @@ async def chat_run(client, case, repeat):
         turns.append({"input": prompt, "text": text, "receipts": []})
         messages.append({"role": "assistant", "content": text})
     total = summarize_usage(usage)
-    cached = total["cached_tokens"] or 0
-    if cached > total["input_tokens"]:
+    # A missing cached count stays unknown, and so does the cost it decides.
+    cached = total["cached_tokens"]
+    if cached is not None and cached > total["input_tokens"]:
         raise library_runs.Stop(f"{case['id']} run {repeat}: Foundry reported more cached tokens than input tokens.",
                                 outcome=scoring_contract.ERROR_INCOMPLETE)
     row = {"text": turns[0]["text"], "receipts": [], "input_tokens": total["input_tokens"], "cached_tokens": cached,
@@ -1009,8 +1022,12 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
             for call in wrapped.calls:
                 reason = unpriced_reason(prices, config, call, answering)
                 if tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
-                    log(f"  {config['id']}: {reason}. Calls like this are not counted in the spend or against the cap.")
-            tally.spent += sum(cost for cost in costs if cost is not None)
+                    log(f"  {config['id']}: {reason}. "
+                        + ("These calls have no cost in the report, but count against the cap as if none of "
+                           "their input was cached." if reason == NO_CACHED_COUNT
+                           else "Calls like this are not counted in the spend or against the cap."))
+            tally.spent += sum(cost for call in wrapped.calls
+                               if (cost := _cap_cost(prices, config, call, answering)) is not None)
             tally.observe_models(config, wrapped.calls)
             if abort:
                 raise abort
