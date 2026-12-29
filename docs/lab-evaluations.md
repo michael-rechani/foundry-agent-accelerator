@@ -547,6 +547,49 @@ redacted copy leaves them out, says how many it left out, and lists the Lab's st
 **Include names and identifiers** turns names, notes and limits back on. Question and answer text, and the reason text
 written for each case, are never exported, because a reason can quote an expected answer.
 
+## Compare
+
+**Benchmarks → Compare** puts 2 to 4 saved runs side by side so you can decide whether to switch. Pick the runs,
+choose a baseline (the oldest picked run by default), and the Lab judges every other run against it with the same
+verdict rules Analyze serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)).
+
+Runs are compared only when they asked the same questions. The picker groups runs by test set **and** fingerprint,
+and the server refuses runs whose dataset ids or fingerprints differ, or that were made or measured differently. A
+refused comparison says why (for example, different test sets, or different versions of the same saved suite
+`suite-<id>-v<N>`) and shows no verdict. These runs can never be compared, and the picker lists them with the reason:
+
+- Custom questions: the Lab doesn't store them, so it can't prove two runs asked the same ones.
+- Reports that already compare several setups: open them on Analyze.
+- Quick Check runs: their check rate leaves out blocked and unanswered questions.
+- Reports whose numbers weren't measured from individual answers.
+
+A comparison shows:
+
+- **Results by run.** The pass rate with its 95% Wilson interval (request errors are left out, as on the scorecard),
+  reply time p50 and p95, estimated cost per 100 conversations, and estimated cost per passed task. Cost per passed
+  task is the one the report recorded; for reports saved before it was recorded, it's rebuilt as the cost of the
+  answered conversations divided by the ones that passed.
+- **Changes against the baseline.** Delta chips for pass rate, reply time and cost, and the verdict: **Within limits**
+  (no regression was found, which is not proof that a run is better), **Regression** or **Inconclusive**. The paired
+  case-bootstrap interval is shown when the case rows can be paired, and it is widened (Bonferroni) when more than one
+  run shares the baseline. A run of one repeat never gets a numeric verdict from the default limits (3 repeats and
+  5 cases).
+- **Quality, speed and cost.** Pass rate against typical reply time, one shape per run with its interval and cost,
+  plus a text list of the same values.
+- **Cases that changed.** Cases that passed every scored attempt on one side and none on the other. Either side opens
+  the heatmap's case drawer. Cases with only request errors on one side are counted apart, never called flips.
+- The **Failure heatmap** across every run, and **Share this report** with the same redaction as a scorecard.
+  Presenter view steps through the comparison with names hidden.
+
+`GET /api/comparisons/runs` returns every saved report the picker can show:
+`{runs: [{id, title, label, agent, model, created_at, origin, mode, evidence_class, dataset_id, fingerprint,
+case_count, repeats, pass_rate, unavailable}]}`, where `unavailable` is the reason a run can't be compared, or
+`null`. `GET /api/comparisons?ids=<a,b[,c,d]>&baseline=<id>` returns
+`{status: "matched", baseline, runs, paired, report}`, where `report` is one merged report with a setup per run (the
+baseline first) and comparisons recomputed the way Analyze serves them, or `{status: "mismatch", baseline, runs,
+reasons}`. Both are read-only and call no model. `400 invalid_comparison` means fewer than 2 or more than 4 distinct
+runs, or a baseline that isn't one of them; `404 experiment_not_found` means a run isn't saved.
+
 ## Trends
 
 `GET /api/evaluate/trends` returns one point per finished run, oldest first, so the Evaluate page can show how pass

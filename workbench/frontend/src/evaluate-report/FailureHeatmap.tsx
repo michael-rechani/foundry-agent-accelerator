@@ -52,7 +52,7 @@ const repeatLabel = (repeat: number | null) =>
 const columnLabel = (column: HeatmapColumn) =>
   `${column.config.label}, ${repeatLabel(column.repeat)}`
 
-function Mark({ outcome }: { outcome: HeatmapOutcome }) {
+export function Mark({ outcome }: { outcome: HeatmapOutcome }) {
   return (
     <span className={`ev-heat-mark ev-heat-${outcome}`} aria-hidden="true">
       {symbols[outcome]}
@@ -166,7 +166,7 @@ function KeptCaseText({
   )
 }
 
-function CaseDrawer({
+export function CaseDrawer({
   row,
   cell,
   column,

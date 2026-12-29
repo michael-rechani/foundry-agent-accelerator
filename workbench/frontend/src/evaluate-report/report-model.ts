@@ -182,25 +182,27 @@ export type Confidence = {
   lines: string[]
 }
 
-// How much the numbers rest on. "Small" is said below the report's own minimum, and always below
-// MIN_SCORED_ANSWERS scored runs, because a report can set no minimum or a very low one.
-export function confidenceFor(
+export type PassEvidence = {
+  cases: number
+  repeats: number
+  // The runs in the pass rate's denominator.
+  runs: number
+  passes: number | null
+  interval: { low: number; high: number } | null
+  errors: ReturnType<typeof errorSummary>
+}
+
+// The runs and passes behind a result's pass rate, and its 95% Wilson interval. The scorecard's
+// confidence note and the Compare step both read it, so the two can't disagree.
+export function passEvidence(
   report: ExperimentReport,
   result: ExperimentResult | null,
-): Confidence {
+): PassEvidence {
   const cases = result?.case_count || report.dataset.case_count
   const repeats = result?.repeats ?? 0
   const errors = errorSummary(result)
   // With outcome counts, the evidence is the answers that were scored, not every question asked.
   const runs = errors ? errors.scored : cases * repeats
-  const needCases = report.thresholds?.min_cases
-  const needRepeats = report.thresholds?.min_repeats
-  const inconclusive = errors?.inconclusive ?? false
-  const belowMinimum =
-    (typeof needCases === 'number' && cases < needCases) ||
-    (typeof needRepeats === 'number' && repeats < needRepeats)
-  const belowFloor = runs < MIN_SCORED_ANSWERS
-  const small = inconclusive || belowMinimum || belowFloor
   const rate = result?.pass_rate?.mean
   // The passes behind the pass rate: counted when the report has outcome counts, otherwise only when the
   // rounded rate gives a whole number of the runs.
@@ -212,6 +214,27 @@ export function confidenceFor(
       : null)
   const interval =
     typeof rate === 'number' && passes !== null ? wilson(passes, runs) : null
+  return { cases, repeats, runs, passes, interval, errors }
+}
+
+// How much the numbers rest on. "Small" is said below the report's own minimum, and always below
+// MIN_SCORED_ANSWERS scored runs, because a report can set no minimum or a very low one.
+export function confidenceFor(
+  report: ExperimentReport,
+  result: ExperimentResult | null,
+): Confidence {
+  const { cases, repeats, runs, passes, interval, errors } = passEvidence(
+    report,
+    result,
+  )
+  const needCases = report.thresholds?.min_cases
+  const needRepeats = report.thresholds?.min_repeats
+  const inconclusive = errors?.inconclusive ?? false
+  const belowMinimum =
+    (typeof needCases === 'number' && cases < needCases) ||
+    (typeof needRepeats === 'number' && repeats < needRepeats)
+  const belowFloor = runs < MIN_SCORED_ANSWERS
+  const small = inconclusive || belowMinimum || belowFloor
   const lines = [
     errors?.errored
       ? `Based on ${plural(runs, 'scored run')}. ${plural(errors.errored, 'more run')} got no answer because of a timeout, an incomplete reply or an unreachable agent, and ${errors.errored === 1 ? 'is' : 'are'} not in the pass rate.`
