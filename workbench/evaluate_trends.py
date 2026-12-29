@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+import scoring_contract
 from experiments_api import UNMEASURED_EVIDENCE
 
 LOGGER = logging.getLogger("uvicorn.error")
@@ -68,6 +69,8 @@ LOG_RUN_PROJECTION = """
     SlowMs = todouble(p["evaluate.reply.slow_ms"]),
     CostPer100 = todouble(p["evaluate.cost_per_100_usd"]),
     Blocked = toint(p["evaluate.blocked"]),
+    Errored = toint(p["evaluate.errored"]),
+    Inconclusive = tobool(p["evaluate.inconclusive"]),
     FinishedAt = todatetime(p["evaluate.finished_at"])
 | where isnotempty(RunId) and isnotnull(FinishedAt)
 | summarize arg_max(TimeGenerated, *) by RunId
@@ -95,6 +98,13 @@ class TrendPoint:
     planned_cases: int | None = None
     completion: Literal["complete", "partial", "unknown"] = "unknown"
     has_report: bool = False
+    # Questions that got no answer because of an infrastructure error; None when the run doesn't say.
+    errored: int | None = None
+    # "legacy" for a Lab run scored before errors were counted apart, when they counted as not passed.
+    # A pass rate is never compared across the two definitions.
+    scoring: Literal["current", "legacy"] = "current"
+    # Too many errors to read the pass rate as a result (scoring_contract.inconclusive). Never compared either.
+    inconclusive: bool = False
 
     def as_json(self):
         return {
@@ -112,6 +122,9 @@ class TrendPoint:
             "slowReplyMs": self.slow_reply_ms,
             "costPer100": self.cost_per_100,
             "blocked": self.blocked,
+            "errored": self.errored,
+            "scoring": self.scoring,
+            "inconclusive": self.inconclusive,
         }
 
 
@@ -194,9 +207,28 @@ def points_from_report(report, origin, *, agent=None, test_set=None, planned_cas
             typical_reply_ms=milliseconds(None if latency is None else latency["p50"]),
             slow_reply_ms=milliseconds(None if latency is None else latency["p95"]),
             cost_per_100=result["cost_per_100_conversations_usd"],
-            blocked=sum(1 for case in result["failed_cases"] if BLOCKED_REASON.match(case["reason"].strip())),
+            blocked=blocked_count(result),
+            **error_fields(result, origin),
         ))
     return found
+
+
+def error_fields(result, origin):
+    """errored, scoring and inconclusive for one result. Offline experiments stop on an error, so a reference report
+    without outcome counts had none; a Lab report without them counted its errors as not passed (legacy)."""
+    counts = result.get("outcome_counts")
+    if counts is None:
+        return {"errored": 0} if origin == "reference" else {"errored": None, "scoring": "legacy"}
+    return {"errored": scoring_contract.errored(counts),
+            "inconclusive": scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result["config_id"]))}
+
+
+def blocked_count(result):
+    """Content-filter blocks from the typed outcome counts. Older reports have only the reason text to go on."""
+    counts = result.get("outcome_counts")
+    if counts is not None:
+        return counts[scoring_contract.BLOCKED]
+    return sum(1 for case in result["failed_cases"] if BLOCKED_REASON.match(case["reason"].strip()))
 
 
 class ReportTrendSource:
@@ -252,6 +284,7 @@ def logged_point(row):
     except (TypeError, ValueError):
         return None
     attempted, planned, outcome = _count(row.get("Cases")), _count(row.get("PlannedCases")), row.get("Outcome")
+    errored = _count(row.get("Errored"))
     return TrendPoint(
         run_id=run_id, finished_at=finished, agent=agent,
         test_set=custom_test_set(run_id) if test_set == "custom" else test_set, origin="lab",
@@ -263,6 +296,10 @@ def logged_point(row):
         slow_reply_ms=_number(row.get("SlowMs"), 1e9),
         cost_per_100=_number(row.get("CostPer100"), 1e9),
         blocked=_count(row.get("Blocked")) or 0,
+        # An event from before errors were counted apart has no error count: its pass rate is the legacy one.
+        errored=errored,
+        scoring="current" if errored is not None else "legacy",
+        inconclusive=row.get("Inconclusive") is True,
     )
 
 

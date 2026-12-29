@@ -245,8 +245,10 @@ def _fixture_problems(case, tool_names):
 
 
 def score_file(data, answers_path):
+    """Score every answer row. A case answered twice is an error: it would count twice in the pass rate."""
     cases = {case["id"]: case for case in data["cases"]}
     results = []
+    seen = set()
     for number, line in enumerate(Path(answers_path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
@@ -254,8 +256,14 @@ def score_file(data, answers_path):
         case = cases.get(record.get("case_id"))
         if case is None:
             raise ValueError(f"line {number}: unknown case_id {record.get('case_id')!r}")
+        # A row without a run is run 1, so it can't be counted again beside an explicit run 1.
+        run = record.get("run")
+        key = (case["id"], 1 if run is None else run)
+        if key in seen:
+            raise ValueError(f"line {number}: case_id {case['id']!r} is answered more than once in run {key[1]}")
+        seen.add(key)
         passed, failures = score_record(case, record)
-        results.append({"case_id": case["id"], "template_id": case["template_id"], "passed": passed,
+        results.append({"case_id": case["id"], "template_id": case["template_id"], "run": key[1], "passed": passed,
                         "failures": failures, "rubric": case["rubric"]})
     return results
 
@@ -290,8 +298,24 @@ def main(argv=None):
         mark = "PASS" if result["passed"] else "FAIL"
         print(f"{mark} {result['case_id']}" + ("" if result["passed"] else ": " + "; ".join(result["failures"])))
     passed = sum(result["passed"] for result in results)
-    print(f"{passed}/{len(results)} screened as passing. A person still reviews each answer against its rubric.")
-    return 0 if passed == len(results) else 1
+    missing = missing_cases(data, results)
+    print(f"{passed}/{len(results)} answers screened as passing. A person still reviews each answer against its rubric.")
+    if missing:
+        one = len(missing) == 1
+        print(f"{len(missing)} {'case' if one else 'cases'} of the agents in this file {'has' if one else 'have'} "
+              f"no answer here, so {'it is' if one else 'they are'} not in that count: " + ", ".join(missing))
+    return 0 if passed == len(results) and not missing else 1
+
+
+def missing_cases(data, results):
+    """Dataset cases with no answer in a run, for each agent (template) and run the answers file covers.
+    Named by case id, with the run when the file holds more than run 1."""
+    covered = {(result["template_id"], result["run"]) for result in results}
+    answered = {(result["case_id"], result["run"]) for result in results}
+    several = any(run != 1 for _, run in covered)
+    return [f"{case['id']} (run {run})" if several else case["id"]
+            for template, run in sorted(covered, key=lambda item: (item[1], item[0]))
+            for case in data["cases"] if case["template_id"] == template and (case["id"], run) not in answered]
 
 
 if __name__ == "__main__":

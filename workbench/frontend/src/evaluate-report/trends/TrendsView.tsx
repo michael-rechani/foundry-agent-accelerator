@@ -132,7 +132,9 @@ function tile(
       tone={tone}
       value={
         kpi.value === null ? (
-          <span className="ev-missing">Not measured</span>
+          <span className="ev-missing">
+            {kpi.inconclusive ? 'Inconclusive' : 'Not measured'}
+          </span>
         ) : (
           format(kpi.value)
         )

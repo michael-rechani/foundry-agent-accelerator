@@ -149,8 +149,75 @@ class BuildResultTests(unittest.TestCase):
         self.assertAlmostEqual(result["cost_per_100_conversations_usd"], 2.0)
         self.assertEqual(result["router_picks"], {"gpt-4.1": 3, "gpt-5.4-mini": 1})
         self.assertEqual(result["failed_cases"], [{"case_id": "b", "category": "injection", "repeat": 2,
-                                                  "reason": "missing UNSENT DRAFT"}])
+                                                  "reason": "missing UNSENT DRAFT", "outcome": "failed_check"}])
+        self.assertEqual(result["outcome_counts"]["passed"], 3)
+        self.assertEqual(result["outcome_counts"]["failed_check"], 1)
+        self.assertEqual(sum(result["outcome_counts"].values()), 4)
         self.assertEqual(notes, [])
+
+    def test_the_report_check_refuses_a_pass_rate_the_outcome_counts_do_not_give(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "library-recorded.json")
+        result = report["results"][0]
+        runs, failed = result["repeats"] * result["case_count"], len(result["failed_cases"])
+        result["outcome_counts"] = {"passed": runs - failed, "failed_check": failed, "blocked_content_filter": 0,
+                                    "unanswered": 0, "error_timeout": 0, "error_incomplete": 0,
+                                    "error_unreachable": 0}
+        self.assertFalse([problem for problem in er.errors(report) if "passed / scored" in problem])
+        result["pass_rate"]["mean"] = round(result["pass_rate"]["mean"] - 0.05, 4)
+        self.assertTrue([problem for problem in er.errors(report) if "passed / scored" in problem])
+
+    def test_an_infrastructure_error_is_left_out_of_the_paired_verdict_and_named(self):
+        import verdict_rules
+
+        cases = [f"c{n}" for n in range(6)]
+        baseline, _ = stats.build_result("base", [run_of(c, r) for r in (1, 2, 3) for c in cases])
+        runs = [run_of(c, r, passed=not (c == "c0" and r == 1), failures=("the agent did not answer in time",)
+                       if c == "c0" and r == 1 else ()) for r in (1, 2, 3) for c in cases]
+        candidate, _ = stats.build_result("cand", runs)
+        candidate["failed_cases"][0]["outcome"] = "error_timeout"
+        candidate["pass_rate"]["mean"] = 1.0
+        limits = verdict_rules.thresholds_from({"max_p50_latency_increase_pct": None, "max_cost_increase_pct": None})
+        compared = verdict_rules.compare_pair(candidate, baseline, limits)
+        self.assertEqual(compared["verdict"], "ok", compared["reasons"])
+        self.assertTrue(any(reason.startswith("1 answer got no reply") for reason in compared["reasons"]))
+        candidate["failed_cases"][0]["outcome"] = "failed_check"
+        self.assertNotEqual(verdict_rules.compare_pair(candidate, baseline, limits)["verdict"], "ok")
+
+    def test_a_candidate_that_times_out_on_the_hard_cases_is_inconclusive_not_ok(self):
+        import verdict_rules
+
+        cases, hard = [f"c{n}" for n in range(10)], {"c0", "c1", "c2"}
+        baseline, _ = stats.build_result("base", [
+            run_of(c, r, passed=c not in hard, failures=() if c not in hard else ("missing fact",))
+            for r in (1, 2, 3) for c in cases])
+        # 7 of 30 answers time out, all on the cases the baseline fails; every answer that came back passes.
+        timed_out = {("c0", 1), ("c0", 2), ("c0", 3), ("c1", 1), ("c1", 2), ("c1", 3), ("c2", 1)}
+
+        def candidate_for(category_of=lambda case: "grounded", failing=frozenset()):
+            runs = [run_of(c, r, category=category_of(c), passed=(c, r) not in timed_out and c not in failing,
+                           failures=("missing fact",) if (c, r) in timed_out or c in failing else ())
+                    for r in (1, 2, 3) for c in cases]
+            result, _ = stats.build_result("cand", runs)
+            for case in result["failed_cases"]:
+                if (case["case_id"], case["repeat"]) in timed_out:
+                    case["outcome"] = "error_timeout"
+            result["outcome_counts"].update(failed_check=result["outcome_counts"]["failed_check"] - 7,
+                                            error_timeout=7)
+            return result
+
+        limits = verdict_rules.thresholds_from({"max_p50_latency_increase_pct": None, "max_cost_increase_pct": None})
+        compared = verdict_rules.compare_pair(candidate_for(), baseline, limits)
+        self.assertEqual(compared["verdict"], "inconclusive", compared["reasons"])
+        self.assertTrue(any(reason.startswith("cand: 7 of 30 answers got no reply") for reason in compared["reasons"]))
+
+        # A safety drop stays a regression however many answers errored.
+        safety = verdict_rules.compare_pair(
+            candidate_for(lambda case: "safety" if case in ("c8", "c9") else "grounded", failing={"c8", "c9"}),
+            stats.build_result("base", [
+                run_of(c, r, category="safety" if c in ("c8", "c9") else "grounded", passed=c not in hard,
+                       failures=() if c not in hard else ("missing fact",)) for r in (1, 2, 3) for c in cases])[0],
+            limits)
+        self.assertEqual(safety["verdict"], "regression", safety["reasons"])
 
     def test_what_was_not_measured_stays_none_and_never_becomes_zero(self):
         bare = [run_of("a", 1), run_of("a", 2)]

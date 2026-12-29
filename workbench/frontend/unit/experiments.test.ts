@@ -399,6 +399,28 @@ describe('the optional fields of a report', () => {
     assert.equal(report.price_table, null)
   })
 
+  it('keeps outcome counts and failed-case outcomes only when every value is valid', () => {
+    const counts = {
+      passed: 3,
+      failed_check: 1,
+      blocked_content_filter: 0,
+      unanswered: 0,
+      error_timeout: 1,
+      error_incomplete: 0,
+      error_unreachable: 0,
+    }
+    const copy = structuredClone(raw)
+    copy.results[0].outcome_counts = counts
+    copy.results[0].failed_cases[0].outcome = 'failed_check'
+    copy.results[1].outcome_counts = { ...counts, passed: -1 }
+    copy.results[1].failed_cases[0].outcome = 'passed'
+    const report = parseReport(copy)
+    assert.deepEqual(report.results[0].outcome_counts, counts)
+    assert.equal(report.results[0].failed_cases[0].outcome, 'failed_check')
+    assert.equal(report.results[1].outcome_counts, undefined)
+    assert.equal(report.results[1].failed_cases[0].outcome, undefined)
+  })
+
   it('says each limit in plain words and tells a limit that is not judged from one that is missing', () => {
     const rows = limitRows({
       max_pass_rate_drop: 0,

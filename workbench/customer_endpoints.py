@@ -29,6 +29,7 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+import scoring_contract
 from lab_evaluations import (EMPTY_ANSWER_REASON, INCOMPLETE_REASON, OUTPUT_LIMIT_REASON, PRICES_PATH,
                              EvaluationTurnFailed, load_json, resolve_rate)
 from model_budget import ModelBudgetWait
@@ -90,6 +91,8 @@ REASONS = {
     "destination": "the endpoint's address is not an allowed destination",
     "daily_cap": "the endpoint's daily call cap in this Lab was reached; nothing was sent",
 }
+# The failures where no request got through to the endpoint. The rest reached it and got no usable answer back.
+NOT_REACHED = frozenset({"unreachable", "auth", "credential", "redirect", "destination", "daily_cap"})
 
 
 class EndpointConfigError(ValueError):
@@ -97,12 +100,16 @@ class EndpointConfigError(ValueError):
 
 
 class EndpointFailure(EvaluationTurnFailed):
-    """A call that ended without an answer because of the endpoint, not the answer. `plain_reason` is a fixed phrase."""
+    """A call that ended without an answer because of the endpoint, not the answer. `plain_reason` is a fixed phrase.
+
+    `outcome` is its scoring_contract infrastructure error, so the report counts it apart from the agent's answers.
+    """
 
     def __init__(self, code):
         super().__init__(code)
         self.code = code
         self.plain_reason = REASONS[code]
+        self.outcome = scoring_contract.ERROR_UNREACHABLE if code in NOT_REACHED else scoring_contract.ERROR_INCOMPLETE
 
 
 class EndpointTimeout(TimeoutError):

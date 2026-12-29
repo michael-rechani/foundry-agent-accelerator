@@ -267,7 +267,8 @@ def cell(evaluator, result):
     return f"{text} ({score:g})" if evaluator.scaled and isinstance(score, (int, float)) else text
 
 
-def table_lines(rows, evaluators, template_id):
+def table_lines(rows, evaluators, template_id, not_answered=0):
+    """The results table. Totals count only conversations that got an answer, and say so when some did not."""
     short = [row["case_id"].removeprefix(f"{template_id}-") for row in rows]
     header = ["case", *[e.key for e in evaluators]]
     body = [[name, *[cell(e, row["results"].get(e.key)) for e in evaluators]] for name, row in zip(short, rows, strict=True)]
@@ -277,7 +278,11 @@ def table_lines(rows, evaluators, template_id):
         totals.append(f"{sum(1 for v in verdicts if v and v.get('passed') is True)}/{len(rows)}")
     table = [header, *body, totals]
     widths = [max(len(line[i]) for line in table) for i in range(len(header))]
-    return ["  ".join(text.ljust(width) for text, width in zip(line, widths, strict=True)).rstrip() for line in table]
+    lines = ["  ".join(text.ljust(width) for text, width in zip(line, widths, strict=True)).rstrip() for line in table]
+    if not_answered:
+        lines.append(f"Totals are out of the {len(rows)} conversations that got an answer. {not_answered} more did "
+                     f"not answer, so they were not evaluated and are not in the totals.")
+    return lines
 
 
 def usage_text(report):
@@ -448,7 +453,7 @@ def command(args, *, open_client, clock, sleep, wait, now, environ):
             save(report, output)
             say(f"Details saved to {output}")
     say("")
-    for line in table_lines(report["cases"], evaluators, template_id):
+    for line in table_lines(report["cases"], evaluators, template_id, len(report["failed_to_answer"])):
         say(line)
     counts = report.get("counts") or {}
     if counts:

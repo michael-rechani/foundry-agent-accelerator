@@ -333,6 +333,43 @@ describe('confidence', () => {
     assert.equal(confidence.small, false)
     assert.ok(confidence.lines.some((line) => line.includes('no minimum')))
   })
+
+  it('rests on the scored runs and marks a run with too many errors inconclusive', () => {
+    const open = report()
+    open.thresholds = null
+    const result = structuredClone(subjectOf(open, 'large-fixed').result!)
+    // Every other question timed out; the five that came back all passed.
+    result.config_id = 'this-agent'
+    result.outcome_counts = {
+      passed: 5,
+      failed_check: 0,
+      blocked_content_filter: 0,
+      unanswered: 0,
+      error_timeout: 5,
+      error_incomplete: 0,
+      error_unreachable: 0,
+    }
+    result.pass_rate = { mean: 1, min: 1, max: 1, per_repeat: [1] }
+    const confidence = confidenceFor(open, result)
+    assert.equal(confidence.runs, 5)
+    assert.equal(confidence.small, true)
+    assert.equal(confidence.badge, '5 scored runs, inconclusive')
+    assert.ok(confidence.lines.some((line) => line.startsWith('Inconclusive')))
+    const [quality] = tiles(result, null)
+    assert.equal(quality.value, '100%')
+    assert.equal(quality.note, 'Inconclusive: 5 of 10 not answered (errors)')
+
+    result.outcome_counts = {
+      ...result.outcome_counts,
+      passed: 19,
+      error_timeout: 1,
+    }
+    assert.equal(
+      tiles(result, null)[0].note,
+      '1 not answered (errors), not in this rate',
+    )
+    assert.equal(confidenceFor(open, result).small, false)
+  })
 })
 
 describe('chart data', () => {

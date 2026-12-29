@@ -170,9 +170,33 @@ describe('case summary', () => {
       passed: 3,
       failed: 1,
       blocked: 1,
+      errored: 0,
       total: 5,
     })
     assert.deepEqual(runBreakdown(result({ repeats: 2 }))?.total, 10)
+  })
+
+  it('reads the outcome counts when the report has them and keeps errors apart', () => {
+    const summary = runBreakdown(
+      result({
+        outcome_counts: {
+          passed: 3,
+          failed_check: 1,
+          blocked_content_filter: 1,
+          unanswered: 1,
+          error_timeout: 1,
+          error_incomplete: 0,
+          error_unreachable: 1,
+        },
+      }),
+    )
+    assert.deepEqual(summary, {
+      passed: 3,
+      failed: 2,
+      blocked: 1,
+      errored: 2,
+      total: 8,
+    })
   })
 
   it('never reports a negative pass count', () => {

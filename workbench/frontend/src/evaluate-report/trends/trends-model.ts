@@ -36,6 +36,12 @@ export type TrendPoint = {
   slowReplyMs: number | null
   costPer100: number | null
   blocked: number
+  // Questions with no answer because of an infrastructure error; null when the run doesn't say.
+  errored: number | null
+  // 'legacy': a Lab run scored before errors were counted apart. Never compared with a current one.
+  scoring: 'current' | 'legacy'
+  // Too many errors to read the pass rate as a result. Not plotted and never compared.
+  inconclusive: boolean
 }
 
 export type TrendsData = {
@@ -119,6 +125,14 @@ function parsePoint(raw: unknown): TrendPoint | null {
     slowReplyMs: measure(raw.slowReplyMs),
     costPer100: measure(raw.costPer100),
     blocked: count(raw.blocked),
+    errored:
+      typeof raw.errored === 'number' &&
+      Number.isInteger(raw.errored) &&
+      raw.errored >= 0
+        ? raw.errored
+        : null,
+    scoring: raw.scoring === 'legacy' ? 'legacy' : 'current',
+    inconclusive: raw.inconclusive === true,
   }
 }
 
@@ -294,11 +308,20 @@ export const completionLabel = (point: TrendPoint) => {
 
 const isComplete = (point: TrendPoint) => point.completion === 'complete'
 
+// A pass rate that can be plotted and compared: a complete run that errors didn't leave inconclusive.
+const isReadable = (point: TrendPoint) =>
+  isComplete(point) && !point.inconclusive
+
+export const LEGACY_SCORING_LABEL = 'scored before errors were counted apart'
+
 const runDetail = (point: TrendPoint) =>
   [
     testSetLabel(point.testSet),
     completionLabel(point) || plural(point.cases, 'case'),
     point.blocked ? `${point.blocked} blocked` : '',
+    point.errored ? `${point.errored} not answered (errors)` : '',
+    point.inconclusive ? 'inconclusive' : '',
+    point.scoring === 'legacy' ? LEGACY_SCORING_LABEL : '',
   ]
     .filter(Boolean)
     .join(' \u00b7 ')
@@ -325,7 +348,8 @@ function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
   ).length
   const unknown = points.length - complete.length - partial
   const weighted = complete.filter(
-    (point) => point.passRate !== null && point.cases > 0,
+    (point) =>
+      point.passRate !== null && point.cases > 0 && !point.inconclusive,
   )
   const weight = weighted.reduce((sum, point) => sum + point.cases, 0)
   const passRate = weight
@@ -333,10 +357,12 @@ function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
         (sum, point) => sum + (point.passRate as number) * point.cases,
         0,
       ) / weight
-    : mean(present(complete.map((point) => point.passRate)))
+    : mean(present(complete.filter(isReadable).map((point) => point.passRate)))
   const sets = [...new Set(points.map((point) => point.testSet))]
   const cases = points.reduce((sum, point) => sum + point.cases, 0)
   const blocked = points.reduce((sum, point) => sum + point.blocked, 0)
+  const errored = points.reduce((sum, point) => sum + (point.errored ?? 0), 0)
+  const inconclusive = points.filter((point) => point.inconclusive).length
   return {
     key: day,
     runId: last.runId,
@@ -357,6 +383,8 @@ function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
       partial ? plural(partial, 'partial run') : '',
       unknown ? `${unknown} with unknown completion` : '',
       blocked ? `${blocked} blocked` : '',
+      errored ? `${errored} not answered (errors)` : '',
+      inconclusive ? plural(inconclusive, 'inconclusive run') : '',
     ]
       .filter(Boolean)
       .join(' \u00b7 '),
@@ -403,7 +431,7 @@ export function toRows(
       cases: point.cases,
       blocked: point.blocked,
       runs: 1,
-      passRate: isComplete(point) ? point.passRate : null,
+      passRate: isReadable(point) ? point.passRate : null,
       typicalReplyMs: point.typicalReplyMs,
       slowReplyMs: point.slowReplyMs,
       costPer100: point.costPer100,
@@ -483,8 +511,11 @@ export function countDelta(latest: number, before: number): Delta {
 }
 
 export type Kpi = {
-  // The latest measured value, or null when no run in the range measured it.
+  // The latest measured value, or null when no run in the range measured it or
+  // the latest run is inconclusive.
   value: number | null
+  // True when the latest run had too many errors to read its pass rate.
+  inconclusive?: boolean
   // The run it came from.
   when: string | null
   delta: Delta | null
@@ -541,37 +572,63 @@ function kpi(
   days: number,
   timeZone?: string,
 ): Kpi {
+  const passRate = measureName === 'passRate'
   const taken = current.filter((point) => point[measureName] !== null)
   const last = taken[taken.length - 1]
-  const earlier = present(
-    previous
-      .filter((point) => last?.testSet && point.testSet === last.testSet)
-      .map((point) => point[measureName]),
+  const spark = {
+    times: current.map((point) => point.time),
+    values: current.map((point) =>
+      passRate && point.inconclusive ? null : point[measureName],
+    ),
+  }
+  // An inconclusive latest pass rate is not shown or compared, and an older run
+  // does not stand in for it.
+  if (passRate && last?.inconclusive)
+    return {
+      value: null,
+      inconclusive: true,
+      when: whenLabel(last.time, timeZone),
+      delta: null,
+      before: 0,
+      caption:
+        'Latest run is inconclusive: too many questions were not answered (errors) to read its pass rate, so it is not compared.',
+      spark,
+    }
+  const sameSet = previous.filter(
+    (point) =>
+      last?.testSet &&
+      point.testSet === last.testSet &&
+      point[measureName] !== null &&
+      !(passRate && point.inconclusive),
   )
+  // A pass rate is only compared with one scored by the same rule for errors.
+  const comparable = passRate
+    ? sameSet.filter((point) => point.scoring === last?.scoring)
+    : sameSet
+  const otherRule = sameSet.length - comparable.length
+  const earlier = present(comparable.map((point) => point[measureName]))
   const before = mean(earlier)
   const latest = last ? (last[measureName] as number) : null
   let delta: Delta | null = null
   if (latest !== null && before !== null)
-    delta =
-      measureName === 'passRate'
-        ? pointsDelta(latest, before)
-        : relativeDelta(latest, before)
+    delta = passRate
+      ? pointsDelta(latest, before)
+      : relativeDelta(latest, before)
   const caption =
     latest === null
       ? 'Not measured in this range.'
       : delta
         ? `Latest run, compared with the same test set in the previous ${days} days (${plural(earlier.length, 'run')}).`
-        : `Latest run. No comparable result for this test set in the previous ${days} days.`
+        : otherRule
+          ? `Latest run. Earlier runs of this test set were scored with a different rule for errors, so they are not compared.`
+          : `Latest run. No comparable result for this test set in the previous ${days} days.`
   return {
     value: latest,
     when: last ? whenLabel(last.time, timeZone) : null,
     delta,
     before: earlier.length,
     caption,
-    spark: {
-      times: current.map((point) => point.time),
-      values: current.map((point) => point[measureName]),
-    },
+    spark,
   }
 }
 

@@ -358,6 +358,9 @@ class EvaluationTests(unittest.TestCase):
                                  "one     pass            fail (2)",
                                  "two     error           -",
                                  "passed  1/2             0/2"])
+        with_unanswered = fe.table_lines(rows, [fe.EVALUATORS["task_adherence"]], FLOW, not_answered=3)
+        self.assertEqual(with_unanswered[-1], "Totals are out of the 2 conversations that got an answer. 3 more did "
+                                              "not answer, so they were not evaluated and are not in the totals.")
 
     def test_this_tool_never_asks_for_continuous_evaluation_schedules_or_red_teams(self):
         source = Path(fe.__file__).read_text(encoding="utf-8")

@@ -15,6 +15,7 @@ if str(WORKBENCH_DIR) not in sys.path:
     sys.path.insert(0, str(WORKBENCH_DIR))
 
 # The verdict rules and the helpers they use live with the Lab, which recomputes verdicts with them.
+import scoring_contract  # noqa: E402
 from verdict_rules import (  # noqa: E402,F401
     case_outcomes,
     mean_or_none,
@@ -179,7 +180,15 @@ def build_result(config_id, runs, *, cold_start_s=None, judge_scale=None, routed
         "cost_per_100_conversations_usd": rounded(mean_or_none(costs) * 100, MONEY) if costs else None,
         "case_measurements": case_measurements(runs),
         "failed_cases": [{"case_id": r.case_id, "category": r.category, "repeat": r.repeat,
-                          "reason": "; ".join(r.failures)[:REASON_LIMIT] or "failed"}
+                          "reason": "; ".join(r.failures)[:REASON_LIMIT] or "failed", "outcome": run_outcome(r)}
                          for r in sorted(runs, key=lambda r: (r.repeat, r.case_id)) if not r.passed],
+        "outcome_counts": scoring_contract.outcome_counts(run_outcome(r) for r in runs),
         "router_picks": dict(sorted(picks.items())) if routed and picks else None,
     }, notes
+
+
+def run_outcome(run):
+    """The contract outcome of one scored run. A run that errored never gets here: the experiment stops instead."""
+    if run.passed:
+        return scoring_contract.PASSED
+    return scoring_contract.BLOCKED if run.blocked else scoring_contract.FAILED_CHECK
