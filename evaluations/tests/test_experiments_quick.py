@@ -7,6 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import httpx
+from openai import OpenAI
+
 import experiment_report as er
 import experiments
 import experiments_quick as quick
@@ -60,6 +63,70 @@ class FakeFoundry:
         if isinstance(reply, BaseException):
             raise reply
         return reply
+
+
+class FakeAgents:
+    """The sync SDK's `project.agents` for one hosted agent: sessions start ready and pinned as asked, unless told."""
+
+    def __init__(self, *, served="2", model_setting=MODEL, pinned=None):
+        self.definition = {"version": "2", "definition": {
+            "kind": "hosted", "environment_variables": {"FOUNDRY_MODEL_NAME": model_setting} if model_setting else {}}}
+        rules = [{"agent_version": item, "traffic_percentage": 100 // len(served)} for item in served.split(",")]
+        self.record = {"agent_endpoint": {"version_selector": {"version_selection_rules": rules}}}
+        self.pinned = pinned
+        self.pins, self.deleted = [], []
+
+    def get_version(self, agent_name, agent_version):
+        return self.definition
+
+    def get(self, name):
+        return self.record
+
+    def create_session(self, name, *, version_indicator):
+        self.pins.append(version_indicator.agent_version)
+        return {"agent_session_id": f"session-{len(self.pins)}", "status": "active",
+                "version_indicator": {"agent_version": self.pinned or version_indicator.agent_version}}
+
+    def get_session(self, name, session_id):
+        raise AssertionError("sessions start ready in these tests")
+
+    def delete_session(self, name, session_id):
+        self.deleted.append(session_id)
+
+
+class FakeHostedProject:
+    """A project whose OpenAI client answers over a mock transport, so the CLI's real FoundryClient runs end to end.
+
+    `replies` hold (reported model, session echo) per question: echo "same" names the session asked in, None names
+    none, and any other string names that session instead.
+    """
+
+    def __init__(self, replies, **agents):
+        self.agents = FakeAgents(**agents)
+        self.replies = list(replies)
+        self.requests, self.opened = [], []
+
+    def respond(self, request):
+        body = json.loads(request.content)
+        self.requests.append(body)
+        model, echo = self.replies.pop(0)
+        session = body["agent_session_id"] if echo == "same" else echo
+        return httpx.Response(200, json={
+            "id": "resp-example", "status": "completed", "model": model,
+            "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                        "content": [{"type": "output_text", "text": SECRET_REPLY, "annotations": []}]}],
+            "usage": {"input_tokens": 200, "output_tokens": 50, "total_tokens": 250},
+            **({"agent_session_id": session} if session else {}),
+        })
+
+    def get_openai_client(self, *, agent_name, timeout, max_retries):
+        return OpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
+                      http_client=httpx.Client(transport=httpx.MockTransport(self.respond)))
+
+    @contextlib.contextmanager
+    def open(self, endpoint):
+        self.opened.append(endpoint)
+        yield quick.FoundryClient(self, None)
 
 
 def answered(text, *, model=MODEL, tokens=200):
@@ -134,6 +201,20 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("needs a header row with a question column", err)
 
+    def test_questions_file_rows_must_match_the_header(self):
+        bad = self.output.with_suffix(".csv")
+        for name, body in {
+            "unquoted comma": "question,expected_point\nWhat time,9am\nCan I return it, if worn,30 days\n",
+            "short row": "question,expected_point\nWhat time,9am\nCan I return it\n",
+        }.items():
+            with self.subTest(name):
+                bad.write_text(body, encoding="utf-8")
+                code, _, err = run(["--agent", "a", "--version", "1", "--questions-file", str(bad)])
+                self.assertEqual(code, 2)
+                self.assertIn("Line 3 of", err)
+                self.assertIn("double quotes", err)
+                self.assertNotIn("return", err)
+
     def test_live_is_refused_in_ci_and_without_a_cap(self):
         foundry = FakeFoundry()
         code, _, err = run(["--agent", "a", "--version", "1", *questions(1), "--live", "--max-cost-usd", "1",
@@ -147,7 +228,7 @@ class QuickCheckCliTest(unittest.TestCase):
 
     def test_version_problems_stop_before_any_question(self):
         cases = {
-            "hosted": (FakeFoundry(kind="hosted"), "is a hosted agent", ()),
+            "unsupported": (FakeFoundry(kind="workflow"), "can't be pinned by Quick Check", ()),
             "unpriced": (FakeFoundry(model="no-such-model"), "has no list price", ()),
             "over cap": (FakeFoundry(), "over your cap", ("--max-cost-usd", "0.0001")),
             "mismatch": (FakeFoundry(), "uses gpt-4.1-mini, not gpt-5", ("--model", "gpt-5")),
@@ -194,6 +275,71 @@ class QuickCheckCliTest(unittest.TestCase):
             self.assertNotIn(secret, saved)
             self.assertNotIn(secret, out)
         self.assertEqual(foundry.asked, [("contoso-support", "2")] * 5)
+
+    def test_hosted_version_is_asked_in_pinned_sessions_that_are_deleted(self):
+        project = FakeHostedProject([(MODEL, "same"), (f"{MODEL}-2025-04-14", "same")])
+        code, out, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("9am", "")), "--live",
+                            "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
+        self.assertEqual(code, 0)
+        self.assertIn("hosted, a new pinned session per question", out)
+        self.assertEqual(project.agents.pins, ["2", "2"])
+        self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+        self.assertEqual([request["agent_session_id"] for request in project.requests], ["session-1", "session-2"])
+        for request in project.requests:
+            self.assertIs(request["store"], False)
+            self.assertNotIn("agent_reference", json.dumps(request))
+        report = self.report()
+        self.assertEqual(report["results"][0]["outcome_counts"][scoring_contract.PASSED], 2)
+        self.assertTrue(any("new session pinned to this hosted version" in limit for limit in report["limits"]))
+        self.assertTrue(any("Agent-managed tools" in limit for limit in report["limits"]))
+        self.assertNotIn(SECRET_REPLY, self.output.read_text(encoding="utf-8"))
+
+    def test_hosted_versions_that_cant_be_attributed_are_refused_before_sending(self):
+        plain, tools = (quick.worst_case(quick.datasets.load_json(quick.PRICES_PATH), MODEL, 1, uses)["usdAtMost"]
+                        for uses in (False, True))
+        cases = {
+            "split traffic": ({"served": "1,2"}, "splits its traffic between versions", "1"),
+            "other version": ({"served": "3"}, "sends new sessions to version 3", "1"),
+            "no model setting": ({"model_setting": None}, "doesn't name its model in FOUNDRY_MODEL_NAME", "1"),
+            "budgeted with tools": ({}, "over your cap", f"{(plain + tools) / 2:.8f}"),
+        }
+        for name, (agents, words, cap) in cases.items():
+            with self.subTest(name):
+                project = FakeHostedProject([], **agents)
+                code, _, err = run(["--agent", "contoso-support", "--version", "2", *questions(1, ("",)), "--live",
+                                    "--max-cost-usd", cap, "--endpoint", ENDPOINT, "--output", str(self.output)],
+                                   project)
+                self.assertEqual(code, 2)
+                self.assertIn(words, err)
+                self.assertEqual(project.agents.pins, [])
+                self.assertFalse(self.output.exists())
+
+    def test_hosted_answers_that_cant_be_verified_stop_the_run_and_sessions_are_deleted(self):
+        cases = {
+            "no session echo": ([(MODEL, "same"), (MODEL, None)], {}, ["session-1", "session-2"]),
+            "another session": ([(MODEL, "same"), (MODEL, "session-9")], {}, ["session-1", "session-2", "session-9"]),
+            "another model": ([(MODEL, "same"), ("gpt-4o", "same")], {}, ["session-1", "session-2"]),
+            "pinned elsewhere": ([(MODEL, "same")], {"pinned": "1"}, ["session-1"]),
+        }
+        for name, (replies, agents, deleted) in cases.items():
+            with self.subTest(name):
+                self.output.unlink(missing_ok=True)
+                project = FakeHostedProject(replies, **agents)
+                code, _, err = run(["--agent", "contoso-support", "--version", "2", *questions(3, ("", "", "")),
+                                    "--live", "--max-cost-usd", "1", "--endpoint", ENDPOINT,
+                                    "--output", str(self.output)], project)
+                self.assertEqual(code, 1)
+                self.assertEqual(project.agents.deleted, deleted)
+                if agents:
+                    self.assertFalse(self.output.exists())
+                    self.assertIn(quick.STOP_NOTES["version_unverified"], err)
+                    self.assertEqual(project.requests, [])
+                else:
+                    report = self.report()
+                    self.assertIn(quick.STOP_NOTES["version_unverified"], report["notes"])
+                    self.assertEqual(report["dataset"]["case_count"], 1)
+                    self.assertEqual(report["provenance"]["models_reported"],
+                                     {scoring_contract.QUICK_CHECK_CONFIG: [MODEL]})
 
     def test_two_unreachable_answers_in_a_row_stop_the_run(self):
         foundry = FakeFoundry([answered("fine"), TimeoutError(), Problem(500), answered("never asked")])

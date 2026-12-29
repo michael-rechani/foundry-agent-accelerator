@@ -18,7 +18,7 @@ from agent_runtime.mcp_client import (
 from agent_runtime.router_context import log_lab_routing
 from benchmark_core import quick_check
 from benchmark_core.targets import response_text as _response_text
-from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
+from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from intent_router import (
     TRIAGE_MAX_OUTPUT_TOKENS,
     TRIAGE_PIN_COOLDOWN_SECONDS,
@@ -47,7 +47,7 @@ WARM_TIMEOUT_SECONDS = 20
 WARM_JOIN_SECONDS = 6
 SESSION_DELETE_TIMEOUT_SECONDS = 5
 MAX_WARMING_SESSIONS = 8
-WARM_READY_STATES = {"active", "idle"}
+WARM_READY_STATES = quick_check.HOSTED_READY_STATES
 # A new session can't fix these: sign-in and permission errors, timeouts, and rate limits.
 SESSION_RETRY_EXCLUDED_STATUSES = {401, 403, 408, 429, 504}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
@@ -174,16 +174,7 @@ def _field(value, name):
     return getter(name) if callable(getter) else getattr(value, name, None)
 
 
-def routed_agent_version(record):
-    """Return the agent version that new sessions run on, or None when the endpoint splits traffic."""
-    rules = _field(_field(_field(record, "agent_endpoint"), "version_selector"), "version_selection_rules")
-    if rules:
-        version = _field(rules[0], "agent_version") if len(rules) == 1 else None
-    else:
-        version = _field(_field(_field(record, "versions"), "latest"), "version")
-    return str(version) if version else None
-
-
+routed_agent_version = quick_check.routed_agent_version
 _project_agent_version = quick_check.describe_version
 
 
@@ -378,40 +369,27 @@ class FoundryGateway:
         from azure.ai.projects.models import VersionRefIndicator
 
         project = self._review_project()
-        session = await project.agents.create_session(
-            name, version_indicator=VersionRefIndicator(agent_version=version))
-        session_id = _field(session, "agent_session_id")
-        foreign = None
-        try:
-            if not isinstance(session_id, str) or not session_id:
-                raise HostedVersionUnverified()
-            while _field(session, "status") not in WARM_READY_STATES:
-                if _field(session, "status") != "creating":
-                    raise HostedVersionUnverified()
-                await asyncio.sleep(0.5)
-                session = await project.agents.get_session(name, session_id)
-            if str(_field(_field(session, "version_indicator"), "agent_version")) != version:
-                raise HostedVersionUnverified()
+
+        async def respond(session_id):
             client = project.get_openai_client(
                 agent_name=name, timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
             )
-            response = await client.responses.create(
+            return await client.responses.create(
                 input=prompt, store=False, max_output_tokens=max_output_tokens,
                 extra_body={"agent_session_id": session_id},
             )
-            answered_in = (getattr(response, "model_extra", None) or {}).get("agent_session_id")
-            if answered_in != session_id:
-                if isinstance(answered_in, str) and answered_in:
-                    foreign = answered_in
-                raise HostedVersionUnverified()
-            if response_content_filtered(response):
-                raise ContentFilterBlocked()
-            return (response.status, _response_text(response, response.output),
-                    usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"))
-        finally:
-            # Best effort: also remove a session the reply was routed to instead, so nothing is left allocated.
-            for stale in dict.fromkeys(item for item in (session_id, foreign) if isinstance(item, str) and item):
-                await asyncio.shield(self._delete_session(name, stale))
+
+        response = await quick_check.pinned_session_reply(
+            version,
+            create=lambda: project.agents.create_session(name, version_indicator=VersionRefIndicator(agent_version=version)),
+            refresh=lambda session_id: project.agents.get_session(name, session_id),
+            respond=respond,
+            delete=lambda session_id: self._delete_session(name, session_id),
+        )
+        if response_content_filtered(response):
+            raise ContentFilterBlocked()
+        return (response.status, _response_text(response, response.output),
+                usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"))
 
     async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution."""

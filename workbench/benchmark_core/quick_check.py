@@ -6,10 +6,12 @@ the same answers give the same outcomes, check rate, notes and limits wherever t
 
 Each answer is checked only for an answer ("Answer present") or for a case-insensitive literal expected point
 ("Answer contains"). Neither is a check of meaning or correctness. Pure functions: no Azure calls, and the report
-holds no question, expected point or reply text.
+holds no question, expected point or reply text. The hosted-session helper at the end takes the caller's SDK calls,
+so the Lab (async SDK) and the command line (sync SDK in a thread) verify a hosted version the same way.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from collections import Counter
 
@@ -17,6 +19,7 @@ import scoring_contract
 from benchmark_core import pricing
 from benchmark_core.results import Attempt, answered, build_result
 from benchmark_core.targets import BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TurnFailed
+from foundry_reference import HostedVersionUnverified
 
 CONFIG_ID = scoring_contract.QUICK_CHECK_CONFIG
 MAX_QUESTIONS = 5
@@ -242,3 +245,74 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
         "price_table": {key: prices.get(key) for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")}
         | {"file": price_file},
     }
+
+
+# Hosted agents. A hosted endpoint routes new sessions by its version rules, so a hosted version is asked only through
+# a session pinned to it, and only an answer that names that session counts.
+HOSTED_READY_STATES = frozenset({"active", "idle"})
+SESSION_POLL_SECONDS = 0.5
+MODEL_DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
+
+
+class HostedModelMismatch(Exception):
+    """A hosted reply reported a different model than the one priced at start. Carries its list-price cost, if any."""
+
+    def __init__(self, cost):
+        super().__init__("version_unverified")
+        self.cost = cost
+
+
+def routed_agent_version(record):
+    """Return the agent version that new sessions run on, or None when the endpoint splits traffic."""
+    rules = _field(_field(_field(record, "agent_endpoint"), "version_selector"), "version_selection_rules")
+    if rules:
+        version = _field(rules[0], "agent_version") if len(rules) == 1 else None
+    else:
+        version = _field(_field(_field(record, "versions"), "latest"), "version")
+    return str(version) if version else None
+
+
+def check_hosted_model(prices, configured, usage):
+    """Raise HostedModelMismatch when a hosted reply names a model other than `configured` (case and date aside).
+
+    A reply that names no model passes here: its cost is unknown, so the run's unpriced-usage stop applies instead.
+    """
+    reported = usage.get("reported_model")
+    if not isinstance(reported, str) or not reported:
+        return
+    if MODEL_DATE_SUFFIX.sub("", reported.lower()) != MODEL_DATE_SUFFIX.sub("", str(configured or "").lower()):
+        raise HostedModelMismatch(pricing.conversation_cost(prices, None, [usage], require_reported_model=True))
+
+
+async def pinned_session_reply(version, *, create, refresh, respond, delete, poll_seconds=SESSION_POLL_SECONDS):
+    """The reply to one question asked in a new session pinned to a hosted `version`; the session is always deleted.
+
+    `create()` makes the pinned session, `refresh(session_id)` reads it again, `respond(session_id)` asks the question
+    in it and `delete(session_id)` removes a session (best effort, never raising); all are awaitable. Raises
+    HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this session, so an
+    answer is never attributed to a version that may not have produced it. A session the reply names instead is
+    deleted too, so nothing is left allocated.
+    """
+    session = await create()
+    session_id = _field(session, "agent_session_id")
+    foreign = None
+    try:
+        if not isinstance(session_id, str) or not session_id:
+            raise HostedVersionUnverified()
+        while _field(session, "status") not in HOSTED_READY_STATES:
+            if _field(session, "status") != "creating":
+                raise HostedVersionUnverified()
+            await asyncio.sleep(poll_seconds)
+            session = await refresh(session_id)
+        if str(_field(_field(session, "version_indicator"), "agent_version")) != version:
+            raise HostedVersionUnverified()
+        response = await respond(session_id)
+        answered_in = (getattr(response, "model_extra", None) or {}).get("agent_session_id")
+        if answered_in != session_id:
+            if isinstance(answered_in, str) and answered_in:
+                foreign = answered_in
+            raise HostedVersionUnverified()
+        return response
+    finally:
+        for stale in dict.fromkeys(item for item in (session_id, foreign) if isinstance(item, str) and item):
+            await asyncio.shield(delete(stale))

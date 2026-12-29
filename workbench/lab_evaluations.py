@@ -46,6 +46,7 @@ import evaluate_trends
 import scoring_contract
 from benchmark_core import datasets, pricing, quick_check, runner
 from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, is_router  # noqa: F401
+from benchmark_core.quick_check import HostedModelMismatch
 from benchmark_core.results import Attempt, build_result
 from benchmark_core.targets import (  # noqa: F401
     BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TOO_LARGE_REASON, UNANSWERED_CODES, TurnFailed,
@@ -81,7 +82,6 @@ FOUNDRY_PREFIX = "foundry:"
 FOUNDRY_QUICK_CHECK = scoring_contract.QUICK_CHECK_CONFIG
 RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
-DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
 ACTIVE = frozenset({"queued", "running"})
 
 OUTPUT_LIMIT_REASON = quick_check.OUTPUT_LIMIT_REASON
@@ -146,14 +146,6 @@ def parse_run_cap(raw):
 
 # The agent's call finished without a usable answer. The message is a fixed code, never reply text.
 EvaluationTurnFailed = TurnFailed
-
-
-class HostedModelMismatch(Exception):
-    """A hosted reply reported a different model than the one priced at start. Carries its list-price cost, if any."""
-
-    def __init__(self, cost):
-        super().__init__("version_unverified")
-        self.cost = cost
 
 
 # Prices and cases ------------------------------------------------------------------------------------------------
@@ -908,12 +900,7 @@ class LabEvaluations:
 
     def check_hosted_model(self, agent, usage):
         """A hosted container may call a model other than the one the start check priced; never score that reply."""
-        reported = usage.get("reported_model")
-        if not isinstance(reported, str) or not reported:
-            return  # No reported model: the reply's cost is unknown and the existing unpriced_usage stop applies.
-        normalized = [DATE_SUFFIX.sub("", name.lower()) for name in (reported, agent["model"])]
-        if normalized[0] != normalized[1]:
-            raise HostedModelMismatch(run_cost(self.prices, None, [usage], require_reported_model=True))
+        quick_check.check_hosted_model(self.prices, agent["model"], usage)
 
     def judge(self, run, case, reply):
         text = reply["text"]

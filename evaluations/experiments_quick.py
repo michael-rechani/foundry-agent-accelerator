@@ -1,11 +1,13 @@
-"""Quick Check from the command line: the Lab's Quick Check of one pinned Foundry Prompt agent version.
+"""Quick Check from the command line: the Lab's Quick Check of one pinned Foundry agent version.
 
   python evaluations/experiments.py quick --agent NAME --version V --question "..." --expect "..."
   python evaluations/experiments.py quick --agent NAME --version V --questions-file questions.csv --live --max-cost-usd 0.50
 
 Without --live it prints the plan and sends nothing. With --live it reads the version's definition, refuses an
-unsupported kind, an unpriced model or an estimate over the cap, then asks each question once by agent_reference
-(store=False, nothing republished) and writes a report the Lab's Evaluate page reads.
+unsupported kind, an unpriced model or an estimate over the cap, then asks each question once (store=False, nothing
+republished) and writes a report the Lab's Evaluate page reads. A Prompt agent is asked by agent_reference. A hosted
+agent is asked only when its endpoint routes all traffic to the version, each question in a new session pinned to it
+that is deleted afterwards, and only a reply that names that session and the configured model counts.
 
 The cases, reply reading, checks, outcomes, notes, limits and report come from workbench/benchmark_core/quick_check.py,
 the same code the Lab runs, so the same answers score the same here and there. Only the run loop is this file's own,
@@ -28,7 +30,7 @@ import library_runs
 import scoring_contract
 from benchmark_core import datasets, pricing, quick_check
 from benchmark_core.targets import classify_failure, response_text
-from foundry_reference import PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
+from foundry_reference import HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS, usage_record
 from safety_errors import ContentFilterBlocked, is_content_filter_error, response_content_filtered
 
@@ -37,6 +39,7 @@ RESULTS = library_runs.HERE / "results" / "quick-check"
 MAX_CALLS_WITH_TOOLS = MAX_TOOL_ROUNDS + 1
 MAX_UNREACHED_IN_A_ROW = 2
 DEFAULT_TIMEOUT_SECONDS = 120.0
+SESSION_DELETE_TIMEOUT_SECONDS = 30.0
 PRICES_PATH = datasets.PRICES_PATH
 EXAMPLE_FILE = "evaluations/experiments/samples/quick-check-questions.csv"
 
@@ -48,6 +51,8 @@ STOP_NOTES = {
     "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
     "permission": "Azure refused a question for this sign-in, so the run stopped. The report covers the questions "
                   "answered so far.",
+    "version_unverified": "Quick Check couldn't confirm that the pinned hosted version answered with its configured "
+                          "model, so that answer was not scored and no further questions were sent.",
 }
 
 
@@ -67,18 +72,30 @@ class QuestionList:
 
 
 def read_questions_file(path):
-    """`[{question, expectedPoint}]` from a CSV with a `question` column and an optional `expected_point` column."""
+    """`[{question, expectedPoint}]` from a CSV with a `question` column and an optional `expected_point` column.
+
+    A row with more or fewer fields than the header is refused rather than repaired: an unquoted comma would
+    otherwise cut a question short or turn its end into the expected point. Row text is never echoed.
+    """
+    rows = []
     try:
         with Path(path).open(encoding="utf-8-sig", newline="") as handle:
-            rows = list(csv.DictReader(handle))
-            columns = set(rows[0]) if rows else set()
+            reader = csv.DictReader(handle)
+            columns = set(reader.fieldnames or ())
+            if "question" not in columns or not columns <= {"question", "expected_point"}:
+                raise library_runs.Stop(f"{path} needs a header row with a question column and, optionally, an "
+                                        f"expected_point column. See {EXAMPLE_FILE}.", 2)
+            for row in reader:
+                if None in row or None in row.values():
+                    raise library_runs.Stop(
+                        f"Line {reader.line_num} of {path} has {'more' if None in row else 'fewer'} fields than the "
+                        "header. Put a field that contains a comma in double quotes, and give every row the same "
+                        f"columns (leave expected_point empty if it has none). See {EXAMPLE_FILE}.", 2)
+                rows.append(row)
     except OSError as problem:
         raise library_runs.Stop(f"Could not read {path}: {problem.strerror or problem}.", 2) from None
     except (UnicodeDecodeError, csv.Error):
         raise library_runs.Stop(f"{path} is not a UTF-8 CSV file.", 2) from None
-    if "question" not in columns or not columns <= {"question", "expected_point"}:
-        raise library_runs.Stop(f"{path} needs a header row with a question column and, optionally, an "
-                                f"expected_point column. See {EXAMPLE_FILE}.", 2)
     return [{"question": row["question"] or "", "expectedPoint": row.get("expected_point") or ""} for row in rows]
 
 
@@ -191,11 +208,48 @@ class FoundryClient:
         details = await asyncio.to_thread(self.project.agents.get_version, agent_name=name, agent_version=version)
         return quick_check.describe_version(details)
 
+    async def routed_version(self, name):
+        """The version a hosted agent's endpoint sends new sessions to, or None when it splits traffic. Never cached."""
+        return quick_check.routed_agent_version(await asyncio.to_thread(self.project.agents.get, name))
+
+    async def ask_hosted(self, name, version, prompt):
+        """Like `ask`, through a new session pinned to the hosted version (see quick_check.pinned_session_reply)."""
+        from azure.ai.projects.models import VersionRefIndicator
+
+        agents = self.project.agents
+
+        def respond(session_id):
+            with self.project.get_openai_client(agent_name=name, timeout=DEFAULT_TIMEOUT_SECONDS,
+                                                max_retries=0) as client:
+                return client.responses.create(input=prompt, store=False, max_output_tokens=quick_check.OUTPUT_TOKENS,
+                                               extra_body={"agent_session_id": session_id})
+
+        async def delete(session_id):
+            try:
+                async with asyncio.timeout(SESSION_DELETE_TIMEOUT_SECONDS):
+                    await asyncio.to_thread(agents.delete_session, name, session_id)
+            except Exception as problem:  # noqa: BLE001 - best effort; the run goes on
+                library_runs.say(f"  Could not delete a hosted session ({type(problem).__name__}). If the Foundry portal "
+                                 "still lists it, delete it there.", error=True)
+
+        response = await quick_check.pinned_session_reply(
+            version,
+            create=lambda: asyncio.to_thread(agents.create_session, name,
+                                             version_indicator=VersionRefIndicator(agent_version=version)),
+            refresh=lambda session_id: asyncio.to_thread(agents.get_session, name, session_id),
+            respond=lambda session_id: asyncio.to_thread(respond, session_id),
+            delete=delete)
+        return self._read(response, name)
+
     async def ask(self, name, version, prompt):
         """(status, text, usage record, incomplete reason) for one question, like the Lab's quick_check_agent."""
         response = await asyncio.to_thread(
             self.client.responses.create, input=prompt, store=False, max_output_tokens=quick_check.OUTPUT_TOKENS,
             extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}})
+        return self._read(response, name)
+
+    @staticmethod
+    def _read(response, name):
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         details = getattr(response, "incomplete_details", None)
@@ -221,9 +275,10 @@ class Tally:
             self.spent += cost
 
 
-async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock, seconds_allowed):
+async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted=False):
     """Ask each case once with the Lab's stop rules. Returns the Tally; Ctrl+C stops it with stop reason 'user'."""
     tally = Tally()
+    ask = client.ask_hosted if hosted else client.ask
     worst = worst_case(prices, model, 1, uses_tools)["usdAtMost"]
     unreached = 0
     asking = False
@@ -236,10 +291,22 @@ async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock,
             started = clock()
             try:
                 async with asyncio.timeout(seconds_allowed):
-                    status, text, usage, incomplete = await client.ask(args.agent, args.version, case["prompt"])
+                    status, text, usage, incomplete = await ask(args.agent, args.version, case["prompt"])
+                if hosted:
+                    quick_check.check_hosted_model(prices, model, usage)
                 no_answer, output_limited = quick_check.read_reply(status, text, incomplete)
             except asyncio.CancelledError:
                 raise
+            except quick_check.HostedModelMismatch as mismatch:
+                # Not the configuration priced at start, so not scored; the call was still billed, so count it.
+                asking = False
+                tally.add_cost(mismatch.cost, worst)
+                tally.stop_reason = "version_unverified"
+                break
+            except HostedVersionUnverified:
+                # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
+                tally.stop_reason = "version_unverified"
+                break
             except Exception as problem:  # noqa: BLE001 - every failure is classified or stops the run
                 if refused_sign_in(problem):
                     tally.stop_reason = "permission"
@@ -279,7 +346,7 @@ async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock,
     return tally
 
 
-def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at):
+def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, hosted=False):
     """The validated report, with evidence class and provenance, or None when no question was asked."""
     report = quick_check.report(
         run_id=run_id, label=f"{args.agent}@{args.version}", model=model, cases=cases, attempts=tally.attempts,
@@ -287,7 +354,7 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at):
         origin_note="Run from the command line (evaluations/experiments.py quick). It is not one of the committed "
                     "reference reports.",
         dataset_id=f"cli-custom-{run_id}", price_file=library_runs.shown(PRICES_PATH),
-        stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools)
+        stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted)
     if report is None:
         return None
     report["evidence_class"] = "live_measured"
@@ -318,8 +385,8 @@ def command_quick(args, *, open_client=None, environ, clock=time.monotonic, now=
     if output.exists() and not args.overwrite:
         raise library_runs.Stop(f"{library_runs.shown(output)} already exists. Pass --overwrite to replace it.", 2)
     with (open_client or open_foundry)(endpoint) as client:
-        tally, model, uses_tools = asyncio.run(_live(client, args, cases, prices, clock=clock))
-    report = build(args, cases, model, uses_tools, prices, tally, run_id=run_id, created_at=er.now_utc())
+        tally, model, uses_tools, hosted = asyncio.run(_live(client, args, cases, prices, clock=clock))
+    report = build(args, cases, model, uses_tools, prices, tally, run_id=run_id, created_at=er.now_utc(), hosted=hosted)
     if report is None:
         library_runs.say(STOP_NOTES.get(tally.stop_reason) or "No questions were asked.", error=True)
         return 1
@@ -338,30 +405,43 @@ def command_quick(args, *, open_client=None, environ, clock=time.monotonic, now=
 async def _live(client, args, cases, prices, *, clock):
     try:
         version = await client.version(args.agent, args.version)
+        hosted = version["kind"] == "hosted"
+        served = await client.routed_version(args.agent) if hosted else None
     except Exception as problem:  # noqa: BLE001 - mapped to plain words, else re-raised
         message = problem_message(problem, args.agent, args.version)
         if message is None:
             raise
         raise library_runs.Stop(message, 2) from None
-    if version["kind"] != "prompt":
+    if version["kind"] == "unsupported":
         raise library_runs.Stop(
-            f"{args.agent}@{args.version} is a {version['kind']} agent. The command line checks Prompt agents only; "
-            "use Evaluate in the Lab for a hosted agent.", 2)
+            f"{args.agent}@{args.version} can't be pinned by Quick Check. Choose a Prompt or hosted agent version.", 2)
+    if hosted and served != args.version:
+        where = "splits its traffic between versions" if served is None else f"sends new sessions to version {served}"
+        raise library_runs.Stop(
+            f"The {args.agent} endpoint {where}, so Quick Check can't be sure version {args.version} answers. Route all "
+            f"traffic to version {args.version} in the Foundry portal and try again. Nothing was sent.", 2)
+    if hosted and not version["model"]:
+        raise library_runs.Stop(
+            f"{args.agent}@{args.version} is a hosted agent that doesn't name its model in "
+            f"{quick_check.HOSTED_MODEL_SETTING}, so its cost can't be checked against your cap. Nothing was sent.", 2)
     model = version["model"]
+    # A hosted container may call tools the definition doesn't list, so it is budgeted as tool-using, as in the Lab.
+    uses_tools = hosted or version["uses_tools"]
     if args.model and model and args.model.lower() != model.lower():
         raise library_runs.Stop(f"{args.agent}@{args.version} uses {model}, not {args.model}. Nothing was sent.", 2)
-    estimate = worst_case(prices, model, len(cases), version["uses_tools"])
+    estimate = worst_case(prices, model, len(cases), uses_tools)
     if estimate["usdAtMost"] is None:
         raise library_runs.Stop(f"{model or 'The version model'} has no list price in "
                                 f"{library_runs.shown(PRICES_PATH)}, so the cost cap can't be checked. Nothing was sent.", 2)
     if estimate["usdAtMost"] > args.max_cost_usd:
         raise library_runs.Stop(f"The worst case (about ${estimate['usdAtMost']:,.4f}) is over your cap of "
                                 f"${args.max_cost_usd:,.2f}. Ask fewer questions or raise the cap. Nothing was sent.", 2)
-    library_runs.say(f"Quick Check (indicative): {args.agent}@{args.version} ({model}), {len(cases)} questions, "
+    library_runs.say(f"Quick Check (indicative): {args.agent}@{args.version} ({model}"
+                     f"{', hosted, a new pinned session per question' if hosted else ''}), {len(cases)} questions, "
                      f"at most {money(estimate['usdAtMost'])}. Press Ctrl+C to stop.")
-    tally = await ask_all(client, args, cases, model, version["uses_tools"], prices, args.max_cost_usd,
-                          clock=clock, seconds_allowed=args.timeout)
-    return tally, model, version["uses_tools"]
+    tally = await ask_all(client, args, cases, model, uses_tools, prices, args.max_cost_usd,
+                          clock=clock, seconds_allowed=args.timeout, hosted=hosted)
+    return tally, model, uses_tools, hosted
 
 
 def add_parser(commands):
@@ -369,7 +449,7 @@ def add_parser(commands):
 
     quick = commands.add_parser(
         "quick", allow_abbrev=False,
-        help="Quick Check one pinned Foundry Prompt agent version with up to 5 questions (offline plan; --live to ask)")
+        help="Quick Check one pinned Foundry Prompt or hosted agent version with up to 5 questions (offline plan; --live to ask)")
     questions = QuestionList()
     quick.set_defaults(quick_questions=questions)
 

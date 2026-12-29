@@ -125,7 +125,7 @@ compute, which the Lab doesn't measure.
 
 ### Quick Check from the command line
 
-The same Quick Check runs from a terminal against one pinned Prompt agent version
+The same Quick Check runs from a terminal against one pinned Prompt or hosted agent version
 ([#902](https://github.com/michael-rechani/foundry-agent-accelerator/issues/902)). Without
 `--live` it only prints the plan and sends nothing:
 
@@ -139,18 +139,27 @@ Each `--expect` is the literal text the answer to the `--question` before it mus
 For up to five questions in a file, pass `--questions-file` with a `question` column and an
 optional `expected_point` column, like the fictional
 [`quick-check-questions.csv`](../evaluations/experiments/samples/quick-check-questions.csv).
+Put any field that contains a comma in double quotes. A row with more or fewer fields than the
+header is refused (by line number, without echoing it) rather than split in the wrong place.
 
 Add `--live --max-cost-usd DOLLARS` to ask the agent. This is billable, never runs in CI, and
 uses your Azure CLI sign-in (`az login`) against `--endpoint` or `FOUNDRY_PROJECT_ENDPOINT`.
 Your sign-in needs a role that can read and call agents in the project, such as Azure AI User.
 Before sending anything, the command reads the version and refuses:
 
-- a hosted or unsupported version (use Evaluate in the Lab for a hosted agent),
+- a version that can't be pinned (neither a Prompt nor a hosted agent),
+- a hosted version its endpoint doesn't route all traffic to, or one that doesn't name its
+  model in `FOUNDRY_MODEL_NAME`,
 - a model with no list price in `workbench/benchmark_core/data/`,
-- a worst case over your cap, or a model other than `--model` when you give one.
+- a worst case over your cap (a hosted version is budgeted as tool-using), or a model other
+  than `--model` when you give one.
 
-It then asks each question once by `agent_reference` with `store=False` (nothing is republished)
-and stops on the Lab's rules: the cap, an answer without priceable usage, two unreachable
+It then asks each question once with `store=False` (nothing is republished). A Prompt agent is
+asked by `agent_reference`. A hosted agent is asked the way the Lab asks it: each question in a
+new session pinned to the version, which is deleted afterwards (with any other session the
+reply names). An answer counts only when the reply names that session and the configured model.
+Otherwise the run stops with the answer unscored, and its cost is still counted. The run also
+stops on the Lab's other rules: the cap, an answer without priceable usage, two unreachable
 answers in a row, a busy model, a refused sign-in, or Ctrl+C. The report covers the
 questions answered so far.
 
