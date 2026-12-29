@@ -43,7 +43,12 @@ A hosted version runs only when the Lab can tie each answer to it:
   priceable usage, the run stops with `unpriced_usage`. If it reports a different model
   than `FOUNDRY_MODEL_NAME` (ignoring case and a date suffix), the reply didn't come from
   the configuration the start check priced: the answer isn't scored, its cost is still
-  counted, and the run stops with `version_unverified`. Container compute, tool fees
+  counted, and the run stops with `version_unverified`. When `FOUNDRY_MODEL_NAME` is a
+  model router, the model it picked answers instead: the start check budgets the router's
+  default candidates, each reply is priced as its picked model plus the router fee, and
+  the pick is shown in **Answered by**, as for a Prompt agent behind a router. A reply
+  that names only the router has no priceable model, so the run stops with
+  `unpriced_usage`. Container compute, tool fees
   and model calls the agent doesn't report are not included.
 - Reply time includes starting each fresh session.
 
@@ -171,7 +176,8 @@ Before sending anything, the command reads the version and refuses:
 It then asks each question once with `store=False` (nothing is republished). A Prompt agent is
 asked by `agent_reference`. A hosted agent is asked the way the Lab asks it: each question in a
 new session pinned to the version, which is deleted afterwards (with any other session the
-reply names). An answer counts only when the reply names that session and the configured model.
+reply names). An answer counts only when the reply names that session and the configured model
+(or, for a router, the model it picked, priced with the router fee).
 Otherwise the run stops with the answer unscored, and its cost is still counted. The run also
 stops on the Lab's other rules: the cap, an answer without priceable usage, two unreachable
 answers in a row, a busy model, a refused sign-in, or Ctrl+C. The report covers the

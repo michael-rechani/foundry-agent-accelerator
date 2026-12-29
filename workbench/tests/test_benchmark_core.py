@@ -9,7 +9,7 @@ import httpx
 import openai
 
 import scoring_contract
-from benchmark_core import datasets, pricing, results, runner, streaming
+from benchmark_core import datasets, pricing, quick_check, results, runner, streaming
 from benchmark_core.targets import TurnFailed, classify_failure
 from safety_errors import ContentFilterBlocked
 
@@ -296,6 +296,38 @@ class PricingTests(unittest.TestCase):
     def test_cost_is_unknown_rather_than_clamped_when_cached_exceeds_input(self):
         self.assertIsNone(pricing.call_cost(self.PRICES, "gpt-5.4", 100, 200, 10))
         self.assertAlmostEqual(pricing.call_cost(self.PRICES, "gpt-5.4", 1_000_000, 0, 0), 2.0)
+
+
+class HostedModelCheckTests(unittest.TestCase):
+    """A hosted reply's reported model is checked against the agent's configured model, or its router (#956)."""
+
+    PRICES = datasets.load_json(datasets.PRICES_PATH)
+
+    def usage(self, model):
+        return {"input_tokens": 1000, "cached_tokens": 0, "output_tokens": 100, "reported_model": model}
+
+    def test_a_router_pick_is_the_answering_model_and_is_priced_with_the_router_fee(self):
+        for picked in (pricing.router_candidates(self.PRICES)[0], "gpt-5-mini-2025-08-07", "model-router"):
+            with self.subTest(picked=picked):
+                quick_check.check_hosted_model(self.PRICES, "model-router", self.usage(picked))
+        pick = pricing.router_candidates(self.PRICES)[0]
+        routed = pricing.conversation_cost(self.PRICES, "model-router", [self.usage(pick)],
+                                           require_reported_model=True)
+        self.assertAlmostEqual(routed - pricing.call_cost(self.PRICES, pick, 1000, 0, 100),
+                               1000 * pricing.routing_fee_per_million(self.PRICES) / 1_000_000)
+        self.assertEqual(quick_check.answering_model([self.usage("gpt-5-mini-2025-08-07")]), "gpt-5-mini")
+        self.assertIsNone(pricing.conversation_cost(self.PRICES, "model-router", [self.usage("model-router")],
+                                                    require_reported_model=True))
+
+    def test_a_fixed_model_still_refuses_another_model_and_a_missing_one_is_left_to_the_unpriced_stop(self):
+        with self.assertRaises(quick_check.HostedModelMismatch) as raised:
+            quick_check.check_hosted_model(self.PRICES, "gpt-4.1-mini", self.usage("gpt-4.1"))
+        self.assertAlmostEqual(raised.exception.cost, pricing.call_cost(self.PRICES, "gpt-4.1", 1000, 0, 100))
+        with self.assertRaises(quick_check.HostedModelMismatch):
+            quick_check.check_hosted_model(self.PRICES, "gpt-4.1-mini", self.usage("model-router"))
+        for reported in (None, "", "gpt-4.1-mini-2025-04-14", "GPT-4.1-mini"):
+            with self.subTest(reported=reported):
+                quick_check.check_hosted_model(self.PRICES, "gpt-4.1-mini", self.usage(reported))
 
 
 class DataFileTests(unittest.TestCase):
