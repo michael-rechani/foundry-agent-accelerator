@@ -170,9 +170,9 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
   page,
 }, testInfo) => {
   const state = await openEvaluate(page, { preview: true })
-  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page).toHaveURL(/#benchmarks\/results$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Evaluate' }),
+    workspaceNav(page).getByRole('button', { name: 'Benchmarks' }),
   ).toHaveAttribute('aria-current', 'page')
 
   await expect(scorecard(page).getByRole('heading', { level: 2 })).toBeVisible()
@@ -556,7 +556,7 @@ test('Evaluate with no reports says so, and a direct link opens the page', async
   await expect(rail(page)).toHaveCount(0)
   await followLink(page, '#experiments')
   await page.reload()
-  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page).toHaveURL(/#benchmarks\/results$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Experiments' }),
   ).toBeVisible()

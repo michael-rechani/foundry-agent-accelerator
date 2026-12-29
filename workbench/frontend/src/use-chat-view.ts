@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { View } from './ChatSidebar'
-import { viewForHash, viewHashes } from './navigation'
+import { canonicalHash, viewForHash, viewHashes, type View } from './navigation'
 import type { Config } from './workspace-config'
 
-// The page being shown. It follows the URL hash and opens on Chat when there is
-// none. Publish/Published fall back to Design in plain English (or Try) when
-// agent creation isn't enabled.
+const landing =
+  import.meta.env.VITE_LAB_LANDING === 'chat' ? 'chat' : 'benchmarks'
+
 export function useChatView(config: Config | null) {
   const [selectedView, selectView] = useState<View>(() =>
-    viewForHash(window.location.hash),
+    viewForHash(window.location.hash, landing),
   )
   useEffect(() => {
     const follow = () => {
-      selectView(viewForHash(window.location.hash))
+      const current = window.location.hash
+      const canonical = canonicalHash(current)
+      if (canonical !== current)
+        window.history.replaceState(window.history.state, '', canonical)
+      selectView(viewForHash(canonical, landing))
     }
+    follow()
     window.addEventListener('hashchange', follow)
     window.addEventListener('popstate', follow)
     return () => {
@@ -31,7 +35,7 @@ export function useChatView(config: Config | null) {
       : 'chat'
   if (unavailable) selectView(fallback)
   useEffect(() => {
-    const linked = viewForHash(window.location.hash)
+    const linked = viewForHash(window.location.hash, landing)
     if (
       config &&
       !config.agent_creation &&

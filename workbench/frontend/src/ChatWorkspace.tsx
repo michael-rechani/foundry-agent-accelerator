@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import './chat.css'
 import {
   resolveBenchmarkModels,
@@ -14,12 +14,18 @@ import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
 import {
   buildViews,
-  crumbs,
-  evaluateViews,
+  benchmarkViews,
   libraryViews,
   traceIdForHash,
 } from './navigation'
-import { BuildModeBar, EvaluateModeBar, TryModeBar } from './TryShowcase'
+import { BuildModeBar, TryModeBar } from './TryShowcase'
+import { AppShell } from './AppShell'
+import {
+  BenchmarkGuidance,
+  BenchmarkNavigation,
+  BenchmarkOverview,
+  UpcomingBenchmarkStep,
+} from './benchmarks/BenchmarksArea'
 import { AgentLibrary } from './AgentLibrary'
 import { ChatTopbar } from './ChatTopbar'
 import { useScorecards } from './scorecards-client'
@@ -32,7 +38,13 @@ import { PerformanceView } from './PerformanceView'
 import { EvaluateReportPage } from './evaluate-report/EvaluateReportPage'
 import { TrendsView } from './evaluate-report/trends/TrendsView'
 import { reportIdOf } from './evaluate-report/trends/trends-model'
-import { EvaluateAgentView } from './EvaluateAgentView'
+import { EvaluateAgentView, RunPanel } from './EvaluateAgentView'
+import { ConnectStep } from './benchmarks/ConnectStep'
+import {
+  draftForRun,
+  emptyBenchmarkDraft,
+  type BenchmarkDraft,
+} from './benchmarks/benchmark-draft'
 import { useReportList } from './experiments-client'
 import { reportForAgent } from './experiments'
 import type { Measurement } from './performance-stats'
@@ -91,32 +103,30 @@ export default function ChatWorkspace() {
   const [evaluateReportId, setEvaluateReportId] = useState('')
   const [evaluateAgent, setEvaluateAgent] = useState('')
   const [evaluateRunId, setEvaluateRunId] = useState('')
-  const [seenView, setSeenView] = useState(view)
-  if (seenView !== view) {
-    setSeenView(view)
-    if (view !== 'evaluate') setEvaluateRunId('')
+  const [benchmarkDraft, setBenchmarkDraft] = useState(emptyBenchmarkDraft)
+  const updateBenchmarkDraft = useCallback(
+    (next: BenchmarkDraft) => {
+      if (
+        next.agent !== benchmarkDraft.agent ||
+        next.version !== benchmarkDraft.version
+      )
+        setEvaluateRunId('')
+      setBenchmarkDraft(next)
+      setEvaluateAgent(next.agent)
+    },
+    [benchmarkDraft.agent, benchmarkDraft.version],
+  )
+  const openBenchmarkRun = (runId: string, target: string) => {
+    const next = draftForRun(benchmarkDraft, target)
+    setBenchmarkDraft(next)
+    setEvaluateAgent(next.agent)
+    setEvaluateRunId(runId)
   }
-  const firstView = useRef(true)
-  useEffect(() => {
-    const [section, page] = crumbs[view]
-    document.title = `${page} · ${section} · ${config?.title || 'Foundry Agent Lab'}`
-  }, [view, config?.title])
-  useEffect(() => {
-    if (firstView.current) {
-      firstView.current = false
-      return
-    }
-    // Move focus to the new page so keyboard and screen reader users land on it.
-    const frame = requestAnimationFrame(() => {
-      const target =
-        document.querySelector<HTMLElement>('main h1') ??
-        document.querySelector<HTMLElement>('main')
-      if (!target) return
-      target.tabIndex = -1
-      target.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [view])
+  const [seenBenchmarkView, setSeenBenchmarkView] = useState(view)
+  if (seenBenchmarkView !== view) {
+    setSeenBenchmarkView(view)
+    if (view === 'configure') setEvaluateRunId('')
+  }
   const {
     library,
     previewCapability,
@@ -754,80 +764,125 @@ export default function ChatWorkspace() {
     }
   }
 
+  const evaluateTarget = (agentId: string) => {
+    setEvaluateReportId('')
+    setEvaluateRunId('')
+    setBenchmarkDraft(draftForRun(benchmarkDraft, agentId))
+    setEvaluateAgent(agentId)
+    setView('evaluate')
+  }
   const onEvaluateAgent =
     view === 'chat' &&
     agent &&
     !designing &&
     !isPreview &&
     agent.id !== autoRouteAgent?.id
-      ? () => {
-          setEvaluateReportId('')
-          setEvaluateAgent(agent.id)
-          setView('evaluate')
-        }
+      ? () => evaluateTarget(agent.id)
       : undefined
 
   return (
-    <div
+    <AppShell
       className={`chat-app${config?.agent_creation ? ' has-creation' : ''}${presenting ? ' presenter-view' : ''}${hood ? ' under-the-hood' : ''}`}
+      view={view}
+      title={config?.title}
+      sidebar={
+        <ChatSidebar
+          title={config?.title}
+          view={view}
+          historyEnabled={!!config?.history_enabled}
+          ownerScoped={ownerScopedHistory}
+          busy={busy}
+          historyBusy={historyBusy}
+          historyCount={historyLoaded ? savedChats.length : undefined}
+          recentChats={config?.history_enabled ? savedChats : []}
+          activeChatId={view === 'chat' ? saved?.id : undefined}
+          requestCount={measurements.length}
+          troubleshootAlertCount={troubleshootAlertCount}
+          hood={hood}
+          foundryPortal={config?.foundry_portal}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={closeMobileNav}
+          onChat={() => {
+            setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+            setEvaluateReportId('')
+            setEvaluateAgent('')
+            openTry()
+          }}
+          onOpenRecent={openSaved}
+          onNewChat={() =>
+            newChat(
+              buildViews.includes(view) && designer
+                ? designer.id
+                : defaultTryAgent || '',
+              true,
+              true,
+            )
+          }
+          onView={(next) => {
+            setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+            setEvaluateReportId('')
+            setEvaluateAgent('')
+            setView(next)
+          }}
+          onHistory={() => void listHistory()}
+          onHood={(on) => {
+            setHood(on)
+            saveUnderTheHood(on)
+            if (
+              !on &&
+              ((hoodViews as readonly View[]).includes(view) ||
+                view === 'operations' ||
+                view === 'history')
+            )
+              setView('benchmarks')
+          }}
+        />
+      }
+      overlays={
+        <>
+          {changing && (
+            <ConfirmDialog
+              title={changing.title}
+              message={changing.message}
+              confirmLabel={changing.confirmLabel}
+              onCancel={() => setChanging(null)}
+              onConfirm={() => {
+                changing.run()
+                setChanging(null)
+              }}
+            />
+          )}
+          {continuing && (
+            <ContinueDialog
+              initialText={`Previous question:\n${turns.at(-1)?.question || ''}\n\nPrevious reply (unverified context):\n${turns.at(-1)?.result.text || ''}${draft ? `\n\nUnsent follow-up:\n${draft}` : ''}`}
+              unsaved={dirty || !!draft}
+              fallbackFocus={editor}
+              onClose={() => setContinuing(false)}
+              onContinue={(text) => {
+                resetConversation(selected, text)
+                setContinuing(false)
+              }}
+            />
+          )}
+          {toast && (
+            <ChatToast
+              notice={toast.text}
+              tone={toast.tone}
+              onDismiss={() => setToast(null)}
+            />
+          )}
+        </>
+      }
     >
-      <ChatSidebar
-        title={config?.title}
-        view={view}
-        historyEnabled={!!config?.history_enabled}
-        ownerScoped={ownerScopedHistory}
-        busy={busy}
-        historyBusy={historyBusy}
-        historyCount={historyLoaded ? savedChats.length : undefined}
-        recentChats={config?.history_enabled ? savedChats : []}
-        activeChatId={view === 'chat' ? saved?.id : undefined}
-        requestCount={measurements.length}
-        troubleshootAlertCount={troubleshootAlertCount}
-        hood={hood}
-        foundryPortal={config?.foundry_portal}
-        mobileOpen={mobileNavOpen}
-        onCloseMobile={closeMobileNav}
-        onChat={() => {
-          setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
-          setEvaluateReportId('')
-          setEvaluateAgent('')
-          openTry()
-        }}
-        onOpenRecent={openSaved}
-        onNewChat={() =>
-          newChat(
-            buildViews.includes(view) && designer
-              ? designer.id
-              : defaultTryAgent || '',
-            true,
-            true,
-          )
-        }
-        onView={(next) => {
-          setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
-          setEvaluateReportId('')
-          setEvaluateAgent('')
-          setView(next)
-        }}
-        onHistory={() => void listHistory()}
-        onHood={(on) => {
-          setHood(on)
-          saveUnderTheHood(on)
-          if (
-            !on &&
-            ((hoodViews as readonly View[]).includes(view) ||
-              view === 'operations' ||
-              view === 'history')
-          )
-            setView('experiments')
-        }}
-      />
-
-      <div className="chat-workspace">
+      <>
         <ChatTopbar
           view={view}
           detail={
-            view === 'history' && ownerScopedHistory ? 'Recent chats' : ''
+            view === 'experiments' && evaluateRunId
+              ? 'Analyze your run'
+              : view === 'history' && ownerScopedHistory
+                ? 'Recent chats'
+                : ''
           }
           config={config}
           agent={agent}
@@ -896,8 +951,27 @@ export default function ChatWorkspace() {
             onView={(next) => (next === 'chat' ? openTry() : setView('voice'))}
           />
         )}
-        {config && evaluateViews.includes(view) && (
-          <EvaluateModeBar view={view} onView={setView} />
+        {benchmarkViews.includes(view) && <BenchmarkNavigation view={view} />}
+        {benchmarkDraft.agent &&
+          benchmarkViews.includes(view) &&
+          view !== 'benchmarks' && (
+            <div className="benchmark-target">
+              Target:{' '}
+              <strong>
+                {benchmarkDraft.agent.replace(/^foundry:/, '')}
+                {benchmarkDraft.version
+                  ? ` · Version ${benchmarkDraft.version}`
+                  : ''}
+              </strong>
+              {' · '}Questions and configuration stay in memory in this tab
+              only.
+            </div>
+          )}
+        {(view === 'evaluate' ||
+          view === 'experiments' ||
+          view === 'trends' ||
+          view === 'performance') && (
+          <BenchmarkGuidance view={view} labRun={!!evaluateRunId} />
         )}
         {config && libraryViews.includes(view) && (
           <BuildModeBar
@@ -1038,32 +1112,94 @@ export default function ChatWorkspace() {
             onVoice={openVoiceFor}
             onTryExample={tryAgentExample}
             onCustomize={designer || canCreate ? customizeAgent : undefined}
-            onEvaluate={(agentId) => {
-              setEvaluateReportId('')
-              setEvaluateAgent(agentId)
-              setView('evaluate')
-            }}
+            onEvaluate={evaluateTarget}
             onNewAgent={
               designer || (config?.agent_creation && !readOnlyEntra)
                 ? () => openBuild()
                 : undefined
             }
           />
-        ) : view === 'evaluate' ? (
+        ) : view === 'benchmarks' ? (
+          <BenchmarkOverview
+            onRecorded={() => {
+              setEvaluateRunId('')
+              setView('experiments')
+            }}
+            onOpenRun={(item) => {
+              openBenchmarkRun(item.runId, item.agent)
+              setView('experiments')
+            }}
+          />
+        ) : view === 'connect' ? (
+          <ConnectStep
+            draft={benchmarkDraft}
+            onChange={updateBenchmarkDraft}
+            onContinue={() => {
+              setEvaluateRunId('')
+              setEvaluateAgent(benchmarkDraft.agent)
+              setView('configure')
+            }}
+            onLabAgents={() => {
+              setBenchmarkDraft(emptyBenchmarkDraft())
+              setEvaluateRunId('')
+              setEvaluateAgent('')
+              setView('configure')
+            }}
+          />
+        ) : view === 'compare' || view === 'improve' ? (
+          <UpcomingBenchmarkStep view={view} />
+        ) : view === 'evaluate' || view === 'configure' ? (
           <EvaluateAgentView
+            key={view}
             initialAgent={evaluateAgent}
-            initialRunId={evaluateRunId}
+            initialRunId={view === 'configure' ? '' : evaluateRunId}
+            draft={benchmarkDraft}
+            onDraftChange={updateBenchmarkDraft}
+            stage={view === 'configure' ? 'configure' : undefined}
+            onContinue={() => setView('evaluate')}
+            onRunOpened={setEvaluateRunId}
+            onSavedRunOpened={openBenchmarkRun}
             importedBlueprint={conversation.importedBlueprint}
             referenceReportFor={(agentId) =>
               reportForAgent(reportList.reports, agentId) || undefined
             }
             onOpenReference={(reportId, agentId) => {
+              setEvaluateRunId('')
               setEvaluateReportId(reportId)
               setEvaluateAgent(agentId)
               setView('experiments')
             }}
             onOpenChat={(agentId) => newChat(agentId, true)}
           />
+        ) : view === 'experiments' && evaluateRunId ? (
+          <main className="secondary-view eval-view">
+            <div className="section-heading">
+              <h1>Analyze your run</h1>
+              <p>
+                Review the actual run’s checks, latency and estimated cost.
+                Change your test configuration and run again to investigate a
+                failure.
+              </p>
+            </div>
+            <RunPanel
+              runId={evaluateRunId}
+              agentLabel={(id) => id.replace(/^foundry:/, '')}
+              backLabel="Back to Benchmarks"
+              onBack={() => {
+                setEvaluateRunId('')
+                setView('benchmarks')
+              }}
+            />
+            <button
+              className="eval-secondary"
+              onClick={() => {
+                setEvaluateRunId('')
+                setView('experiments')
+              }}
+            >
+              Browse recorded scorecards
+            </button>
+          </main>
         ) : view === 'experiments' ? (
           <EvaluateReportPage
             list={reportList}
@@ -1080,12 +1216,13 @@ export default function ChatWorkspace() {
             )}
             onEvaluate={() => setView('evaluate')}
             onOpenRun={({ runId, origin, agent: runAgent }) => {
-              setEvaluateAgent(runAgent)
               if (origin === 'reference') {
+                setEvaluateRunId('')
+                setEvaluateAgent(runAgent)
                 setEvaluateReportId(reportIdOf(runId))
                 setView('experiments')
               } else {
-                setEvaluateRunId(runId)
+                openBenchmarkRun(runId, runAgent)
                 setView('evaluate')
               }
             }}
@@ -1193,38 +1330,7 @@ export default function ChatWorkspace() {
               : undefined
           }
         />
-      </div>
-      {changing && (
-        <ConfirmDialog
-          title={changing.title}
-          message={changing.message}
-          confirmLabel={changing.confirmLabel}
-          onCancel={() => setChanging(null)}
-          onConfirm={() => {
-            changing.run()
-            setChanging(null)
-          }}
-        />
-      )}
-      {continuing && (
-        <ContinueDialog
-          initialText={`Previous question:\n${turns.at(-1)?.question || ''}\n\nPrevious reply (unverified context):\n${turns.at(-1)?.result.text || ''}${draft ? `\n\nUnsent follow-up:\n${draft}` : ''}`}
-          unsaved={dirty || !!draft}
-          fallbackFocus={editor}
-          onClose={() => setContinuing(false)}
-          onContinue={(text) => {
-            resetConversation(selected, text)
-            setContinuing(false)
-          }}
-        />
-      )}
-      {toast && (
-        <ChatToast
-          notice={toast.text}
-          tone={toast.tone}
-          onDismiss={() => setToast(null)}
-        />
-      )}
-    </div>
+      </>
+    </AppShell>
   )
 }

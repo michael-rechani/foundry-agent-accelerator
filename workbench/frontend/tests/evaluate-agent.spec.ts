@@ -37,7 +37,7 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
   await openWorkspace(page)
   const mock = await mockEvaluate(page, options)
   await openEvaluate(page)
-  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeVisible()
@@ -490,7 +490,7 @@ test('desktop setup keeps the gated Start and its reason in the first viewport',
   expect(mock.starts).toEqual([])
   await shot(page, testInfo, 'desktop-gated-setup')
   await availability.getByRole('link', { name: 'Experiments' }).click()
-  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page).toHaveURL(/#benchmarks\/results$/)
   expect(mock.starts).toEqual([])
 })
 
@@ -590,10 +590,10 @@ test('Evaluate opens on a short guided form with a plain estimate', async ({
   page,
 }, testInfo) => {
   await openEvaluateView(page)
-  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
+  const tabs = page.getByRole('navigation', { name: 'Benchmarks' })
   await expect(
-    tabs.getByRole('button', { name: 'Evaluate an agent' }),
-  ).toHaveAttribute('aria-current', 'page')
+    tabs.getByRole('link', { name: 'Run', exact: true }),
+  ).toHaveAttribute('aria-current', 'step')
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     guidedReview.id,
   )
@@ -943,7 +943,7 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
   await page.clock.runFor(10_000)
   expect(mock.polled).toBe(polls)
 
-  await page.getByRole('button', { name: 'Back to Evaluate' }).click()
+  await page.getByRole('button', { name: 'Back to Run' }).click()
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
@@ -1002,7 +1002,7 @@ test('returning to setup clears the scheduled poll without stopping the run', as
   const mock = await openEvaluateView(page)
   await start(page).click()
   await expect(page.getByRole('progressbar')).toBeVisible()
-  await page.getByRole('button', { name: 'Back to Evaluate' }).click()
+  await page.getByRole('button', { name: 'Back to Run' }).click()
   await expect(start(page)).toBeVisible()
   const polls = mock.polled
   await page.clock.runFor(10_000)
@@ -1141,7 +1141,7 @@ test('a run that did not finish says so and offers a way back', async ({
   )
   await expect(page.getByText('Did not finish')).toBeVisible()
   await shot(page, testInfo, '07-failed')
-  await page.getByRole('button', { name: 'Back to Evaluate' }).first().click()
+  await page.getByRole('button', { name: 'Back to Run' }).first().click()
   await expect(start(page)).toBeVisible()
 })
 
@@ -1195,7 +1195,7 @@ test('the reference reports stay on the Experiments tab', async ({ page }) => {
     route.fulfill({ json: { reports: [] } }),
   )
   await openExperiments(page)
-  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page).toHaveURL(/#benchmarks\/results$/)
   await expect(page.getByText('Run in this Lab')).toHaveCount(0)
 })
 
@@ -1211,7 +1211,7 @@ test('a chat with an agent offers Evaluate this agent', async ({
   await expect(button).toContainText('Evaluate this agent')
   await shot(page, testInfo, '09-chat-button')
   await button.click()
-  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     guidedReview.id,
   )
@@ -1239,7 +1239,7 @@ test('every Agent library card offers Evaluate and opens it with that agent chos
   await row
     .getByRole('button', { name: `Evaluate ${guidedReview.label}` })
     .click()
-  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()

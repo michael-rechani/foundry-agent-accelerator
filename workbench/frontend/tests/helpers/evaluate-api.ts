@@ -66,7 +66,11 @@ export const blockedByFilter =
 export function labReport() {
   const copy = JSON.parse(JSON.stringify(reportFixture))
   const config = { ...copy.configs[0], id: 'this-agent', label: 'This agent' }
-  const result = { ...copy.results[0], config_id: 'this-agent' }
+  const result = {
+    ...copy.results[0],
+    config_id: 'this-agent',
+    latency_s: { ...copy.results[0].latency_s, first_reply_p50: null },
+  }
   result.failed_cases[0].reason = blockedByFilter
   return {
     ...copy,

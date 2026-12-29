@@ -67,7 +67,8 @@ async function openTrends(
   return state
 }
 
-const tabs = (page: Page) => page.getByRole('navigation', { name: 'Evaluate' })
+const tabs = (page: Page) =>
+  page.getByRole('navigation', { name: 'Benchmarks' })
 const tile = (page: Page, name: string) =>
   page
     .locator('.ev-tile')
@@ -97,7 +98,7 @@ test.describe('Trends', () => {
   }, testInfo) => {
     await openTrends(page, { body: fixtureTrends() })
     await expect(
-      tabs(page).getByRole('button', { name: 'Trends' }),
+      tabs(page).getByRole('link', { name: 'Trends' }),
     ).toHaveAttribute('aria-current', 'page')
     await expect(tile(page, 'Pass rate')).toBeVisible()
     await expect(tile(page, 'Typical reply')).toBeVisible()
@@ -188,9 +189,9 @@ test.describe('Trends', () => {
   test('can be reached from the Evaluate tabs', async ({ page }) => {
     await openTrends(page, { body: fixtureTrends() })
     await openExperiments(page)
-    await expect(page).toHaveURL(/#experiments$/)
-    await tabs(page).getByRole('button', { name: 'Trends' }).click()
-    await expect(page).toHaveURL(/#trends$/)
+    await expect(page).toHaveURL(/#benchmarks\/results$/)
+    await tabs(page).getByRole('link', { name: 'Trends' }).click()
+    await expect(page).toHaveURL(/#benchmarks\/history$/)
     await expect(workspaceNav(page)).toBeVisible()
     await expect(tile(page, 'Runs')).toBeVisible()
   })
@@ -216,7 +217,7 @@ test.describe('Trends', () => {
       .locator('.ev-empty')
       .getByRole('button', { name: 'Evaluate an agent' })
       .click()
-    await expect(page).toHaveURL(/#evaluate$/)
+    await expect(page).toHaveURL(/#benchmarks\/run$/)
   })
 
   test('shows a labelled single value, not a line, with fewer than 3 points', async ({
@@ -397,7 +398,7 @@ test.describe('Trends', () => {
       ['newer-report', '2025-06-29T12:00:00Z'],
     ])
     await points(page, 'Pass rate').last().click()
-    await expect(page).toHaveURL(/#experiments$/)
+    await expect(page).toHaveURL(/#benchmarks\/results$/)
     await expect
       .poll(() => state.paths)
       .toContain('/api/experiments/support-agent-report-012')
@@ -421,14 +422,14 @@ test.describe('Trends', () => {
     )
     await telemetryPoint.click()
     await telemetryPoint.press('Enter')
-    await expect(page).toHaveURL(/#trends$/)
+    await expect(page).toHaveURL(/#benchmarks\/history$/)
     expect(state.paths).not.toContain(`/api/evaluate/runs/${runs[0].runId}`)
     await expect(quality.last()).toHaveAttribute(
       'aria-label',
       /Open the report/,
     )
     await quality.last().click()
-    await expect(page).toHaveURL(/#evaluate$/)
+    await expect(page).toHaveURL(/#benchmarks\/run$/)
     await expect
       .poll(() =>
         state.paths.some((path) =>
@@ -466,7 +467,7 @@ test.describe('Trends', () => {
     await expect(all.last()).toBeFocused()
     await expect(all.last()).toHaveAttribute('aria-label', /Pass rate|%/)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/#experiments$/)
+    await expect(page).toHaveURL(/#benchmarks\/results$/)
     expect(state.trends.length).toBeGreaterThan(0)
   })
 

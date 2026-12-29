@@ -1,6 +1,13 @@
-import type { View } from './ChatSidebar'
-
-export const viewHashes: Record<View, string> = {
+export const viewHashes = {
+  benchmarks: '#benchmarks',
+  connect: '#benchmarks/connect',
+  configure: '#benchmarks/configure',
+  evaluate: '#benchmarks/run',
+  experiments: '#benchmarks/results',
+  compare: '#benchmarks/compare',
+  improve: '#benchmarks/improve',
+  trends: '#benchmarks/history',
+  performance: '#benchmarks/pricing',
   library: '#library',
   chat: '#chat',
   voice: '#voice',
@@ -9,21 +16,38 @@ export const viewHashes: Record<View, string> = {
   created: '#created',
   operations: '#operations',
   architecture: '#architecture',
-  performance: '#performance',
-  experiments: '#experiments',
-  trends: '#trends',
-  evaluate: '#evaluate',
   log: '#logs',
   history: '#history',
 }
 
-export function viewForHash(hash: string): View {
+export type View = keyof typeof viewHashes
+export type Landing = 'benchmarks' | 'chat'
+
+const legacyViews: Partial<Record<string, View>> = {
+  '#start': 'evaluate',
+  '#evaluate': 'evaluate',
+  '#experiments': 'experiments',
+  '#trends': 'trends',
+  '#performance': 'performance',
+  '#troubleshoot': 'architecture',
+}
+
+export function canonicalHash(hash: string): string {
+  const [base] = hash.split('?')
+  const next = Object.hasOwn(legacyViews, base) ? legacyViews[base] : undefined
+  return next ? viewHashes[next] + hash.slice(base.length) : hash
+}
+
+export function viewForHash(
+  hash: string,
+  landing: Landing = 'benchmarks',
+): View {
   const base = hash.split('?')[0] ?? ''
-  if (base === '#start') return 'evaluate'
-  if (base === '#troubleshoot') return 'architecture'
+  if (!base || base === '#') return landing
+  const canonical = canonicalHash(base)
   return (
     (Object.keys(viewHashes) as View[]).find(
-      (view) => viewHashes[view] === base,
+      (view) => viewHashes[view] === canonical,
     ) ?? 'chat'
   )
 }
@@ -38,10 +62,14 @@ export function traceIdForHash(hash: string): string | null {
   return value ? value : null
 }
 
-// Evaluate holds measurement: evaluate an agent, reference experiments, trends over runs, then live performance.
-export const evaluateViews: View[] = [
+export const benchmarkViews: View[] = [
+  'benchmarks',
+  'connect',
+  'configure',
   'evaluate',
   'experiments',
+  'compare',
+  'improve',
   'trends',
   'performance',
 ]
@@ -53,7 +81,7 @@ export const libraryViews: View[] = ['library', ...buildViews]
 
 export type NavItem =
   | 'chat'
-  | 'evaluate'
+  | 'benchmarks'
   | 'library'
   | 'architecture'
   | 'operations'
@@ -63,17 +91,22 @@ export type NavItem =
 // The sidebar item that is highlighted for a view.
 export function activeNavItem(view: View): NavItem {
   if (tryViews.includes(view)) return 'chat'
-  if (evaluateViews.includes(view)) return 'evaluate'
+  if (benchmarkViews.includes(view)) return 'benchmarks'
   if (libraryViews.includes(view)) return 'library'
   return view as NavItem
 }
 
 // Breadcrumb trail for the top bar: section, then page.
 export const crumbs: Record<View, [string, string]> = {
-  evaluate: ['Evaluate', 'Evaluate an agent'],
-  experiments: ['Evaluate', 'Experiments'],
-  trends: ['Evaluate', 'Trends'],
-  performance: ['Evaluate', 'Performance & pricing'],
+  benchmarks: ['Benchmarks', 'Overview'],
+  connect: ['Benchmarks', 'Connect'],
+  configure: ['Benchmarks', 'Configure'],
+  evaluate: ['Benchmarks', 'Evaluate an agent'],
+  experiments: ['Benchmarks', 'Experiments'],
+  compare: ['Benchmarks', 'Compare'],
+  improve: ['Benchmarks', 'Improve'],
+  trends: ['Benchmarks', 'Trends'],
+  performance: ['Benchmarks', 'Performance & pricing'],
   library: ['Agent library', 'Agents'],
   chat: ['Chat', 'Conversation'],
   voice: ['Chat', 'Voice Live'],

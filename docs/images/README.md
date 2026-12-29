@@ -299,6 +299,7 @@ light and dark mode. To capture another look, change the `data-look` value in
 
 | Screenshot | Shows | Test output | Used in |
 | --- | --- | --- | --- |
+| [lab-benchmarks-overview-dark.png](screenshots/lab-benchmarks-overview-dark.png) | The default **Benchmarks** overview with the six-step workflow, Quick Check, and clearly labeled upcoming test levels. | `benchmarks-overview-dark.png` | [Lab pages and access](../lab-pages-and-access.md#pages) |
 | [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The empty **Chat** start screen (`/#chat`): a message box with two buttons below it. **Try a sample agent** opens the **Agent library** and **Import an agent** opens the blueprint file chooser. | `chat-start-dark.png` | [README](../../README.md#take-a-tour), [demo guide](../demos.md#a-short-demonstration) |
 | [lab-model-routing-dark.png](screenshots/lab-model-routing-dark.png) | Default Customer View (**Developer tools** off) showing the inline `model-router → <actual served model>` badge in `.assistant-heading`, grounded **Customer Support** response, and follow-up chips | `model-routing-dark.png` | [README](../../README.md#take-a-tour) |
 | [lab-auto-route-dark.png](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Agent library** > **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic handoff with follow-up chips on Turn 2 | `auto-route-dark.png` | [README](../../README.md#take-a-tour) |
@@ -314,7 +315,7 @@ The three test-loop pictures come from `design-loop-docs.spec.ts`, which uses
 example text and stubbed routes, so no model is called. The behavior itself is
 checked in `design-loop.spec.ts`.
 
-To refresh all 11 live screenshots, run the desktop browser tests, then the
+To refresh all 12 Lab screenshots, run the desktop browser tests, then the
 asset refresh script:
 
 ```powershell
@@ -330,7 +331,7 @@ python -m pip install pyoxipng
 The tests write 1440 x 1000 PNGs under `test-results/`, which Git ignores.
 The refresh script requires exactly one desktop result per selected source. It
 validates and losslessly optimizes all selected PNGs before replacing the
-documentation images. By default it refreshes all 11 committed screenshots.
+documentation images. By default it refreshes all 12 committed screenshots.
 For a focused UI change, run the
 relevant desktop tests and refresh just the affected files:
 
