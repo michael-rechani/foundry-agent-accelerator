@@ -30,7 +30,11 @@ class Attempt:
     passed: bool
     failures: tuple = ()
     seconds: float | None = None
+    # Time to first token: from sending the question to the first streamed text of the answer. None when the reply
+    # wasn't streamed, so it was not measured (never 0).
     first_reply_seconds: float | None = None
+    # How many times the question was sent again after the target was busy or failed in a way worth retrying.
+    retries: int = 0
     input_tokens: int | None = None
     cached_tokens: int | None = None
     output_tokens: int | None = None
@@ -86,6 +90,9 @@ def case_measurements(attempts):
              "passed": a.passed, **({"agent": a.agent} if a.agent is not None else {}),
              "latency_s": rounded(a.seconds, SECONDS), "input_tokens": a.input_tokens,
              "output_tokens": a.output_tokens, "cost_usd": rounded(a.cost_usd, CASE_MONEY),
+             **({"first_reply_s": rounded(a.first_reply_seconds, SECONDS)}
+                if a.first_reply_seconds is not None else {}),
+             **({"retries": a.retries} if a.retries else {}),
              **({"output_limited": True} if a.output_limited else {})}
             for a in sorted(attempts, key=lambda a: (a.repeat, a.case_id))]
 
@@ -94,13 +101,52 @@ def _rate(group):
     return sum(a.passed for a in group) / len(group) if group else None
 
 
+def _share(count, total):
+    return rounded(count / total, POINTS) if total else None
+
+
+def reliability(attempts, outcomes):
+    """How dependable the target was across every attempt: error, timeout and retry rates with their counts.
+
+    An error is an infrastructure outcome (a timeout, an incomplete reply or an unreachable agent); a retry is a
+    question sent again after a busy or transient failure, as the runner recorded it. Questions a run stopped before
+    asking (for example after the model stayed busy) aren't attempts, so they aren't in these rates.
+    """
+    total = len(attempts)
+    errors = sum(outcomes[id(a)] in scoring_contract.INFRASTRUCTURE for a in attempts)
+    timeouts = sum(outcomes[id(a)] == scoring_contract.ERROR_TIMEOUT for a in attempts)
+    retried = sum(a.retries > 0 for a in attempts)
+    return {"attempts": total, "errors": errors, "error_rate": _share(errors, total), "timeouts": timeouts,
+            "timeout_rate": _share(timeouts, total), "retried": retried, "retry_rate": _share(retried, total),
+            "retries": sum(a.retries for a in attempts)}
+
+
+def case_agreement(attempts, outcomes, excluded):
+    """How often a case got the same result in every repeat, or None with fewer than two repeats.
+
+    Only scored attempts count, so a timeout in one repeat doesn't make a case disagree. A case with fewer than two
+    scored repeats can't agree or disagree and is left out.
+    """
+    if len({a.repeat for a in attempts}) < 2:
+        return None
+    by_case = {}
+    for attempt in attempts:
+        if outcomes[id(attempt)] not in excluded:
+            by_case.setdefault(attempt.case_id, []).append(attempt.passed)
+    compared = [results for results in by_case.values() if len(results) >= 2]
+    agreeing = sum(len(set(results)) == 1 for results in compared)
+    return {"cases": len(compared), "agreeing": agreeing, "rate": _share(agreeing, len(compared))}
+
+
 def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, routed=False, excluded=None):
     """Roll a config's attempts into a report `result` dict, plus notes about anything left out.
 
     Every case must have exactly one attempt in every repeat. `excluded` is the outcomes the pass rate leaves out
     (default: scoring_contract.excluded_for(config_id)). The pass rate is passed / scored over all repeats; each
     repeat's own rate is listed too. Latency, tokens and cost cover answered attempts. Cost is the mean cost of an
-    answered attempt times 100, and it is None unless every answered attempt has a cost.
+    answered attempt times 100, and it is None unless every answered attempt has a cost. Cost per successful task is
+    the cost of every answered attempt over the passes, with the same rule. Time to first token covers only answers
+    that were streamed. Reliability covers every attempt, and case agreement needs two or more repeats.
     """
     attempts = list(attempts)
     if not attempts:
@@ -118,6 +164,7 @@ def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, ro
     first = [a.first_reply_seconds for a in answered_attempts if a.first_reply_seconds is not None]
     with_tokens = [a for a in answered_attempts if a.input_tokens is not None and a.output_tokens is not None]
     costs = [a.cost_usd for a in answered_attempts]
+    passes = sum(outcomes[id(a)] == scoring_contract.PASSED for a in attempts)
     scores = [a.judge_score for a in attempts if a.judge_score is not None]
     notes = []
     if seconds and len(seconds) < len(answered_attempts):
@@ -157,13 +204,21 @@ def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, ro
         "latency_s": {
             "p50": rounded(percentile(seconds, 50), SECONDS) if seconds else None,
             "p95": rounded(percentile(seconds, 95), SECONDS) if seconds else None,
+            "p99": rounded(percentile(seconds, 99), SECONDS) if seconds else None,
             "first_reply_p50": rounded(percentile(first, 50), SECONDS) if first else None,
+            "first_reply_p95": rounded(percentile(first, 95), SECONDS) if first else None,
+            # How many answers had a streamed time to first token; the rest were not measured.
+            "first_reply_measured": len(first),
         },
         "cold_start_s": cold_start_s,
         "tokens": ({"input_mean": rounded(mean_or_none(a.input_tokens for a in with_tokens), 1),
                     "output_mean": rounded(mean_or_none(a.output_tokens for a in with_tokens), 1)}
                    if with_tokens else None),
         "cost_per_100_conversations_usd": rounded(mean_or_none(costs) * 100, MONEY) if costs and not unpriced else None,
+        "cost_per_successful_task_usd": (rounded(sum(costs) / passes, CASE_MONEY)
+                                         if costs and not unpriced and passes else None),
+        "reliability": reliability(attempts, outcomes),
+        "case_agreement": case_agreement(attempts, outcomes, excluded),
         "case_measurements": case_measurements(attempts),
         "failed_cases": [{"case_id": a.case_id, "category": a.category, "repeat": a.repeat,
                           "reason": "; ".join(a.failures)[:REASON_LIMIT] or "failed", "outcome": outcomes[id(a)]}

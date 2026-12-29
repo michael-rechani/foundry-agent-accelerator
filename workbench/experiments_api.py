@@ -179,7 +179,52 @@ def _latency(entry, where):
     latency = {key: _nullable(_number, entry.get(key), f"{where}.{key}") for key in ("p50", "p95", "first_reply_p50")}
     if None not in (latency["p50"], latency["p95"]) and latency["p50"] > latency["p95"] + TOLERANCE:
         raise ReportError(f"{where} must have p50 <= p95")
+    for key in ("p99", "first_reply_p95"):
+        if key in entry:
+            latency[key] = _nullable(_number, entry[key], f"{where}.{key}")
+    if "first_reply_measured" in entry:
+        latency["first_reply_measured"] = _count(entry["first_reply_measured"], f"{where}.first_reply_measured")
     return latency
+
+
+def _share_of(count, total, rate, where):
+    """A rate that must be count / total, rounded; None only when there is nothing to divide."""
+    if total == 0:
+        if rate is not None:
+            raise ReportError(f"{where} must be null when there is nothing to count")
+        return None
+    rate = _number(rate, where, 0.0, 1.0)
+    if abs(rate - count / total) > scoring_contract.RATE_TOLERANCE:
+        raise ReportError(f"{where} must be {count} of {total}")
+    return rate
+
+
+def _reliability(entry, where, runs, counts):
+    """Error, timeout and retry rates over every run. The counts must agree with the run's outcome counts."""
+    entry = _object(entry, where)
+    attempts = _count(entry.get("attempts"), f"{where}.attempts")
+    if attempts != runs:
+        raise ReportError(f"{where}.attempts must be the {runs} runs")
+    numbers = {key: _count(entry.get(key), f"{where}.{key}", attempts) for key in ("errors", "timeouts", "retried")}
+    if counts is not None:
+        expected = {"errors": sum(counts[name] for name in scoring_contract.INFRASTRUCTURE),
+                    "timeouts": counts[scoring_contract.ERROR_TIMEOUT]}
+        if any(numbers[key] != value for key, value in expected.items()):
+            raise ReportError(f"{where} doesn't match the outcome counts")
+    retries = _count(entry.get("retries"), f"{where}.retries")
+    if retries < numbers["retried"]:
+        raise ReportError(f"{where}.retries can't be fewer than the runs retried")
+    rates = {rate_key: _share_of(numbers[key], attempts, entry.get(rate_key), f"{where}.{rate_key}")
+             for key, rate_key in (("errors", "error_rate"), ("timeouts", "timeout_rate"), ("retried", "retry_rate"))}
+    return {"attempts": attempts, **numbers, **rates, "retries": retries}
+
+
+def _case_agreement(entry, where, case_count):
+    entry = _object(entry, where)
+    cases = _count(entry.get("cases"), f"{where}.cases", case_count)
+    agreeing = _count(entry.get("agreeing"), f"{where}.agreeing", cases)
+    return {"cases": cases, "agreeing": agreeing,
+            "rate": _share_of(agreeing, cases, entry.get("rate"), f"{where}.rate")}
 
 
 def _tokens(entry, where):
@@ -242,6 +287,10 @@ def _case_measurements(entries, where, repeats, case_count):
             if not isinstance(entry["output_limited"], bool):
                 raise ReportError(f"{spot}.output_limited must be a boolean")
             measurement["output_limited"] = entry["output_limited"]
+        if "first_reply_s" in entry:
+            measurement["first_reply_s"] = _number(entry["first_reply_s"], f"{spot}.first_reply_s")
+        if "retries" in entry:
+            measurement["retries"] = _count(entry["retries"], f"{spot}.retries", 100)
         rows.append(measurement)
     return rows
 
@@ -279,6 +328,15 @@ def _result(entry, where, config_ids):
         result["outcome_counts"] = _outcome_counts(entry["outcome_counts"], f"{where}.outcome_counts",
                                                    result["repeats"] * result["case_count"], result["failed_cases"],
                                                    result["pass_rate"], result["config_id"])
+    if "cost_per_successful_task_usd" in entry:
+        result["cost_per_successful_task_usd"] = _nullable(
+            _number, entry["cost_per_successful_task_usd"], f"{where}.cost_per_successful_task_usd")
+    if "reliability" in entry:
+        result["reliability"] = _nullable(_reliability, entry["reliability"], f"{where}.reliability",
+                                          result["repeats"] * result["case_count"], result.get("outcome_counts"))
+    if "case_agreement" in entry:
+        result["case_agreement"] = _nullable(_case_agreement, entry["case_agreement"], f"{where}.case_agreement",
+                                             result["case_count"])
     return result
 
 

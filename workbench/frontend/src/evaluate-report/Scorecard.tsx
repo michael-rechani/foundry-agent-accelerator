@@ -42,6 +42,7 @@ import {
   readinessFor,
   readinessLabels,
   readinessSentence,
+  reliabilityRows,
   repeatSeries,
   storedVerdictNote,
   unmeasuredVerdictNote,
@@ -375,6 +376,36 @@ function ReplyTime({ subject }: { subject: Subject }) {
   )
 }
 
+// Errors, timeouts, retries, time to first token, agreement across repeats and cost per passed question. Each
+// cell says what was measured, why, and what to do when it's missing. Hidden for reports that predate it.
+function Reliability({ subject }: { subject: Subject }) {
+  const rows = reliabilityRows(subject.result)
+  if (!rows) return null
+  return (
+    <ChartCard
+      title="Reliability"
+      hint="How dependable the agent was across every question asked"
+      headingId="ev-reliability"
+    >
+      <dl className="ev-reliability">
+        {rows.map((row) => (
+          <div
+            key={row.key}
+            className={`ev-reliability-item is-${row.tone}`}
+            data-key={row.key}
+          >
+            <dt>{row.label}</dt>
+            <dd className="ev-reliability-value">
+              {row.value ?? <span className="ev-missing">{NOT_MEASURED}</span>}
+            </dd>
+            <dd className="ev-reliability-detail">{row.detail}</dd>
+          </div>
+        ))}
+      </dl>
+    </ChartCard>
+  )
+}
+
 function ModelsAnswered({ subject }: { subject: Subject }) {
   const segments = modelSegments(subject.result)
   if (!segments.length) return null
@@ -643,6 +674,7 @@ export function Scorecard({
         quickCheck={quickCheck}
         labRun={origin === 'lab'}
       />
+      <Reliability subject={subject} />
       <FailureHeatmap
         key={report.experiment_id}
         report={report}

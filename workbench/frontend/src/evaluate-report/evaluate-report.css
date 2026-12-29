@@ -820,6 +820,60 @@
   gap: 4px;
   padding-left: 18px;
 }
+.ev-reliability {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 32px;
+  margin: 0;
+}
+.ev-reliability-item {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px 0;
+  border-top: 1px solid var(--ev-card-line);
+}
+.ev-reliability-item:nth-child(-n + 3) {
+  padding-top: 4px;
+  border-top: 0;
+}
+.ev-reliability dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ev-reliability dt::before {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ev-card-line);
+  content: '';
+}
+.ev-reliability-item.is-good dt::before {
+  background: var(--ev-pass);
+}
+.ev-reliability-item.is-watch dt::before {
+  background: var(--ev-watch);
+}
+.ev-reliability-value {
+  margin: 0;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ev-reliability-value .ev-missing {
+  font-size: 15px;
+}
+.ev-reliability-detail {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
 .ev-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

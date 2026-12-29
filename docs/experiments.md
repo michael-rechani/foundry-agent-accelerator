@@ -311,12 +311,29 @@ report, so a report can be re-judged without new spend.
 For each case-run, the live runner sums successful model-request durations
 after pacing. Its `p50` and `p95` are percentiles of those per-run totals; they
 exclude pacing waits and failed attempts, so they are not end-to-end wall-clock
-latency. Conversations run sequentially. The runner does not measure
+latency. Results also carry `p99`, which on small samples is effectively the
+slowest run. Conversations run sequentially. The runner does not measure
 concurrent-load throughput.
 
-`first_reply_p50` is optional evidence supplied by some reports. It is distinct
-from the runner's request-duration totals, and the runner does not measure
-streaming time to first token (TTFT).
+`first_reply_p50` and `first_reply_p95` are streaming time to first token
+(TTFT), and `first_reply_measured` counts the replies they come from. Only a
+streamed reply is timed: Quick Check streams prompt-agent replies, while hosted
+versions and the runner's multi-call conversations don't, so they record
+`first_reply_measured: 0` and null percentiles, never 0 seconds.
+
+### Reliability
+
+Each result can carry a `reliability` block, built by the shared runner for the
+Lab, `quick` and `run`: `attempts` (questions actually asked), `errors` and
+`timeouts` with their rates, `retried` (runs that needed at least one retry),
+`retry_rate` and `retries` (the total). Only retries of the target count: the
+runner's `PacedClient` retries a 429, 408/409, 5xx or a timeout up to its
+attempt limit, and each retry is recorded. The Lab's own budget pacing is not a
+retry. `case_agreement` gives the share of cases whose scored outcome matched on
+every repeat, or null with fewer than two repeats. `cost_per_successful_task_usd`
+is the cost of every answer divided by the passes, or null when any cost is
+unknown or nothing passed. Both report checkers refuse a reliability block that
+doesn't match the result's runs and `outcome_counts`.
 
 ### Import existing evidence
 
@@ -580,7 +597,7 @@ commands and evidence steps for the next live runs.
   [Experiments on your own agent](experiments-own-agents.md) for what each one measures.
 - The dataset must be in `library-cases.json` format.
 - Memory snapshots and idle timeout stay import-only.
-- No p99, streaming TTFT, throughput or concurrent load.
+- Streaming TTFT only for prompt-agent Quick Checks. No throughput or concurrent load.
 - Estimates are list-price guides, not invoices.
 - Small samples are common. The verdicts say when a result is inconclusive.
 

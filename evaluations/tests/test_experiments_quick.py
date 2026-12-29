@@ -153,6 +153,42 @@ def questions(count=5, expect=("9am", "", "", "", "")):
     return argv
 
 
+class StreamingAskTest(unittest.TestCase):
+    """The command line asks a Prompt agent with a streamed reply, so time to first token comes from the stream."""
+
+    def test_the_reply_is_streamed_and_timed_to_its_first_words(self):
+        final = Response.construct(**{
+            "id": "resp-example", "status": "completed", "model": MODEL,
+            "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                        "content": [{"type": "output_text", "text": SECRET_REPLY, "annotations": []}]}],
+            "usage": {"input_tokens": 200, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 50,
+                      "total_tokens": 250}})
+        requests = []
+
+        class Stream:
+            closed = False
+
+            def __iter__(self):
+                yield types.SimpleNamespace(type="response.created")
+                time.sleep(0.02)
+                yield types.SimpleNamespace(type="response.output_text.delta", delta="Our")
+                yield types.SimpleNamespace(type="response.completed", response=final)
+
+            def close(self):
+                Stream.closed = True
+
+        def create(**request):
+            requests.append(request)
+            return Stream()
+
+        client = quick.FoundryClient(None, types.SimpleNamespace(responses=types.SimpleNamespace(create=create)))
+        status, text, used, reason, first_token = asyncio.run(client.ask("contoso-support", "2", "Hi?"))
+        self.assertEqual((status, text, used["reported_model"], reason), ("completed", SECRET_REPLY, MODEL, None))
+        self.assertGreaterEqual(first_token, 0.02)
+        self.assertTrue(requests[0]["stream"])
+        self.assertTrue(Stream.closed)
+
+
 class QuickCheckCliTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

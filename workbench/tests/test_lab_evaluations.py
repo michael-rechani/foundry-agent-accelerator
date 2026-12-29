@@ -243,7 +243,7 @@ class FoundryQuickCheckTests(Harness):
             "/api/evaluate/agents", params={"source": "foundry", "agent": "sample"})).json()
         evidence = {item["id"]: item["status"] for item in tools["evidence"]}
         self.assertEqual((tools["runnable"], evidence["cost"], evidence["toolCalls"], evidence["firstToken"]),
-                         (True, "estimated", "unavailable", "unavailable"))
+                         (True, "estimated", "unavailable", "available"))
         self.assertIn("Tool fees aren't included", next(i for i in tools["evidence"] if i["id"] == "cost")["detail"])
         self.assertEqual((unpriced["runnable"], unpriced["evidence"]), (False, []))
         self.assertIn("no list price for unlisted-model", unpriced["blocker"]["reason"])

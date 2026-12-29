@@ -5,7 +5,7 @@ import types
 import unittest
 
 import scoring_contract
-from benchmark_core import datasets, pricing, runner
+from benchmark_core import datasets, pricing, results, runner, streaming
 from benchmark_core.targets import TurnFailed, classify_failure
 
 
@@ -142,6 +142,105 @@ class RunLoopTests(unittest.TestCase):
         policy.stop_for = lambda problem: "version_unverified" if isinstance(problem, LookupError) else None
         result, _ = loop([LookupError("other version")], policy=policy)
         self.assertEqual((result.attempts, result.stop_reason), ([], "version_unverified"))
+
+    def test_retries_are_recorded_on_the_attempt_and_a_timeout_after_them_is_classified(self):
+        policy = RecordingPolicy()
+        result, asked = loop([Busy(), Busy(), "ok", Busy(), asyncio.TimeoutError()], policy=policy)
+        self.assertEqual(asked, [("a", 1)] * 3 + [("b", 1)] * 2)
+        self.assertEqual([(a.retries, a.scored) for a in result.attempts],
+                         [(2, "scored ok"), (1, scoring_contract.ERROR_TIMEOUT)])
+        rollup, _ = results.build_result("cfg", [
+            results.Attempt(case_id=a.case["id"], category=None, repeat=1, passed=a.answered, retries=a.retries,
+                            outcome=None if a.answered else a.failure.outcome, seconds=1.0 if a.answered else None)
+            for a in result.attempts])
+        self.assertEqual(rollup["reliability"], {"attempts": 2, "errors": 1, "error_rate": 0.5, "timeouts": 1,
+                                                 "timeout_rate": 0.5, "retried": 2, "retry_rate": 1.0, "retries": 3})
+
+    def test_a_callers_own_pacing_is_not_counted_as_a_retry(self):
+        class Pacing(RecordingPolicy):
+            def retried(self, problem):
+                return False
+
+        result, _ = loop([Busy(), "ok", "ok"], policy=Pacing())
+        self.assertEqual([a.retries for a in result.attempts], [0, 0])
+
+
+class Event(dict):
+    """A streamed Responses API event, as the SDK's typed events read through attributes."""
+    __getattr__ = dict.get
+
+
+class StreamingTests(unittest.TestCase):
+    """Time to first token comes from a streamed reply: the first text, not the first event or the whole reply."""
+
+    FINAL = types.SimpleNamespace(status="completed", output_text="Open 9am")
+
+    def events(self, clock, *, text=True, final="response.completed"):
+        def at(moment, event):
+            clock.now = moment
+            return Event(event)
+
+        yield at(0.1, {"type": "response.created"})
+        yield at(0.4, {"type": "response.output_item.added"})
+        if text:
+            yield at(0.7, {"type": "response.output_text.delta", "delta": ""})
+            yield at(0.9, {"type": "response.output_text.delta", "delta": "Open"})
+            yield at(1.5, {"type": "response.output_text.delta", "delta": " 9am"})
+        if final:
+            yield at(2.0, {"type": final, "response": self.FINAL})
+
+    def clock(self):
+        clock = types.SimpleNamespace(now=0.0)
+        return clock, lambda: clock.now
+
+    def test_the_first_text_starts_the_clock_and_the_final_reply_is_returned(self):
+        clock, read = self.clock()
+        response, first = streaming.read_stream_sync(self.events(clock), started=0.0, clock=read)
+        self.assertIs(response, self.FINAL)
+        self.assertAlmostEqual(first, 0.9)
+
+    def test_the_async_reader_times_the_same_way_and_closes_the_stream(self):
+        clock, read = self.clock()
+
+        class Stream:
+            closed = False
+
+            def __init__(self, events):
+                self.events = events
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                try:
+                    return next(self.events)
+                except StopIteration:
+                    raise StopAsyncIteration from None
+
+            async def close(self):
+                Stream.closed = True
+
+        response, first = asyncio.run(streaming.read_stream(Stream(self.events(clock)), started=0.0, clock=read))
+        self.assertEqual((response, round(first, 3), Stream.closed), (self.FINAL, 0.9, True))
+
+    def test_a_reply_with_no_text_has_no_time_to_first_token_not_zero(self):
+        clock, read = self.clock()
+        response, first = streaming.read_stream_sync(self.events(clock, text=False), started=0.0, clock=read)
+        self.assertIs(response, self.FINAL)
+        self.assertIsNone(first)
+
+    def test_a_stream_without_a_final_reply_is_an_incomplete_answer(self):
+        for events in ([Event(type="response.created")], [Event(type="error", message="quoted question")]):
+            with self.subTest(events=events), self.assertRaises(TurnFailed) as raised:
+                streaming.read_stream_sync(iter(events), started=0.0, clock=lambda: 1.0)
+            self.assertEqual(classify_failure(raised.exception).outcome, scoring_contract.ERROR_INCOMPLETE)
+            self.assertNotIn("quoted", str(raised.exception))
+
+    def test_an_incomplete_final_reply_is_returned_for_the_usual_reading(self):
+        clock, read = self.clock()
+        response, _ = streaming.read_stream_sync(self.events(clock, final="response.incomplete"), started=0.0,
+                                                 clock=read)
+        self.assertIs(response, self.FINAL)
 
 
 class PricingTests(unittest.TestCase):

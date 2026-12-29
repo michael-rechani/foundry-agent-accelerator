@@ -697,6 +697,14 @@ class ConfiguredClient:
     def seconds(self, value):
         self.inner.seconds = value
 
+    @property
+    def retries(self):
+        return getattr(self.inner, "retries", 0)
+
+    @retries.setter
+    def retries(self, value):
+        self.inner.retries = value
+
     async def create(self, **options):
         try:
             response = await self.inner.create(**{**options, **self.options})
@@ -1000,6 +1008,7 @@ class ConfigRun(runner.Policy):
         if self.tally.checkpoint:
             self.tally.checkpoint.begin("case", self.config["id"], case["id"], repeat)
         self.wrapped.calls.clear()
+        self.wrapped.retries = 0
         return None
 
     async def ask(self, case, repeat):
@@ -1013,7 +1022,8 @@ class ConfigRun(runner.Policy):
 
     def score(self, attempt):
         case, repeat, config = attempt.case, attempt.repeat, self.config
-        run = Run(case_id=case["id"], category=case.get("category"), repeat=repeat, passed=False)
+        run = Run(case_id=case["id"], category=case.get("category"), repeat=repeat, passed=False,
+                  retries=self.wrapped.retries)
         if attempt.answered:
             row = attempt.reply
             passed, failures = score_route_row(case, row) if self.mode == "route" else score_record(case, row)

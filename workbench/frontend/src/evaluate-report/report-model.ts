@@ -470,6 +470,106 @@ export function latencyRows(
   ]
 }
 
+export type ReliabilityRow = {
+  key: 'errors' | 'timeouts' | 'retries' | 'first' | 'agreement' | 'success'
+  label: string
+  // Null when it was not measured; the page says so.
+  value: string | null
+  // Why the value is what it is, and what to do when it's missing.
+  detail: string
+  tone: 'good' | 'watch' | 'neutral'
+}
+
+const of = (count: number, total: number) => `${count} of ${total}`
+
+// How dependable the setup was: errors, timeouts, retries, time to first token, whether results held across
+// repeats, and cost per successful task. Null for reports made before these were recorded.
+export function reliabilityRows(
+  result: ExperimentResult | null,
+): ReliabilityRow[] | null {
+  const block = result?.reliability
+  if (!result || !block) return null
+  const { attempts, errors, timeouts, retried, retries } = block
+  const replies = (result.case_measurements ?? []).filter(
+    (row) => row.latency_s !== null,
+  ).length
+  const streamed = result.latency_s?.first_reply_measured ?? 0
+  const firstWords = result.latency_s?.first_reply_p50 ?? null
+  const agreement = result.case_agreement ?? null
+  const perSuccess = result.cost_per_successful_task_usd ?? null
+  const passes = result.outcome_counts?.passed ?? null
+  return [
+    {
+      key: 'errors',
+      label: 'Errors',
+      value: of(errors, attempts),
+      detail: errors
+        ? 'Timed out, cut short or unreachable. Left out of the pass rate; run again later, and check the agent if they keep happening.'
+        : 'Every question got a reply.',
+      tone: errors ? 'watch' : 'good',
+    },
+    {
+      key: 'timeouts',
+      label: 'Timeouts',
+      value: of(timeouts, attempts),
+      detail: timeouts
+        ? 'No reply came back in time. A slow or overloaded agent shows here first.'
+        : 'No question ran out of time.',
+      tone: timeouts ? 'watch' : 'good',
+    },
+    {
+      key: 'retries',
+      label: 'Retried',
+      value:
+        of(retried, attempts) +
+        (retries > retried ? ` (${retries} retries)` : ''),
+      detail: retried
+        ? 'Sent again after the model was busy or a request failed. A high share means the agent is close to its limits.'
+        : 'No question had to be sent again.',
+      tone: retried ? 'watch' : 'good',
+    },
+    {
+      key: 'first',
+      label: 'First words',
+      value: firstWords === null ? null : seconds(firstWords),
+      detail:
+        firstWords !== null
+          ? `Typical time to first token, measured on ${of(streamed, replies)} ${replies === 1 ? 'reply' : 'replies'}.` +
+            (streamed < replies ? ' The rest were not streamed.' : '')
+          : replies === 0
+            ? 'No reply came back, so there was nothing to time.'
+            : 'These replies were not streamed, so only the whole reply was timed. Use reply time instead.',
+      tone: 'neutral',
+    },
+    {
+      key: 'agreement',
+      label: 'Same result every repeat',
+      value: agreement ? of(agreement.agreeing, agreement.cases) : null,
+      detail: agreement
+        ? agreement.cases
+          ? 'Cases that passed or failed the same way in every repeat. Errors are left out.'
+          : 'No case had two scored repeats to compare.'
+        : 'Each question ran once. Run two or more repeats to see whether results hold.',
+      tone:
+        agreement && agreement.cases && agreement.agreeing < agreement.cases
+          ? 'watch'
+          : 'neutral',
+    },
+    {
+      key: 'success',
+      label: 'Cost per passed question',
+      value: perSuccess === null ? null : dollars(perSuccess, 4),
+      detail:
+        perSuccess !== null
+          ? 'The list-price cost of every answer, divided by the answers that passed.'
+          : passes === 0 || replies === 0
+            ? 'No answer passed, so there is no cost per success.'
+            : 'The cost of some answers is unknown, so this is not shown.',
+      tone: 'neutral',
+    },
+  ]
+}
+
 // Which models answered and how many cases each took, most first. Empty when the report has no router picks.
 export function modelSegments(result: ExperimentResult | null): Segment[] {
   return routerRows(result?.router_picks ?? null).map((row) => ({

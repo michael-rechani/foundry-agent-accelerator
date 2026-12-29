@@ -221,26 +221,37 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_pinned_reference_is_serialized_without_storage_or_model_override(self):
         requests = []
+        final = {
+            "id": "resp-example", "object": "response", "created_at": 0, "status": "incomplete",
+            "model": "gpt-4.1-mini", "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "incomplete",
+                        "content": [{"type": "output_text", "text": "Example answer", "annotations": []}]}],
+            "usage": {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220},
+            "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
+        }
+        events = [
+            {"type": "response.created", "sequence_number": 0, "response": {**final, "status": "in_progress"}},
+            {"type": "response.output_text.delta", "sequence_number": 1, "item_id": "msg-example",
+             "output_index": 0, "content_index": 0, "delta": "Example", "logprobs": []},
+            {"type": "response.incomplete", "sequence_number": 2, "response": final},
+        ]
 
         def respond(request):
             requests.append(json.loads(request.content))
-            return httpx.Response(200, json={
-                "id": "resp-example", "status": "incomplete", "model": "gpt-4.1-mini",
-                "incomplete_details": {"reason": "max_output_tokens"},
-                "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "incomplete",
-                            "content": [{"type": "output_text", "text": "Example answer", "annotations": []}]}],
-                "usage": {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220},
-            })
+            body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+            return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
 
         async with AsyncOpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
                                http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
             self.project.get_openai_client.return_value = client
-            status, text, usage, reason = await self.gateway.quick_check_agent(
+            status, text, usage, reason, first_token = await self.gateway.quick_check_agent(
                 "travel", "2", "Example question?", max_output_tokens=4096)
         self.assertEqual((status, reason, text, usage["reported_model"]),
                          ("incomplete", "max_output_tokens", "Example answer", "gpt-4.1-mini"))
+        self.assertIsInstance(first_token, float)
+        self.assertGreaterEqual(first_token, 0.0)
         self.assertEqual(requests, [{
-            "input": "Example question?", "store": False, "max_output_tokens": 4096,
+            "input": "Example question?", "store": False, "max_output_tokens": 4096, "stream": True,
             "agent_reference": {"type": "agent_reference", "name": "travel", "version": "2"},
         }])
 
@@ -252,7 +263,7 @@ class CapabilityProfileTests(unittest.TestCase):
         self.assertIsNone(profile["blocker"])
         statuses = {item["id"]: item["status"] for item in profile["evidence"]}
         self.assertEqual(statuses, {
-            "answers": "available", "replyTime": "available", "firstToken": "unavailable", "tokens": "available",
+            "answers": "available", "replyTime": "available", "firstToken": "available", "tokens": "available",
             "cost": "estimated", "toolCalls": "notApplicable", "safety": "available", "traces": "unavailable",
             "evaluators": "unavailable"})
         self.assertIn("not a judgment of correctness", profile["evidence"][0]["detail"])

@@ -143,9 +143,36 @@
           "properties": {
             "p50": {"$ref": "#/$defs/nonneg_or_null"},
             "p95": {"$ref": "#/$defs/nonneg_or_null"},
-            "first_reply_p50": {"$ref": "#/$defs/nonneg_or_null"}
+            "p99": {"$ref": "#/$defs/nonneg_or_null"},
+            "first_reply_p50": {"$ref": "#/$defs/nonneg_or_null"},
+            "first_reply_p95": {"$ref": "#/$defs/nonneg_or_null"},
+            "first_reply_measured": {"type": "integer", "minimum": 0}
           }
         },
+        "reliability": {
+          "type": ["object", "null"],
+          "required": ["attempts", "errors", "error_rate", "timeouts", "timeout_rate", "retried", "retry_rate", "retries"],
+          "properties": {
+            "attempts": {"type": "integer", "minimum": 0},
+            "errors": {"type": "integer", "minimum": 0},
+            "error_rate": {"$ref": "#/$defs/unit_or_null"},
+            "timeouts": {"type": "integer", "minimum": 0},
+            "timeout_rate": {"$ref": "#/$defs/unit_or_null"},
+            "retried": {"type": "integer", "minimum": 0},
+            "retry_rate": {"$ref": "#/$defs/unit_or_null"},
+            "retries": {"type": "integer", "minimum": 0}
+          }
+        },
+        "case_agreement": {
+          "type": ["object", "null"],
+          "required": ["cases", "agreeing", "rate"],
+          "properties": {
+            "cases": {"type": "integer", "minimum": 0},
+            "agreeing": {"type": "integer", "minimum": 0},
+            "rate": {"$ref": "#/$defs/unit_or_null"}
+          }
+        },
+        "cost_per_successful_task_usd": {"$ref": "#/$defs/nonneg_or_null"},
         "cold_start_s": {"$ref": "#/$defs/nonneg_or_null"},
         "tokens": {
           "type": ["object", "null"],

@@ -31,6 +31,8 @@ class Attempt:
     error: BaseException | None = None
     # What the caller's `score` made of this attempt (the Lab's Outcome, the CLI's Run).
     scored: Any = None
+    # How many times the question was sent again after `Policy.retry_after` asked to wait (see `Policy.retried`).
+    retries: int = 0
 
     @property
     def answered(self):
@@ -74,6 +76,11 @@ class Policy:
         """Seconds to wait before asking again when `problem` means the model is busy, or None when it doesn't."""
         return None
 
+    def retried(self, problem):
+        """True when waiting on `problem` counts as a retry of the target. A caller's own pacing (nothing was sent)
+        returns False, so the retry rate measures the target, not the caller."""
+        return True
+
     def busy(self, problem):
         """The stop reason when the model stays busy (HTTP 429, or retries used up)."""
         return "busy"
@@ -110,9 +117,10 @@ async def run_cases(cases, ask, score, *, policy=None, repeats=1, finished=froze
 
 async def _ask(case, repeat, ask, policy):
     """(Attempt, None) for a question that answered or failed, or (None, stop reason) when the run must stop."""
+    retries = 0
     for retry in range(policy.busy_retries + 1):
         try:
-            return Attempt(case, repeat, reply=await ask(case, repeat)), None
+            return Attempt(case, repeat, reply=await ask(case, repeat), retries=retries), None
         except policy.passes:
             raise
         except policy.classifies as problem:
@@ -124,10 +132,11 @@ async def _ask(case, repeat, ask, policy):
                 if retry == policy.busy_retries:
                     return None, policy.busy(problem)
                 await policy.sleep(wait)
+                retries += bool(policy.retried(problem))
                 continue
             failure = (classify_failure(problem) if policy.blocked is None
                        else classify_failure(problem, is_blocked=policy.blocked))
             if failure is None:
                 return None, policy.busy(problem)
-            return Attempt(case, repeat, failure=failure, error=problem), None
+            return Attempt(case, repeat, failure=failure, error=problem, retries=retries), None
     raise AssertionError("unreachable")  # pragma: no cover

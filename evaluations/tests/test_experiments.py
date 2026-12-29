@@ -25,7 +25,7 @@ import experiments_verdict as verdict
 import library_runs as lr
 import scorecards
 from tests.test_foundry_evaluators import FakeEvals, Result
-from tests.test_library_runs import ENDPOINT, FakeClock, FakeFoundry
+from tests.test_library_runs import ENDPOINT, FakeClock, FakeFoundry, HttpError
 from tests.test_library_runs import message as reply
 
 HERE = Path(__file__).resolve().parents[1]
@@ -222,12 +222,54 @@ class BuildResultTests(unittest.TestCase):
     def test_what_was_not_measured_stays_none_and_never_becomes_zero(self):
         bare = [run_of("a", 1), run_of("a", 2)]
         result, _ = stats.build_result("cfg", bare)
-        self.assertEqual(result["latency_s"], {"p50": None, "p95": None, "first_reply_p50": None})
+        self.assertEqual(result["latency_s"], {"p50": None, "p95": None, "p99": None, "first_reply_p50": None,
+                                               "first_reply_p95": None, "first_reply_measured": 0})
         self.assertIsNone(result["tokens"])
         self.assertIsNone(result["cost_per_100_conversations_usd"])
+        self.assertIsNone(result["cost_per_successful_task_usd"])
         self.assertIsNone(result["judge_score"])
         self.assertIsNone(result["router_picks"])
         self.assertIsNone(result["cold_start_s"])
+
+    def test_reliability_counts_every_run_and_agreement_needs_repeats(self):
+        runs = self.runs()
+        runs[1] = run_of("b", 1, passed=False, category="injection", outcome="error_timeout", retries=2,
+                         failures=("the agent did not answer in time",))
+        runs[2].retries = 1
+        result, _ = stats.build_result("cfg", runs)
+        self.assertEqual(result["reliability"], {
+            "attempts": 4, "errors": 1, "error_rate": 0.25, "timeouts": 1, "timeout_rate": 0.25, "retried": 2,
+            "retry_rate": 0.5, "retries": 3})
+        # b's timeout isn't scored, so only "a" (passed in both repeats) can be compared.
+        self.assertEqual(result["case_agreement"], {"cases": 1, "agreeing": 1, "rate": 1.0})
+        # Answered runs cost 0.01 + 0.01 + 0.03 over two passes.
+        self.assertAlmostEqual(result["cost_per_successful_task_usd"], 0.025)
+        self.assertEqual([row.get("retries") for row in result["case_measurements"]], [None, 2, 1, None])
+        self.assertEqual(result["case_measurements"][0]["first_reply_s"], 0.5)
+        self.assertNotIn("first_reply_s", result["case_measurements"][1])
+        self.assertEqual(result["latency_s"]["first_reply_measured"], 1)
+
+        flipped, _ = stats.build_result("cfg", self.runs())
+        self.assertEqual(flipped["case_agreement"], {"cases": 2, "agreeing": 1, "rate": 0.5})
+        single, _ = stats.build_result("cfg", self.runs()[:2])
+        self.assertIsNone(single["case_agreement"])
+
+    def test_the_report_check_refuses_reliability_that_hides_an_error(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "library-recorded.json")
+        result = report["results"][0]
+        runs = result["repeats"] * result["case_count"]
+        result["outcome_counts"] = {"passed": runs - len(result["failed_cases"]),
+                                    "failed_check": len(result["failed_cases"]), "blocked_content_filter": 0,
+                                    "unanswered": 0, "error_timeout": 0, "error_incomplete": 0,
+                                    "error_unreachable": 0}
+        result["reliability"] = {"attempts": runs, "errors": 0, "error_rate": 0.0, "timeouts": 0,
+                                 "timeout_rate": 0.0, "retried": 1, "retry_rate": round(1 / runs, 4), "retries": 1}
+        self.assertEqual([problem for problem in er.errors(report) if "reliability" in problem], [])
+        result["reliability"]["errors"] = 1
+        result["reliability"]["error_rate"] = round(1 / runs, 4)
+        self.assertTrue([problem for problem in er.errors(report) if "match outcome_counts" in problem])
+        result["reliability"].update(errors=0, error_rate=0.0, retry_rate=0.0)
+        self.assertTrue([problem for problem in er.errors(report) if "retry_rate" in problem])
 
     def test_each_run_keeps_its_own_measurements_and_gaps_stay_none(self):
         runs = self.runs()
@@ -710,8 +752,10 @@ class ImportTests(unittest.TestCase):
             pooled = importer.from_reports(paths, experiment_id="pooled")
         self.assertEqual(er.errors(pooled), [])
         (before,), (after,) = whole["results"], pooled["results"]
-        for key in ("case_count", "pass_rate", "latency_s", "cost_per_100_conversations_usd", "case_measurements"):
+        for key in ("case_count", "pass_rate", "cost_per_100_conversations_usd", "case_measurements"):
             self.assertEqual(after[key], before[key], key)
+        # The pooled result is rebuilt by today's core, which adds measures the committed report predates.
+        self.assertEqual({key: after["latency_s"][key] for key in before["latency_s"]}, before["latency_s"])
         self.assertEqual(len(after["failed_cases"]), len(before["failed_cases"]))
         self.assertEqual([source["kind"] for source in pooled["sources"]], ["report", "report"])
         self.assertEqual(pooled["evidence_class"], "live_measured")
@@ -949,6 +993,22 @@ class ExecutorTests(unittest.TestCase):
             self.assertIsNotNone(result["cost_per_100_conversations_usd"])
             self.assertIsNone(result["judge_score"])
         self.assertTrue(any("No judge scored" in limit for limit in report["limits"]))
+
+    def test_requests_sent_again_after_a_429_or_a_service_error_are_in_the_reliability_summary(self):
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, script=[HttpError(429), HttpError(503)])
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        first, other = report["results"]
+        self.assertEqual(first["reliability"], {"attempts": 4, "errors": 0, "error_rate": 0.0, "timeouts": 0,
+                                                "timeout_rate": 0.0, "retried": 1, "retry_rate": 0.25, "retries": 2})
+        self.assertEqual([row["retries"] for row in first["case_measurements"] if "retries" in row], [2])
+        self.assertEqual(other["reliability"]["retries"], 0)
+        # Neither config streams through the experiment runner, so time to first token is not measured, not 0.
+        for result in report["results"]:
+            self.assertEqual((result["latency_s"]["first_reply_p50"], result["latency_s"]["first_reply_measured"]),
+                             (None, 0))
+            self.assertIsNotNone(result["case_agreement"])
 
     def test_a_pin_given_without_a_mode_still_builds_a_valid_report(self):
         definition = copy.deepcopy(LIVE_EXPERIMENT)

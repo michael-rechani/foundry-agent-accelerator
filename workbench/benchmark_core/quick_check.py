@@ -20,6 +20,7 @@ from benchmark_core import pricing
 from benchmark_core.results import Attempt, answered, build_result
 from benchmark_core.targets import BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TurnFailed
 from foundry_reference import HostedVersionUnverified
+from verdict_rules import percentile
 
 CONFIG_ID = scoring_contract.QUICK_CHECK_CONFIG
 MAX_QUESTIONS = 5
@@ -151,8 +152,8 @@ def answering_model(usage):
     return names[-1] if names else None
 
 
-def judged(case, text, *, no_answer, output_limited, seconds, usage, cost):
-    """The attempt for a question that got a reply."""
+def judged(case, text, *, no_answer, output_limited, seconds, usage, cost, first_reply_seconds=None, retries=0):
+    """The attempt for a question that got a reply. `first_reply_seconds` is set only for a streamed reply."""
     if no_answer:
         passed, reason = False, no_answer
         outcome = scoring_contract.ERROR_INCOMPLETE if no_answer == INCOMPLETE_REASON else scoring_contract.UNANSWERED
@@ -161,16 +162,18 @@ def judged(case, text, *, no_answer, output_limited, seconds, usage, cost):
         reason = "" if passed else "; ".join(dict.fromkeys(PLAIN[code] for code in failures))
         outcome = scoring_contract.PASSED if passed else scoring_contract.FAILED_CHECK
     return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=passed,
-                   failures=(reason,) if reason else (), seconds=seconds, input_tokens=summed(usage, "input_tokens"),
+                   failures=(reason,) if reason else (), seconds=seconds, first_reply_seconds=first_reply_seconds,
+                   retries=retries, input_tokens=summed(usage, "input_tokens"),
                    output_tokens=summed(usage, "output_tokens"), cost_usd=cost, outcome=outcome,
                    output_limited=output_limited, routed_model=answering_model(usage))
 
 
-def failed(case, failure):
+def failed(case, failure, *, retries=0):
     """The attempt for a question that raised, from benchmark_core.targets.classify_failure."""
     blocked = failure.outcome == scoring_contract.BLOCKED
     return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=False,
-                   failures=(BLOCKED_REASON if blocked else failure.reason,), blocked=blocked, outcome=failure.outcome)
+                   failures=(BLOCKED_REASON if blocked else failure.reason,), blocked=blocked, outcome=failure.outcome,
+                   retries=retries)
 
 
 def answered_by(attempts):
@@ -189,6 +192,22 @@ def answered_by_line(attempts):
     if missing:
         parts.append(f"not reported ({missing} of {replies})")
     return "Answered by: " + ", ".join(parts) + "."
+
+
+def first_token_line(attempts):
+    """"Time to first token: 0.5 s typical (2 of 4 replies streamed)", or None when no reply came back.
+
+    Only a streamed reply has a time to first token. The others are named as not measured, never counted as 0.
+    """
+    replies = [attempt for attempt in attempts if attempt.seconds is not None]
+    if not replies:
+        return None
+    timed = sorted(attempt.first_reply_seconds for attempt in replies if attempt.first_reply_seconds is not None)
+    if not timed:
+        return "Time to first token: not measured (no reply was streamed)."
+    typical = percentile(timed, 50)
+    return (f"Time to first token: {typical:.1f} s typical ({len(timed)} of {len(replies)} replies streamed"
+            + ("; the rest were not measured)." if len(timed) < len(replies) else ")."))
 
 
 def models_reported(attempts):
@@ -237,6 +256,9 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
     answered_line = answered_by_line(attempts)
     if answered_line:
         notes.append(answered_line)
+    first_token = first_token_line(attempts)
+    if first_token:
+        notes.append(first_token)
     notes.append(f"{TITLE}: live run against {label}. This is not a simulation, a benchmark, or a release decision.")
     if blocked:
         notes.append(f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent "

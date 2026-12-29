@@ -30,7 +30,7 @@ import experiment_report as er
 import library_checks  # noqa: F401  (puts workbench/ on sys.path)
 import library_runs
 import scoring_contract
-from benchmark_core import datasets, pricing, quick_check, runner
+from benchmark_core import datasets, pricing, quick_check, runner, streaming
 from benchmark_core.targets import response_text
 from foundry_reference import HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS, usage_record
@@ -246,11 +246,17 @@ class FoundryClient:
         return self._read(response, name)
 
     async def ask(self, name, version, prompt):
-        """(status, text, usage record, incomplete reason) for one question, like the Lab's quick_check_agent."""
-        response = await asyncio.to_thread(
-            self.client.responses.create, input=prompt, store=False, max_output_tokens=quick_check.OUTPUT_TOKENS,
-            extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}})
-        return self._read(response, name)
+        """(status, text, usage record, incomplete reason, seconds to first token) for one question, like the Lab's
+        quick_check_agent. The reply is streamed so its time to first token is measured (benchmark_core.streaming)."""
+        def call():
+            started = time.monotonic()
+            stream = self.client.responses.create(
+                input=prompt, store=False, max_output_tokens=quick_check.OUTPUT_TOKENS, stream=True,
+                extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}})
+            return streaming.read_stream_sync(stream, started=started, clock=time.monotonic)
+
+        response, first_token_seconds = await asyncio.to_thread(call)
+        return (*self._read(response, name), first_token_seconds)
 
     @staticmethod
     def _read(response, name):
@@ -294,21 +300,23 @@ class QuickCheckPolicy(runner.Policy):
     async def ask(self, case, repeat):
         started = self.clock()
         async with asyncio.timeout(self.seconds_allowed):
-            status, text, usage, incomplete = await self.ask_target(self.args.agent, self.args.version, case["prompt"])
+            status, text, usage, incomplete, *timing = await self.ask_target(
+                self.args.agent, self.args.version, case["prompt"])
         if self.hosted:
             quick_check.check_hosted_model(self.prices, self.model, usage)
         no_answer, output_limited = quick_check.read_reply(status, text, incomplete)
         return {"text": text, "usage": usage, "no_answer": no_answer, "output_limited": output_limited,
-                "seconds": self.clock() - started}
+                "seconds": self.clock() - started, "first_token_s": timing[0] if timing else None}
 
     def score(self, attempt):
         if not attempt.answered:
-            return quick_check.failed(attempt.case, attempt.failure)
+            return quick_check.failed(attempt.case, attempt.failure, retries=attempt.retries)
         reply = attempt.reply
         cost = pricing.conversation_cost(self.prices, self.model, [reply["usage"]], require_reported_model=True)
         return quick_check.judged(attempt.case, reply["text"], no_answer=reply["no_answer"],
                                   output_limited=reply["output_limited"], seconds=reply["seconds"],
-                                  usage=[reply["usage"]], cost=cost)
+                                  usage=[reply["usage"]], cost=cost, first_reply_seconds=reply["first_token_s"],
+                                  retries=attempt.retries)
 
     def before(self, case, repeat):
         if self.tally.counted + self.worst > self.cap:
@@ -422,6 +430,9 @@ def command_quick(args, *, open_client=None, environ, clock=time.monotonic, now=
     answered = quick_check.answered_by_line(tally.attempts)
     if answered:
         library_runs.say(answered)
+    first_token = quick_check.first_token_line(tally.attempts)
+    if first_token:
+        library_runs.say(first_token)
     if tally.stop_reason:
         library_runs.say(STOP_NOTES[tally.stop_reason])
     library_runs.say(f"Spent about ${tally.spent:,.4f} at list prices. Report: {library_runs.shown(output)}")

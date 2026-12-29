@@ -145,6 +145,22 @@ export type CaseMeasurement = {
   passed?: boolean
   recordedText?: { question: string | null; answer: string | null }
   output_limited?: boolean
+  // Time to first token of a streamed reply; absent when it wasn't measured.
+  first_reply_s?: number
+  // Times the question was sent again after the target was busy or failed.
+  retries?: number
+}
+
+// How dependable a setup was across every run: errors, timeouts and retries, each with its count.
+export type Reliability = {
+  attempts: number
+  errors: number
+  error_rate: number | null
+  timeouts: number
+  timeout_rate: number | null
+  retried: number
+  retry_rate: number | null
+  retries: number
 }
 
 export type ExperimentResult = {
@@ -168,6 +184,10 @@ export type ExperimentResult = {
     p50: number | null
     p95: number | null
     first_reply_p50: number | null
+    p99?: number | null
+    first_reply_p95?: number | null
+    // How many answers had a streamed time to first token. Older reports don't say.
+    first_reply_measured?: number
   } | null
   cold_start_s: number | null
   tokens: { input_mean: number | null; output_mean: number | null } | null
@@ -177,6 +197,15 @@ export type ExperimentResult = {
   // Every question's outcome, counted. Older reports do not have it.
   outcome_counts?: Record<Outcome, number>
   router_picks: Record<string, number> | null
+  // Newer reports only: cost of the answered runs divided by the passes.
+  cost_per_successful_task_usd?: number | null
+  reliability?: Reliability | null
+  // How many cases got the same result in every repeat. Null with one repeat.
+  case_agreement?: {
+    cases: number
+    agreeing: number
+    rate: number | null
+  } | null
 }
 
 export type Comparison = {
@@ -452,6 +481,60 @@ function parseCaseMeasurement(
     ...(typeof value.passed === 'boolean' ? { passed: value.passed } : {}),
     ...(question || answer ? { recordedText: { question, answer } } : {}),
     ...(value.output_limited === true ? { output_limited: true } : {}),
+    ...(nonNegative(value.first_reply_s) != null
+      ? { first_reply_s: nonNegative(value.first_reply_s) as number }
+      : {}),
+    ...(wholeCount(value.retries)
+      ? { retries: wholeCount(value.retries) as number }
+      : {}),
+  }
+}
+
+function nonNegative(value: unknown): number | null {
+  const found = measured(value)
+  return found != null && found >= 0 ? found : null
+}
+
+function wholeCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+    ? value
+    : null
+}
+
+// The reliability block only when every count is whole and every rate is a share; otherwise the report has none.
+function parseReliability(value: unknown): Reliability | null {
+  if (!isObject(value)) return null
+  const counts = ['attempts', 'errors', 'timeouts', 'retried', 'retries'].map(
+    (key) => wholeCount(value[key]),
+  )
+  if (counts.some((item) => item == null)) return null
+  const [attempts, errors, timeouts, retried, retries] = counts as number[]
+  const share = (item: unknown) => {
+    const found = measured(item)
+    return found != null && found >= 0 && found <= 1 ? found : null
+  }
+  return {
+    attempts,
+    errors,
+    error_rate: share(value.error_rate),
+    timeouts,
+    timeout_rate: share(value.timeout_rate),
+    retried,
+    retry_rate: share(value.retry_rate),
+    retries,
+  }
+}
+
+function parseAgreement(value: unknown): ExperimentResult['case_agreement'] {
+  if (!isObject(value)) return null
+  const cases = wholeCount(value.cases)
+  const agreeing = wholeCount(value.agreeing)
+  if (cases == null || agreeing == null || agreeing > cases) return null
+  const rate = measured(value.rate)
+  return {
+    cases,
+    agreeing,
+    rate: rate != null && rate >= 0 && rate <= 1 ? rate : null,
   }
 }
 
@@ -514,6 +597,17 @@ function parseResult(value: unknown, recorded: boolean): ExperimentResult {
           p50: measured(latency.p50),
           p95: measured(latency.p95),
           first_reply_p50: measured(latency.first_reply_p50),
+          ...('p99' in latency ? { p99: measured(latency.p99) } : {}),
+          ...('first_reply_p95' in latency
+            ? { first_reply_p95: measured(latency.first_reply_p95) }
+            : {}),
+          ...(wholeCount(latency.first_reply_measured) != null
+            ? {
+                first_reply_measured: wholeCount(
+                  latency.first_reply_measured,
+                ) as number,
+              }
+            : {}),
         }
       : null,
     cold_start_s: measured(value.cold_start_s),
@@ -559,6 +653,19 @@ function parseResult(value: unknown, recorded: boolean): ExperimentResult {
           ),
         ) as Record<string, number>)
       : null,
+    ...('cost_per_successful_task_usd' in value
+      ? {
+          cost_per_successful_task_usd: nonNegative(
+            value.cost_per_successful_task_usd,
+          ),
+        }
+      : {}),
+    ...('reliability' in value
+      ? { reliability: parseReliability(value.reliability) }
+      : {}),
+    ...('case_agreement' in value
+      ? { case_agreement: parseAgreement(value.case_agreement) }
+      : {}),
   }
 }
 

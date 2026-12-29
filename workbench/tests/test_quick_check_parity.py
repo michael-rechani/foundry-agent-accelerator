@@ -37,8 +37,9 @@ def load_quick():
 
 def replies():
     usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": MODEL}
-    return [("completed", "Open 9AM to 5pm", dict(usage), None),
-            ("completed", "Returns within 14 days", dict(usage), None),
+    # The first two were streamed, so they carry a time to first token; the others weren't measured.
+    return [("completed", "Open 9AM to 5pm", dict(usage), None, 0.4),
+            ("completed", "Returns within 14 days", dict(usage), None, 0.6),
             ("completed", "  ", dict(usage), None),
             ("incomplete", "Partly: 1-2 weeks", dict(usage), "max_output_tokens"),
             ContentFilterBlocked()]
@@ -99,8 +100,19 @@ class QuickCheckParityTests(lab_tests.Harness):
 
         lab_result, cli_result = lab_report["results"][0], cli_report["results"][0]
         for key in ("config_id", "outcome_counts", "pass_rate", "category_pass_rates", "failed_cases",
-                    "cost_per_100_conversations_usd", "case_count"):
+                    "cost_per_100_conversations_usd", "case_count", "reliability", "case_agreement",
+                    "cost_per_successful_task_usd"):
             self.assertEqual(cli_result[key], lab_result[key], key)
+        for result in (lab_result, cli_result):
+            # Only streamed replies are timed to their first token; the rest stay unmeasured, never 0.
+            self.assertEqual((result["latency_s"]["first_reply_p50"], result["latency_s"]["first_reply_measured"]),
+                             (0.5, 2))
+            self.assertEqual([row.get("first_reply_s") for row in result["case_measurements"]],
+                             [0.4, 0.6, None, None, None])
+            self.assertEqual(result["reliability"], {
+                "attempts": 5, "errors": 0, "error_rate": 0.0, "timeouts": 0, "timeout_rate": 0.0, "retried": 0,
+                "retry_rate": 0.0, "retries": 0})
+            self.assertIsNone(result["case_agreement"])
         self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
         self.assertEqual(cli_report["limits"], lab_report["limits"])
         self.assertEqual(cli_report["dataset"]["categories"], lab_report["dataset"]["categories"])
