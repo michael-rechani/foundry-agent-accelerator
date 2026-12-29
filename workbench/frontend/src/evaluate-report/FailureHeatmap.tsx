@@ -13,6 +13,7 @@ import {
 import { useModalDialog } from '../use-modal-dialog'
 import {
   caseHeatmap,
+  failureClass,
   heatmapNextStep,
   heatmapRollup,
   isHeatmapError,
@@ -69,17 +70,7 @@ function CaseDrawer({
   const dialog = useRef<HTMLDialogElement>(null)
   useModalDialog(dialog)
   const { outcome, measurement } = cell
-  const failureClass = isHeatmapError(outcome)
-    ? 'Infrastructure / request'
-    : outcome === 'blocked_content_filter'
-      ? 'Content filter'
-      : outcome === 'failed_check'
-        ? 'Check failure'
-        : outcome === 'unanswered'
-          ? 'No answer'
-          : outcome === 'passed'
-            ? 'None'
-            : 'Not recorded'
+  const failure = failureClass(outcome)
   const text = origin === 'reference' ? measurement?.recordedText : undefined
   return (
     <dialog
@@ -108,7 +99,12 @@ function CaseDrawer({
           <Mark outcome={outcome} /> {labels[outcome]}
         </dd>
         <dt>Failure class</dt>
-        <dd>{failureClass}</dd>
+        <dd>
+          {failure.label}
+          {failure.note && (
+            <span className="ev-heat-note ev-quiet">{failure.note}</span>
+          )}
+        </dd>
         <dt>Evidence class</dt>
         <dd>
           {report.evidence_class

@@ -8,6 +8,7 @@ import {
   caseHeatmap,
   caseOutcomes,
   confidenceFor,
+  failureClass,
   heatmapNextStep,
   heatmapRollup,
   isBlockedReason,
@@ -146,6 +147,22 @@ describe('failure heatmap', () => {
     data.results[0].case_measurements = []
     data.results[0].failed_cases = []
     assert.deepEqual(caseHeatmap(parseReport(data)).rows, [])
+  })
+
+  it('names the recorded error kind without asserting an unrecorded origin', () => {
+    for (const outcome of [
+      'error_timeout',
+      'error_incomplete',
+      'error_unreachable',
+    ] as const) {
+      const { label, note } = failureClass(outcome)
+      assert.match(label, /^Request error: /)
+      assert.doesNotMatch(label, /infrastructure|evaluator/i)
+      assert.match(note ?? '', /does not record whether the agent/)
+    }
+    assert.equal(failureClass('blocked_content_filter').label, 'Content filter')
+    assert.equal(failureClass('not_checked').label, 'Not recorded')
+    assert.equal(failureClass('passed').note, undefined)
   })
 })
 

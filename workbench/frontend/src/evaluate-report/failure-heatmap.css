@@ -206,6 +206,11 @@
   gap: 12px;
 }
 
+.ev-heat-drawer header .ev-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .ev-heat-drawer dl {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
@@ -221,6 +226,11 @@
 
 .ev-heat-drawer dd {
   margin: 0;
+}
+
+.ev-heat-note {
+  display: block;
+  margin-top: 4px;
 }
 
 .ev-heat-drawer h4 {
