@@ -678,6 +678,38 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await client.delete(f"/api/benchmark-suites/{SUITE}")).status_code, 204)
                 self.assertEqual(store.versions(bs.utc_now()), [])
 
+    async def test_a_stale_version_left_by_a_failed_rollback_is_never_listed_opened_exported_or_run(self):
+        container = FakeContainer()
+        client = self.build(store=bs.CosmosSuites(Mock(container=container)))
+        store, alice, now = self.service.store, bs.person_key(CREATOR), bs.utc_now()
+        until = now + datetime.timedelta(days=1)
+        version, generation = store.reserve(SUITE, alice, 0, now, until)
+        cases = [suites.make_case("Alice's stale question?")]
+        stale = {"id": f"{SUITE}-v{version}", "createdBy": alice, "suiteId": SUITE, "name": "Support",
+                 "version": version, "generation": generation, "fingerprint": suites.fingerprint(cases),
+                 "cases": cases, "createdAt": bs.iso(now), "expiresAt": bs.iso(until), "ttl": 86400}
+        # The name is freed after the pre-check but before the write lands, and then the rollback delete fails.
+        container.before_write = lambda: store.release(SUITE, alice, version)
+        with patch.object(store, "delete", side_effect=bs.SuitesUnavailable), self.assertRaises(bs.SuiteConflict):
+            store.publish(stale)
+        self.assertEqual([item["id"] for item in store.versions(now)], [stale["id"]])
+
+        path = f"/api/benchmark-suites/{SUITE}"
+        self.assertEqual((await client.get("/api/benchmark-suites")).json()["suites"], [])
+        self.assertEqual((await client.get(path)).status_code, 404)
+        self.assertEqual((await client.get(path, params={"version": str(version)})).status_code, 404)
+        self.assertEqual((await client.get(path + "/export")).status_code, 404)
+        self.assertIsNone(await self.service.find(self.request(CREATOR), SUITE, version))
+        self.assertIsNone(await self.service.find(self.request(CREATOR), SUITE))
+
+        # Bob takes the name; only his version is served, and Alice's stale one stays hidden.
+        self.sign_in(client, COLLEAGUE)
+        bob = (await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nBob?\n"}))
+        self.assertEqual((bob.status_code, bob.json()["suite"]["versions"]), (201, [2]))
+        self.assertEqual((await client.get(path, params={"version": str(version)})).status_code, 404)
+        self.assertEqual((await self.service.find(self.request(COLLEAGUE), SUITE))["version"], 2)
+        self.assertEqual((await client.get(path)).json()["cases"], [suites.make_case("Bob?")])
+
     async def test_a_version_written_after_the_delete_listed_its_suite_is_swept_by_the_release(self):
         client = self.build()
         store, alice, now = self.service.store, bs.person_key(CREATOR), bs.utc_now()

@@ -172,6 +172,7 @@ class FoundryQuickCheckTests(Harness):
                               "name": "Support", "fingerprint": suites.fingerprint(cases), "cases": cases,
                               "createdAt": benchmark_suites.iso(now),
                               "expiresAt": benchmark_suites.iso(now + datetime.timedelta(days=1))})
+        service.store.write_counter(SUITE, benchmark_suites.counter_record(SUITE, 3, benchmark_suites.person_key("44444444-4444-4444-4444-444444444444"), None))
         gateway = self.gateway()
         client = self.build(foundry_gateway=gateway, suites=service)
         client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
@@ -630,6 +631,7 @@ class RunTests(Harness):
         service.store.create({"id": f"{SUITE}-v2", "createdBy": creator, "suiteId": SUITE,
                               "name": "Support", "version": 2, "fingerprint": suites.fingerprint(cases),
                               "cases": cases, "createdAt": stamp, "expiresAt": expires})
+        service.store.write_counter(SUITE, benchmark_suites.counter_record(SUITE, 2, creator, None))
         client = self.build(suites=service)
         reference = {"id": SUITE, "version": 2, "fingerprint": suites.fingerprint(cases)}
         signed_out = await self.start(client, agent=OWN["id"], test_set="custom", suite=reference)

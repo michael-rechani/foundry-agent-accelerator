@@ -370,8 +370,12 @@ class CosmosSuites:
         except SuitesUnavailable:
             kept = False
         if not kept:
-            # A release that started a new generation sweeps older versions too, so a failed removal here is caught.
-            self.delete(document["id"])
+            try:
+                self.delete(document["id"])
+            except SuitesUnavailable:
+                # Reads serve only versions matching the counter, so a version left here is never listed or run.
+                LOGGER.warning(json.dumps({"event": "workbench_benchmark_suite_rollback_failed",
+                                           "suite_id": document["suiteId"]}))
             raise SuiteConflict
 
     def release(self, suite_id, person, version):
@@ -470,8 +474,21 @@ class BenchmarkSuites:
         principal = self.principal(request)
         return principal is not None and document["createdBy"] == person_key(principal.principal_id)
 
-    async def versions(self):
+    async def all_versions(self):
+        """Every stored, unexpired version, including any a failed rollback left behind. For cleanup only."""
         return await asyncio.to_thread(self.store.versions, self.clock())
+
+    async def versions(self):
+        """The versions every read serves: only those whose owner and generation match their suite's counter now, so
+        a version written for an earlier owner is never listed, opened, exported or run, whether or not its rollback
+        succeeded."""
+        return await asyncio.to_thread(self.current_versions, self.clock())
+
+    def current_versions(self, now):
+        documents = self.store.versions(now)
+        counters = {suite_id: self.store.read_counter(suite_id)
+                    for suite_id in sorted({document["suiteId"] for document in documents})}
+        return [document for document in documents if still_reserved(counters[document["suiteId"]], document)]
 
     async def find(self, request, suite_id, version=None):
         """The Lab's saved version (the newest when `version` is None), or None.
@@ -657,7 +674,7 @@ class BenchmarkSuites:
             if generation is not None:
                 # A save reserved before the release may have written its version after the listing above; it
                 # belongs to the old generation, so remove it rather than leave it under the next owner's name.
-                for document in await self.versions():
+                for document in await self.all_versions():
                     if document["suiteId"] == suite_id and generation_of(document) < generation:
                         await asyncio.to_thread(self.store.delete, document["id"])
         except (SuitesUnavailable, SuiteConflict) as problem:

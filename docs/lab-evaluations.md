@@ -318,7 +318,9 @@ run more than 5 questions, name it and choose **Save as suite**:
   name for anyone and starts a new ownership generation on the counter. A version is written only if the counter
   still has the owner and generation it was reserved under (checked under the same lock locally, and before and after
   the write in Cosmos DB, removing it on a mismatch), so a save delayed past a delete fails with `409 suite_changed`
-  and leaves nothing behind. The delete also removes any older-generation version that landed while it ran. A run also sends the fingerprint of the version it chose and is refused with `409 suite_changed` if the
+  and leaves nothing behind. The delete also removes any older-generation version that landed while it ran. Every read
+  (list, open, export and run) checks each suite's counter and serves only versions whose owner and generation match
+  it, so a version left behind by a failed removal is never shown or run. A run also sends the fingerprint of the version it chose and is refused with `409 suite_changed` if the
   saved version has different questions. Each version has a content fingerprint, a hash
   of its questions, expected points and metadata. Saving identical questions again keeps the existing version.
 - **Use** picks a suite for the check. The run asks the saved version by reference, which can be up to 50
