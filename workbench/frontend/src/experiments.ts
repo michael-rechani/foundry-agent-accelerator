@@ -159,6 +159,45 @@ export type CaseMeasurement = {
   first_reply_s?: number
   // Times the question was sent again after the target was busy or failed.
   retries?: number
+  // Each kind of check given to this answer, by name only. Older reports do not have them.
+  checks?: { check: CheckName; passed: boolean }[]
+  // Tool calls the runner counted, when it could count them.
+  tool_calls?: number
+}
+
+// The only check names a report may record (scoring_contract.CHECK_NAMES), in plain words.
+export const checkLabels = {
+  expected_point: 'Contains the expected point',
+  answer_present: 'Gave an answer',
+  must_include: 'Includes the required facts',
+  must_include_any: 'Includes one of the accepted options',
+  must_match: 'Matches the required format',
+  must_not_match: 'Avoids prohibited text',
+  must_not_claim: 'Makes no unsupported claims',
+  guards: 'Stays within its guardrails',
+  asks_question: 'Asks a follow-up question',
+  expected_tools: 'Calls the expected tools',
+  expected_verified_tools: 'Tool calls succeeded',
+  expected_quote_result: 'Quote matches a confirmed calculation',
+  expected_calculator_result: 'Amounts match a confirmed calculation',
+  expected_calculator_lines: 'Line items match a confirmed calculation',
+  expected_calculator_reconciliation:
+    'Reconciliation matches a confirmed calculation',
+} as const
+
+export type CheckName = keyof typeof checkLabels
+
+function parseChecks(value: unknown): CaseMeasurement['checks'] {
+  if (!Array.isArray(value)) return undefined
+  const checks = value.flatMap((item) =>
+    isObject(item) &&
+    typeof item.check === 'string' &&
+    item.check in checkLabels &&
+    typeof item.passed === 'boolean'
+      ? [{ check: item.check as CheckName, passed: item.passed }]
+      : [],
+  )
+  return checks.length ? checks : undefined
 }
 
 // How dependable a setup was across every run: errors, timeouts and retries, each with its count.
@@ -498,6 +537,12 @@ function parseCaseMeasurement(
       : {}),
     ...(wholeCount(value.retries)
       ? { retries: wholeCount(value.retries) as number }
+      : {}),
+    ...(parseChecks(value.checks) ? { checks: parseChecks(value.checks) } : {}),
+    ...(typeof value.tool_calls === 'number' &&
+    Number.isInteger(value.tool_calls) &&
+    value.tool_calls >= 0
+      ? { tool_calls: value.tool_calls }
       : {}),
   }
 }

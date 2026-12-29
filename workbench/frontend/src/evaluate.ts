@@ -105,6 +105,8 @@ export type EvaluateRun = {
   error: string
   // The plain sentence for why a run ended early, from the Lab.
   stopNote: string
+  // The owner asked to keep this run's question and answer text in memory for a while.
+  keepText: boolean
 }
 
 export type SavedRun = {
@@ -124,6 +126,8 @@ export type EvaluateStatus = {
   remainingTurns: number | null
   // The connected Foundry project's name, when the Lab has one.
   foundryProject: string
+  // Present only when a Lab admin lets people keep question and answer text.
+  keepText: { ttlHours: number; signedIn: boolean } | null
 }
 
 export type StartProblem =
@@ -133,6 +137,7 @@ export type StartProblem =
   | 'not_enabled'
   | 'busy'
   | 'invalid'
+  | 'text_retention_off'
 
 export const MAX_OWN_QUESTIONS = 5
 export const MAX_QUESTION_CHARACTERS = 1000
@@ -344,6 +349,7 @@ export function parseRun(value: unknown): EvaluateRun {
     report: value.report ? parseReport(value.report) : null,
     error: errorText(value.error),
     stopNote: optionalText(value.message),
+    keepText: value.keepText === true,
   }
 }
 
@@ -371,6 +377,12 @@ export function parseStatus(value: unknown): EvaluateStatus {
     perRunCapUsd: optionalAmount(value.perRunCapUsd),
     remainingTurns: optionalAmount(budget.remainingTurns),
     foundryProject: optionalText(value.foundryProject),
+    keepText: isObject(value.keepText)
+      ? {
+          ttlHours: Math.round(optionalAmount(value.keepText.ttlHours) ?? 0),
+          signedIn: value.keepText.signedIn === true,
+        }
+      : null,
   }
 }
 
@@ -392,6 +404,8 @@ export const startProblems: Record<StartProblem, string> = {
   busy: 'Another evaluation is running. Wait for it to finish, then start this one. Nothing was run.',
   invalid:
     'The Lab could not accept that request. Check the agent, the test set and your questions, then try again.',
+  text_retention_off:
+    'Keeping question and answer text is turned off in this Lab. Start again without it. Nothing was run.',
 }
 
 export const knownProblem = (code: string): StartProblem | null =>

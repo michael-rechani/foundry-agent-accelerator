@@ -241,3 +241,13 @@
 .ev-heat-evidence dd {
   white-space: pre-wrap;
 }
+.ev-heat-checks {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ev-heat-kept-note {
+  margin: 8px 0;
+}

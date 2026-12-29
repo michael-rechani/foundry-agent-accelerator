@@ -46,6 +46,15 @@ LABELS = {
     ERROR_UNREACHABLE: "agent unreachable",
 }
 
+# The only check names a report may record for one answer, each with pass or fail. They name a kind of check, never
+# its expected text or anything the answer said. The first two are Quick Check's; the rest are case_scoring's.
+CHECK_NAMES = (
+    "expected_point", "answer_present", "must_include", "must_include_any", "must_match", "must_not_match",
+    "must_not_claim", "guards", "asks_question", "expected_tools", "expected_verified_tools",
+    "expected_quote_result", "expected_calculator_result", "expected_calculator_lines",
+    "expected_calculator_reconciliation",
+)
+
 
 def format_percent(fraction):
     """A rate as a percentage with one decimal, rounded half up, and a trailing .0 dropped: 0.875 -> '87.5%',

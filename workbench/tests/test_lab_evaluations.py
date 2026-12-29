@@ -25,7 +25,7 @@ from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified
 from log_capture import CapturedLabLogs
 from model_budget import ModelBudgetWait
 from safety_errors import ContentFilterBlocked
-from usage_limits import UsageLimits
+from usage_limits import ANONYMOUS_CALLER, UsageLimits
 from .test_entra_auth import easyauth_headers
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,9 +70,11 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.calls = []
 
     def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None,
-              deployment="gpt-4.1-mini", durable_store=None, foundry_gateway=None, suites=None):
+              deployment="gpt-4.1-mini", durable_store=None, foundry_gateway=None, suites=None,
+              text_retention=False):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
-                            lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap)
+                            lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap,
+                            lab_evaluation_text_retention_enabled=text_retention)
 
         async def default_turn(agent, prompt):
             self.calls.append(prompt)
@@ -974,6 +976,126 @@ class RunTests(Harness):
             stopped = await client.post(f"/api/evaluate/runs/{run_id}/stop")
         self.assertEqual((stopped.status_code, stopped.json()), (200, {"state": "stopped"}))
         self.assertTrue(self.evaluations.runs[run_id].task.done())
+
+
+class KeptTextTests(Harness):
+    """Opted-in question and answer text: off by default, signed-in owner only, memory only, expires (#936)."""
+
+    OWNER = {"X-Test-Caller": "entra:owner"}
+    SOMEONE_ELSE = {"X-Test-Caller": "entra:someone-else"}
+
+    def build(self, **options):
+        client = super().build(**options)
+        self.evaluations.caller = lambda request: request.headers.get("X-Test-Caller", ANONYMOUS_CALLER)
+        return client
+
+    async def keep(self, client, headers=None, **extra):
+        return await client.post("/api/evaluate/runs", headers=headers or self.OWNER, json={
+            "agent": "document-intake", "testSetId": "custom", "customQuestions": [QUESTION], "keepText": True,
+            **extra})
+
+    async def test_off_by_default_and_refused_for_an_anonymous_caller(self):
+        off = self.build()
+        refused = await self.keep(off)
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (409, "text_retention_off"))
+        self.assertNotIn("keepText", (await off.get("/api/evaluate/status", headers=self.OWNER)).json())
+        self.assertEqual(self.calls, [])
+
+        on = self.build(text_retention=True)
+        anonymous = await on.post("/api/evaluate/runs", json={
+            "agent": "document-intake", "testSetId": "custom", "customQuestions": [QUESTION], "keepText": True})
+        self.assertEqual((anonymous.status_code, anonymous.json()["error"]["code"]), (403, "entra_signin_required"))
+        self.assertIn("keep question and answer text", anonymous.json()["error"]["message"])
+        self.assertEqual(self.calls, [])
+        self.assertEqual((await on.get("/api/evaluate/status")).json()["keepText"], {"ttlHours": 24, "signedIn": False})
+        self.assertEqual((await on.get("/api/evaluate/runs/lab-run-20261229000000-abcdef/text")).status_code, 403)
+        self.assertEqual((await self.keep(on, keepText="yes")).status_code, 400)
+
+    async def test_only_the_owner_reads_the_text_and_it_is_never_saved_logged_or_reported(self):
+        client = self.build(text_retention=True)
+        with self.assertLogs("uvicorn.error", level="DEBUG") as logged:
+            run_id = (await self.keep(client)).json()["runId"]
+            body = await self.finished(client, run_id)
+            url = f"/api/evaluate/runs/{run_id}/text"
+            kept = await client.get(url, headers=self.OWNER)
+            other = await client.get(url, headers=self.SOMEONE_ELSE)
+        self.assertEqual((body["state"], body["keepText"]), ("done", True))
+        self.assertEqual(kept.status_code, 200)
+        self.assertEqual(kept.headers["cache-control"], "no-store")
+        self.assertEqual(kept.json()["cases"], [{"index": 1, "caseId": "your-question-1", "question": QUESTION,
+                                                 "answer": answer_for(QUESTION) + " " + MARKER}])
+        self.assertEqual(other.status_code, 404)
+        self.assertEqual((await client.delete(url, headers=self.SOMEONE_ELSE)).status_code, 404)
+        stored = saved_text(self.folder.name) + json.dumps(body) + json.dumps(
+            (await client.get("/api/evaluate/runs")).json()) + json.dumps(
+            (await client.get(f"/api/experiments/{run_id}")).json())
+        for text in (QUESTION, MARKER):
+            self.assertNotIn(text, stored)
+            self.assertNotIn(text, "\n".join(logged.output))
+        self.assertEqual((await client.delete(url, headers=self.OWNER)).json(), {"deleted": True})
+        self.assertEqual((await client.get(url, headers=self.OWNER)).status_code, 404)
+
+    async def test_kept_text_expires_after_its_ttl(self):
+        client = self.build(text_retention=True)
+        now = [1_000_000.0]
+        self.evaluations.kept_text.clock = lambda: now[0]
+        run_id = (await self.keep(client)).json()["runId"]
+        await self.finished(client, run_id)
+        url = f"/api/evaluate/runs/{run_id}/text"
+        self.assertEqual((await client.get(url, headers=self.OWNER)).json()["expiresAt"],
+                         "1970-01-13T13:46:40+00:00")
+        now[0] += 24 * 3600 - 1
+        self.assertEqual((await client.get(url, headers=self.OWNER)).status_code, 200)
+        now[0] += 1
+        self.assertEqual((await client.get(url, headers=self.OWNER)).status_code, 404)
+        self.assertEqual(self.evaluations.kept_text.runs, {})
+
+    async def test_a_run_without_the_option_keeps_no_text(self):
+        client = self.build(text_retention=True)
+        response = await client.post("/api/evaluate/runs", headers=self.OWNER, json={
+            "agent": "document-intake", "testSetId": "custom", "customQuestions": [QUESTION]})
+        run_id = response.json()["runId"]
+        self.assertFalse((await self.finished(client, run_id))["keepText"])
+        self.assertEqual((await client.get(f"/api/evaluate/runs/{run_id}/text", headers=self.OWNER)).status_code, 404)
+        self.assertEqual(self.evaluations.kept_text.runs, {})
+
+    def test_settings_need_entra_sign_in_and_a_ttl_of_at_most_a_day(self):
+        base = {"WORKBENCH_MODE": "preview"}
+        with patch.dict(os.environ, base, clear=True):
+            settings = Settings.from_env()
+        self.assertEqual((settings.lab_evaluation_text_retention_enabled, settings.lab_evaluation_text_ttl_hours),
+                         (False, 24))
+        with self.assertRaisesRegex(ValueError, "WORKBENCH_ENTRA_AUTH_ENABLED"):
+            replace(settings, lab_evaluation_text_retention_enabled=True).validate()
+        for value in ("0", "25", "1.5", "day"):
+            with self.subTest(value=value), patch.dict(
+                    os.environ, {**base, "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS": value}, clear=True):
+                with self.assertRaisesRegex(ValueError, "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"):
+                    Settings.from_env()
+
+
+class CaseEvidenceTests(Harness):
+    async def test_each_check_and_tool_call_count_is_recorded_by_name_only(self):
+        client = self.build()
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        rows = body["report"]["results"][0]["case_measurements"]
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertTrue(row["checks"])
+            self.assertTrue({check["check"] for check in row["checks"]} <= set(lab.scoring_contract.CHECK_NAMES))
+            self.assertEqual(row["tool_calls"], 0)
+        self.assertIn({"check": "must_include", "passed": True}, [check for row in rows for check in row["checks"]])
+
+        custom = await self.finished(client, (await self.start(
+            client, test_set="custom", customQuestions=[{"question": QUESTION, "expectedPoint": "absent point"}])
+        ).json()["runId"])
+        row = custom["report"]["results"][0]["case_measurements"][0]
+        self.assertEqual(row["checks"], [{"check": "expected_point", "passed": False}])
+
+        report = json.loads(json.dumps(body["report"]))
+        report["results"][0]["case_measurements"][0]["checks"] = [{"check": "the answer said hello", "passed": True}]
+        with self.assertRaisesRegex(Exception, "known check name"):
+            validate_report(report)
 
 
 class DurableRunTests(Harness):

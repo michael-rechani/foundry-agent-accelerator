@@ -57,6 +57,7 @@ const open: EvaluateStatus = {
   perRunCapUsd: null,
   remainingTurns: null,
   foundryProject: '',
+  keepText: null,
 }
 
 describe('evaluate parsing', () => {
@@ -213,7 +214,29 @@ describe('evaluate parsing', () => {
         perRunCapUsd: 1,
         remainingTurns: 40,
         foundryProject: '',
+        keepText: null,
       },
+    )
+  })
+
+  it('offers kept text only when the Lab allows it, and says whether the caller is signed in', () => {
+    assert.deepEqual(
+      parseStatus({
+        enabled: true,
+        keepText: { ttlHours: 24, signedIn: false },
+      }).keepText,
+      { ttlHours: 24, signedIn: false },
+    )
+    assert.equal(parseStatus({ enabled: true }).keepText, null)
+    assert.equal(
+      parseRun({ runId: 'r', agent: 'a', state: 'done', keepText: true })
+        .keepText,
+      true,
+    )
+    assert.equal(
+      parseRun({ runId: 'r', agent: 'a', state: 'done', keepText: 'yes' })
+        .keepText,
+      false,
     )
   })
 

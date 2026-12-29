@@ -239,6 +239,7 @@ export function RunPanel({
           <LabRunReport
             report={run.report}
             agentLabels={{ [run.agent]: name }}
+            keptTextRunId={run.keepText ? run.runId : undefined}
           />
         </div>
       )}
@@ -293,6 +294,7 @@ export function EvaluateAgentView({
   const questionsId = useId()
   const questionsHintId = useId()
   const blockId = useId()
+  const keepTextHintId = useId()
   const compatibleDraft =
     !initialAgent || initialAgent === draft?.agent ? draft : undefined
   const [pickedAgent, setPickedAgent] = useState(
@@ -313,6 +315,7 @@ export function EvaluateAgentView({
   )
   const runId = initialRunId || null
   const [starting, setStarting] = useState(false)
+  const [keepText, setKeepText] = useState(false)
   const [startError, setStartError] = useState('')
   const [savedKey, setSavedKey] = useState(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -459,6 +462,7 @@ export function EvaluateAgentView({
             fingerprint: chosenSuite.fingerprint,
           }
         : undefined,
+      keepText && !!status.value?.keepText?.signedIn,
     )
       .then((id) => {
         onRunOpened(id, own ? submitted : undefined)
@@ -952,6 +956,26 @@ export function EvaluateAgentView({
                 >
                   {blocked.text}
                 </p>
+              )}
+              {stage !== 'configure' && status.value?.keepText && (
+                <div className="eval-keep-text">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={keepText && status.value.keepText.signedIn}
+                      disabled={!status.value.keepText.signedIn}
+                      onChange={(event) => setKeepText(event.target.checked)}
+                      aria-describedby={keepTextHintId}
+                    />
+                    Keep question and answer text for{' '}
+                    {status.value.keepText.ttlHours} hours
+                  </label>
+                  <p id={keepTextHintId} className="eval-hint">
+                    {status.value.keepText.signedIn
+                      ? 'Off by default. Only you can read it, in the case details, and you can delete it. It stays in memory only and is never saved, exported or shown in presentations.'
+                      : 'Sign in to keep text. It is kept only for the person who ran the check.'}
+                  </p>
+                </div>
               )}
               <div className="eval-actions">
                 <button

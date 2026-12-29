@@ -150,6 +150,27 @@ describe('failure heatmap', () => {
     assert.deepEqual(caseHeatmap(parseReport(data)).rows, [])
   })
 
+  it('keeps only allowlisted check names and whole tool-call counts', () => {
+    const data = structuredClone(raw)
+    data.results[0].case_measurements = [
+      {
+        ...measurements[0],
+        checks: [
+          { check: 'must_include', passed: true },
+          { check: 'the answer said hello', passed: false },
+          { check: 'guards', passed: 'yes' },
+        ],
+        tool_calls: 2,
+      },
+      { ...measurements[1], checks: [], tool_calls: -1 },
+    ]
+    const [first, second] = parseReport(data).results[0].case_measurements!
+    assert.deepEqual(first.checks, [{ check: 'must_include', passed: true }])
+    assert.equal(first.tool_calls, 2)
+    assert.equal(second.checks, undefined)
+    assert.equal(second.tool_calls, undefined)
+  })
+
   it('names the recorded error kind without asserting an unrecorded origin', () => {
     for (const outcome of [
       'error_timeout',

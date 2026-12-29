@@ -1574,3 +1574,174 @@ test('a list of agents that will not load offers Try again', async ({
   await expect(page.getByRole('alert')).not.toContainText('Another evaluation')
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
+
+const finishedAt = '2026-12-20T09:00:05Z'
+const keptReport = {
+  schema_version: 1,
+  experiment_id: 'run-1',
+  title: 'Guided review',
+  created_at: finishedAt,
+  mode: 'live',
+  evidence_class: 'live_measured',
+  notes: [],
+  limits: [],
+  dataset: {
+    id: 'lab-custom-run-1',
+    fingerprint: null,
+    case_count: 2,
+    categories: { 'Answer contains': 1, 'Answer present': 1 },
+  },
+  baseline_config_id: 'this-agent',
+  configs: [{ id: 'this-agent', label: 'This agent', agent: guidedReview.id }],
+  results: [
+    {
+      config_id: 'this-agent',
+      repeats: 1,
+      case_count: 2,
+      pass_rate: { mean: 0.5, min: 0.5, max: 0.5, per_repeat: [0.5] },
+      category_pass_rates: { 'Answer contains': 0, 'Answer present': 1 },
+      latency_s: { p50: 2.4, p95: 2.58, first_reply_p50: null },
+      tokens: { input_mean: 800, output_mean: 300 },
+      cost_per_100_conversations_usd: 0.4,
+      case_measurements: ['Answer contains', 'Answer present'].map(
+        (category, index) => ({
+          case_id: `your-question-${index + 1}`,
+          category,
+          repeat: 1,
+          latency_s: 2.2,
+          input_tokens: 800,
+          output_tokens: 300,
+          cost_usd: 0.004,
+          checks: [
+            index === 0
+              ? { check: 'expected_point', passed: false }
+              : { check: 'answer_present', passed: true },
+          ],
+          tool_calls: index,
+        }),
+      ),
+      failed_cases: [
+        {
+          case_id: 'your-question-1',
+          category: 'Answer contains',
+          repeat: 1,
+          reason: 'the expected point was not found',
+          outcome: 'failed_check',
+        },
+      ],
+    },
+  ],
+  comparisons: [],
+}
+const keptQuestion = 'What is our refund window for damaged items?'
+const keptAnswer = 'Refunds are possible for 30 days.'
+
+for (const mode of ['light', 'dark']) {
+  test(`kept text is opt-in and only the owner reads it in case details (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    const mock = await openEvaluateView(page, {
+      status: { ...openStatus, keepText: { ttlHours: 24, signedIn: true } },
+      polls: [
+        run({
+          state: 'done',
+          keepText: true,
+          progress: { done: 2, total: 2 },
+          finishedAt,
+          report: keptReport,
+        }),
+      ],
+      keptText: {
+        runId: 'run-1',
+        expiresAt: '2026-12-21T09:00:00+00:00',
+        cases: [
+          {
+            index: 1,
+            caseId: 'your-question-1',
+            question: keptQuestion,
+            answer: keptAnswer,
+          },
+        ],
+      },
+    })
+    const keep = page.getByRole('checkbox', {
+      name: 'Keep question and answer text for 24 hours',
+    })
+    await expect(keep).not.toBeChecked()
+    await expect(
+      page.getByText('Off by default. Only you can read it'),
+    ).toBeVisible()
+    await shot(page, testInfo, `kept-text-option-${mode}`)
+    await keep.check()
+    await start(page).click()
+    await expect.poll(() => mock.starts.length).toBe(1)
+    expect(mock.starts[0]).toMatchObject({ keepText: true })
+
+    const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
+    await heatmap
+      .getByRole('button', { name: /your-question-1.*Did not pass a check/ })
+      .click()
+    const drawer = page.getByRole('dialog', {
+      name: 'Case details: your-question-1',
+    })
+    await expect(drawer).toContainText(keptQuestion)
+    await expect(drawer).toContainText(keptAnswer)
+    await expect(drawer).toContainText('Only you can see this text.')
+    await expect(drawer).toContainText(
+      'Contains the expected point: did not pass',
+    )
+    await expect(drawer).not.toContainText('Not measured')
+    await shot(page, testInfo, `kept-text-drawer-${mode}`)
+    await drawer.getByRole('button', { name: 'Delete kept text' }).click()
+    await expect(drawer).toContainText(
+      'You deleted the kept text for this run.',
+    )
+    await expect(drawer).not.toContainText(keptQuestion)
+    expect(mock.textDeletes).toBe(1)
+  })
+}
+
+test('kept text needs sign-in, and someone else sees none', async ({
+  page,
+}) => {
+  const mock = await openEvaluateView(page, {
+    status: { ...openStatus, keepText: { ttlHours: 24, signedIn: false } },
+    polls: [
+      run({
+        state: 'done',
+        keepText: true,
+        progress: { done: 2, total: 2 },
+        finishedAt,
+        report: keptReport,
+      }),
+    ],
+  })
+  const keep = page.getByRole('checkbox', {
+    name: 'Keep question and answer text for 24 hours',
+  })
+  await expect(keep).toBeDisabled()
+  await expect(page.getByText('Sign in to keep text.')).toBeVisible()
+  await start(page).click()
+  await expect.poll(() => mock.starts.length).toBe(1)
+  expect(mock.starts[0]).not.toHaveProperty('keepText')
+  await page
+    .getByRole('region', { name: 'Failure heatmap' })
+    .getByRole('button', { name: /your-question-2.*Passed/ })
+    .click()
+  const drawer = page.getByRole('dialog', {
+    name: 'Case details: your-question-2',
+  })
+  await expect(drawer).toContainText('Text not available.')
+  await expect(drawer).toContainText('Gave an answer: passed')
+  expect(mock.textReads).toBeGreaterThan(0)
+})
+
+test('without the Lab setting there is no option to keep text', async ({
+  page,
+}) => {
+  await openEvaluateView(page)
+  await expect(
+    page.getByRole('checkbox', { name: /Keep question and answer text/ }),
+  ).toHaveCount(0)
+})

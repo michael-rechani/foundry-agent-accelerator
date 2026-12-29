@@ -37,13 +37,14 @@ from fastapi.responses import JSONResponse
 from agent_creation import PROMPT_ONLY_PROFILE
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from case_scoring import score
+from evaluation_text import KeptText
 from evaluation_capabilities import assess_foundry_version
 from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS
 from model_budget import ModelBudgetWait, estimate_input_tokens
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
-from usage_limits import Denial, caller_key
+from usage_limits import ANONYMOUS_CALLER, Denial, caller_key
 import evaluate_trends
 import scoring_contract
 from benchmark_core import datasets, pricing, quick_check, runner, suites
@@ -101,6 +102,8 @@ BLOCKED_LIMIT = (
 )
 GENERIC_REASON = "the answer broke a rule for this case"
 
+# entra_signin_required is shared with saved suites, so kept text gives its own words for it.
+TEXT_SIGNIN_MESSAGE = "Sign in to keep question and answer text. It is kept only for the person who ran the check."
 MESSAGES = {
     "not_enabled": "Running evaluations is not turned on yet. A Lab admin enables running.",
     "paused": "The Lab is paused, so it is not running evaluations right now. Try again later.",
@@ -109,6 +112,7 @@ MESSAGES = {
     "busy": "You already have a run in progress, or all Lab run slots are in use. Wait or stop an active run.",
     "invalid": "That request can't be run. Check the agent, the test set and the questions.",
     "not_found": "That run was not found.",
+    "text_retention_off": "Keeping question and answer text is turned off in this Lab.",
     "evaluation_store_unavailable": "Saved evaluation reports are temporarily unavailable.",
     "forbidden": "Only the person who started a run can stop it.",
     "suite_not_found": "That saved suite was not found. It may have expired or been deleted. Choose it again.",
@@ -313,6 +317,15 @@ def plain_reasons(failures):
     return CONTROL.sub(" ", "; ".join(reasons))[:400] or "did not pass"
 
 
+def check_results(case, text, receipts):
+    """Each kind of check this answer was given, scored on its own: (name, passed) pairs, never the check's text."""
+    if case.get("expected_point") or case["checks"] is None:
+        return (("expected_point" if case.get("expected_point") else "answer_present",
+                 quick_check.check(case, text)[0]),)
+    return tuple((name, score({**case, "checks": {name: case["checks"][name]}}, text, receipts)[0])
+                 for name in scoring_contract.CHECK_NAMES if case["checks"].get(name) not in (None, False, [], {}))
+
+
 # Runs --------------------------------------------------------------------------------------------------------------
 
 @dataclass
@@ -329,6 +342,8 @@ class Outcome:
     cost: float | None = None
     output_limited: bool = False
     error: str = ""
+    checks: tuple = ()
+    tool_calls: int | None = None
     # The model that wrote the answer, as the service reported it (a name only), or None when it reported none.
     answered_by: str | None = None
     attempt_ms: int | None = None
@@ -377,6 +392,7 @@ class Run:
     execution: asyncio.Task | None = None
     saving: bool = False
     in_flight: bool = False
+    keep_text: bool = False
     checkpoint_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # The saved suite version a run asked: {suiteId, version, fingerprint}, never its questions or name.
     suite: dict | None = None
@@ -421,7 +437,7 @@ def attempt_of(outcome):
                    first_reply_seconds=outcome.first_reply_seconds, retries=outcome.retries,
                    input_tokens=outcome.input_tokens, output_tokens=outcome.output_tokens, cost_usd=outcome.cost,
                    blocked=outcome.blocked, outcome=outcome.kind, output_limited=outcome.output_limited,
-                   routed_model=outcome.answered_by)
+                   routed_model=outcome.answered_by, checks=outcome.checks, tool_calls=outcome.tool_calls)
 
 
 def stop_message(reason):
@@ -742,6 +758,7 @@ class LabEvaluations:
                 ExperimentReports(reports_directory() if reference_directory is None else reference_directory), "reference"),
             trend_log if trend_log is not None else evaluate_trends.log_source_from_env())
         self.runs = {}
+        self.kept_text = KeptText(settings.lab_evaluation_text_ttl_hours)
         self.worker = secrets.token_hex(16)
         self.write_gate = RateGate(10, 1)
         self.router = APIRouter()
@@ -754,6 +771,8 @@ class LabEvaluations:
             ("/api/evaluate/runs", self.listing, ["GET"]),
             ("/api/evaluate/runs/{run_id}", self.detail, ["GET"]),
             ("/api/evaluate/runs/{run_id}/stop", self.stop, ["POST"]),
+            ("/api/evaluate/runs/{run_id}/text", self.read_text, ["GET"]),
+            ("/api/evaluate/runs/{run_id}/text", self.delete_text, ["DELETE"]),
         ):
             self.router.add_api_route(path, handler, methods=methods)
 
@@ -781,6 +800,9 @@ class LabEvaluations:
         result = {"enabled": self.settings.lab_evaluations_enabled and not self.settings.paused,
                   "paused": self.settings.paused, "perRunCapUsd": self.settings.lab_evaluation_cap_usd,
                   "budget": {} if remaining is None else {"remainingTurns": remaining}}
+        if self.settings.lab_evaluation_text_retention_enabled:
+            result["keepText"] = {"ttlHours": self.settings.lab_evaluation_text_ttl_hours,
+                                  "signedIn": self.caller(request) != ANONYMOUS_CALLER}
         if self.settings.mode == "private" and self.foundry_gateway is not None:
             result["foundryProject"] = self.foundry_gateway.project_name
         if self.settings.paused:
@@ -916,9 +938,17 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid")
         except (ValueError, UnicodeError):
             return self.fail(request, 400, "invalid")
-        if (not isinstance(data, dict) or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource", "suite"}
-                or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)):
+        if (not isinstance(data, dict)
+                or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource",
+                                                              "suite", "keepText"}
+                or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)
+                or not isinstance(data.get("keepText", False), bool)):
             return self.fail(request, 400, "invalid")
+        keep_text = data.get("keepText", False)
+        if keep_text and not self.settings.lab_evaluation_text_retention_enabled:
+            return self.fail(request, 409, "text_retention_off")
+        if keep_text and self.caller(request) == ANONYMOUS_CALLER:
+            return self.fail(request, 403, "entra_signin_required", message=TEXT_SIGNIN_MESSAGE)
         if data["agent"] == IMPORTED:
             source = data.get("agentSource")
             if (not isinstance(source, dict) or set(source) != {"name", "instructions"}
@@ -992,7 +1022,8 @@ class LabEvaluations:
         run = Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
                   agent=agent, label=agent["label"], test_set=chosen, cases=cases, caller=caller, cap_usd=cap,
                   started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent),
-                  suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")})
+                  suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
+                  keep_text=keep_text)
         self.runs[run.run_id] = run
         try:
             meta = self.meta(run)
@@ -1009,6 +1040,8 @@ class LabEvaluations:
         except asyncio.CancelledError:
             self.runs.pop(run.run_id, None)
             raise
+        if run.keep_text:
+            self.kept_text.open(run.run_id, caller)
         run.task = asyncio.create_task(self.execute(run))
         LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_started", "run_id": run.run_id,
                                 "test_set": chosen.id, "questions": len(cases)}))
@@ -1061,7 +1094,12 @@ class LabEvaluations:
                        output_tokens=summed(reply["usage"], "output_tokens"),
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
                                      require_reported_model=bool(run.agent.get("foundry"))),
-                       answered_by=quick_check.answering_model(reply["usage"]))
+                       answered_by=quick_check.answering_model(reply["usage"]),
+                       checks=() if no_answer else check_results(case, text, reply["receipts"]),
+                       # The Lab runs a library agent's tools itself, so its receipts count every call. A Foundry
+                       # agent's tool calls happen out of sight.
+                       tool_calls=None if run.agent.get("foundry") or not isinstance(reply["receipts"], list)
+                       else len(reply["receipts"]))
 
     async def execute(self, run):
         run.state = "running"
@@ -1203,7 +1241,7 @@ class LabEvaluations:
                 "spentUsd": None if unknown and not run.spent_usd else round(run.spent_usd, 6),
                 "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
-                "message": stop_message(run.stop_reason), "error": run.error,
+                "message": stop_message(run.stop_reason), "error": run.error, "keepText": run.keep_text,
                 "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {})
 
     @staticmethod
@@ -1410,7 +1448,7 @@ class LabEvaluations:
                                               "startedAt", "finishedAt", "stopReason", "message")}
         # Runs saved before these were recorded don't have them.
         result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "cases", "label",
-                                                  "testSetLabel", "inFlight") if key in meta})
+                                                  "testSetLabel", "inFlight", "keepText") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
         if meta.get("suite"):
@@ -1454,6 +1492,35 @@ class LabEvaluations:
             if run.task is not None:
                 await asyncio.wait({run.task}, timeout=5)
         return {"state": "running" if run.saving else run.state}
+
+    def text_caller(self, request, run_id):
+        """The signed-in caller, or the refusal: kept text is never read or deleted as the shared anonymous caller."""
+        if (denied := self.allowed(request)) is not None:
+            return None, denied
+        if not RUN_ID.fullmatch(run_id):
+            return None, self.fail(request, 404, "not_found")
+        caller = self.caller(request)
+        if caller == ANONYMOUS_CALLER:
+            return None, self.fail(request, 403, "entra_signin_required", message=TEXT_SIGNIN_MESSAGE)
+        return caller, None
+
+    async def read_text(self, request: Request, run_id: str):
+        caller, denied = self.text_caller(request, run_id)
+        if denied is not None:
+            return denied
+        kept = self.kept_text.read(run_id, caller)
+        if kept is None:
+            # The same answer for someone else's run, an expired one and one that never kept text.
+            return self.fail(request, 404, "not_found")
+        return JSONResponse(kept, headers={"Cache-Control": "no-store"})
+
+    async def delete_text(self, request: Request, run_id: str):
+        caller, denied = self.text_caller(request, run_id)
+        if denied is not None:
+            return denied
+        if not self.kept_text.delete(run_id, caller):
+            return self.fail(request, 404, "not_found")
+        return JSONResponse({"deleted": True}, headers={"Cache-Control": "no-store"})
 
     def request_stop_cosmos(self, run_id, caller):
         for _ in range(4):
@@ -1529,6 +1596,10 @@ class LabRunPolicy(runner.Policy):
             outcome.attempt_ms = round((time.monotonic() - self.started) * 1000)
         self.unreached = self.unreached + 1 if outcome.error else 0
         run.outcomes.append(outcome)
+        if run.keep_text:
+            reply = attempt.reply if attempt.answered else None
+            self.evaluations.kept_text.add(run.run_id, len(run.outcomes), outcome.case_id, attempt.case["prompt"],
+                                           reply["text"] if reply else None)
         run.add_cost(outcome.cost, self.worst_case)
         run.in_flight = False
         self.charge, self.asking = None, False

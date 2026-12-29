@@ -631,6 +631,7 @@ export function Scorecard({
   originNote,
   agentLabels = {},
   onSetup,
+  keptTextRunId = '',
 }: {
   report: ExperimentReport
   // The setup to show; an empty or unknown id shows the first one with a verdict.
@@ -639,6 +640,7 @@ export function Scorecard({
   originNote?: string
   agentLabels?: Record<string, string>
   onSetup: (id: string) => void
+  keptTextRunId?: string
 }) {
   const subject = subjectOf(report, setupId)
   const quickCheck = isQuickCheck(report)
@@ -679,6 +681,7 @@ export function Scorecard({
         key={report.experiment_id}
         report={report}
         origin={origin}
+        keptTextRunId={origin === 'lab' ? keptTextRunId : ''}
       />
       {quickCheck ? (
         <QuickCheckCases subject={subject} />

@@ -236,6 +236,57 @@ run "reject_suites_without_entra_sign_in" {
   expect_failures = [var.benchmark_suites_enabled]
 }
 
+run "signed_in_lab_wires_owner_only_text_retention" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled               = true
+    lab_evaluation_text_retention_enabled = true
+    lab_evaluation_text_ttl_hours         = 6
+    entra_auth_enabled                    = true
+    entra_auth_tenant_id                  = "11111111-1111-1111-1111-111111111111"
+    entra_auth_client_id                  = "22222222-2222-2222-2222-222222222222"
+    entra_auth_client_secret_id           = "https://kv-lab.vault.azure.net/secrets/entra-client-secret"
+    entra_auth_client_secret_resource_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-lab/secrets/entra-client-secret"
+  }
+
+  assert {
+    condition = {
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.name => env.value
+      if startswith(env.name, "WORKBENCH_LAB_EVALUATION_TEXT")
+      } == {
+      WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED = "true"
+      WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS         = "6"
+    }
+    error_message = "Kept text must be wired into the app only with Entra sign-in."
+  }
+
+  assert {
+    condition     = length(azurerm_cosmosdb_sql_container.evaluation_runs) == 0
+    error_message = "Kept text lives in memory and must not provision storage."
+  }
+}
+
+run "reject_text_retention_without_entra_sign_in_or_lab_runs" {
+  command = plan
+
+  variables {
+    lab_evaluation_text_retention_enabled = true
+  }
+
+  expect_failures = [var.lab_evaluation_text_retention_enabled]
+}
+
+run "reject_text_retention_ttl_over_a_day" {
+  command = plan
+
+  variables {
+    lab_evaluation_text_ttl_hours = 25
+  }
+
+  expect_failures = [var.lab_evaluation_text_ttl_hours]
+}
+
 run "private_ingress_requires_approval" {
   command = plan
 

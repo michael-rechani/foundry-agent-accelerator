@@ -186,6 +186,7 @@ export async function startRun(
   customQuestions: (string | { question: string; expectedPoint: string })[],
   agentSource?: { name: string; instructions: string },
   suite?: { id: string; version: number; fingerprint: string },
+  keepText = false,
 ): Promise<string> {
   const data = await evaluateRequest('runs', {
     method: 'POST',
@@ -195,9 +196,67 @@ export async function startRun(
       ...(customQuestions.length ? { customQuestions } : {}),
       ...(agentSource ? { agentSource } : {}),
       ...(suite ? { suite } : {}),
+      ...(keepText ? { keepText: true } : {}),
     }),
   })
   return parseRunStarted(data)
+}
+
+export type KeptCase = {
+  index: number
+  caseId: string
+  question: string | null
+  answer: string | null
+}
+
+export type KeptText = { expiresAt: string; cases: KeptCase[] }
+
+function parseKeptText(value: unknown): KeptText {
+  const body = (value ?? {}) as { expiresAt?: unknown; cases?: unknown }
+  const cases = Array.isArray(body.cases) ? body.cases : []
+  const optional = (item: unknown) => (typeof item === 'string' ? item : null)
+  return {
+    expiresAt: typeof body.expiresAt === 'string' ? body.expiresAt : '',
+    cases: cases.flatMap((item) => {
+      const row = (item ?? {}) as Record<string, unknown>
+      return typeof row.index === 'number' && typeof row.caseId === 'string'
+        ? [
+            {
+              index: row.index,
+              caseId: row.caseId,
+              question: optional(row.question),
+              answer: optional(row.answer),
+            },
+          ]
+        : []
+    }),
+  }
+}
+
+// The run owner's kept text, or null when there is none for this person (expired, deleted or not theirs).
+export async function readKeptText(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<KeptText | null> {
+  try {
+    return parseKeptText(
+      await evaluateRequest(
+        `runs/${encodeURIComponent(runId)}/text`,
+        { cache: 'no-store' },
+        signal,
+      ),
+    )
+  } catch (problem) {
+    if (problem instanceof EvaluateError && [403, 404].includes(problem.status))
+      return null
+    throw problem
+  }
+}
+
+export async function deleteKeptText(runId: string): Promise<void> {
+  await evaluateRequest(`runs/${encodeURIComponent(runId)}/text`, {
+    method: 'DELETE',
+  })
 }
 
 export async function stopRun(runId: string): Promise<void> {

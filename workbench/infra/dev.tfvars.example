@@ -54,6 +54,9 @@ default_agent        = "customer-support-escalation"
 # lab_evaluations_enabled                 = true
 # lab_evaluation_cap_usd                  = 1
 # lab_evaluation_durable_storage_enabled  = true
+# Owner-only question and answer text, held in memory and dropped after the TTL. Needs entra_auth_enabled.
+# lab_evaluation_text_retention_enabled   = true
+# lab_evaluation_text_ttl_hours           = 24
 
 # Optional: Azure Front Door Premium in front of the Lab, limited to your own public IP. Off by default, public, and
 # billed per profile (see docs/lab-configuration-and-cost.md). Keep your real address in ignored deployment inputs.

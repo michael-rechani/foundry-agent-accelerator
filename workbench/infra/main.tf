@@ -818,6 +818,10 @@ resource "azurerm_container_app" "this" {
             WORKBENCH_BENCHMARK_SUITES_ENABLED = "true"
             WORKBENCH_BENCHMARK_SUITE_TTL_DAYS = tostring(var.benchmark_suite_ttl_days)
           } : {},
+          var.lab_evaluation_text_retention_enabled ? {
+            WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED = "true"
+            WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS         = tostring(var.lab_evaluation_text_ttl_hours)
+          } : {},
           var.trends_log_analytics_workspace_resource_id != null ? {
             WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID = data.azapi_resource.trends_workspace[0].output.properties.customerId
           } : {},
