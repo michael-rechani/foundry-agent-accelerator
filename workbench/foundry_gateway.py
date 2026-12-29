@@ -222,7 +222,8 @@ def discovery_error_code(problem, *, versions):
     status = getattr(problem, "status_code", None)
     if status == 403:
         return "foundry_permission_missing"
-    if status == 401 or (status is None and isinstance(problem, ClientAuthenticationError)):
+    # The managed identity endpoint can answer with its own HTTP status (400, 404, 500), so the type decides first.
+    if status == 401 or isinstance(problem, ClientAuthenticationError):
         return "foundry_identity_unavailable"
     if isinstance(problem, (TimeoutError, ServiceRequestError)):
         return "foundry_network_unreachable"

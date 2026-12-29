@@ -85,9 +85,16 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             problem.status_code = status
             return problem
 
+        def identity_failed(status):
+            problem = ClientAuthenticationError("managed identity endpoint")
+            problem.status_code = status
+            return problem
+
         cases = [
             (failed(401), "", "foundry_identity_unavailable"),
             (ClientAuthenticationError("no managed identity"), "", "foundry_identity_unavailable"),
+            (identity_failed(400), "", "foundry_identity_unavailable"),
+            (identity_failed(404), "travel", "foundry_identity_unavailable"),
             (ServiceRequestError("name not resolved"), "", "foundry_network_unreachable"),
             (TimeoutError(), "", "foundry_network_unreachable"),
             (failed(404), "travel", "foundry_agent_missing"),

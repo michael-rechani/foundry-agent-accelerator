@@ -57,7 +57,7 @@ When discovery fails, the message names the cause and who can fix it:
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `foundry_permission_missing` (403) | Foundry returned 403 to the Lab's managed identity. | Lab admin or project owner grants **Foundry User** on the project. |
-| `foundry_identity_unavailable` (503) | The managed identity couldn't get a token, or Foundry returned 401. | Lab admin checks the identity is still assigned to the Lab. |
+| `foundry_identity_unavailable` (503) | The managed identity couldn't get a token (any status from its endpoint), or Foundry returned 401. | Lab admin checks the identity is still assigned to the Lab. |
 | `foundry_network_unreachable` (503) | Connection, DNS or timeout failure. | Lab admin checks the project's private endpoint and `privatelink.services.ai.azure.com` resolution from the Lab's network. |
 | `foundry_discovery_unavailable` (503) | Any other Foundry error. | Retry; ask the Lab admin if it persists. |
 
