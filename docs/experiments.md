@@ -150,8 +150,9 @@ Rules worth knowing:
   repeats, not one number.
 - **No readiness or superiority claims.** A verdict says whether a setup stayed
   within the limits on this sample, not that it is fit to release or better in
-  general. `evaluations/tests/test_claims_lint.py` fails CI when docs, Lab text
-  or reports make such a claim, and suggests evidence-based wording.
+  general. `.github/scripts/tests/test_benchmark_doc_claims.py`, in the
+  always-on docs check, fails CI when docs, Lab text or reports make such a
+  claim, including on docs-only changes.
 
 Default thresholds (a `null` limit means that dimension is not judged):
 
