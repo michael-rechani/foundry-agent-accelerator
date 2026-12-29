@@ -298,7 +298,7 @@ class FoundryClient:
 
 class Tally:
     def __init__(self):
-        self.attempts, self.spent, self.unknown_worst = [], 0.0, 0.0
+        self.attempts, self.spent, self.unknown_worst, self.unknown_count = [], 0.0, 0.0, 0
         self.stop_reason = None
 
     @property
@@ -308,7 +308,8 @@ class Tally:
 
     def add_cost(self, cost, worst):
         if cost is None:
-            self.unknown_worst += worst
+            self.unknown_count += 1
+            self.unknown_worst = self.unknown_count * worst
         else:
             self.spent += cost
 
@@ -348,7 +349,7 @@ class QuickCheckPolicy(runner.Policy):
                                   retries=attempt.retries)
 
     def before(self, case, repeat):
-        if self.tally.counted + self.worst > self.cap:
+        if self.tally.spent + (self.tally.unknown_count + 1) * self.worst > self.cap:
             return "cost_cap"
         self.asking = True
         return None
@@ -500,8 +501,8 @@ async def _live(client, args, cases, prices, *, clock):
         raise library_runs.Stop(f"{model or 'The version model'} has no list price in "
                                 f"{library_runs.shown(PRICES_PATH)}, so the cost cap can't be checked. Nothing was sent.", 2)
     if estimate["usdAtMost"] > args.max_cost_usd:
-        raise library_runs.Stop(f"The worst case (about ${estimate['usdAtMost']:,.4f}) is over your cap of "
-                                f"${args.max_cost_usd:,.2f}. Ask fewer questions or raise the cap. Nothing was sent.", 2)
+        raise library_runs.Stop(f"The worst case (about ${estimate['usdAtMost']:.10g}) is over your cap of "
+                                f"${args.max_cost_usd:.10g}. Ask fewer questions or raise the cap. Nothing was sent.", 2)
     library_runs.say(f"Quick Check (indicative): {args.agent}@{args.version} ({model}"
                      f"{', hosted, a new pinned session per question' if hosted else ''}), {len(cases)} questions, "
                      f"at most {money(estimate['usdAtMost'])}. Press Ctrl+C to stop.")

@@ -5,6 +5,7 @@ import {
   dateLabel,
   dollars,
   evidenceWords,
+  isQuickCheck,
   isUnmeasured,
   modeWords,
   percent,
@@ -58,9 +59,6 @@ import { ExportMenu } from './ExportMenu'
 import { FailureHeatmap } from './FailureHeatmap'
 
 const FIRST_CASES = 6
-const isQuickCheck = (report: ExperimentReport) =>
-  report.baseline_config_id === 'foundry-quick-check'
-
 function Header({
   report,
   subject,
@@ -189,7 +187,11 @@ function Tiles({
   quickCheck: boolean
   labRun: boolean
 }) {
-  const list = tiles(subject.result, subject.comparison)
+  const list = tiles(
+    subject.result,
+    subject.comparison,
+    subject.referenceResult,
+  )
   const tally = quickCheckTally(quickCheck ? quickCheckOutcomes(subject) : [])
   const uncheckedNote = tally.uncheckedNote
   const partial = list.some(

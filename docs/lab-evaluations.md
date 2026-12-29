@@ -108,6 +108,11 @@ replies are not saved in Lab reports or logs. These guarantees do not cover an a
 own services or logs. Live confirmation of permissions and pinned invocation requires
 an approved smoke test (tracked in [#895](https://github.com/michael-rechani/foundry-agent-accelerator/issues/895)).
 
+For comparison reports, the scorecard withholds the quality change badge if too
+many questions went unanswered on either setup. **Method and limits** shows run
+order and available bootstrap settings, distinguishing the stored report's
+settings from the Lab's current comparison.
+
 **Answered by** names the model that wrote each answer, as the service reported it (the last
 call's model, without its date suffix). For a model-router target it counts each model, for
 example `gpt-5-mini (2 of 3), not reported (1 of 3)`; for any other target it lists the

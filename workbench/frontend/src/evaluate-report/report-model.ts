@@ -352,6 +352,7 @@ const percentText = (
 export function tiles(
   result: ExperimentResult | null,
   comparison: Comparison | null,
+  referenceResult: ExperimentResult | null = null,
 ): Tile[] {
   const rate = result?.pass_rate ?? null
   const latency = result?.latency_s ?? null
@@ -373,6 +374,8 @@ export function tiles(
     percent(rate.min) === percent(rate.max)
   const repeats = repeatSeries(result)
   const errors = errorSummary(result)
+  const referenceErrors = comparison ? errorSummary(referenceResult) : null
+  const unreliable = errors?.inconclusive || referenceErrors?.inconclusive
   const spreadNote = sameEveryRun
     ? 'Same in every run'
     : roundsAlike
@@ -388,16 +391,22 @@ export function tiles(
     : errors.inconclusive
       ? `Inconclusive: ${errors.errored} of ${errors.attempted} not answered (errors)`
       : `${errors.errored} not answered (errors), not in this rate`
+  const referenceNote = referenceErrors?.inconclusive
+    ? `Comparison inconclusive: ${referenceErrors.errored} of ${referenceErrors.attempted} reference questions not answered (errors)`
+    : null
   return [
     {
       key: 'quality',
       label: 'Quality',
       value: rate?.mean == null ? null : percent(rate.mean),
       unit: 'of checks passed',
-      note: errorNote ?? spreadNote,
-      delta: comparison ? pointsText(comparison.pass_rate_delta) : null,
+      note: [errorNote, referenceNote].filter(Boolean).join('. ') || spreadNote,
+      delta:
+        comparison && !unreliable
+          ? pointsText(comparison.pass_rate_delta)
+          : null,
       pill:
-        comparison && !errors?.inconclusive
+        comparison && !unreliable
           ? pillFor(comparison.pass_rate_delta, 'points', 'higher')
           : null,
       series: repeats.unmeasured === 0 ? repeats.points : [],
@@ -746,6 +755,7 @@ export type HeatmapColumn = {
   key: string
   config: ExperimentConfig
   repeat: number | null
+  scoringMode?: ExperimentResult['scoring_mode']
 }
 
 export type HeatmapRow = {
@@ -806,7 +816,12 @@ export function caseHeatmap(report: ExperimentReport) {
       })
     }
     for (const [repeat, cells] of byRepeat) {
-      columns.push({ key: JSON.stringify([config.id, repeat]), config, repeat })
+      columns.push({
+        key: JSON.stringify([config.id, repeat]),
+        config,
+        repeat,
+        scoringMode: result.scoring_mode,
+      })
       indexed.push(cells)
     }
   }
@@ -828,14 +843,14 @@ export function heatmapRollup(columns: HeatmapColumn[], rows: HeatmapRow[]) {
   const counts: Partial<Record<HeatmapOutcome, number>> = {}
   let scored = 0
   let errored = 0
-  columns.forEach(({ config }, index) => {
+  columns.forEach(({ scoringMode }, index) => {
     const columnCounts: Partial<Record<HeatmapOutcome, number>> = {}
     for (const row of rows) {
       const { outcome } = row.cells[index]
       columnCounts[outcome] = (columnCounts[outcome] ?? 0) + 1
       counts[outcome] = (counts[outcome] ?? 0) + 1
     }
-    const summary = summarizeOutcomes(columnCounts, config.id)
+    const summary = summarizeOutcomes(columnCounts, scoringMode)
     scored += summary.scored
     errored += summary.errored
   })
@@ -952,7 +967,7 @@ export function quickCheckOutcomes({
       item,
       reason,
       status,
-      checked: !excludedOutcomes('foundry-quick-check').includes(outcome),
+      checked: !excludedOutcomes('quick_check').includes(outcome),
     }
   })
 }

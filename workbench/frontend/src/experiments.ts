@@ -23,6 +23,14 @@ export type Provenance = {
   model_revision: string | null
   models_reported: Record<string, string[]>
   runner: string | null
+  run_order?: { method: string; seed: number | null }
+}
+
+type Bootstrap = {
+  resamples: number
+  seed: number
+  comparisons: number
+  adjustment: 'bonferroni' | null
 }
 
 export type ReportSummary = {
@@ -93,8 +101,8 @@ export const outcomeLabels: Record<Outcome, string> = {
 }
 
 // The outcomes a result's pass rate leaves out (scoring_contract.excluded_for).
-export const excludedOutcomes = (configId: string): readonly Outcome[] =>
-  configId === 'foundry-quick-check' ? NOT_CHECKED : INFRASTRUCTURE
+export const excludedOutcomes = (mode?: 'quick_check'): readonly Outcome[] =>
+  mode === 'quick_check' ? NOT_CHECKED : INFRASTRUCTURE
 
 export type ErrorSummary = {
   attempted: number
@@ -106,20 +114,44 @@ export type ErrorSummary = {
   inconclusive: boolean
 }
 
-// What the outcome counts say about errors, or null for a report without them.
+const tooManyErrors = (errored: number, attempted: number, scored: number) =>
+  errored > 0 && (scored < MIN_SCORED || errored > MAX_ERROR_SHARE * attempted)
+
+// Use typed failed rows as well as rollup counts, as the verdict rules do.
 export function errorSummary(
   result: ExperimentResult | null,
 ): ErrorSummary | null {
   const counts = result?.outcome_counts
-  if (!result || !counts) return null
-  return summarizeOutcomes(counts, result.config_id)
+  if (!result) return null
+  const typed = new Set(
+    result.failed_cases
+      .filter((row) => row.outcome && INFRASTRUCTURE.includes(row.outcome))
+      .map((row) => JSON.stringify([row.case_id, row.repeat])),
+  ).size
+  if (!counts && !typed) return null
+  const summary = summarizeOutcomes(counts ?? {}, result.scoring_mode)
+  const attempted = Math.max(
+    summary.attempted,
+    result.case_count * Math.max(1, result.repeats),
+  )
+  const errored = Math.max(summary.errored, typed)
+  const scored = Math.min(
+    counts ? summary.scored : attempted - errored,
+    attempted - errored,
+  )
+  return {
+    attempted,
+    scored,
+    errored,
+    inconclusive: tooManyErrors(errored, attempted, scored),
+  }
 }
 
 export function summarizeOutcomes(
   counts: Partial<Record<Outcome, number>>,
-  configId: string,
+  mode?: 'quick_check',
 ): ErrorSummary {
-  const excluded = excludedOutcomes(configId)
+  const excluded = excludedOutcomes(mode)
   const attempted = OUTCOMES.reduce((sum, name) => sum + (counts[name] ?? 0), 0)
   const scored = OUTCOMES.filter((name) => !excluded.includes(name)).reduce(
     (sum, name) => sum + (counts[name] ?? 0),
@@ -129,10 +161,12 @@ export function summarizeOutcomes(
     (sum, name) => sum + (counts[name] ?? 0),
     0,
   )
-  const inconclusive =
-    errored > 0 &&
-    (scored < MIN_SCORED || errored > MAX_ERROR_SHARE * attempted)
-  return { attempted, scored, errored, inconclusive }
+  return {
+    attempted,
+    scored,
+    errored,
+    inconclusive: tooManyErrors(errored, attempted, scored),
+  }
 }
 
 export type FailedCase = {
@@ -175,6 +209,7 @@ export type Reliability = {
 
 export type ExperimentResult = {
   config_id: string
+  scoring_mode?: 'quick_check'
   repeats: number
   case_count: number
   pass_rate: {
@@ -234,6 +269,8 @@ export type Comparison = {
   // (verdict_basis 'not_recomputable') it is inconclusive. Null basis: the server did not say.
   stored_verdict: Verdict | null
   verdict_basis: 'current_rules' | 'not_recomputable' | null
+  paired_pass_rate?: { bootstrap?: Bootstrap }
+  stored_bootstrap?: Bootstrap
 }
 
 // The limits the verdicts were worked out with. A limit that is null is not judged;
@@ -372,6 +409,7 @@ function parseProvenance(value: unknown): Provenance | null {
         models[config] = list.filter(
           (item): item is string => typeof item === 'string',
         )
+  const order = value.run_order
   return {
     built_with_commit: optionalText(value.built_with_commit),
     built_with_dirty_tree:
@@ -381,6 +419,9 @@ function parseProvenance(value: unknown): Provenance | null {
     model_revision: optionalText(value.model_revision),
     models_reported: models,
     runner: optionalText(value.runner),
+    ...(isObject(order) && typeof order.method === 'string'
+      ? { run_order: { method: order.method, seed: measured(order.seed) } }
+      : {}),
   }
 }
 
@@ -575,7 +616,11 @@ function parseOutcomeCounts(
   return { outcome_counts: counts }
 }
 
-function parseResult(value: unknown, recorded: boolean): ExperimentResult {
+function parseResult(
+  value: unknown,
+  recorded: boolean,
+  legacyQuick: boolean,
+): ExperimentResult {
   if (!isObject(value)) fail('A result')
   const rate = value.pass_rate
   const judge = value.judge_score
@@ -584,6 +629,9 @@ function parseResult(value: unknown, recorded: boolean): ExperimentResult {
   const picks = value.router_picks
   return {
     config_id: text(value.config_id, 'A result config id'),
+    ...(value.scoring_mode === 'quick_check' || legacyQuick
+      ? { scoring_mode: 'quick_check' as const }
+      : {}),
     repeats: count(value.repeats, 'The repeat count'),
     case_count: count(value.case_count, 'The case count'),
     pass_rate: isObject(rate)
@@ -681,8 +729,30 @@ function parseResult(value: unknown, recorded: boolean): ExperimentResult {
   }
 }
 
+function parseBootstrap(value: unknown): Bootstrap | undefined {
+  if (!isObject(value)) return
+  const { resamples, seed, comparisons, adjustment } = value
+  if (
+    typeof resamples === 'number' &&
+    Number.isInteger(resamples) &&
+    resamples > 0 &&
+    typeof seed === 'number' &&
+    Number.isInteger(seed) &&
+    seed >= 0 &&
+    typeof comparisons === 'number' &&
+    Number.isInteger(comparisons) &&
+    comparisons > 0 &&
+    (adjustment === null || adjustment === 'bonferroni')
+  )
+    return { resamples, seed, comparisons, adjustment }
+}
+
 function parseComparison(value: unknown): Comparison {
   if (!isObject(value)) fail('A comparison')
+  const bootstrap = isObject(value.paired_pass_rate)
+    ? parseBootstrap(value.paired_pass_rate.bootstrap)
+    : undefined
+  const stored = parseBootstrap(value.stored_bootstrap)
   return {
     config_id: text(value.config_id, 'A comparison config id'),
     vs: text(value.vs, 'A comparison baseline'),
@@ -706,6 +776,8 @@ function parseComparison(value: unknown): Comparison {
       value.verdict_basis === 'not_recomputable'
         ? value.verdict_basis
         : null,
+    ...(bootstrap ? { paired_pass_rate: { bootstrap } } : {}),
+    ...(stored ? { stored_bootstrap: stored } : {}),
   }
 }
 
@@ -799,6 +871,11 @@ export function parseReport(value: unknown): ExperimentReport {
   const baseline = text(value.baseline_config_id, 'The baseline')
   if (!configs.length || ids.size !== configs.length || !ids.has(baseline))
     fail('The configs')
+  const provenance = parseProvenance(value.provenance)
+  const legacyQuick =
+    configs.length === 1 &&
+    (provenance?.runner === 'Lab Evaluate page' ||
+      provenance?.runner === 'evaluations/experiments.py quick')
   const results = (
     Array.isArray(value.results)
       ? value.results.map((result) =>
@@ -806,6 +883,7 @@ export function parseReport(value: unknown): ExperimentReport {
             result,
             value.origin !== 'lab' &&
               value.evidence_class === 'recorded_from_live',
+            legacyQuick,
           ),
         )
       : []
@@ -826,7 +904,7 @@ export function parseReport(value: unknown): ExperimentReport {
     created_at: text(value.created_at, 'The report date'),
     mode: choice(value.mode, modeKeys, 'The report mode'),
     evidence_class: evidenceClass(value.evidence_class),
-    provenance: parseProvenance(value.provenance),
+    provenance,
     ...(value.origin === 'lab' ||
     value.origin === 'cli' ||
     value.origin === 'reference'
@@ -852,6 +930,10 @@ export function parseReport(value: unknown): ExperimentReport {
 
 export const resultFor = (report: ExperimentReport, configId: string) =>
   report.results.find((result) => result.config_id === configId) ?? null
+
+export const isQuickCheck = (report: ExperimentReport) =>
+  report.configs.length === 1 &&
+  resultFor(report, report.baseline_config_id)?.scoring_mode === 'quick_check'
 
 // The comparison of a config with the report's baseline.
 export const comparisonFor = (report: ExperimentReport, configId: string) =>
@@ -1099,6 +1181,35 @@ export function provenanceRows(
     })
   if (provenance.runner)
     rows.push({ label: 'Run by', value: provenance.runner })
+  if (provenance.run_order) {
+    const { method, seed } = provenance.run_order
+    rows.push({
+      label: 'Run order',
+      value: seed === null ? method : `${method} (seed ${seed})`,
+    })
+  }
+  return rows
+}
+
+export function bootstrapRows(comparison: Comparison | null) {
+  const rows: { label: string; value: string }[] = []
+  const paired = comparison?.paired_pass_rate?.bootstrap
+  const stored =
+    comparison?.stored_bootstrap ??
+    (comparison?.verdict_basis !== 'current_rules' ? paired : undefined)
+  const current =
+    comparison?.verdict_basis === 'current_rules' ? paired : undefined
+  for (const [label, method] of [
+    ['Current case bootstrap', current],
+    ['Stored case bootstrap', stored],
+  ] as const) {
+    if (!method) continue
+    const { resamples, seed, comparisons, adjustment } = method
+    rows.push({
+      label,
+      value: `${resamples.toLocaleString('en-US')} resamples, seed ${seed}, ${comparisons} ${comparisons === 1 ? 'comparison' : 'comparisons'}${adjustment ? ' (Bonferroni-adjusted)' : ''}`,
+    })
+  }
   return rows
 }
 

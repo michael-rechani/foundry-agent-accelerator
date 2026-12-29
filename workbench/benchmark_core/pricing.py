@@ -117,7 +117,7 @@ def router_candidates(prices):
 
 def estimate(prices, deployment, turns, *, likely_calls_per_turn=1, max_calls_per_turn=1,
              output_tokens=CALL_OUTPUT_TOKENS):
-    """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price."""
+    """Calls and a dollar range, with an unrounded upper bound for budget decisions."""
     likely_calls, most_calls = turns * likely_calls_per_turn, turns * max_calls_per_turn
     models = router_candidates(prices) if is_router(deployment) else [deployment]
     costs = [call_cost(prices, model, CALL_INPUT_TOKENS, 0, output_tokens, routed=is_router(deployment))
@@ -126,5 +126,5 @@ def estimate(prices, deployment, turns, *, likely_calls_per_turn=1, max_calls_pe
     costs = [cost for cost in costs if cost is not None]
     if costs:
         result["usdLikely"] = round(statistics.mean(costs) * likely_calls, 4)
-        result["usdAtMost"] = round(max(costs) * most_calls, 4)
+        result["usdAtMost"] = (max(costs) * max_calls_per_turn) * turns
     return result

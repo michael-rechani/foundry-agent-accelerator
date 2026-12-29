@@ -82,13 +82,20 @@ adding `--resume`. Keep `--max-cost-usd` at the original **total** authorized ca
 (not the remainder). Completed cases are not sent again, and their already
 recorded charges count against that cap. An existing checkpoint is never silently
 replaced. For an intentionally new experiment run, choose a new checkpoint path.
+The checkpoint also binds the run to the execution and scoring implementation,
+including the route parser, reply classification, and tool receipts. Resume refuses
+checkpoints made with different scoring code or before scoring fingerprints were
+recorded. The report keeps that fingerprint and the original and compatible
+resume checkout revisions.
 
 If shutdown left a case or judge batch in flight, the runner cannot tell whether
 Foundry billed it. Resume refuses until you reconcile the **full** charge for
 that operation (all requests in the case or batch) and pass
 `--interrupted-cost-usd`. Use zero only if you verified there was no charge.
 The runner records the amount and does not resend the operation; an interrupted
-case counts as a failure, marked as interrupted. If you cannot reconcile a
+case is marked as an incomplete infrastructure attempt, not a failed answer.
+It counts toward the error limit but is excluded from the pass rate and paired
+comparisons. If you cannot reconcile a
 charge, leave the run stopped. Finished deterministic checks are recovered even
 when their judge batch was interrupted or not yet sent. The report flags those
 missing judge scores; it does not regenerate answers to get them. If requesting

@@ -27,8 +27,8 @@ INFRASTRUCTURE = frozenset({ERROR_TIMEOUT, ERROR_INCOMPLETE, ERROR_UNREACHABLE})
 # The outcomes Quick Check leaves out of its check rate: it checks only answers that came back.
 NOT_CHECKED = INFRASTRUCTURE | {BLOCKED, UNANSWERED}
 
-# The configuration id of a Quick Check result (lab_evaluations.FOUNDRY_QUICK_CHECK), whose rate leaves out NOT_CHECKED.
 QUICK_CHECK_CONFIG = "foundry-quick-check"
+QUICK_CHECK_MODE = "quick_check"
 # Errors hide flakiness: past this share of the questions asked, or when fewer than MIN_SCORED answers are left to
 # score, a run with errors is inconclusive. Its pass rate is shown with that label and is never compared.
 MAX_ERROR_SHARE = 0.10
@@ -79,9 +79,16 @@ def pass_rate(counts, excluded=INFRASTRUCTURE):
     return counts[PASSED] / denominator if denominator else None
 
 
-def excluded_for(config_id):
+def excluded_for(scoring_mode):
     """The outcomes a result's pass rate leaves out: Quick Check checks only answers that came back."""
-    return NOT_CHECKED if config_id == QUICK_CHECK_CONFIG else INFRASTRUCTURE
+    return NOT_CHECKED if scoring_mode == QUICK_CHECK_MODE else INFRASTRUCTURE
+
+
+def legacy_quick_check(report):
+    """Recognize saved Quick Checks from before results recorded their scoring mode."""
+    provenance = report.get("provenance")
+    return len(report.get("configs", ())) == 1 and isinstance(provenance, dict) and provenance.get("runner") in (
+        "Lab Evaluate page", "evaluations/experiments.py quick")
 
 
 def errored(counts):
@@ -101,9 +108,9 @@ def too_many_errors(errors, attempted, scored_count):
     return scored_count < MIN_SCORED or errors > MAX_ERROR_SHARE * attempted
 
 
-def rate_problem(counts, mean, config_id):
+def rate_problem(counts, mean, scoring_mode):
     """Why a stored pass-rate mean doesn't follow from the counts, or None when it does."""
-    expected = pass_rate(counts, excluded_for(config_id))
+    expected = pass_rate(counts, excluded_for(scoring_mode))
     if expected is None:
         return None if mean is None else "pass_rate is set, but no answer was scored"
     if mean is None or abs(mean - expected) > RATE_TOLERANCE:

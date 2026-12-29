@@ -244,7 +244,8 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
         return None
     attempted = len(attempts)
     # router_picks: which model wrote each answer, when the target is a model router.
-    result, _ = build_result(CONFIG_ID, attempts, routed=pricing.is_router(model))
+    result, _ = build_result(CONFIG_ID, attempts, routed=pricing.is_router(model),
+                             scoring_mode=scoring_contract.QUICK_CHECK_MODE)
     counts = result["outcome_counts"]
     excluded = scoring_contract.NOT_CHECKED
     scored = scoring_contract.scored(counts, excluded)

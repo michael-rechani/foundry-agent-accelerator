@@ -99,6 +99,7 @@ function quickCheck(): ExperimentReport {
     results: [
       {
         config_id: marker,
+        scoring_mode: 'quick_check',
         repeats: 1,
         case_count: 4,
         pass_rate: { mean: 0.5, min: 0.5, max: 0.5, per_repeat: [0.5] },
@@ -401,6 +402,21 @@ describe('report export redaction', () => {
 })
 
 describe('report export numbers', () => {
+  it('does not turn a standard result into a Quick Check when its config uses that name', () => {
+    const data = structuredClone(raw)
+    const baseline = data.baseline_config_id
+    data.baseline_config_id = 'foundry-quick-check'
+    data.configs.find(({ id }) => id === baseline).id = data.baseline_config_id
+    data.results.find(({ config_id }) => config_id === baseline).config_id =
+      data.baseline_config_id
+    data.comparisons.forEach((comparison) => {
+      comparison.vs = data.baseline_config_id
+    })
+    assert.equal(
+      buildExport(parseReport(data)).kind,
+      buildExport(report()).kind,
+    )
+  })
   it('uses the same numbers as the scorecard for a Quick Check', () => {
     const value = quickCheck()
     const subject = subjectOf(value, '')

@@ -271,6 +271,7 @@ def finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, ch
     try:
         report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
                                      definition_name=Path(args.experiment).name, model_revision=args.model_revision)
+        report["provenance"].update(checkpoint.scoring_provenance())
         er.write_report(report, output, overwrite=args.overwrite)
     except Exception:
         saved = runner.save_partial(experiment["experiment_id"], tally)

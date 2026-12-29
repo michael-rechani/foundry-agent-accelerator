@@ -498,6 +498,30 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])
         self.assertIsNone(report["results"][0]["cost_per_100_conversations_usd"])
 
+    def test_exact_cap_for_one_or_more_questions_uses_unrounded_estimates(self):
+        model = "gpt-4.1-nano"
+        for count, rounded, exact in ((1, "0.0019", "0.0019384"), (3, "0.0058", "0.0058152")):
+            with self.subTest(count=count):
+                foundry = FakeFoundry([answered("9am", model=model)] * count, model=model)
+                code, _, text = self.live(foundry, count=count, cap=rounded)
+                self.assertEqual(code, 2, text)
+                self.assertIn("over your cap", text)
+                self.assertEqual(foundry.asked, [])
+                code, _, text = self.live(foundry, count=count, cap=exact)
+                self.assertEqual(code, 0, text)
+                self.assertEqual(len(foundry.asked), count)
+                self.output.unlink()
+
+    def test_unpriced_reservation_keeps_its_full_estimate(self):
+        model = "gpt-4.1-nano"
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        policy = quick.QuickCheckPolicy(FakeFoundry(), None, model, False, prices, 0.0058,
+                                       clock=None, seconds_allowed=30, hosted=False)
+        policy.tally.add_cost(None, policy.worst)
+        policy.tally.add_cost(None, policy.worst)
+        self.assertAlmostEqual(policy.tally.counted, 0.0038768)
+        self.assertEqual(policy.before(None, None), "cost_cap")
+
     def test_the_cap_stops_the_run_once_spend_reaches_it(self):
         foundry = FakeFoundry([answered("fine", tokens=5_000_000), answered("never asked")])
         code, _, _ = self.live(foundry, expect=("", "", "", "", ""))

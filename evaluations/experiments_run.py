@@ -107,11 +107,30 @@ PIN = re.compile(r"pin:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})")
 TOOL_ROUND_NOTE = ("Tool-call rounds report only the router's name, so they are priced at the model that wrote the "
                    "final answer in the same run. For a pinned model this is exact; when the router chooses, it is "
                    "an estimate.")
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
+# Include the code that runs the cases, classifies replies, builds receipts, and scores the resulting evidence.
+SCORING_SOURCES = (
+    "evaluations/auto_route_checks.py", "evaluations/experiment_report.py",
+    "evaluations/experiments.py", "evaluations/experiments_import.py",
+    "evaluations/experiments_judge.py", "evaluations/experiments_run.py", "evaluations/experiments_stats.py",
+    "evaluations/experiments_verdict.py", "evaluations/foundry_evaluators.py", "evaluations/library_checks.py",
+    "evaluations/library_runs.py", "evaluations/scorecards.py",
+    "workbench/agent_runtime/demo_tools.py", "workbench/agent_runtime/main.py", "workbench/agent_templates/_loader.py",
+    "workbench/agent_templates/catalog.py", "workbench/benchmark_core/datasets.py", "workbench/benchmark_core/pricing.py",
+    "workbench/benchmark_core/results.py", "workbench/benchmark_core/runner.py", "workbench/benchmark_core/targets.py",
+    "workbench/case_scoring.py", "workbench/intent_router.py", "workbench/library_preview.py",
+    "workbench/library_rules.py", "workbench/model_budget.py", "workbench/safety_errors.py",
+    "workbench/scoring_contract.py", "workbench/tool_receipts.py", "workbench/verdict_rules.py",
+)
 
 
 class Aborted(library_runs.Stop):
     """The run stopped for good (a request failed, or the cost cap was reached). Finished runs are kept."""
+
+
+def scoring_fingerprint():
+    """Hash the source that decides, records and compares outcomes, including uncommitted changes."""
+    return er.fingerprint({name: (REPO_ROOT / name).read_text(encoding="utf-8") for name in SCORING_SOURCES})
 
 
 def checkpoint_identity(experiment, dataset_id, cases, prices, endpoint, model_revision):
@@ -129,6 +148,7 @@ def checkpoint_identity(experiment, dataset_id, cases, prices, endpoint, model_r
         "schema": CHECKPOINT_VERSION, "configuration": er.fingerprint(experiment),
         "dataset": er.fingerprint([dataset_id, cases]), "context": er.fingerprint(context),
         "prices": er.fingerprint(prices), "project": er.fingerprint(endpoint), "model_revision": model_revision,
+        "scoring_fingerprint": scoring_fingerprint(),
     }
 
 
@@ -153,11 +173,17 @@ def open_checkpoint(path, identity, *, resume):
                 db.execute("INSERT INTO state VALUES (?, '{}', NULL)", (json.dumps(identity),))
             stored, progress, pending = db.execute("SELECT identity, progress, pending FROM state").fetchone()
             stored = json.loads(stored)
-            changed = [key for key, value in identity.items() if stored.get(key) != value]
+            changed = [key for key, value in identity.items() if key != "scoring_revisions" and stored.get(key) != value]
             if changed:
                 raise library_runs.Stop(f"Checkpoint does not match: {', '.join(changed)}. No calls were sent.", 2)
+            commit, dirty = er.git_state()
+            revision = {"commit": commit, "dirty": dirty}
+            revisions = stored.setdefault("scoring_revisions", [])
+            if not resume or revision not in revisions[1:]:
+                revisions.append(revision)
+                db.execute("UPDATE state SET identity = ?", (json.dumps(stored),))
             db.commit()
-            yield Checkpoint(db, json.loads(progress), json.loads(pending) if pending else None)
+            yield Checkpoint(db, json.loads(progress), json.loads(pending) if pending else None, stored)
         finally:
             db.close()
     except (OSError, sqlite3.Error) as error:
@@ -167,8 +193,12 @@ def open_checkpoint(path, identity, *, resume):
 class Checkpoint:
     """Metadata only: a paid operation is marked before sending and cleared with its recorded outcome."""
 
-    def __init__(self, db, progress, pending):
+    def __init__(self, db, progress, pending, identity=None):
         self.db, self.progress, self.pending = db, progress, pending
+        self.identity = identity or {}
+
+    def scoring_provenance(self):
+        return {key: self.identity[key] for key in ("scoring_fingerprint", "scoring_revisions")}
 
     def begin(self, kind, config_id, case_id=None, repeat=None):
         self.pending = {"kind": kind, "config_id": config_id, "case_id": case_id, "repeat": repeat}
@@ -215,7 +245,7 @@ class Checkpoint:
             case = next(case for case in cases if case["id"] == self.pending["case_id"])
             tally.runs.setdefault(config_id, []).append(
                 Run(case["id"], case.get("category"), self.pending["repeat"], False,
-                    failures=("interrupted; reconciled without resending",)))
+                    failures=("interrupted; reconciled without resending",), outcome=scoring_contract.ERROR_INCOMPLETE))
         else:
             tally.judge_spent += charge
         self.save(tally)

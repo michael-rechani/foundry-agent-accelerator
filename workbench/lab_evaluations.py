@@ -393,7 +393,7 @@ class Run:
     def add_cost(self, cost, worst_case):
         if cost is None:
             self.unknown_cost_questions += 1
-            self.unknown_cost_estimate_usd += worst_case
+            self.unknown_cost_estimate_usd = self.unknown_cost_questions * worst_case
         else:
             self.spent_usd += cost
 
@@ -478,7 +478,7 @@ def build_report(run, prices, dataset_version):
     result, _ = build_result(config_id, [attempt_of(outcome) for outcome in outcomes])
     answered = [outcome for outcome in outcomes if outcome.answered]
     counts = result["outcome_counts"]
-    excluded = scoring_contract.excluded_for(config_id)
+    excluded = scoring_contract.INFRASTRUCTURE
     scored = scoring_contract.scored(counts, excluded)
     errored = scoring_contract.errored(counts)
     by_category = Counter(outcome.category for outcome in outcomes)
@@ -596,7 +596,7 @@ def headline(run):
         if attempted > scored:
             parts.append(f"{attempted - scored} not answered (errors)")
     counts = result["outcome_counts"]
-    if scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result["config_id"])):
+    if scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result.get("scoring_mode"))):
         parts.append("inconclusive")
     cost = result["cost_per_100_conversations_usd"]
     parts.append("cost unknown" if cost is None else f"${cost:.2f} per 100 conversations")
@@ -980,7 +980,7 @@ class LabEvaluations:
             return self.fail(request, 409, "no_list_price")
         if plan["usdAtMost"] > cap:
             return self.fail(request, 429, "over_budget", message=(
-                f"This run could cost up to ${plan['usdAtMost']:.2f}, which is over the ${cap:.2f} cap. "
+                f"This run could cost up to ${plan['usdAtMost']:.10g}, which is over the ${cap:.10g} cap. "
                 "Choose fewer questions."))
         remaining = self.limits.remaining(caller)
         denial = self.limits.check(caller)
@@ -1515,7 +1515,7 @@ class LabRunPolicy(runner.Policy):
 
     def before(self, case, repeat):
         run = self.run
-        if run.counted_usd + self.worst_case > run.cap_usd:
+        if run.spent_usd + (run.unknown_cost_questions + 1) * self.worst_case > run.cap_usd:
             return "cost_cap"
         charge = self.evaluations.limits.try_charge(run.caller)
         if isinstance(charge, Denial):

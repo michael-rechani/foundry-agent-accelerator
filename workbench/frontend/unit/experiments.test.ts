@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
+  bootstrapRows,
   NOT_MEASURED,
   categoryDelta,
   categoryNames,
@@ -45,6 +46,40 @@ const raw = JSON.parse(
 )
 
 describe('experiment reports', () => {
+  it('distinguishes stored bootstrap settings from current settings and shows seed zero', () => {
+    const data = structuredClone(raw)
+    data.provenance = { run_order: { method: 'Interleaved', seed: 0 } }
+    data.comparisons[0].verdict_basis = 'current_rules'
+    data.comparisons[0].paired_pass_rate = {
+      bootstrap: {
+        resamples: 5000,
+        comparisons: 4,
+        seed: 0,
+        adjustment: 'bonferroni',
+      },
+    }
+    data.comparisons[0].stored_bootstrap = {
+      resamples: 2000,
+      comparisons: 1,
+      seed: 7,
+      adjustment: null,
+    }
+    const parsed = parseReport(data)
+    assert.deepEqual(provenanceRows(parsed.provenance), [
+      { label: 'Run order', value: 'Interleaved (seed 0)' },
+    ])
+    assert.deepEqual(bootstrapRows(parsed.comparisons[0]), [
+      {
+        label: 'Current case bootstrap',
+        value: '5,000 resamples, seed 0, 4 comparisons (Bonferroni-adjusted)',
+      },
+      {
+        label: 'Stored case bootstrap',
+        value: '2,000 resamples, seed 7, 1 comparison',
+      },
+    ])
+    assert.deepEqual(bootstrapRows(parseReport(raw).comparisons[0]), [])
+  })
   it('reads the sample report and keeps every config, result and verdict', () => {
     const report = parseReport(raw)
     assert.equal(report.experiment_id, 'sample-router-vs-fixed')

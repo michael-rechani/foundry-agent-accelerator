@@ -2,6 +2,7 @@
 import contextlib
 import copy
 import json
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -159,11 +160,47 @@ class CheckpointTests(unittest.TestCase):
         skipped = reconciled["runs"]["plain"][1]
         self.assertEqual((skipped["case_id"], skipped["repeat"]), (pending["case_id"], pending["repeat"]))
         self.assertIn("without resending", skipped["failures"][0])
+        self.assertEqual(skipped["outcome"], "error_incomplete")
         code, text, _ = self.go("--resume")
         self.assertEqual(code, 0, text)
         _, complete, _ = self.read_checkpoint()
         self.assertEqual(complete["runs"]["plain"][1], skipped)
-        self.assertIn("reconciled", " ".join(er.load_report(self.output)["notes"]))
+        report = er.load_report(self.output)
+        self.assertIn("reconciled", " ".join(report["notes"]))
+        result = report["results"][0]
+        self.assertEqual(result["outcome_counts"]["error_incomplete"], 1)
+        self.assertAlmostEqual(result["pass_rate"]["mean"], result["outcome_counts"]["passed"] / 3, places=4)
+
+    def test_changed_scorer_refuses_resume_and_compatible_checkout_is_recorded(self):
+        self.interrupt()
+        identity, original, _ = self.read_checkpoint()
+        checkout = self.definition.parent / "checkout"
+        router_source = "workbench/intent_router.py"
+        for name in set(runner.SCORING_SOURCES) | {router_source}:
+            target = checkout / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(runner.REPO_ROOT / name, target)
+        with mock.patch.object(runner, "REPO_ROOT", checkout):
+            self.assertEqual(runner.scoring_fingerprint(), identity["scoring_fingerprint"])
+            source = checkout / router_source
+            text = source.read_text(encoding="utf-8")
+            changed = text.replace("Here's who can help in this Lab:", "Choose a specialist:")
+            self.assertNotEqual(changed, text)
+            source.write_text(changed, encoding="utf-8")
+            code, text, calls = self.go("--resume")
+        self.assertEqual(code, 2, text)
+        self.assertIn("does not match: scoring_fingerprint", text)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.read_checkpoint()[1], original)
+
+        with mock.patch.object(er, "git_state", return_value=("b" * 40, False)):
+            code, text, calls = self.go("--resume")
+        self.assertEqual(code, 0, text)
+        self.assertTrue(calls)
+        provenance = er.load_report(self.output)["provenance"]
+        self.assertEqual(provenance["scoring_fingerprint"], identity["scoring_fingerprint"])
+        self.assertEqual(provenance["scoring_revisions"],
+                         [*identity["scoring_revisions"], {"commit": "b" * 40, "dirty": False}])
 
     def test_identity_mismatches_refuse_before_calls(self):
         self.interrupt()

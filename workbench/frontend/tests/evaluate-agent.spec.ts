@@ -78,6 +78,7 @@ for (const mode of ['light', 'dark']) {
     result.results = [
       {
         config_id: marker,
+        scoring_mode: 'quick_check',
         repeats: 1,
         case_count: result.dataset.case_count,
         pass_rate: timedOut

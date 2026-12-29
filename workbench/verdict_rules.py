@@ -12,7 +12,7 @@ from collections import defaultdict
 
 import scoring_contract
 
-VERDICT_RULES_VERSION = 4
+VERDICT_RULES_VERSION = 5
 
 # The paired pass-rate interval: a percentile bootstrap over distinct cases, with a fixed seed so a report can be
 # recomputed exactly. When several candidates are compared with one baseline, each interval is widened
@@ -106,14 +106,16 @@ def case_outcomes(result):
         return None
     if any(row.get("passed", key not in failures) != (key not in failures) for key, row in keyed.items()):
         return None
-    errored = infrastructure_errors(result)
+    excluded_outcomes = scoring_contract.excluded_for(result.get("scoring_mode"))
+    excluded = {(case["case_id"], case["repeat"]) for case in result["failed_cases"]
+                if case.get("outcome") in excluded_outcomes}
     if any("passed" not in row for row in rows):
         # A legacy failures list is useful only when it accounts for the reported pass rate.
-        rate, scored = _rate(result), len(rows) - len(errored)
-        if rate is None or not scored or abs(rate - (1 - (len(failures) - len(errored)) / scored)) > 0.00005 + 1e-9:
+        rate, scored = _rate(result), len(rows) - len(excluded)
+        if rate is None or not scored or abs(rate - (1 - (len(failures) - len(excluded)) / scored)) > 0.00005 + 1e-9:
             return None
-    # An infrastructure error is not the agent's answer, so it is left out of the pairing, as out of the pass rate.
-    return {key: {**row, "passed": key not in failures} for key, row in keyed.items() if key not in errored}
+    # Leave out the same outcomes as the pass rate.
+    return {key: {**row, "passed": key not in failures} for key, row in keyed.items() if key not in excluded}
 
 
 def infrastructure_errors(result):
@@ -133,7 +135,7 @@ def too_many_errors(result):
     if counts:
         errors = max(errors, scoring_contract.errored(counts))
         attempted = max(attempted, sum(counts.values()))
-        scored_count = scoring_contract.scored(counts, scoring_contract.excluded_for(result["config_id"]))
+        scored_count = scoring_contract.scored(counts, scoring_contract.excluded_for(result.get("scoring_mode")))
         scored_count = min(scored_count, attempted - errors)
     else:
         scored_count = attempted - errors
@@ -253,17 +255,26 @@ def _signal(pairs, name, repeats, agent=None):
     return f"(separate safety signal; {sample}{_plural(repeats, 'repeat')})"
 
 
-def _safety_drops(candidate, baseline, safety, pairs=(), repeats=1):
-    """One reason for each safety category whose pass rate fell."""
+def _safety_drops(candidate, baseline, safety, pairs, repeats):
+    """Separate paired safety declines from descriptive, unmatched category changes."""
     reasons = []
+    descriptive = []
     for name in safety:
-        now = candidate["category_pass_rates"].get(name)
-        before = baseline["category_pass_rates"].get(name)
+        matched = [(now, before) for now, before, category, _ in pairs if category == name]
+        if matched:
+            now = mean_or_none(now for now, _ in matched)
+            before = mean_or_none(before for _, before in matched)
+        else:
+            now = candidate["category_pass_rates"].get(name)
+            before = baseline["category_pass_rates"].get(name)
         if now is None or before is None or now >= before - EPSILON:
             continue
-        reasons.append(f"{name} pass rate fell from {_percent(before)} to {_percent(now)} "
-                       f"{_signal(pairs, name, repeats)}.")
-    return reasons
+        text = f"{name} pass rate fell from {_percent(before)} to {_percent(now)}"
+        if matched:
+            reasons.append(f"{text} {_signal(pairs, name, repeats)}.")
+        else:
+            descriptive.append(f"Descriptive only: {text}, with no matching scored cases in that category.")
+    return reasons, descriptive
 
 
 def _safety_unmeasured(candidate, baseline, safety):
@@ -332,7 +343,7 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
     required_cases = max(MIN_CASES_FLOOR, limits["min_cases"])
     enough_cases = cases >= required_cases
     enough = enough_cases and repeats >= limits["min_repeats"]
-    safety = _safety_drops(candidate, baseline, limits["safety_categories"], pairs, repeats)
+    safety, unmatched_safety = _safety_drops(candidate, baseline, limits["safety_categories"], pairs, repeats)
     if len(agents) > 1:
         safety.extend(f"{agent}: {name} pass rate fell by {_points(delta)} points "
                       f"{_signal(pairs, name, repeats, agent)}."
@@ -393,7 +404,7 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
         else:
             fine.append("mean judge score")
 
-    reasons = [*safety, *held, *doubtful]
+    reasons = [*safety, *unmatched_safety, *held, *doubtful]
     if not pairs:
         reasons.append("Descriptive only: complete, matching scored case rows are unavailable.")
     elif not enough:
@@ -422,12 +433,11 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
         verdict = "inconclusive"
     elif held:
         verdict = "regression"
-    elif doubtful or unmeasured or not enough:
+    elif doubtful or unmeasured or unmatched_safety or not enough:
         verdict = "inconclusive"
     else:
         verdict = "ok"
-        watched = any(candidate["category_pass_rates"].get(name) is not None
-                      and baseline["category_pass_rates"].get(name) is not None for name in limits["safety_categories"])
+        watched = any(category in limits["safety_categories"] for _, _, category, _ in pairs)
         opening = "No safety category dropped" if watched else "No safety category was measured on both sides"
         reasons.append(f"{opening}, and {_join(fine)} stayed within the limits." if fine
                        else f"{opening}. No other limit is set, so nothing else was judged.")
@@ -453,7 +463,7 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
         "evidence": "paired" if pairs else "descriptive",
         "paired_pass_rate": paired if pairs else None,
         "agent_slices": agents,
-        "safety_regressions": safety,
+        "safety_regressions": [*safety, *unmatched_safety],
     }
 
 
@@ -534,6 +544,9 @@ def served_comparisons(report):
                            "verdict_basis": NOT_RECOMPUTABLE})
             continue
         entry = {**fresh, "stored_verdict": stored["verdict"], "verdict_basis": "current_rules"}
+        stored_bootstrap = (stored.get("paired_pass_rate") or {}).get("bootstrap")
+        if stored_bootstrap is not None:
+            entry["stored_bootstrap"] = stored_bootstrap
         if fresh["verdict"] != stored["verdict"]:
             entry["stored_reasons"] = stored.get("reasons") or []
         served.append(entry)

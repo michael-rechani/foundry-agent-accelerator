@@ -249,7 +249,7 @@ def _failed_case(entry, where):
     return failed
 
 
-def _outcome_counts(entry, where, runs, failed_cases, pass_rate=None, config_id=None):
+def _outcome_counts(entry, where, runs, failed_cases, pass_rate=None, scoring_mode=None):
     entry = _object(entry, where)
     if set(entry) != set(scoring_contract.OUTCOMES):
         raise ReportError(f"{where} must list exactly the outcomes {', '.join(scoring_contract.OUTCOMES)}")
@@ -261,7 +261,7 @@ def _outcome_counts(entry, where, runs, failed_cases, pass_rate=None, config_id=
     typed = Counter(case["outcome"] for case in failed_cases if "outcome" in case)
     if any(value > counts[name] for name, value in typed.items()):
         raise ReportError(f"{where} doesn't match the outcomes of the failed cases")
-    problem = scoring_contract.rate_problem(counts, None if pass_rate is None else pass_rate["mean"], config_id)
+    problem = scoring_contract.rate_problem(counts, None if pass_rate is None else pass_rate["mean"], scoring_mode)
     if problem:
         raise ReportError(f"{where}: {problem}")
     return counts
@@ -299,7 +299,7 @@ def _case_measurements(entries, where, repeats, case_count):
     return rows
 
 
-def _result(entry, where, config_ids):
+def _result(entry, where, config_ids, legacy_quick_check=False):
     entry = _object(entry, where)
     config_id = _text(entry.get("config_id"), f"{where}.config_id", 80)
     if config_id not in config_ids:
@@ -328,10 +328,14 @@ def _result(entry, where, config_ids):
     if "case_measurements" in entry:
         result["case_measurements"] = _case_measurements(
             entry["case_measurements"], f"{where}.case_measurements", result["repeats"], result["case_count"])
+    if "scoring_mode" in entry or legacy_quick_check:
+        result["scoring_mode"] = _choice(
+            entry.get("scoring_mode", scoring_contract.QUICK_CHECK_MODE), f"{where}.scoring_mode",
+            (scoring_contract.QUICK_CHECK_MODE,))
     if "outcome_counts" in entry:
         result["outcome_counts"] = _outcome_counts(entry["outcome_counts"], f"{where}.outcome_counts",
                                                    result["repeats"] * result["case_count"], result["failed_cases"],
-                                                   result["pass_rate"], result["config_id"])
+                                                   result["pass_rate"], result.get("scoring_mode"))
     if "cost_per_successful_task_usd" in entry:
         result["cost_per_successful_task_usd"] = _nullable(
             _number, entry["cost_per_successful_task_usd"], f"{where}.cost_per_successful_task_usd")
@@ -341,6 +345,32 @@ def _result(entry, where, config_ids):
     if "case_agreement" in entry:
         result["case_agreement"] = _nullable(_case_agreement, entry["case_agreement"], f"{where}.case_agreement",
                                              result["case_count"])
+    return result
+
+
+def _bootstrap(entry, where):
+    entry = _object(entry, where)
+    counts = {key: _count(entry.get(key), f"{where}.{key}") for key in ("seed", "resamples", "comparisons")}
+    if not counts["resamples"] or not counts["comparisons"]:
+        raise ReportError(f"{where} needs at least one resample and comparison")
+    return {**counts, "adjustment": _nullable(_choice, entry.get("adjustment"), f"{where}.adjustment", ("bonferroni",))}
+
+
+def _paired_summary(entry, where):
+    entry = _object(entry, where)
+    interval = entry.get("pass_rate_delta_ci95")
+    if interval is not None:
+        interval = [_number(value, f"{where}.pass_rate_delta_ci95", -1.0, 1.0)
+                    for value in _list(interval, f"{where}.pass_rate_delta_ci95", 2)]
+        if len(interval) != 2 or interval[0] > interval[1]:
+            raise ReportError(f"{where}.pass_rate_delta_ci95 must be an ordered pair")
+    result = {
+        "case_count": _count(entry.get("case_count"), f"{where}.case_count"),
+        "pass_rate_delta": _nullable(_number, entry.get("pass_rate_delta"), f"{where}.pass_rate_delta", -1.0, 1.0),
+        "pass_rate_delta_ci95": interval,
+    }
+    if "bootstrap" in entry:
+        result["bootstrap"] = _bootstrap(entry["bootstrap"], f"{where}.bootstrap")
     return result
 
 
@@ -364,6 +394,8 @@ def _comparison(entry, where, config_ids):
         comparison["category_deltas"] = _mapping(
             entry["category_deltas"], f"{where}.category_deltas", 50, 80,
             lambda delta, spot: _nullable(_number, delta, spot, -1.0, 1.0))
+    if "paired_pass_rate" in entry:
+        comparison["paired_pass_rate"] = _nullable(_paired_summary, entry["paired_pass_rate"], f"{where}.paired_pass_rate")
     return comparison
 
 
@@ -436,7 +468,9 @@ def validate_report(data):
     baseline = _text(data.get("baseline_config_id"), "baseline_config_id", 80)
     if baseline not in config_ids:
         raise ReportError("baseline_config_id isn't one of the report's configs")
-    results = [_result(entry, f"results[{index}]", config_ids) for index, entry in enumerate(_list(data.get("results", []), "results", 20))]
+    legacy_quick = scoring_contract.legacy_quick_check(data)
+    results = [_result(entry, f"results[{index}]", config_ids, legacy_quick)
+               for index, entry in enumerate(_list(data.get("results", []), "results", 20))]
     if len({result["config_id"] for result in results}) != len(results):
         raise ReportError("results must hold at most one result per config")
     report = {
@@ -482,7 +516,7 @@ def _provenance(entry, where):
     if dirty is not None and not isinstance(dirty, bool):
         raise ReportError(f"{where}.built_with_dirty_tree must be true, false or null")
     models = entry.get("models_reported")
-    return {
+    result = {
         "built_with_commit": _nullable(_text, entry.get("built_with_commit"), f"{where}.built_with_commit", 64),
         "built_with_dirty_tree": dirty,
         "model_revision": _nullable(_text, entry.get("model_revision"), f"{where}.model_revision", 120),
@@ -490,6 +524,25 @@ def _provenance(entry, where):
             models, f"{where}.models_reported", 20, 80, lambda value, spot: _texts(value, spot, 20, 120)),
         "runner": _nullable(_text, entry.get("runner"), f"{where}.runner", 200),
     }
+    if "run_order" in entry:
+        order = _object(entry["run_order"], f"{where}.run_order")
+        result["run_order"] = {
+            "method": _text(order.get("method"), f"{where}.run_order.method", 200),
+            "seed": _nullable(_count, order.get("seed"), f"{where}.run_order.seed"),
+        }
+    if "scoring_fingerprint" in entry:
+        result["scoring_fingerprint"] = _text(entry["scoring_fingerprint"], f"{where}.scoring_fingerprint", 80)
+    if "scoring_revisions" in entry:
+        revisions = []
+        for item in _list(entry["scoring_revisions"], f"{where}.scoring_revisions", 1000):
+            item = _object(item, f"{where}.scoring_revisions item")
+            dirty = item.get("dirty")
+            if dirty is not None and not isinstance(dirty, bool):
+                raise ReportError(f"{where}.scoring_revisions dirty must be true, false or null")
+            revisions.append({"commit": _nullable(_text, item.get("commit"), f"{where}.scoring_revisions commit", 64),
+                              "dirty": dirty})
+        result["scoring_revisions"] = revisions
+    return result
 
 
 def with_current_verdicts(data, report):
@@ -514,6 +567,8 @@ def with_current_verdicts(data, report):
         checked = _comparison({**entry, "reasons": entry["reasons"][:20]}, where, config_ids)
         checked["stored_verdict"] = _nullable(_choice, entry["stored_verdict"], f"{where}.stored_verdict", VERDICTS)
         checked["verdict_basis"] = entry["verdict_basis"]
+        if "stored_bootstrap" in entry:
+            checked["stored_bootstrap"] = _bootstrap(entry["stored_bootstrap"], f"{where}.stored_bootstrap")
         if "stored_reasons" in entry:
             checked["stored_reasons"] = _texts(entry["stored_reasons"][:20], f"{where}.stored_reasons", 20, 500)
         comparisons.append(checked)

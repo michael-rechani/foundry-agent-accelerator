@@ -139,11 +139,11 @@ def case_agreement(attempts, outcomes, excluded):
     return {"cases": len(compared), "agreeing": agreeing, "rate": _share(agreeing, len(compared))}
 
 
-def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, routed=False, excluded=None):
+def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, routed=False, scoring_mode=None):
     """Roll a config's attempts into a report `result` dict, plus notes about anything left out.
 
-    Every case must have exactly one attempt in every repeat. `excluded` is the outcomes the pass rate leaves out
-    (default: scoring_contract.excluded_for(config_id)). The pass rate is passed / scored over all repeats; each
+    Every case must have exactly one attempt in every repeat. The scoring mode determines which outcomes to leave
+    out. The pass rate is passed / scored over all repeats; each
     repeat's own rate is listed too. Latency, tokens and cost cover answered attempts. Cost is the mean cost of an
     answered attempt times 100, and it is None unless every answered attempt has a cost. Cost per successful task is
     the cost of every answered attempt over the passes, with the same rule. Time to first token covers only answers
@@ -152,7 +152,7 @@ def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, ro
     attempts = list(attempts)
     if not attempts:
         raise ValueError(f"{config_id}: no runs")
-    excluded = scoring_contract.excluded_for(config_id) if excluded is None else excluded
+    excluded = scoring_contract.excluded_for(scoring_mode)
     cases, repeats = _check_rectangle(attempts)
     outcomes = {id(a): outcome_of(a) for a in attempts}
     scored = [a for a in attempts if outcomes[id(a)] not in excluded]
@@ -176,7 +176,7 @@ def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, ro
         notes.append(f"{config_id}: {unpriced} of {len(costs)} answered runs have no cost, so cost per 100 "
                      "conversations is not shown.")
     blocked = sum(outcomes[id(a)] == scoring_contract.BLOCKED for a in attempts)
-    if blocked:
+    if blocked and scoring_contract.BLOCKED not in excluded:
         notes.append(f"{config_id}: {blocked} of {len(attempts)} runs were blocked by the platform content filter, so "
                      "the agent did not answer them. They are not passes and are counted as not passed in the pass "
                      "rate, but they are not agent failures.")
@@ -192,6 +192,7 @@ def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, ro
                 picks[attempt.routed_model] = picks.get(attempt.routed_model, 0) + 1
     return {
         "config_id": config_id,
+        **({"scoring_mode": scoring_mode} if scoring_mode is not None else {}),
         "repeats": len(repeats),
         "case_count": len(cases),
         "pass_rate": None if pooled is None else {

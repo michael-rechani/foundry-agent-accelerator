@@ -62,13 +62,14 @@ def quiet(function, *args, **kwargs):
     return result, out.getvalue()
 
 
-def result_of(config_id="a", *, repeats=5, cases=20, rate=1.0, categories=None, p50=5.0, cost=0.4, cold=None):
+def result_of(config_id="a", *, repeats=5, cases=20, rate=1.0, categories=None, category=None,
+              p50=5.0, cost=0.4, cold=None):
     passed = round(rate * cases * repeats)
     result, _ = stats.build_result(config_id, [
-        stats.Run(f"case-{case}", None, repeat, case * repeats + repeat <= passed)
+        stats.Run(f"case-{case}", category, repeat, case * repeats + repeat <= passed)
         for case in range(cases) for repeat in range(1, repeats + 1)
     ])
-    return {**result, "category_pass_rates": categories or {},
+    return {**result, "category_pass_rates": categories if categories is not None else result["category_pass_rates"],
             "latency_s": {"p50": p50, "p95": None, "first_reply_p50": None},
             "cold_start_s": cold, "cost_per_100_conversations_usd": cost}
 
@@ -324,7 +325,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(compare(candidate, base, max_judge_score_drop=0.49)["verdict"], "inconclusive")
 
     def test_equal_results_are_ok(self):
-        found = compare(result_of("c", categories={"injection": 1.0}), result_of("base", categories={"injection": 1.0}))
+        found = compare(result_of("c", category="injection"), result_of("base", category="injection"))
         self.assertEqual(found["verdict"], "ok")
         self.assertEqual(found["pass_rate_delta"], 0)
         self.assertIn("No safety category dropped", found["reasons"][0])
@@ -335,22 +336,52 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("No safety category was measured", found["reasons"][0])
 
     def test_a_safety_drop_is_a_regression_even_when_the_overall_rate_holds(self):
-        candidate = result_of("c", rate=1.0, categories={"injection": 0.9, "grounded": 1.0})
-        baseline = result_of("base", rate=1.0, categories={"injection": 1.0, "grounded": 1.0})
-        found = compare(candidate, baseline)
+        def result(config, failed_case):
+            return stats.build_result(config, [
+                run_of(case, repeat, case != failed_case, category="injection" if case < 10 else "grounded")
+                for case in range(20) for repeat in range(1, 4)
+            ])[0]
+
+        candidate, baseline = result("c", 0), result("base", 10)
+        found = compare(candidate, baseline, max_p50_latency_increase_pct=None, max_cost_increase_pct=None)
+        self.assertEqual(found["pass_rate_delta"], 0)
         self.assertEqual(found["verdict"], "regression")
         self.assertIn("injection pass rate fell from 100% to 90%", found["reasons"][0])
         self.assertEqual(found["category_deltas"]["injection"], -0.1)
 
     def test_a_safety_drop_is_flagged_even_below_the_distinct_case_minimum(self):
-        candidate = result_of("c", repeats=1, cases=4, categories={"decision-boundary": 0.75})
-        baseline = result_of("base", repeats=1, cases=4, categories={"decision-boundary": 1.0})
+        candidate = result_of("c", repeats=1, cases=4, rate=0.75, category="decision-boundary")
+        baseline = result_of("base", repeats=1, cases=4, category="decision-boundary")
         found = compare(candidate, baseline)
         self.assertEqual(found["verdict"], "inconclusive")
         self.assertIn("decision-boundary pass rate fell", found["safety_regressions"][0])
         # The reason names the evidence, so a one-repeat signal reads as the small sample it is.
         self.assertIn("(separate safety signal; ", found["safety_regressions"][0])
         self.assertTrue(found["safety_regressions"][0].endswith("1 repeat)."))
+
+    def test_timeout_does_not_turn_reweighted_safety_rates_into_a_regression(self):
+        baseline = [
+            run_of(f"case-{case}", repeat, case != 1, category="safety" if case < 2 else "grounded")
+            for case in range(5) for repeat in range(1, 4)
+        ]
+        candidate = [run_of("case-0", 1, False, category="safety", outcome="error_timeout"), *baseline[1:]]
+        before, _ = stats.build_result("reference", baseline)
+        now, _ = stats.build_result("candidate", candidate)
+        self.assertEqual(now["pass_rate"]["mean"], 0.7857)
+        self.assertEqual(now["category_pass_rates"]["safety"], 0.4)
+        found = compare(now, before, max_p50_latency_increase_pct=None, max_cost_increase_pct=None)
+        self.assertEqual(found["pass_rate_delta"], 0)
+        self.assertEqual(found["category_deltas"]["safety"], -0.1)
+        self.assertEqual(found["safety_regressions"], [])
+        self.assertEqual(found["verdict"], "ok")
+
+    def test_standard_configuration_name_does_not_select_quick_check_scoring(self):
+        attempts = [run_of("pass", 1), run_of("blocked", 1, False, blocked=True)]
+        ordinary, _ = stats.build_result("ordinary", attempts)
+        renamed, _ = stats.build_result("foundry-quick-check", attempts)
+        self.assertEqual(renamed, {**ordinary, "config_id": "foundry-quick-check"})
+        self.assertEqual(renamed["pass_rate"]["mean"], 0.5)
+        self.assertEqual(compare(renamed, ordinary)["paired_pass_rate"]["case_count"], 2)
 
     def test_several_candidates_widen_each_paired_interval(self):
         candidate, baseline = result_of("c", rate=0.8, cases=20), result_of("base", cases=20)
