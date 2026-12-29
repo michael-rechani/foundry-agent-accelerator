@@ -39,7 +39,7 @@ from agent_templates import TEMPLATES
 from case_scoring import score
 from evaluation_capabilities import assess_foundry_version
 from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
-from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
+from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS
 from model_budget import ModelBudgetWait, estimate_input_tokens
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
@@ -113,11 +113,14 @@ MESSAGES = {
                                      "Lab admin to check the project connection if this keeps happening."),
     "foundry_not_connected": "This is a preview with no connected project. Open the private Lab to check a deployed agent.",
     "foundry_agent_missing": "This Foundry agent or version is no longer listed. Refresh the picker and select another version.",
-    "foundry_version_unsupported": ("This version cannot be pinned by Quick Check. Choose a deployed Prompt agent version."),
+    "foundry_version_unsupported": ("This version cannot be pinned by Quick Check. Choose a deployed Prompt or hosted agent version."),
+    "foundry_version_unrouted": ("The hosted endpoint no longer serves only this version. Refresh the picker and choose "
+                                 "the version it serves, or route all traffic to this one in Foundry."),
 }
 DISCOVERY_STATUSES = {"foundry_permission_missing": 403, "foundry_discovery_unavailable": 503,
                       "foundry_identity_unavailable": 503, "foundry_network_unreachable": 503,
-                      "foundry_not_connected": 409, "foundry_agent_missing": 404, "foundry_version_unsupported": 409}
+                      "foundry_not_connected": 409, "foundry_agent_missing": 404, "foundry_version_unsupported": 409,
+                      "foundry_version_unrouted": 409}
 
 
 def validate_run_cap(value):
@@ -413,6 +416,8 @@ def stop_message(reason):
         "busy": "The model was too busy, so the run stopped. The report covers the questions answered so far.",
         "unavailable": "The agent could not be reached, so the run stopped. The report covers the questions answered so far.",
         "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
+        "version_unverified": ("The Lab couldn't confirm that the pinned hosted version answered, so that answer was "
+                               "not scored and no further questions were sent."),
     }.get(reason)
 
 
@@ -465,6 +470,9 @@ def build_report(run, prices, dataset_version):
     ]
     if foundry and run.uses_tools:
         limits.append("Agent-managed tools may have their own costs. Those are not included in this estimate.")
+    if run.agent.get("hosted"):
+        limits.append("Each question ran in a new session pinned to this hosted version. Container compute and model "
+                      "calls the agent didn't report are not included in cost.")
     if foundry and any(outcome.output_limited for outcome in outcomes):
         limits.append("Replies that hit Quick Check's output limit are checked only on the text returned. "
                       "If no text was returned, there is no answer to check.")
@@ -739,10 +747,14 @@ class LabEvaluations:
         selected = next((item for item in versions if item["version"] == version), None)
         if selected is None:
             raise FoundryDiscoveryError("foundry_agent_missing")
-        if selected["kind"] != "prompt":
+        if selected["kind"] == "hosted":
+            if await self.project_gateway().hosted_endpoint_version(name) != version:
+                raise FoundryDiscoveryError("foundry_version_unrouted")
+        elif selected["kind"] != "prompt":
             raise FoundryDiscoveryError("foundry_version_unsupported")
-        return {"id": identifier, "agent": name, "label": f"{name}@{version}", "foundry": True,
-                "version": version, "model": selected["model"], "uses_tools": selected["uses_tools"]}
+        hosted = selected["kind"] == "hosted"
+        return {"id": identifier, "agent": name, "label": f"{name}@{version}", "foundry": True, "hosted": hosted,
+                "version": version, "model": selected["model"], "uses_tools": hosted or selected["uses_tools"]}
 
     def priced(self, version):
         """The same price rule that refuses a Quick Check start with no_list_price."""
@@ -915,7 +927,9 @@ class LabEvaluations:
                 raise ModelBudgetWait(wait)
         started = time.monotonic()
         async with asyncio.timeout(self.settings.timeout):
-            status, text, usage, incomplete_reason = await self.project_gateway().quick_check_agent(
+            call = (self.project_gateway().quick_check_hosted if agent.get("hosted")
+                    else self.project_gateway().quick_check_agent)
+            status, text, usage, incomplete_reason = await call(
                 agent["agent"], agent["version"], prompt, max_output_tokens=FOUNDRY_OUTPUT_TOKENS)
         if status not in ("completed", "incomplete"):
             raise EvaluationTurnFailed("incomplete")
@@ -973,6 +987,10 @@ class LabEvaluations:
                     break
                 except asyncio.CancelledError:
                     raise
+                except HostedVersionUnverified:
+                    # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
+                    run.stop_reason = "version_unverified"
+                    break
                 except Exception as problem:
                     outcome, busy = self.failed_outcome(case, problem)
                     if busy:

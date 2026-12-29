@@ -647,6 +647,7 @@ export function EvaluateAgentView({
                                 ? ' (latest)'
                                 : ''}
                               {item.model ? ` · ${item.model}` : ''}
+                              {item.runnable ? '' : ' · can’t run'}
                             </option>
                           ))}
                         </select>
