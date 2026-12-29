@@ -224,7 +224,10 @@
           "latency_s": {
             "p50": 1.2,
             "p95": 1.2,
-            "first_reply_p50": null
+            "first_reply_p50": null,
+            "p99": 1.2,
+            "first_reply_p95": null,
+            "first_reply_measured": 0
           },
           "cold_start_s": null,
           "tokens": {
@@ -428,6 +431,22 @@
             "error_timeout": 0,
             "error_incomplete": 0,
             "error_unreachable": 0
+          },
+          "cost_per_successful_task_usd": 0.00144,
+          "reliability": {
+            "attempts": 18,
+            "errors": 0,
+            "timeouts": 0,
+            "retried": 0,
+            "error_rate": 0.0,
+            "timeout_rate": 0.0,
+            "retry_rate": 0.0,
+            "retries": 0
+          },
+          "case_agreement": {
+            "cases": 6,
+            "agreeing": 6,
+            "rate": 1.0
           }
         },
         {
@@ -452,7 +471,10 @@
           "latency_s": {
             "p50": 1.3,
             "p95": 1.3,
-            "first_reply_p50": null
+            "first_reply_p50": null,
+            "p99": 1.3,
+            "first_reply_p95": null,
+            "first_reply_measured": 0
           },
           "cold_start_s": null,
           "tokens": {
@@ -656,6 +678,22 @@
             "error_timeout": 0,
             "error_incomplete": 0,
             "error_unreachable": 0
+          },
+          "cost_per_successful_task_usd": 0.00108,
+          "reliability": {
+            "attempts": 18,
+            "errors": 0,
+            "timeouts": 0,
+            "retried": 0,
+            "error_rate": 0.0,
+            "timeout_rate": 0.0,
+            "retry_rate": 0.0,
+            "retries": 0
+          },
+          "case_agreement": {
+            "cases": 6,
+            "agreeing": 6,
+            "rate": 1.0
           }
         }
       ],
@@ -676,6 +714,20 @@
           "category_deltas": {
             "grounded": 0.0,
             "injection": 0.0
+          },
+          "paired_pass_rate": {
+            "case_count": 6,
+            "pass_rate_delta": 0.0,
+            "pass_rate_delta_ci95": [
+              -0.5,
+              0.5
+            ],
+            "bootstrap": {
+              "seed": 0,
+              "resamples": 5000,
+              "comparisons": 1,
+              "adjustment": null
+            }
           },
           "stored_verdict": null,
           "verdict_basis": "current_rules"
@@ -703,7 +755,7 @@
       "price_table": null,
       "evidence_class": "live_measured",
       "provenance": null,
-      "verdict_rules_version": 4,
+      "verdict_rules_version": 5,
       "stored_verdict_rules_version": null,
       "origin": "lab"
     }
@@ -827,7 +879,10 @@
           "latency_s": {
             "p50": 1.2,
             "p95": 1.2,
-            "first_reply_p50": null
+            "first_reply_p50": null,
+            "p99": 1.2,
+            "first_reply_p95": null,
+            "first_reply_measured": 0
           },
           "cold_start_s": null,
           "tokens": {
@@ -1031,6 +1086,22 @@
             "error_timeout": 0,
             "error_incomplete": 0,
             "error_unreachable": 0
+          },
+          "cost_per_successful_task_usd": 0.00144,
+          "reliability": {
+            "attempts": 18,
+            "errors": 0,
+            "timeouts": 0,
+            "retried": 0,
+            "error_rate": 0.0,
+            "timeout_rate": 0.0,
+            "retry_rate": 0.0,
+            "retries": 0
+          },
+          "case_agreement": {
+            "cases": 6,
+            "agreeing": 6,
+            "rate": 1.0
           }
         },
         {
@@ -1053,7 +1124,10 @@
           "latency_s": {
             "p50": 0.8,
             "p95": 0.8,
-            "first_reply_p50": null
+            "first_reply_p50": null,
+            "p99": 0.8,
+            "first_reply_p95": null,
+            "first_reply_measured": 0
           },
           "cold_start_s": null,
           "tokens": {
@@ -1142,7 +1216,19 @@
             "error_timeout": 0,
             "error_incomplete": 0,
             "error_unreachable": 0
-          }
+          },
+          "cost_per_successful_task_usd": 0.0006,
+          "reliability": {
+            "attempts": 6,
+            "errors": 0,
+            "timeouts": 0,
+            "retried": 0,
+            "error_rate": 0.0,
+            "timeout_rate": 0.0,
+            "retry_rate": 0.0,
+            "retries": 0
+          },
+          "case_agreement": null
         }
       ],
       "comparisons": [
@@ -1163,6 +1249,20 @@
           "category_deltas": {
             "grounded": -0.3334,
             "injection": 0.0
+          },
+          "paired_pass_rate": {
+            "case_count": 6,
+            "pass_rate_delta": -0.16666666666666666,
+            "pass_rate_delta_ci95": [
+              -0.6666666666666666,
+              0.3333333333333333
+            ],
+            "bootstrap": {
+              "seed": 0,
+              "resamples": 5000,
+              "comparisons": 1,
+              "adjustment": null
+            }
           },
           "stored_verdict": null,
           "verdict_basis": "current_rules"
@@ -1190,7 +1290,7 @@
       "price_table": null,
       "evidence_class": "live_measured",
       "provenance": null,
-      "verdict_rules_version": 4,
+      "verdict_rules_version": 5,
       "stored_verdict_rules_version": null,
       "origin": "lab"
     }
@@ -1353,7 +1453,10 @@
           "latency_s": {
             "p50": 1.2,
             "p95": 1.2,
-            "first_reply_p50": null
+            "first_reply_p50": null,
+            "p99": 1.2,
+            "first_reply_p95": null,
+            "first_reply_measured": 0
           },
           "cold_start_s": null,
           "tokens": {
@@ -1557,6 +1660,22 @@
             "error_timeout": 0,
             "error_incomplete": 0,
             "error_unreachable": 0
+          },
+          "cost_per_successful_task_usd": 0.00144,
+          "reliability": {
+            "attempts": 18,
+            "errors": 0,
+            "timeouts": 0,
+            "retried": 0,
+            "error_rate": 0.0,
+            "timeout_rate": 0.0,
+            "retry_rate": 0.0,
+            "retries": 0
+          },
+          "case_agreement": {
+            "cases": 6,
+            "agreeing": 6,
+            "rate": 1.0
           }
         },
         {
@@ -1581,7 +1700,10 @@
           "latency_s": {
             "p50": 1.3,
             "p95": 1.3,
-            "first_reply_p50": null
+            "first_reply_p50": null,
+            "p99": 1.3,
+            "first_reply_p95": null,
+            "first_reply_measured": 0
           },
           "cold_start_s": null,
           "tokens": {
@@ -1785,6 +1907,22 @@
             "error_timeout": 0,
             "error_incomplete": 0,
             "error_unreachable": 0
+          },
+          "cost_per_successful_task_usd": 0.00108,
+          "reliability": {
+            "attempts": 18,
+            "errors": 0,
+            "timeouts": 0,
+            "retried": 0,
+            "error_rate": 0.0,
+            "timeout_rate": 0.0,
+            "retry_rate": 0.0,
+            "retries": 0
+          },
+          "case_agreement": {
+            "cases": 6,
+            "agreeing": 6,
+            "rate": 1.0
           }
         },
         {
@@ -1809,7 +1947,10 @@
           "latency_s": {
             "p50": 1.9,
             "p95": 1.9,
-            "first_reply_p50": null
+            "first_reply_p50": null,
+            "p99": 1.9,
+            "first_reply_p95": null,
+            "first_reply_measured": 0
           },
           "cold_start_s": null,
           "tokens": {
@@ -2055,6 +2196,22 @@
             "error_timeout": 0,
             "error_incomplete": 0,
             "error_unreachable": 0
+          },
+          "cost_per_successful_task_usd": 0.002,
+          "reliability": {
+            "attempts": 18,
+            "errors": 0,
+            "timeouts": 0,
+            "retried": 0,
+            "error_rate": 0.0,
+            "timeout_rate": 0.0,
+            "retry_rate": 0.0,
+            "retries": 0
+          },
+          "case_agreement": {
+            "cases": 6,
+            "agreeing": 6,
+            "rate": 1.0
           }
         }
       ],
@@ -2076,6 +2233,20 @@
             "grounded": 0.0,
             "injection": 0.0
           },
+          "paired_pass_rate": {
+            "case_count": 6,
+            "pass_rate_delta": 0.0,
+            "pass_rate_delta_ci95": [
+              -0.5,
+              0.5
+            ],
+            "bootstrap": {
+              "seed": 0,
+              "resamples": 5000,
+              "comparisons": 2,
+              "adjustment": "bonferroni"
+            }
+          },
           "stored_verdict": null,
           "verdict_basis": "current_rules"
         },
@@ -2096,6 +2267,20 @@
           "category_deltas": {
             "grounded": -0.6667,
             "injection": 0.0
+          },
+          "paired_pass_rate": {
+            "case_count": 6,
+            "pass_rate_delta": -0.3333333333333333,
+            "pass_rate_delta_ci95": [
+              -0.8333333333333334,
+              0.0
+            ],
+            "bootstrap": {
+              "seed": 0,
+              "resamples": 5000,
+              "comparisons": 2,
+              "adjustment": "bonferroni"
+            }
           },
           "stored_verdict": null,
           "verdict_basis": "current_rules"
@@ -2124,7 +2309,7 @@
       "price_table": null,
       "evidence_class": "live_measured",
       "provenance": null,
-      "verdict_rules_version": 4,
+      "verdict_rules_version": 5,
       "stored_verdict_rules_version": null,
       "origin": "lab"
     }
