@@ -851,7 +851,7 @@ test('Connect pins a runnable hosted version and explains one it cannot run', as
   await expect(page.getByLabel('Foundry version')).toHaveValue('1')
 })
 
-test('starter questions never reuse an earlier expected point', async ({
+test('starter questions never reuse earlier words the answer must contain', async ({
   page,
 }) => {
   await openWorkspace(page)
@@ -867,12 +867,12 @@ test('starter questions never reuse an earlier expected point', async ({
   })
   await questions.fill('What can you help me with?')
   await page
-    .getByLabel('Expected point for question 1 (optional)')
+    .getByLabel('Words the answer must contain for question 1 (optional)')
     .fill('refunds')
   await questions.fill('')
   await page.getByRole('button', { name: 'Use starter questions' }).click()
   await expect(
-    page.getByLabel('Expected point for question 1 (optional)'),
+    page.getByLabel('Words the answer must contain for question 1 (optional)'),
   ).toHaveValue('')
   await page.getByRole('button', { name: 'Continue to Run' }).click()
   await page.getByRole('button', { name: 'Start Quick Check' }).click()

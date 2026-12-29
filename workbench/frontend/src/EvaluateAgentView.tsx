@@ -883,8 +883,8 @@ export function EvaluateAgentView({
                               Use starter questions
                             </button>{' '}
                             for a first run. They only check that the agent
-                            answers; add your own questions and expected points
-                            to test what matters.
+                            answers; add your own questions and the words each
+                            answer must contain to test what matters.
                           </p>
                         )}
                       </div>

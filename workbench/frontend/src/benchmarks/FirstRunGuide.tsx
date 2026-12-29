@@ -157,8 +157,8 @@ export function FirstRunGuide({
           <li>
             <strong>Run a fuller check</strong>
             <span>
-              Add more questions with expected points, and test the same pinned
-              version again.
+              Add more questions with the words each answer must contain, and
+              test the same pinned version again.
             </span>
             <button
               className="inline-link"
