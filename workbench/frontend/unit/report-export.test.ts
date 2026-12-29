@@ -273,6 +273,22 @@ describe('report export redaction', () => {
     )
   })
 
+  it('keeps a backslash and a pipe inside their Markdown table cell', () => {
+    const value = report()
+    value.price_table = { ...value.price_table!, file: 'C:\\prices\\|x' }
+    const markdown = toMarkdown(
+      buildExport(value, '', { includeNames: true, generatedAt: when }),
+    )
+    const row = markdown
+      .split('\n')
+      .find((line) => line.includes('Price list'))!
+    assert.ok(row.includes('C:\\\\prices\\\\\\|x'))
+    assert.equal(
+      row.replace(/\\\\/g, '').replace(/\\\|/g, '').split('|').length,
+      4,
+    )
+  })
+
   it('escapes report text in the HTML', () => {
     const value = quickCheck()
     value.limits = ['<script>alert(1)</script>']

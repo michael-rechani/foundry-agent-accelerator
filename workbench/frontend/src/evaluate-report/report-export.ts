@@ -679,8 +679,9 @@ const targetLine = (doc: ReportExport) =>
 
 const cell = (text: string | number | null) =>
   String(text ?? '\u2014')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
-    .replace(/\n/g, ' ')
+    .replace(/\r?\n/g, ' ')
 
 const mdTable = (
   head: string[],
