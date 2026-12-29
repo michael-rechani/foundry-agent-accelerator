@@ -6,6 +6,7 @@ import {
   estimateFor,
   ownQuestions,
   parseEvaluateAgents,
+  parseFoundryVersions,
   parseRun,
   parseSavedRuns,
   parseStatus,
@@ -54,6 +55,7 @@ const open: EvaluateStatus = {
   reason: '',
   perRunCapUsd: null,
   remainingTurns: null,
+  foundryProject: '',
 }
 
 describe('evaluate parsing', () => {
@@ -171,8 +173,41 @@ describe('evaluate parsing', () => {
         reason: 'Budget check',
         perRunCapUsd: 1,
         remainingTurns: 40,
+        foundryProject: '',
       },
     )
+  })
+
+  it('reads a Foundry version profile and stays safe with older replies', () => {
+    const [profiled, legacyHosted, legacyPrompt] = parseFoundryVersions([
+      {
+        version: '3',
+        kind: 'prompt',
+        model: 'gpt-4.1-mini',
+        runnable: true,
+        blocker: null,
+        evidence: [
+          { id: 'cost', label: 'Cost', status: 'estimated', detail: 'd' },
+          { id: 'odd', label: 'Odd', status: 'perfect', detail: 'd' },
+          { status: 'available' },
+        ],
+      },
+      { version: '1', kind: 'hosted', model: null },
+      { version: '2', kind: 'prompt', model: 'gpt-4.1' },
+    ])
+    assert.deepEqual(
+      profiled.evidence.map((item) => [item.id, item.status, item.next]),
+      [
+        ['cost', 'estimated', ''],
+        ['odd', 'unavailable', ''],
+      ],
+    )
+    assert.equal(profiled.runnable, true)
+    assert.deepEqual(
+      [legacyHosted.runnable, legacyHosted.blocker, legacyHosted.evidence],
+      [false, null, []],
+    )
+    assert.equal(legacyPrompt.runnable, true)
   })
 })
 

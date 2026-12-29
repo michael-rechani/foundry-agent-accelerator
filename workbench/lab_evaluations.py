@@ -37,6 +37,7 @@ from agent_creation import PROMPT_ONLY_PROFILE
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_templates import TEMPLATES
 from case_scoring import score
+from evaluation_capabilities import assess_foundry_version
 from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
 from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS
@@ -100,8 +101,14 @@ MESSAGES = {
     "evaluation_store_unavailable": "Saved evaluation reports are temporarily unavailable.",
     "forbidden": "Only the person who started a run can stop it.",
     "request_not_allowed": "That request was not allowed.",
-    "foundry_permission_missing": ("The Lab identity cannot read agents in the connected project. Ask your Lab admin "
-                                   "to check that the identity has Foundry User access on that project, then retry."),
+    "foundry_permission_missing": ("The Lab's managed identity doesn't have permission to read agents in the connected "
+                                   "project. Ask your Lab admin or the project owner to give it the Foundry User role "
+                                   "on that project. Role changes can take a few minutes, then reload."),
+    "foundry_identity_unavailable": ("The Lab couldn't sign in to Foundry with its managed identity. Ask your Lab admin "
+                                     "to check that the identity is still assigned to the Lab, then reload."),
+    "foundry_network_unreachable": ("The Lab couldn't reach the Foundry project over its private network. Ask your Lab "
+                                    "admin to check the project's private endpoint and that the Lab's network resolves "
+                                    "privatelink.services.ai.azure.com, then reload."),
     "foundry_discovery_unavailable": ("The Lab could not read the connected Foundry project. Try again, or ask your "
                                      "Lab admin to check the project connection if this keeps happening."),
     "foundry_not_connected": "This is a preview with no connected project. Open the private Lab to check a deployed agent.",
@@ -109,6 +116,7 @@ MESSAGES = {
     "foundry_version_unsupported": ("This version cannot be pinned by Quick Check. Choose a deployed Prompt agent version."),
 }
 DISCOVERY_STATUSES = {"foundry_permission_missing": 403, "foundry_discovery_unavailable": 503,
+                      "foundry_identity_unavailable": 503, "foundry_network_unreachable": 503,
                       "foundry_not_connected": 409, "foundry_agent_missing": 404, "foundry_version_unsupported": 409}
 
 
@@ -685,6 +693,8 @@ class LabEvaluations:
         result = {"enabled": self.settings.lab_evaluations_enabled and not self.settings.paused,
                   "paused": self.settings.paused, "perRunCapUsd": self.settings.lab_evaluation_cap_usd,
                   "budget": {} if remaining is None else {"remainingTurns": remaining}}
+        if self.settings.mode == "private" and self.foundry_gateway is not None:
+            result["foundryProject"] = self.foundry_gateway.project_name
         if self.settings.paused:
             result["reason"] = MESSAGES["paused"]
         elif not self.settings.lab_evaluations_enabled:
@@ -707,7 +717,8 @@ class LabEvaluations:
                 gateway = self.project_gateway()
                 if not agent:
                     return await gateway.list_project_agents()
-                return [{key: item[key] for key in ("version", "kind", "model")}
+                return [{**{key: item[key] for key in ("version", "kind", "model")},
+                         **assess_foundry_version(item, priced=self.priced(item))}
                         for item in await gateway.list_agent_versions(agent)]
             except FoundryDiscoveryError as problem:
                 return self.discovery_error(request, problem)
@@ -732,6 +743,11 @@ class LabEvaluations:
             raise FoundryDiscoveryError("foundry_version_unsupported")
         return {"id": identifier, "agent": name, "label": f"{name}@{version}", "foundry": True,
                 "version": version, "model": selected["model"], "uses_tools": selected["uses_tools"]}
+
+    def priced(self, version):
+        """The same price rule that refuses a Quick Check start with no_list_price."""
+        return bool(version.get("model")) and estimate(
+            self.prices, version["model"], 1, version.get("uses_tools", False), foundry=True)["usdAtMost"] is not None
 
     def deployment(self, agent):
         return agent["model"] if agent.get("foundry") else self.deployment_for(agent)

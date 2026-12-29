@@ -7,7 +7,7 @@ import re
 import time
 from contextlib import contextmanager
 
-from azure.core.exceptions import AzureError
+from azure.core.exceptions import AzureError, ClientAuthenticationError, ServiceRequestError
 
 from agent_runtime.mcp_client import (
     AI_GATEWAY_DEFAULT_SCOPE,
@@ -217,6 +217,21 @@ def _project_agent_version(version):
     }
 
 
+def discovery_error_code(problem, *, versions):
+    """Name the cause of a failed agent listing, so the message can say who fixes what."""
+    status = getattr(problem, "status_code", None)
+    if status == 403:
+        return "foundry_permission_missing"
+    # The managed identity endpoint can answer with its own HTTP status (400, 404, 500), so the type decides first.
+    if status == 401 or isinstance(problem, ClientAuthenticationError):
+        return "foundry_identity_unavailable"
+    if isinstance(problem, (TimeoutError, ServiceRequestError)):
+        return "foundry_network_unreachable"
+    if status == 404 and versions:
+        return "foundry_agent_missing"
+    return "foundry_discovery_unavailable"
+
+
 class FoundryGateway:
     def __init__(
         self,
@@ -321,10 +336,7 @@ class FoundryGateway:
                 async with asyncio.timeout(AGENT_DISCOVERY_TIMEOUT):
                     result = await load()
             except (AzureError, TimeoutError) as problem:
-                status = getattr(problem, "status_code", None)
-                code = ("foundry_permission_missing" if status in (401, 403)
-                        else "foundry_agent_missing" if status == 404 and key
-                        else "foundry_discovery_unavailable")
+                code = discovery_error_code(problem, versions=bool(key))
                 LOGGER.warning(json.dumps({"event": "workbench_foundry_discovery_failed", "code": code,
                                            "error_type": type(problem).__name__}))
                 raise FoundryDiscoveryError(code) from None
@@ -332,6 +344,11 @@ class FoundryGateway:
                 del self._agent_discovery[next(iter(self._agent_discovery))]
             self._agent_discovery[key] = (time.monotonic() + AGENT_DISCOVERY_TTL, result)
             return result
+
+    @property
+    def project_name(self):
+        """The connected project's name, from the last segment of its endpoint."""
+        return (self.settings.endpoint or "").rstrip("/").rpartition("/")[2] or None
 
     async def list_project_agents(self):
         async def load():

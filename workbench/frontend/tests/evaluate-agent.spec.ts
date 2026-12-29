@@ -273,13 +273,13 @@ for (const mode of ['light', 'dark']) {
           error: {
             code: 'foundry_permission_missing',
             message:
-              'The Lab identity cannot read agents in the connected project. Ask your Lab admin to check that the identity has Foundry User access on that project, then retry.',
+              "The Lab's managed identity doesn't have permission to read agents in the connected project. Ask your Lab admin or the project owner to give it the Foundry User role on that project. Role changes can take a few minutes, then reload.",
           },
         },
       }),
     )
     await openEvaluate(page)
-    await expect(page.getByRole('alert')).toContainText('Foundry User access')
+    await expect(page.getByRole('alert')).toContainText('Foundry User role')
     await expect(start(page)).toBeEnabled()
     await shot(page, testInfo, `quick-check-error-${mode}`)
     await page.unroute(pattern)
@@ -287,6 +287,110 @@ for (const mode of ['light', 'dark']) {
     await expect(
       page.getByText(/No agents in the connected Foundry project/),
     ).toBeVisible()
+    expect(mock.starts).toEqual([])
+  })
+
+  test(`Foundry versions show what a Quick Check can measure, or why it can't run (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    const evidence = (
+      id: string,
+      label: string,
+      status: string,
+      next = '',
+    ) => ({ id, label, status, detail: `${label} detail.`, next })
+    const mock = await openEvaluateView(page, {
+      status: { ...openStatus, foundryProject: 'contoso-agents' },
+      foundryAgents: [
+        { name: 'sample-travel', kind: 'prompt', latestVersion: '3' },
+      ],
+      foundryVersions: [
+        {
+          version: '3',
+          kind: 'prompt',
+          model: 'gpt-4.1-mini',
+          runnable: true,
+          blocker: null,
+          evidence: [
+            evidence('answers', 'Answer checks', 'available'),
+            evidence('replyTime', 'Reply time', 'available'),
+            evidence(
+              'firstToken',
+              'Time to first token',
+              'unavailable',
+              'Use reply time as the speed signal for now.',
+            ),
+            evidence('tokens', 'Token usage', 'available'),
+            evidence('cost', 'Cost', 'estimated'),
+            evidence(
+              'toolCalls',
+              'Tool calls',
+              'unavailable',
+              'Pick a version without tools for a cleaner cost estimate.',
+            ),
+            evidence('safety', 'Content filter blocks', 'available'),
+          ],
+        },
+        {
+          version: '2',
+          kind: 'prompt',
+          model: 'unlisted-model',
+          runnable: false,
+          blocker: {
+            reason:
+              "The Lab has no list price for unlisted-model, so it can't cap this run's token cost.",
+            next: 'Choose a version on a priced model, or ask your Lab admin to add a list price for it.',
+          },
+          evidence: [],
+        },
+      ],
+    })
+    await page
+      .getByLabel('Agent', { exact: true })
+      .selectOption('foundry:sample-travel')
+    const ready = page.getByRole('region', {
+      name: 'What this check can measure',
+    })
+    await expect(ready).toContainText(
+      'Connected to contoso-agents. The Lab’s managed identity read sample-travel@3 (gpt-4.1-mini) within the last minute.',
+    )
+    const group = (words: string) =>
+      ready.locator('.eval-ready-group').filter({
+        has: page.getByText(words, { exact: true }),
+      })
+    await expect(group('Available').locator('dd')).toHaveText(
+      'Answer checks, Reply time, Token usage, Content filter blocks',
+    )
+    await expect(group('Estimated').locator('dd')).toHaveText('Cost')
+    await expect(group('Not available').locator('dd')).toHaveText(
+      'Time to first token, Tool calls',
+    )
+    await shot(page, testInfo, `quick-check-capabilities-${mode}`)
+    await ready.getByText('Why, and what you can do about the gaps').click()
+    await expect(
+      ready.getByText(
+        'Next: Pick a version without tools for a cleaner cost estimate.',
+      ),
+    ).toBeVisible()
+    await expect(page.getByLabel('Your own test questions')).toBeVisible()
+
+    await page.getByLabel('Foundry version').selectOption('2')
+    const blocked = page
+      .getByRole('status')
+      .filter({ hasText: 'Quick Check can’t run sample-travel@2' })
+    await expect(blocked).toContainText('no list price for unlisted-model')
+    await expect(blocked).toContainText(
+      'Next: Choose a version on a priced model',
+    )
+    await expect(ready).toHaveCount(0)
+    await expect(
+      page.getByText('Choose a version Quick Check can run to continue.'),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Start Quick Check' }),
+    ).toBeDisabled()
+    await shot(page, testInfo, `quick-check-blocked-${mode}`)
     expect(mock.starts).toEqual([])
   })
 }

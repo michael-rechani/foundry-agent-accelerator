@@ -5,9 +5,10 @@ from unittest.mock import Mock, patch
 
 import httpx
 from azure.core.async_paging import AsyncItemPaged
-from azure.core.exceptions import HttpResponseError
+from azure.core.exceptions import ClientAuthenticationError, HttpResponseError, ServiceRequestError
 from openai import AsyncOpenAI
 
+from evaluation_capabilities import assess_foundry_version
 from foundry_gateway import FoundryGateway
 from foundry_reference import FoundryDiscoveryError
 from log_capture import CapturedLabLogs
@@ -78,6 +79,41 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sensitive upstream response", str(logs.output))
         self.assertEqual(await self.gateway.list_project_agents(), [])
 
+    async def test_failures_name_their_cause(self):
+        def failed(status):
+            problem = HttpResponseError("upstream")
+            problem.status_code = status
+            return problem
+
+        def identity_failed(status):
+            problem = ClientAuthenticationError("managed identity endpoint")
+            problem.status_code = status
+            return problem
+
+        cases = [
+            (failed(401), "", "foundry_identity_unavailable"),
+            (ClientAuthenticationError("no managed identity"), "", "foundry_identity_unavailable"),
+            (identity_failed(400), "", "foundry_identity_unavailable"),
+            (identity_failed(404), "travel", "foundry_identity_unavailable"),
+            (ServiceRequestError("name not resolved"), "", "foundry_network_unreachable"),
+            (TimeoutError(), "", "foundry_network_unreachable"),
+            (failed(404), "travel", "foundry_agent_missing"),
+            (failed(404), "", "foundry_discovery_unavailable"),
+            (failed(500), "", "foundry_discovery_unavailable"),
+        ]
+        for problem, agent, code in cases:
+            with self.subTest(code=code, problem=type(problem).__name__, agent=agent):
+                self.gateway._agent_discovery.clear()
+                self.project.agents.list.side_effect = [problem]
+                self.project.agents.list_versions.side_effect = [problem]
+                with self.assertLogs("uvicorn.error"), self.assertRaisesRegex(FoundryDiscoveryError, f"^{code}$"):
+                    await (self.gateway.list_agent_versions(agent) if agent else self.gateway.list_project_agents())
+
+    def test_project_name_comes_from_the_endpoint(self):
+        gateway = FoundryGateway(SimpleNamespace(endpoint="https://example.services.ai.azure.com/api/projects/lab/"))
+        self.assertEqual(gateway.project_name, "lab")
+
+
     async def test_pinned_reference_is_serialized_without_storage_or_model_override(self):
         requests = []
 
@@ -102,3 +138,32 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "input": "Example question?", "store": False, "max_output_tokens": 4096,
             "agent_reference": {"type": "agent_reference", "name": "travel", "version": "2"},
         }])
+
+
+class CapabilityProfileTests(unittest.TestCase):
+    def test_prompt_version_without_tools_labels_every_evidence_type(self):
+        profile = assess_foundry_version({"kind": "prompt", "model": "gpt-4.1-mini", "uses_tools": False}, priced=True)
+        self.assertTrue(profile["runnable"])
+        self.assertIsNone(profile["blocker"])
+        statuses = {item["id"]: item["status"] for item in profile["evidence"]}
+        self.assertEqual(statuses, {
+            "answers": "available", "replyTime": "available", "firstToken": "unavailable", "tokens": "available",
+            "cost": "estimated", "toolCalls": "notApplicable", "safety": "available", "traces": "unavailable",
+            "evaluators": "unavailable"})
+        self.assertIn("not a judgment of correctness", profile["evidence"][0]["detail"])
+        for item in profile["evidence"]:
+            if item["status"] == "unavailable":
+                self.assertTrue(item["next"], item["id"])
+
+    def test_targets_that_cannot_run_explain_why_and_promise_no_evidence(self):
+        for version, phrase in (
+            ({"kind": "hosted", "model": "gpt-4.1", "uses_tools": False}, "hosted agents"),
+            ({"kind": "unsupported", "model": "gpt-4.1"}, "doesn't recognize"),
+            ({"kind": "prompt", "model": None}, "doesn't name the model"),
+            ({"kind": "prompt", "model": "unlisted"}, "no list price for unlisted"),
+        ):
+            with self.subTest(phrase=phrase):
+                profile = assess_foundry_version(version, priced=False)
+                self.assertEqual((profile["runnable"], profile["evidence"]), (False, []))
+                self.assertIn(phrase, profile["blocker"]["reason"])
+                self.assertTrue(profile["blocker"]["next"])

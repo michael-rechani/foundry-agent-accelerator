@@ -10,6 +10,7 @@ import {
   Square,
 } from 'lucide-react'
 import { LabRunReport } from './evaluate-report/LabRunReport'
+import { FoundryReadiness } from './EvaluateCapabilities'
 import type { ImportedBlueprint } from './bundle-import'
 import { crumbs } from './navigation'
 import {
@@ -351,7 +352,7 @@ export function EvaluateAgentView({
         (item) => item.version === foundryRecord?.latestVersion,
       ) ?? versions.value?.[0])
   const target = foundry
-    ? version?.kind === 'prompt'
+    ? version?.runnable
       ? foundryTarget(foundryName, version.version)
       : ''
     : (agent?.id ?? '')
@@ -653,13 +654,13 @@ export function EvaluateAgentView({
                           <p className="eval-hint" role="status">
                             The selected version is no longer listed.
                           </p>
-                        ) : version.kind !== 'prompt' ? (
-                          <p className="eval-hint" role="status">
-                            Quick Check cannot pin this{' '}
-                            {version.kind === 'hosted' ? 'hosted ' : ''}version.
-                            Choose a deployed Prompt agent version.
-                          </p>
-                        ) : null}
+                        ) : (
+                          <FoundryReadiness
+                            project={status.value?.foundryProject ?? ''}
+                            agent={foundryName}
+                            version={version}
+                          />
+                        )}
                       </div>
                     )}
                   </>
@@ -676,7 +677,7 @@ export function EvaluateAgentView({
                   </h2>
                   {foundry && !target ? (
                     <p className="exp-quiet">
-                      Choose a supported Foundry version to continue.
+                      Choose a version Quick Check can run to continue.
                     </p>
                   ) : !agent ? (
                     <p className="exp-quiet">Choose an agent first.</p>
