@@ -235,6 +235,14 @@ def sample_cases(agent):
     return tuple(found[:MAX_SAMPLES])
 
 
+def fixed_set_fingerprint(dataset_version, cases):
+    """The fingerprint of a fixed test set as asked: every resolved case (prompt, category, checks and any template
+    sample input), so a changed question or check changes it, not only a changed case id or dataset version."""
+    canonical = json.dumps([dataset_version, list(cases)], sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+                           default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
 def template_of(agent):
     return agent.get("template_id") or agent["id"]
 
@@ -520,7 +528,8 @@ def build_report(run, prices, dataset_version):
     hosted_foundry = bool(run.agent.get("foundry"))
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
     # The rollup the experiment runner uses too: one denominator, one set of rounding and missing-value rules.
-    result, _ = build_result(config_id, [attempt_of(outcome) for outcome in outcomes])
+    result, _ = build_result(config_id, [attempt_of(outcome) for outcome in outcomes],
+                             stopped_retries=getattr(run, "stopped_retries", 0))
     answered = [outcome for outcome in outcomes if outcome.answered]
     counts = result["outcome_counts"]
     excluded = scoring_contract.INFRASTRUCTURE
@@ -575,9 +584,10 @@ def build_report(run, prices, dataset_version):
     if hosted_foundry and any(outcome.output_limited for outcome in outcomes):
         limits.append("Replies that hit the Lab's output limit are checked only on the text returned. "
                       "If no text was returned, there is no answer to check.")
-    answered_cases = {outcome.case_id for outcome in answered}
     if run.test_set.id == CUSTOM:
-        points = sum(bool(case.get("expected_point")) for case in run.cases if case["id"] in answered_cases)
+        # Per answered attempt, like the answer-only count, so a question asked 3 times counts 3 checks.
+        expects = {case["id"]: bool(case.get("expected_point")) for case in run.cases}
+        points = sum(expects.get(outcome.case_id, False) for outcome in answered)
         notes.append(
             f"Checks used: answer contains (literal text): {points}; answer present: {len(answered) - points}."
             if foundry else f"Checks used: expected-point text matches: {points}; answer-only checks: {len(answered) - points}.")
@@ -618,8 +628,7 @@ def build_report(run, prices, dataset_version):
             else f"lab-custom-{run.run_id}" if run.test_set.id == CUSTOM
             else f"lab-{run.test_set.id}-{template_of(run.agent)}"[:120],
             "fingerprint": suite["fingerprint"] if suite else None if run.test_set.id == CUSTOM
-            else hashlib.sha256(json.dumps(
-                [dataset_version, [case["id"] for case in run.cases]]).encode()).hexdigest()[:16],
+            else fixed_set_fingerprint(dataset_version, run.cases),
             "case_count": asked_cases,
             "categories": dict(by_category),
         },
@@ -1061,7 +1070,9 @@ class LabEvaluations:
                 return self.fail(request, 404, "suite_not_found")
             if suite["fingerprint"] != reference["fingerprint"]:
                 return self.fail(request, 409, "suite_changed")
-            cases = custom_cases(suites.quick_check_questions(suite["cases"]), foundry=agent.get("foundry", False))
+            # A Benchmark's cases are the same for every target, so runs of one suite pair case by case.
+            cases = custom_cases(suites.quick_check_questions(suite["cases"]),
+                                 foundry=agent.get("foundry", False) or benchmark)
         elif chosen.needs_questions:
             questions = self.valid_questions(data.get("customQuestions"))
             if questions is None:
@@ -1304,7 +1315,7 @@ class LabEvaluations:
                     slow_reply_ms=point.slow_reply_ms, cost_per_100=point.cost_per_100, blocked=point.blocked,
                     errored=point.errored, inconclusive=point.inconclusive, scored=point.scored, passed=point.passed,
                     instructions_version=point.instructions_version, dataset_fingerprint=point.dataset_fingerprint,
-                    finished_at=run.finished_at, outcome=run.state, model=run.deployment)
+                    scoring_mode=point.scoring_mode, finished_at=run.finished_at, outcome=run.state, model=run.deployment)
         except Exception as problem:
             LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_telemetry_failed", "run_id": run.run_id,
                                        "error_type": type(problem).__name__}))

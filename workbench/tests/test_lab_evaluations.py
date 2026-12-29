@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 import benchmark_suites
+import evaluate_trends
 import lab_evaluations as lab
 import scoring_contract
 from agent_creation import CreationSettings
@@ -1678,6 +1679,17 @@ class BenchmarkTests(Harness):
         refused = await self.compare(client, first, newer)
         self.assertEqual(refused["status"], "mismatch")
         self.assertIn("different versions of the same saved suite (v3, v4)", refused["reasons"][0])
+        # Expected-point checks are counted per answered attempt, like answer-only checks: question 1 has an expected
+        # point and is answered 3 times; questions 2 to 4 are answered 9 times; question 5 is blocked every time.
+        self.assertIn("Checks used: expected-point text matches: 3; answer-only checks: 9.", report["notes"])
+        # A library agent asked the same suite version gets the same cases, so the runs pair case by case.
+        library = await self.benchmark(client, "document-intake", "custom", suite=made[3])
+        self.assertEqual(library["report"]["dataset"]["categories"], report["dataset"]["categories"])
+        across = await self.compare(client, first, library)
+        self.assertEqual(across["status"], "matched", across)
+        self.assertEqual(across["paired"][library["runId"]]["evidence"], "paired")
+        # Trends never uses a Quick Check of the same suite as the baseline of a Benchmark.
+        self.assertEqual(evaluate_trends.points_from_report(report, "lab")[0].scoring_mode, "standard")
         # The suite itself is stored in the same folder; the runs and reports must hold no question or answer text.
         for payload in (saved_text(Path(self.folder.name) / "reports"), saved_text(Path(self.folder.name) / "runs"),
                         str(first)):
@@ -1691,6 +1703,8 @@ class BenchmarkTests(Harness):
         quick = await self.start(client, "foundry:sample@2", "custom", suite=made[3])
         done = await self.finished(client, quick.json()["runId"])
         self.assertEqual(done["report"]["results"][0]["scoring_mode"], "quick_check")
+        point = evaluate_trends.points_from_report(done["report"], "lab")[0]
+        self.assertEqual((point.scoring_mode, point.as_json()["scoringMode"]), ("quick_check", "quick_check"))
         listed = {run["id"]: run for run in (await client.get("/api/comparisons/runs")).json()["runs"]}
         self.assertIn("Quick Check", listed[done["runId"]]["unavailable"])
 
@@ -1715,6 +1729,28 @@ class BenchmarkTests(Harness):
                             for note in run.report["notes"]))
         self.assertTrue(lab.headline(run).startswith(f"Benchmark · {count} of {count} passed · "
                                                      f"{count + 2} of {count * 3} answers"))
+
+    def test_a_benchmark_counts_retries_sent_for_the_question_it_stopped_on(self):
+        run, _ = self.stopped_run(len(lab.standard_cases(CASES, "document-intake")))
+        run.stopped_retries = 2
+        report = lab.build_report(run, lab.load_json(lab.PRICES_PATH), CASES["dataset_version"])
+        self.assertEqual(report["results"][0]["reliability"]["retries_before_stop"], 2)
+
+    def test_the_standard_checks_fingerprint_covers_what_each_case_asks_and_checks(self):
+        cases = lab.standard_cases(CASES, "document-intake")
+        version = CASES["dataset_version"]
+        same = lab.fixed_set_fingerprint(version, [dict(case) for case in cases])
+        self.assertEqual(same, lab.fixed_set_fingerprint(version, cases))
+        changed = []
+        for key, value in (("prompt", "A different question."), ("input", "Different sample input."),
+                           ("category", "other"), ("checks", {"must_include": ["something else"]})):
+            edited = [dict(case) for case in cases]
+            edited[0][key] = value
+            changed.append(lab.fixed_set_fingerprint(version, edited))
+        self.assertNotIn(same, changed)
+        self.assertEqual(len(set(changed)), len(changed))
+        self.assertNotEqual(same, lab.fixed_set_fingerprint(version + "-next", cases))
+        self.assertRegex(same, r"\A[0-9a-f]{16}\Z")
 
     def test_a_benchmark_stopped_in_its_first_repeat_is_not_scored(self):
         run, _ = self.stopped_run(2)

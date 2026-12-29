@@ -66,6 +66,7 @@ SUITE_TEST_SET_PATTERN = re.compile(r"suite-[0-9a-f]{32}-v[0-9]{1,6}\Z")
 SUITE_METRIC_TEST_SET = "suite"
 INSTRUCTIONS_VERSION = re.compile(r"sha256:[0-9a-f]{12}\Z")
 DATASET_FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
+SCORING_MODES = frozenset({"quick_check", "standard"})
 ALLOWED_RUN_OUTCOMES = frozenset({"done", "stopped", "failed"})
 
 
@@ -731,6 +732,7 @@ class LabTelemetry:
         passed: Any = None,
         instructions_version: Any = None,
         dataset_fingerprint: Any = None,
+        scoring_mode: Any = None,
     ) -> None:
         """Emit one metadata-only `evaluate.run.completed` span and the run's metrics.
 
@@ -759,6 +761,8 @@ class LabTelemetry:
             "gen_ai.request.model": sanitize_model_name(model),
             "evaluate.instructions_version": _safe_pattern(INSTRUCTIONS_VERSION, instructions_version),
             "evaluate.dataset.fingerprint": _safe_pattern(DATASET_FINGERPRINT, dataset_fingerprint),
+            # How answers were scored, so Trends never compares a Quick Check's rate with a standard one.
+            "evaluate.scoring_mode": scoring_mode if scoring_mode in SCORING_MODES else None,
         }
         attributes: dict[str, Any] = {
             "evaluate.run.id": safe_run,

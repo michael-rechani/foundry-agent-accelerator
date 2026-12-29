@@ -346,12 +346,15 @@ choose **Benchmark** under **How to run it** in Configure or Run. A Benchmark:
 - scores only repeats that asked every question, like a Quick Check with repeats. A repeat cut short is left out and
   named in the notes, and its cost still counts. A Benchmark stopped during its first repeat has no scorecard.
 - reports `dataset.id` (`lab-standard-<template>` for the Standard checks, `<suite id>-v<version>` for a suite),
-  `dataset.fingerprint`, `mode: "live"` and `evidence_class: "live_measured"`, so two Benchmarks of the same test set
+  `dataset.fingerprint` (for the Standard checks, a hash of every resolved case: its prompt, sample input, category
+  and checks), `mode: "live"` and `evidence_class: "live_measured"`, so two Benchmarks of the same test set
   match in [Compare](#compare). Two Benchmarks of different versions of one saved suite are refused with the reason.
 
 The Standard checks belong to an agent template, so a Benchmark of an agent made from a template matches one of the
 library agent itself, but agents built on different templates asked different questions. Compare refuses those runs as
-different test sets. Use a saved suite to compare agents built on different templates.
+different test sets. Use a saved suite to compare agents built on different templates. A Benchmark of a saved suite
+asks the same cases, with the same categories, whatever the target, so a library agent and a Foundry agent pair case
+by case.
 
 ## Imported questions and saved suites
 
@@ -752,6 +755,10 @@ Trends applies these guards:
   **and** the same setup; a part that wasn't recorded counts as unknown, so it never matches a recorded one. The
   **Setup** filter charts one setup at a time, and a note says when the charts mix setups. Each configuration of a
   reference report is its own setup, so a router pinned to one model is never averaged with the default router.
+- **Same scoring.** `scoringMode` is `quick_check` or `standard`. A Quick Check leaves blocked and unanswered
+  questions out of its rate, so a pass rate is only compared with earlier runs scored the same way: a Quick Check of a
+  saved suite is never the baseline of a Benchmark of it. A run that doesn't say its mode isn't compared with one
+  that does.
 - **At least 3 comparable earlier runs.** With fewer, a tile shows the latest value and says how many comparable
   runs there were, but no change.
 - **Uncertainty.** `scored` and `passed` are the answers behind a pass rate. The pass-rate tile gives `k of n answers
@@ -769,8 +776,8 @@ from the pass rate when that gives a whole number. A legacy Lab run has no count
 When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_STRING`), each finished Lab run
 sends one `evaluate.run.completed` event. It holds only the run id, agent id, test set id, case count, pass rate,
 typical and slow reply times, cost per 100 conversations, blocked, errored, scored and passed counts, whether the run
-was inconclusive, outcome and finish time, and its setup: the model, the instructions fingerprint and the test set
-fingerprint. It never holds
+was inconclusive, outcome and finish time, its scoring mode (`quick_check` or `standard`), and its setup: the model, the
+instructions fingerprint and the test set fingerprint. It never holds
 questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
 cost and pass rate (left out for an inconclusive run), plus case, blocked and errored counters, labeled only by agent,
 test set (`suite` for any saved suite; the span keeps the exact version), outcome and model. Nothing is sent

@@ -165,6 +165,7 @@ ROUTES = {
             "testSetId",
             "keepText",
             "repeats",
+            "benchmark",
             "suite.id",
             "suite.version",
             "suite.fingerprint",

@@ -52,6 +52,9 @@ export type TrendPoint = {
   errored: number | null
   // 'legacy': a Lab run scored before errors were counted apart. Never compared with a current one.
   scoring: 'current' | 'legacy'
+  // How answers were scored; null when the run doesn't say. A Quick Check leaves blocked and unanswered questions
+  // out of its rate, so a pass rate is only compared within one mode.
+  scoringMode: 'quick_check' | 'standard' | null
   // Too many errors to read the pass rate as a result. Not plotted and never compared.
   inconclusive: boolean
   // The setup the run measured; null when not recorded. Runs are only compared within one setup.
@@ -166,6 +169,10 @@ function parsePoint(raw: unknown): TrendPoint | null {
         ? raw.errored
         : null,
     scoring: raw.scoring === 'legacy' ? 'legacy' : 'current',
+    scoringMode:
+      raw.scoringMode === 'quick_check' || raw.scoringMode === 'standard'
+        ? raw.scoringMode
+        : null,
     inconclusive: raw.inconclusive === true,
     model: text(raw.model),
     instructionsVersion: text(raw.instructionsVersion),
@@ -703,9 +710,13 @@ function kpi(
   const sameSetup = last
     ? sameSet.filter((point) => setupKey(point) === setupKey(last))
     : []
-  // A pass rate is only compared with one scored by the same rule for errors.
+  // A pass rate is only compared with one scored by the same rules: for errors, and Quick Check or standard.
   const comparable = passRate
-    ? sameSetup.filter((point) => point.scoring === last?.scoring)
+    ? sameSetup.filter(
+        (point) =>
+          point.scoring === last?.scoring &&
+          point.scoringMode === last?.scoringMode,
+      )
     : sameSetup
   const otherSetup = sameSet.length - sameSetup.length
   const otherRule = sameSetup.length - comparable.length
@@ -750,7 +761,7 @@ function kpi(
         : earlier.length
           ? `Latest run. Only ${plural(earlier.length, 'comparable earlier run')} in the previous ${days} days; a change is shown from ${MIN_COMPARABLE_RUNS}.`
           : otherRule
-            ? `Latest run. Earlier runs of this test set were scored with a different rule for errors, so they are not compared.`
+            ? `Latest run. Earlier runs of this test set were scored differently (a Quick Check or another rule for errors), so they are not compared.`
             : otherSetup
               ? `Latest run. Earlier runs of this test set used a different model, instructions or questions, so they are not compared.`
               : `Latest run. No comparable result for this test set in the previous ${days} days.`

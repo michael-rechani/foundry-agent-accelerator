@@ -49,6 +49,8 @@ RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}\Z")
 INSTRUCTIONS_VERSION = re.compile(r"sha256:[0-9a-f]{12}\Z")
 DATASET_FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
+STANDARD_MODE = "standard"
+SCORING_MODES = frozenset({scoring_contract.QUICK_CHECK_MODE, STANDARD_MODE})
 TEST_SET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\Z")
 # A saved suite version's dataset ID (benchmark_suites.DOCUMENT_ID): runs of the same version are comparable.
 SUITE_DATASET_ID = re.compile(r"suite-[0-9a-f]{32}-v[0-9]{1,6}\Z")
@@ -83,6 +85,7 @@ LOG_RUN_PROJECTION = """
     Model = tostring(p["gen_ai.request.model"]),
     InstructionsVersion = tostring(p["evaluate.instructions_version"]),
     DatasetFingerprint = tostring(p["evaluate.dataset.fingerprint"]),
+    ScoringMode = tostring(p["evaluate.scoring_mode"]),
     FinishedAt = todatetime(p["evaluate.finished_at"])
 | where isnotempty(RunId) and isnotnull(FinishedAt)
 | summarize arg_max(TimeGenerated, *) by RunId
@@ -115,6 +118,9 @@ class TrendPoint:
     # "legacy" for a Lab run scored before errors were counted apart, when they counted as not passed.
     # A pass rate is never compared across the two definitions.
     scoring: Literal["current", "legacy"] = "current"
+    # How answers were scored: "quick_check" leaves blocked and unanswered questions out of the rate, "standard"
+    # counts them. None when the run doesn't say. A pass rate is only compared within one mode.
+    scoring_mode: str | None = None
     # Too many errors to read the pass rate as a result (scoring_contract.inconclusive). Never compared either.
     inconclusive: bool = False
     # The setup a run measured. Runs are only compared when all three match; None is "not recorded".
@@ -147,6 +153,7 @@ class TrendPoint:
             "blocked": self.blocked,
             "errored": self.errored,
             "scoring": self.scoring,
+            "scoringMode": self.scoring_mode,
             "inconclusive": self.inconclusive,
             "model": self.model,
             "instructionsVersion": self.instructions_version,
@@ -251,10 +258,20 @@ def points_from_report(report, origin, *, agent=None, test_set=None, planned_cas
             cost_per_100=result["cost_per_100_conversations_usd"],
             blocked=blocked_count(result),
             **error_fields(result, origin),
+            scoring_mode=result_scoring_mode(report, result),
             **setup_fields(config, report["dataset"]),
             **answer_counts(result, origin),
         ))
     return found
+
+
+def result_scoring_mode(report, result):
+    """The scoring mode of one result: its recorded mode, or Quick Check for a report saved before modes were
+    recorded that experiment_report recognizes as one; otherwise standard scoring."""
+    mode = result.get("scoring_mode")
+    if mode in SCORING_MODES:
+        return mode
+    return scoring_contract.QUICK_CHECK_MODE if scoring_contract.legacy_quick_check(report) else STANDARD_MODE
 
 
 def setup_fields(config, dataset):
@@ -387,6 +404,8 @@ def logged_point(row):
         model=_matching(MODEL, row.get("Model")),
         instructions_version=_matching(INSTRUCTIONS_VERSION, row.get("InstructionsVersion")),
         dataset_fingerprint=_matching(DATASET_FINGERPRINT, row.get("DatasetFingerprint")),
+        # Events from before the mode was logged don't say; they are never compared with ones that do.
+        scoring_mode=row.get("ScoringMode") if row.get("ScoringMode") in SCORING_MODES else None,
         **_logged_counts(row),
     )
 

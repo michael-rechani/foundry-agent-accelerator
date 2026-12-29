@@ -573,10 +573,28 @@ describe('deltas', () => {
     )
     const across = computeKpis(crossed, filters, UTC)
     assert.equal(across.passRate.delta, null)
-    assert.match(across.passRate.caption, /different rule for errors/)
+    assert.match(across.passRate.caption, /scored differently/)
     const legacyRow = toRows(selectPoints(crossed, filters, 'previous'), UTC)
       .rows[0]
     assert.match(legacyRow.detail, /scored before errors were counted apart/)
+
+    // A Quick Check leaves blocked and unanswered questions out of its rate, so it is never the baseline of a
+    // standard (Benchmark) run of the same suite, and a run that doesn't say its mode isn't either.
+    const modes = parseTrends(
+      fixtureTrends([
+        run(45, { passRate: 1, scoringMode: 'quick_check' }),
+        run(30, { passRate: 1, scoringMode: 'quick_check' }),
+        run(20, { passRate: 1 }),
+        run(4, { passRate: 0.6, scoringMode: 'standard' }),
+      ]),
+    )
+    assert.deepEqual(
+      modes.points.map((point) => point.scoringMode),
+      ['quick_check', 'quick_check', null, 'standard'],
+    )
+    const mixed = computeKpis(modes, filters, UTC)
+    assert.equal(mixed.passRate.delta, null)
+    assert.match(mixed.passRate.caption, /scored differently/)
   })
 
   describe('small-sample guards', () => {

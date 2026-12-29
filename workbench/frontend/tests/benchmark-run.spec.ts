@@ -163,6 +163,42 @@ test('a saved suite version can be run as a Benchmark', async ({ page }) => {
   })
 })
 
+test('a Foundry Quick Check of a saved suite says how often it asks, and can be a Benchmark', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 1400 })
+  await openWorkspace(page)
+  const mock = await mockEvaluate(page, {
+    status: { ...openStatus, perRunCapUsd: 5 },
+    foundryAgents: [
+      { name: 'sample-travel', kind: 'prompt', latestVersion: '2' },
+    ],
+    foundryVersions: [{ version: '2', kind: 'prompt', model: 'gpt-4.1-mini' }],
+  })
+  await mockSuites(page, { suites: [savedSuite()] })
+  await openEvaluate(page)
+  await page
+    .getByLabel('Agent', { exact: true })
+    .selectOption('foundry:sample-travel')
+  await page.getByRole('button', { name: 'Use Support returns' }).click()
+  const howToRun = page.getByRole('group', { name: 'How to run it' })
+  await expect(howToRun).toHaveAccessibleDescription(/Asks each question once/)
+  await page.getByLabel('Ask each question').selectOption('3')
+  await expect(howToRun).toHaveAccessibleDescription(
+    /Asks each question 3 times and checks only answers that came back/,
+  )
+  await benchmark(page).check()
+  await expect(page.getByLabel('Ask each question')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Start Benchmark' }).click()
+  await expect.poll(() => mock.starts.length).toBe(1)
+  expect(mock.starts[0]).toMatchObject({
+    agent: 'foundry:sample-travel@2',
+    testSetId: 'custom',
+    repeats: 3,
+    benchmark: true,
+  })
+})
+
 test('the run type and repeats work from the keyboard', async ({ page }) => {
   await openRun(page)
   await onePass(page).focus()
