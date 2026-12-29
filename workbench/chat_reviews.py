@@ -37,6 +37,7 @@ from library_preview import (
 )
 from library_rules import DEPLOYMENT_NAME
 from model_budget import ModelBudgetWait, estimate_input_tokens
+from request_fields import field_paths
 from request_guard import (
     MAX_REQUEST_BYTES,
     RateGate,
@@ -59,10 +60,17 @@ from usage_limits import (
 THREAD = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
 
 
+CHAT_KEYS = frozenset({"agent_id", "input", "history", "thread", "model"})
+HISTORY_KEYS = frozenset({"role", "content"})
+WARM_KEYS = frozenset({"agent_id", "thread"})
+REQUEST_FIELDS = field_paths(CHAT_KEYS, {"history": HISTORY_KEYS})
+WARM_FIELDS = field_paths(WARM_KEYS)
+
+
 def chat_prompt(data, registry):
     """Return the Responses input for a valid chat request body, or None when it is invalid."""
     if (not isinstance(data, dict)
-            or not {"agent_id", "input"} <= set(data) <= {"agent_id", "input", "history", "thread", "model"} or
+            or not {"agent_id", "input"} <= set(data) <= CHAT_KEYS or
             not isinstance(data["agent_id"], str) or
             (data["agent_id"] not in registry
              and data["agent_id"] != AUTO_AGENT_ID
@@ -79,7 +87,7 @@ def chat_prompt(data, registry):
     if not isinstance(history, list) or len(history) > MAX_HISTORY_TURNS * 2 or len(history) % 2:
         return None
     for index, message in enumerate(history):
-        if (not isinstance(message, dict) or set(message) != {"role", "content"} or
+        if (not isinstance(message, dict) or set(message) != HISTORY_KEYS or
                 message["role"] != ("user" if index % 2 == 0 else "assistant") or
                 not isinstance(message["content"], str) or not message["content"].strip()):
             return None
@@ -259,7 +267,7 @@ class ChatReviews:
         data, rejection = await self.read_json(request)
         if rejection is not None:
             return rejection
-        if (not isinstance(data, dict) or set(data) != {"agent_id", "thread"}
+        if (not isinstance(data, dict) or set(data) != WARM_KEYS
                 or not isinstance(data["agent_id"], str) or not isinstance(data["thread"], str)
                 or not THREAD.fullmatch(data["thread"])):
             return self.error(request, 400, "invalid_request")

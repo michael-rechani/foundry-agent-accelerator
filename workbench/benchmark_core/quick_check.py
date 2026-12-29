@@ -21,6 +21,7 @@ from collections import Counter
 import scoring_contract
 from benchmark_core import pricing
 from benchmark_core.results import Attempt, answered, build_result
+from request_fields import field_paths
 from benchmark_core.targets import BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TurnFailed
 from foundry_reference import HostedVersionUnverified
 from verdict_rules import percentile
@@ -79,6 +80,11 @@ def describe_version(version):
     }
 
 
+QUESTION_KEYS = frozenset({"question", "expectedPoint"})
+# A question is a plain string or an object with these keys.
+QUESTION_FIELDS = field_paths(QUESTION_KEYS)
+
+
 def clean_questions(items):
     """`[{question, expectedPoint}]` trimmed, from questions given as strings or dicts. Raises ValueError with why."""
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_QUESTIONS:
@@ -87,7 +93,7 @@ def clean_questions(items):
     for number, item in enumerate(items, 1):
         if isinstance(item, str):
             item = {"question": item}
-        if not isinstance(item, dict) or not {"question"} <= set(item) <= {"question", "expectedPoint"}:
+        if not isinstance(item, dict) or not {"question"} <= set(item) <= QUESTION_KEYS:
             raise ValueError(f"Question {number} must have a question and, optionally, an expected point.")
         question, point = item["question"], item.get("expectedPoint", "")
         if not isinstance(question, str) or not question.strip():

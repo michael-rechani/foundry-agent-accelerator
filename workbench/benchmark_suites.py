@@ -37,6 +37,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from benchmark_core import suites
+from request_fields import field_paths
 from request_guard import RateGate, RequestRejected, read_json_body, request_allowed
 
 LOGGER = logging.getLogger("uvicorn.error")
@@ -48,6 +49,10 @@ MAX_TTL_DAYS = 365
 MAX_SUITES = 50
 MAX_VERSIONS_PER_SUITE = 10
 MAX_BODY_BYTES = suites.MAX_SUITE_BYTES * 2 + 4096
+PREVIEW_KEYS = frozenset({"text", "format", "filename", "columns"})
+SAVE_KEYS = PREVIEW_KEYS | {"name"}
+PREVIEW_FIELDS = field_paths(PREVIEW_KEYS, {"columns": suites.COLUMN_KEYS})
+SAVE_FIELDS = field_paths(SAVE_KEYS, {"columns": suites.COLUMN_KEYS})
 PARTITION = "benchmark-suites"
 # Counters live in their own partition and are only ever point-read, so listing suites never reads them.
 COUNTER_PARTITION = "benchmark-suite-counters"
@@ -555,7 +560,7 @@ class BenchmarkSuites:
         if data is None:
             return self.fail(request, 400, "invalid")
         try:
-            parsed = self.parse_request(data, {"text", "format", "filename", "columns"})
+            parsed = self.parse_request(data, PREVIEW_KEYS)
         except suites.SuiteError as error:
             return self.invalid_suite(request, error)
         return {"format": parsed.format, "fingerprint": parsed.fingerprint, "caseCount": len(parsed.cases),
@@ -574,7 +579,7 @@ class BenchmarkSuites:
             return self.fail(request, 400, "invalid", message=(
                 f"Name the suite with 1 to {suites.MAX_NAME_CHARACTERS} characters."))
         try:
-            parsed = self.parse_request(data, {"name", "text", "format", "filename", "columns"})
+            parsed = self.parse_request(data, SAVE_KEYS)
         except suites.SuiteError as error:
             return self.invalid_suite(request, error)
         now, person = self.clock(), person_key(self.principal(request).principal_id)
