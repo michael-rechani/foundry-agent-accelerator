@@ -189,7 +189,9 @@ with the reference reports there, so keep such a folder separate from the commit
 | --- | --- |
 | `WORKBENCH_LAB_EVALUATIONS_ENABLED` | `true` allows starting runs. Unset or `false` keeps it off. Any other value stops the Lab from starting. |
 | `WORKBENCH_LAB_EVALUATION_CAP_USD` | Hard cost cap per run in US dollars, above 0 and at most 100. Default `1.00`. |
-| `WORKBENCH_LAB_EVALUATION_RUNS_DIR` | Where finished runs are saved. Default: a temporary folder. |
+| `WORKBENCH_LAB_EVALUATION_RUN_SLOTS` | Maximum active runs in the Lab (1–20). Default `3`. |
+| `WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER` | Maximum active runs for one caller (1–20), also bounded by the Lab-wide maximum. Default `1`. |
+| `WORKBENCH_LAB_EVALUATION_RUNS_DIR` | Local directory for progress and reports. Default: a temporary folder. Use a persistent directory for a single Lab process that needs to keep results across restarts. |
 | `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER` | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. |
 | `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
@@ -203,13 +205,24 @@ lab_evaluation_durable_storage_enabled = true
 ```
 
 Running and durable storage are independent and both default off. Enabling runs uses the existing model deployments
-and daily turn limits. Without durable storage, finished runs live on local disk and are lost when the Lab restarts
-or a new revision takes over. With durable storage, Terraform adds a billable 400 RU/s container in the existing
+and daily turn limits. With local files, runs survive a process restart if the directory survives, but not replacement
+of the container's filesystem. With durable storage enabled, Terraform provisions a billable 400 RU/s container in the existing
 private, Entra-only Cosmos DB account and gives the existing Lab identity **Cosmos DB Built-in Data Contributor**
-on only that container. No new storage account, endpoint, mount, or key is needed. Finished reports and their
-metadata survive restarts and revision changes. The Lab reads the newest 20 stored runs; Cosmos DB expires stored
-reports after 30 days. Local reports are not migrated. Turning durable storage off in Terraform deletes the
-container and its saved reports.
+on only that container. No new storage account, endpoint, mount, or key is needed. The Lab lists the newest 20 stored
+runs and any still active. Cosmos DB expires stored runs after 30 days. Local reports are not migrated. Turning durable
+storage off in Terraform deletes the container and its saved reports.
+
+The Run page polls the existing run URL every two seconds and keeps the run ID in the page link. Reload the page or
+open the link in another tab to see the same saved cases, elapsed time, estimated time left, and estimated token cost
+against the cap. The Lab saves case numbers, outcomes, timings, token counts, price estimates, and fixed failure
+categories as each case finishes. It does not save question or reply text. In Cosmos, case checkpoints and a short
+worker heartbeat consume requests in the existing container only while a run is active.
+
+After an unexpected shutdown, local file runs are marked **Interrupted** at startup. In Cosmos, the Lab marks an
+orphaned run **Interrupted** once its 30-second worker lease expires, without interrupting runs on other healthy replicas.
+Interrupted runs keep their saved case rows, but never resume sending questions or appear in Trends. The cost of a
+question that was in flight at interruption may not be known. Elapsed time for an orphaned run stops at its last
+saved checkpoint, not when another worker notices the interruption.
 
 ## Guard rails
 
@@ -227,7 +240,9 @@ container and its saved reports.
     usage. Neither figure is a billing total.
   - The worst-case estimate assumes a typical call size, not the largest possible one, so a very long question or
     reply can cost more than its estimate.
-- **One run at a time**, Lab-wide (`busy`). A busy model is retried a few times, then the run stops.
+- **Concurrency.** By default, up to three active runs per Lab and one per signed-in caller (`busy`). Without sign-in,
+  everyone shares the anonymous caller's quota. Cosmos enforces admission across replicas and records Stop requests so the worker can cancel
+  a running case even if another replica receives the request. A busy model is retried a few times, then the run stops.
 - **No text is kept.** Imported instructions, replies, typed questions and expected points are used only during the run. Reports and logs hold counts,
   timings, costs and plain reasons built from a fixed phrase list. Content-filter rejections are recorded as `blocked`.
 - The same request header, origin and model-busy checks as chat apply. Calls go through the Lab's existing gateway and
@@ -274,8 +289,8 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model, runnable, blocker, evidence}]` for the selected agent. `blocker` is `{reason, next}` or `null`; `evidence` is `[{id, label, status, detail, next}]` with `status` `available`, `estimated`, `unavailable` or `notApplicable`, and is empty when `runnable` is false. Both discovery reads can return `foundry_permission_missing`, `foundry_identity_unavailable`, `foundry_network_unreachable` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
 | `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
-| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable`, `unpriced_usage` or `version_unverified`. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if cost is unknown and no such estimate is available. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted toward the cap for them. |
-| `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
+| `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is their worst-case estimate counted toward `capUsd`. |
+| `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the caller who started an active run can stop it. A response can still be `running` while the worker is canceling; keep polling to see its final state. The report covers the completed attempts. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>&include_partial=<true\|false>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
 

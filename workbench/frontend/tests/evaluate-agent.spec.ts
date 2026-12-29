@@ -946,9 +946,7 @@ test('a run shows live progress with spend against its cap, and can be stopped',
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
   const live = page.getByRole('status').filter({ hasText: '2 of 5 test cases' })
   await expect(live).toContainText('Spent $0.04 of $0.20')
-  await expect(
-    page.getByText('20% of the limit', { exact: true }),
-  ).toBeVisible()
+  await expect(page.getByText('$0.04 / $0.20', { exact: true })).toBeVisible()
   await expect(page.getByRole('meter')).toHaveAttribute(
     'aria-valuetext',
     '$0.04 of $0.20',
@@ -1004,10 +1002,9 @@ for (const [name, spentUsd, unknownCostQuestions, live, stopped] of [
       .getByRole('status')
       .filter({ hasText: '2 of 5 test cases' })
     await expect(progress).toContainText(live)
-    await expect(page.locator('.eval-spend')).toContainText(live)
-    await expect(page.locator('.eval-spend')).toContainText(
-      /The cost of \d questions? is unknown/,
-    )
+    await expect(
+      page.getByText(/The cost of \d questions? is unknown/),
+    ).toBeVisible()
     await expect(page.getByRole('main')).not.toContainText(zeroCost)
 
     await page.route('**/api/evaluate/runs/run-1', (route) =>
@@ -1017,6 +1014,123 @@ for (const [name, spentUsd, unknownCostQuestions, live, stopped] of [
     await expect.poll(() => mock.stops).toBe(1)
     await expect(page.getByText(/Stopped early/)).toContainText(stopped)
     await expect(page.getByRole('main')).not.toContainText(zeroCost)
+  })
+}
+
+for (const mode of ['light', 'dark']) {
+  test(`durable run updates by case, restores on reload and keeps partial results (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    await page.clock.install({ time: new Date('2026-12-20T09:00:12Z') })
+    const passed = {
+      index: 1,
+      outcome: 'passed' as const,
+      latencyMs: 1800,
+      inputTokens: 1200,
+      outputTokens: 250,
+      estimatedCostUsd: 0.02,
+    }
+    const timedOut = {
+      index: 2,
+      outcome: 'error_timeout' as const,
+      latencyMs: 6200,
+      inputTokens: null,
+      outputTokens: null,
+      estimatedCostUsd: null,
+    }
+    const first = run({
+      testSetLabel: 'Standard checks',
+      cases: [passed],
+      inFlight: true,
+      progress: { done: 1, total: 5 },
+      spentUsd: 0.02,
+    })
+    let current = first
+    const mock = await openEvaluateView(page, { polls: [first] })
+    await page.route('**/api/evaluate/runs/run-1', (route) =>
+      route.fulfill({ json: current }),
+    )
+    await start(page).click()
+    await expect(page).toHaveURL(/#benchmarks\/run\?run=run-1$/)
+    await expect(page.getByRole('row', { name: /Case 1/ })).toContainText(
+      'Passed',
+    )
+    await expect(page.getByRole('row', { name: /Case 2/ })).toContainText(
+      'In progress',
+    )
+    current = {
+      ...first,
+      cases: [passed, timedOut],
+      progress: { done: 2, total: 5 },
+      unknownCostQuestions: 1,
+      unknownCostEstimateUsd: 0.04,
+    }
+    await page.clock.runFor(2500)
+    await expect(page.getByRole('row', { name: /Case 2/ })).toContainText(
+      'Timed out',
+    )
+    await expect(page.getByText('Estimated time left')).toBeVisible()
+    await expect(page.getByRole('meter')).toHaveAttribute('value', '0.06')
+    await expect(page.getByLabel('Agent', { exact: true })).toHaveCount(0)
+    await shot(page, testInfo, `durable-run-running-${mode}`)
+
+    await page.reload()
+    await expect(page.getByRole('row', { name: /Case 2/ })).toContainText(
+      'Timed out',
+    )
+    await expect.poll(() => mock.starts.length).toBe(1)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
+
+    if (mode === 'light') {
+      const tab = await page.context().newPage()
+      try {
+        await openWorkspace(tab)
+        const second = await mockEvaluate(tab, { polls: [current] })
+        await tab.goto(page.url())
+        await expect(tab.getByRole('row', { name: /Case 2/ })).toContainText(
+          'Timed out',
+        )
+        expect(second.starts).toHaveLength(0)
+      } finally {
+        await tab.close()
+      }
+      await page.route('**/api/evaluate/runs/run-1/stop', async (route) => {
+        mock.stops++
+        current = {
+          ...current,
+          state: 'stopped',
+          inFlight: false,
+          finishedAt: '2026-12-20T09:00:15Z',
+        }
+        await route.fulfill({ json: { state: 'stopped' } })
+      })
+      await page.getByRole('button', { name: 'Stop', exact: true }).click()
+      await expect.poll(() => mock.stops).toBe(1)
+      await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
+      await expect(page.getByRole('row', { name: /Case 3/ })).toContainText(
+        'Not completed',
+      )
+      await shot(page, testInfo, 'durable-run-stopped-light')
+    } else {
+      current = {
+        ...current,
+        state: 'interrupted',
+        message: 'The Lab restarted. Only saved case results are shown.',
+        finishedAt: '2026-12-20T09:00:15Z',
+      }
+      await page.clock.runFor(2500)
+      await expect(
+        page.getByText(/Partial results. The Lab restarted/),
+      ).toBeVisible()
+      await expect(page.getByRole('row', { name: /Case 2/ })).toContainText(
+        'Timed out',
+      )
+      await expect(
+        page.getByRole('button', { name: 'Stop', exact: true }),
+      ).toHaveCount(0)
+      await shot(page, testInfo, 'durable-run-interrupted-dark')
+    }
   })
 }
 

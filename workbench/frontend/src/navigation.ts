@@ -62,6 +62,18 @@ export function traceIdForHash(hash: string): string | null {
   return value ? value : null
 }
 
+export function runIdForHash(hash: string): string {
+  if (viewForHash(hash) !== 'evaluate') return ''
+  const [, query] = hash.split('?')
+  return new URLSearchParams(query).get('run') || ''
+}
+
+export function runHash(runId: string): string {
+  return runId
+    ? `${viewHashes.evaluate}?${new URLSearchParams({ run: runId })}`
+    : viewHashes.evaluate
+}
+
 export const benchmarkViews: View[] = [
   'benchmarks',
   'connect',

@@ -346,7 +346,7 @@
   box-shadow: var(--ev-shadow);
 }
 .eval-progress progress,
-.eval-spend meter {
+.eval-live-metrics meter {
   width: 100%;
   height: 10px;
   accent-color: var(--accent-fill);
@@ -356,14 +356,50 @@
   font-size: 14px;
   font-weight: 600;
 }
-.eval-spend {
-  display: grid;
-  gap: 6px;
+.eval-live-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
 }
-.eval-spend-label {
+.eval-live-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--ev-card-line);
+}
+.eval-live-metrics dt {
   color: var(--text-secondary);
   font-size: 12px;
+}
+.eval-live-metrics dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+.eval-live-metrics dd,
+.eval-live-cases {
   font-variant-numeric: tabular-nums;
+}
+.eval-live-cases {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.eval-live-cases caption {
+  margin-bottom: 6px;
+  text-align: left;
+  font-weight: 600;
+}
+.eval-live-cases th,
+.eval-live-cases td {
+  padding: 8px;
+  border-bottom: 1px solid var(--ev-card-line);
+  text-align: left;
+}
+.eval-live-cases thead {
+  color: var(--text-secondary);
 }
 
 /* Saved runs. */

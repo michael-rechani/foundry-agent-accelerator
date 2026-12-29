@@ -15,6 +15,7 @@ import type { ImportedBlueprint } from './bundle-import'
 import { crumbs } from './navigation'
 import type { BenchmarkDraft } from './benchmarks/benchmark-draft'
 import type { SubmittedQuestion } from './benchmarks/benchmark-evidence'
+import { RunProgress } from './benchmarks/RunProgress'
 import {
   EvaluateError,
   problemText,
@@ -35,8 +36,6 @@ import {
   foundryTarget,
   isFinal,
   ownQuestions,
-  percentDone,
-  progressSentence,
   questionsProblem,
   stateWords,
   usd,
@@ -46,9 +45,7 @@ import {
   type EvaluateRun,
   type RunState,
   type TestSet,
-  spendSentence,
   spentWords,
-  unknownCostNote,
 } from './evaluate'
 
 const sentenceCase = (text: string) =>
@@ -58,6 +55,7 @@ const stateChips: Record<RunState, { icon: typeof CircleCheck; tone: string }> =
   {
     done: { icon: CircleCheck, tone: 'exp-chip-ok' },
     stopped: { icon: CircleDashed, tone: 'exp-chip-inconclusive' },
+    interrupted: { icon: CircleAlert, tone: 'exp-chip-inconclusive' },
     failed: { icon: CircleAlert, tone: 'exp-chip-regression' },
     running: { icon: LoaderCircle, tone: 'eval-chip-active' },
     queued: { icon: LoaderCircle, tone: 'eval-chip-active' },
@@ -151,7 +149,7 @@ export function RunPanel({
       })
   }
 
-  const name = run ? agentLabel(run.agent) : 'the agent'
+  const name = run ? run.label || agentLabel(run.agent) : 'the agent'
   const foundry = run?.agent.startsWith('foundry:')
   const live = run && !isFinal(run.state)
   return (
@@ -170,6 +168,7 @@ export function RunPanel({
       {run && (
         <p className="eval-run-meta">
           <StateChip state={run.state} />
+          {run.testSetLabel && <span>{run.testSetLabel}</span>}
           {run.startedAt && <span>Started {when(run.startedAt)}</span>}
         </p>
       )}
@@ -179,46 +178,13 @@ export function RunPanel({
           Loading the run&hellip;
         </p>
       )}
-      {run && live && (
-        <div className="eval-progress">
-          {foundry && (
-            <p className="eval-hint">
-              The pinned Foundry version is answering live. The scorecard will
-              show which basic checks passed, not whether answers were correct.
-            </p>
-          )}
-          <progress
-            max={run.progress.total || 1}
-            value={run.progress.done}
-            aria-label="Test cases checked"
-            aria-valuetext={`${percentDone(run)}% done`}
-          />
-          <p role="status" className="eval-progress-text">
-            {progressSentence(run)}
-          </p>
-          <SpendBar run={run} />
-          <div className="eval-actions">
-            <button
-              ref={stopRef}
-              type="button"
-              className="eval-secondary"
-              disabled={stopping}
-              onClick={stop}
-            >
-              {stopping ? (
-                <LoaderCircle size={15} className="spin" aria-hidden="true" />
-              ) : (
-                <Square size={14} aria-hidden="true" />
-              )}
-              {stopping ? 'Stopping\u2026' : 'Stop'}
-            </button>
-            <span className="eval-hint">
-              Stopping ends the run and keeps what finished.
-            </span>
-          </div>
-          {stopError && <Problem text={stopError} />}
-        </div>
+      {live && foundry && (
+        <p className="eval-hint">
+          The pinned Foundry version is answering live. The scorecard will show
+          which basic checks passed, not whether answers were correct.
+        </p>
       )}
+      {live && stopError && <Problem text={stopError} />}
       {run?.state === 'failed' && (
         <Problem
           text={
@@ -235,11 +201,36 @@ export function RunPanel({
           {run.spentUsd === null
             ? 'Stopped early. What it spent is unknown.'
             : `Stopped early after spending ${spentWords(run)}.`}{' '}
-          {unknownCostNote(run)}{' '}
-          {run.report
+          {run.progress.done
             ? 'The results below cover only what finished.'
             : 'Nothing had finished, so there are no results.'}
         </p>
+      )}
+      {run?.state === 'interrupted' && (
+        <p className="exp-notice eval-notice" role="status">
+          Partial results. {run.stopNote || 'This run did not finish.'}
+        </p>
+      )}
+      {run && (live || run.cases) && (
+        <RunProgress run={run}>
+          {live && (
+            <button
+              ref={stopRef}
+              type="button"
+              className="eval-secondary"
+              disabled={stopping}
+              onClick={stop}
+              title="Stopping ends the run and keeps completed cases."
+            >
+              {stopping ? (
+                <LoaderCircle size={15} className="spin" aria-hidden="true" />
+              ) : (
+                <Square size={14} aria-hidden="true" />
+              )}
+              {stopping ? 'Stopping\u2026' : 'Stop'}
+            </button>
+          )}
+        </RunProgress>
       )}
       {run?.report && (
         <div className="eval-report">
@@ -250,32 +241,6 @@ export function RunPanel({
         </div>
       )}
     </section>
-  )
-}
-
-function SpendBar({ run }: { run: EvaluateRun }) {
-  if (run.spentUsd === null || run.unknownCostQuestions)
-    return (
-      <div className="eval-spend">
-        <span className="eval-spend-label">
-          {spendSentence(run)} {unknownCostNote(run)}
-        </span>
-      </div>
-    )
-  const share = run.capUsd
-    ? Math.min(100, Math.round((run.spentUsd / run.capUsd) * 100))
-    : 0
-  return (
-    <div className="eval-spend">
-      <meter
-        min={0}
-        max={run.capUsd || 1}
-        value={Math.min(run.spentUsd, run.capUsd || 1)}
-        aria-label="Spent so far, out of the most this run may cost"
-        aria-valuetext={`${usd(run.spentUsd)} of ${usd(run.capUsd)}`}
-      />
-      <span className="eval-spend-label">{share}% of the limit</span>
-    </div>
   )
 }
 
@@ -317,7 +282,7 @@ export function EvaluateAgentView({
   onDraftChange?: (draft: BenchmarkDraft) => void
   stage?: 'configure'
   onContinue?: () => void
-  onRunOpened?: (runId: string, questions?: SubmittedQuestion[]) => void
+  onRunOpened: (runId: string, questions?: SubmittedQuestion[]) => void
   onRunEvidence?: (run: EvaluateRun) => void
   onSavedRunOpened: (runId: string, target: string) => void
 }) {
@@ -341,7 +306,7 @@ export function EvaluateAgentView({
   const [expectedPoints, setExpectedPoints] = useState<Map<string, string>>(
     () => compatibleDraft?.expectedPoints ?? new Map(),
   )
-  const [runId, setRunId] = useState<string | null>(initialRunId || null)
+  const runId = initialRunId || null
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const [savedKey, setSavedKey] = useState(0)
@@ -448,8 +413,7 @@ export function EvaluateAgentView({
     !starting
 
   const back = () => {
-    setRunId(null)
-    onRunOpened?.('')
+    onRunOpened('')
     setSavedKey((value) => value + 1)
     requestAnimationFrame(() => headingRef.current?.focus())
   }
@@ -480,8 +444,7 @@ export function EvaluateAgentView({
         : undefined,
     )
       .then((id) => {
-        setRunId(id)
-        onRunOpened?.(id, own ? submitted : undefined)
+        onRunOpened(id, own ? submitted : undefined)
       })
       .catch((problem) => {
         setStartError(
@@ -499,14 +462,17 @@ export function EvaluateAgentView({
         <h1 ref={headingRef} tabIndex={-1}>
           {stage === 'configure' ? 'Configure your check' : crumbs.evaluate[1]}
         </h1>
-        <p>
-          {foundry
-            ? 'Pick a deployed version and check a few answers, reply times and estimated token costs.'
-            : 'Pick an agent, run a test set, and see how it does on quality, speed and cost.'}
-        </p>
+        {!runId && (
+          <p>
+            {foundry
+              ? 'Pick a deployed version and check a few answers, reply times and estimated token costs.'
+              : 'Pick an agent, run a test set, and see how it does on quality, speed and cost.'}
+          </p>
+        )}
       </div>
       {runId ? (
         <RunPanel
+          key={runId}
           runId={runId}
           agentLabel={labelFor}
           onBack={back}
@@ -1019,7 +985,6 @@ export function EvaluateAgentView({
                       className="eval-secondary"
                       aria-label={`Open the run for ${item.label || labelFor(item.agent)}`}
                       onClick={() => {
-                        setRunId(item.runId)
                         onSavedRunOpened(item.runId, item.agent)
                       }}
                     >

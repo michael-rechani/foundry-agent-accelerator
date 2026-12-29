@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import { guidedReview } from '../fixtures'
+import type { EvaluateRun, RunState } from '../../src/evaluate'
 
 export const reportFixture = JSON.parse(
   await readFile(
@@ -88,7 +89,10 @@ export type RunBody = {
   runId: string
   agent: string
   testSetId: string
-  state: 'queued' | 'running' | 'done' | 'stopped' | 'failed'
+  state: RunState
+  testSetLabel?: string
+  cases?: EvaluateRun['cases']
+  inFlight?: boolean
   progress: { done: number; total: number }
   spentUsd: number | null
   unknownCostQuestions?: number

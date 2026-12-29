@@ -16,7 +16,10 @@ import {
   buildViews,
   benchmarkViews,
   libraryViews,
+  runHash,
+  runIdForHash,
   traceIdForHash,
+  viewForHash,
 } from './navigation'
 import { BuildModeBar, TryModeBar } from './TryShowcase'
 import { AppShell } from './AppShell'
@@ -110,7 +113,21 @@ export default function ChatWorkspace() {
   )
   const [evaluateReportId, setEvaluateReportId] = useState('')
   const [evaluateAgent, setEvaluateAgent] = useState('')
-  const [evaluateRunId, setEvaluateRunId] = useState('')
+  const [evaluateRunId, setEvaluateRunId] = useState(() =>
+    runIdForHash(window.location.hash),
+  )
+  useEffect(() => {
+    function followRunLink() {
+      if (viewForHash(window.location.hash) === 'evaluate')
+        setEvaluateRunId(runIdForHash(window.location.hash))
+    }
+    window.addEventListener('hashchange', followRunLink)
+    window.addEventListener('popstate', followRunLink)
+    return () => {
+      window.removeEventListener('hashchange', followRunLink)
+      window.removeEventListener('popstate', followRunLink)
+    }
+  }, [])
   const [presentingBenchmark, setPresentingBenchmark] = useState(false)
   const [referenceEvidence, setReferenceEvidence] =
     useState<BenchmarkEvidence | null>(null)
@@ -125,8 +142,12 @@ export default function ChatWorkspace() {
       ? { report: labEvidence.report, setupId: '', origin: 'lab' }
       : null
     : referenceEvidence
-  const onRunOpened = (runId: string, questions?: SubmittedQuestion[]) => {
+  function showRun(runId: string) {
     setEvaluateRunId(runId)
+    window.history.replaceState(window.history.state, '', runHash(runId))
+  }
+  const onRunOpened = (runId: string, questions?: SubmittedQuestion[]) => {
+    showRun(runId)
     setReferenceEvidence(null)
     setSubmitted(questions ? { runId, questions } : null)
   }
@@ -1226,7 +1247,12 @@ export default function ChatWorkspace() {
             }}
             onOpenRun={(item) => {
               openBenchmarkRun(item.runId, item.agent)
-              setView('experiments')
+              if (item.state === 'queued' || item.state === 'running') {
+                setView('evaluate')
+                showRun(item.runId)
+              } else {
+                setView('experiments')
+              }
             }}
           />
         ) : view === 'connect' ? (
@@ -1279,7 +1305,11 @@ export default function ChatWorkspace() {
             onContinue={() => setView('evaluate')}
             onRunOpened={onRunOpened}
             onRunEvidence={setLabEvidence}
-            onSavedRunOpened={openBenchmarkRun}
+            onSavedRunOpened={(runId, target) => {
+              openBenchmarkRun(runId, target)
+              if (view !== 'evaluate') setView('evaluate')
+              showRun(runId)
+            }}
             importedBlueprint={conversation.importedBlueprint}
             referenceReportFor={(agentId) =>
               reportForAgent(reportList.reports, agentId) || undefined
@@ -1352,6 +1382,7 @@ export default function ChatWorkspace() {
               } else {
                 openBenchmarkRun(runId, runAgent)
                 setView('evaluate')
+                showRun(runId)
               }
             }}
           />

@@ -61,17 +61,44 @@ export type TestSet = {
   own: OwnQuestions | null
 }
 
-export type RunState = 'queued' | 'running' | 'done' | 'stopped' | 'failed'
+export type RunState =
+  'queued' | 'running' | 'done' | 'stopped' | 'failed' | 'interrupted'
+
+export const caseOutcomeLabels = {
+  passed: 'Passed',
+  failed_check: 'Did not pass a check',
+  blocked_content_filter: 'Blocked by content filter',
+  unanswered: 'No answer text',
+  error_timeout: 'Timed out',
+  error_incomplete: 'Incomplete reply',
+  error_unreachable: 'Agent unreachable',
+} as const
+
+type CaseOutcome = keyof typeof caseOutcomeLabels
+export type RunCase = {
+  index: number
+  outcome: CaseOutcome
+  latencyMs: number | null
+  inputTokens: number | null
+  outputTokens: number | null
+  estimatedCostUsd: number | null
+}
 
 export type EvaluateRun = {
   runId: string
   agent: string
+  label?: string
   testSetId: string
+  testSetLabel?: string
+  cases?: RunCase[]
+  inFlight?: boolean
+  finishedAt?: string
   state: RunState
   progress: { done: number; total: number }
   // Measured spend only. Null when nothing could be measured, so it is never shown as $0.
   spentUsd: number | null
   unknownCostQuestions: number
+  unknownCostEstimateUsd?: number
   capUsd: number
   startedAt: string
   report: ExperimentReport | null
@@ -110,7 +137,14 @@ export type StartProblem =
 export const MAX_OWN_QUESTIONS = 5
 export const MAX_QUESTION_CHARACTERS = 1000
 
-const states: RunState[] = ['queued', 'running', 'done', 'stopped', 'failed']
+const states: RunState[] = [
+  'queued',
+  'running',
+  'done',
+  'stopped',
+  'failed',
+  'interrupted',
+]
 
 type Obj = Record<string, unknown>
 
@@ -262,13 +296,38 @@ function errorText(value: unknown): string {
 const runState = (value: unknown): RunState =>
   states.find((state) => state === value) ?? fail('The run state')
 
+function parseRunCase(value: unknown): RunCase {
+  if (!isObject(value)) fail('A case result')
+  const index = amount(value.index, 'A case number')
+  const outcome = (Object.keys(caseOutcomeLabels) as CaseOutcome[]).find(
+    (known) => known === value.outcome,
+  )
+  if (!Number.isInteger(index) || index < 1 || !outcome) fail('A case result')
+  return {
+    index,
+    outcome,
+    latencyMs: optionalAmount(value.latencyMs),
+    inputTokens: optionalAmount(value.inputTokens),
+    outputTokens: optionalAmount(value.outputTokens),
+    estimatedCostUsd: optionalAmount(value.estimatedCostUsd),
+  }
+}
+
 export function parseRun(value: unknown): EvaluateRun {
   if (!isObject(value)) fail('The run')
   const progress = isObject(value.progress) ? value.progress : {}
   return {
     runId: text(value.runId, 'The run id'),
     agent: text(value.agent, 'The run agent'),
+    label: optionalText(value.label),
     testSetId: optionalText(value.testSetId),
+    testSetLabel: optionalText(value.testSetLabel),
+    cases:
+      value.cases === undefined
+        ? undefined
+        : list(value.cases, 'Case results').map(parseRunCase),
+    inFlight: value.inFlight === true,
+    finishedAt: optionalText(value.finishedAt),
     state: runState(value.state),
     progress: {
       done: Math.round(optionalAmount(progress.done) ?? 0),
@@ -278,6 +337,8 @@ export function parseRun(value: unknown): EvaluateRun {
     unknownCostQuestions: Math.round(
       optionalAmount(value.unknownCostQuestions) ?? 0,
     ),
+    unknownCostEstimateUsd:
+      optionalAmount(value.unknownCostEstimateUsd) ?? undefined,
     capUsd: optionalAmount(value.capUsd) ?? 0,
     startedAt: optionalText(value.startedAt),
     report: value.report ? parseReport(value.report) : null,
@@ -446,10 +507,26 @@ export const stateWords: Record<RunState, string> = {
   done: 'Finished',
   stopped: 'Stopped',
   failed: 'Did not finish',
+  interrupted: 'Interrupted',
 }
 
 export const isFinal = (state: RunState) =>
-  state === 'done' || state === 'stopped' || state === 'failed'
+  state !== 'queued' && state !== 'running'
+
+export function runTiming(run: EvaluateRun, now: number) {
+  const start = Date.parse(run.startedAt)
+  const end = isFinal(run.state) ? Date.parse(run.finishedAt || '') : now
+  const elapsed =
+    Number.isFinite(start) && Number.isFinite(end)
+      ? Math.max(0, Math.floor((end - start) / 1000))
+      : null
+  const { done, total } = run.progress
+  const remaining =
+    run.state === 'running' && elapsed !== null && done > 0 && done < total
+      ? Math.ceil((elapsed / done) * (total - done))
+      : null
+  return { elapsed, remaining }
+}
 
 // What a run has spent, in words, or null when none of it could be measured.
 export function spentWords(run: EvaluateRun): string | null {
