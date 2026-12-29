@@ -1,7 +1,7 @@
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 from azure.core.async_paging import AsyncItemPaged
@@ -10,7 +10,7 @@ from openai import AsyncOpenAI
 
 from evaluation_capabilities import assess_foundry_version
 from foundry_gateway import FoundryGateway
-from foundry_reference import FoundryDiscoveryError
+from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified
 from log_capture import CapturedLabLogs
 
 
@@ -113,6 +113,82 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         gateway = FoundryGateway(SimpleNamespace(endpoint="https://example.services.ai.azure.com/api/projects/lab/"))
         self.assertEqual(gateway.project_name, "lab")
 
+    async def test_hosted_versions_read_only_the_model_setting_and_the_served_version(self):
+        self.project.agents.list_versions.return_value = pages([
+            version("2", "hosted", environment_variables={"FOUNDRY_MODEL_NAME": "gpt-4.1-mini", "SECRET": "x"}),
+            version("1", "hosted", environment_variables={"OTHER": "y"}),
+        ])
+        self.project.agents.get = AsyncMock(return_value={"agent_endpoint": {"version_selector": {
+            "version_selection_rules": [{"agent_version": "2", "traffic_percentage": 100}]}}})
+        listed = await self.gateway.list_agent_versions("travel")
+        self.assertEqual(listed, [
+            {"version": "2", "kind": "hosted", "model": "gpt-4.1-mini", "uses_tools": False, "endpoint_version": "2"},
+            {"version": "1", "kind": "hosted", "model": None, "uses_tools": False, "endpoint_version": "2"},
+        ])
+        self.assertNotIn("x", json.dumps(listed))
+        self.project.agents.get.return_value = {"agent_endpoint": {"version_selector": {"version_selection_rules": [
+            {"agent_version": "1", "traffic_percentage": 50}, {"agent_version": "2", "traffic_percentage": 50}]}}}
+        self.assertIsNone(await self.gateway.hosted_endpoint_version("travel"))
+
+    def hosted_session(self, pinned="2", status="active"):
+        self.project.agents.create_session = AsyncMock(return_value={
+            "agent_session_id": "session-1", "status": status, "version_indicator": {"agent_version": pinned}})
+        self.project.agents.delete_session = AsyncMock()
+
+    async def test_hosted_quick_check_uses_a_session_pinned_to_the_version_and_deletes_it(self):
+        self.hosted_session()
+        requests = []
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={
+                "id": "resp-example", "status": "completed", "model": "gpt-4.1-mini", "agent_session_id": "session-1",
+                "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                            "content": [{"type": "output_text", "text": "Example answer", "annotations": []}]}],
+                "usage": {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220},
+            })
+
+        async with AsyncOpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
+                               http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+            self.project.get_openai_client.return_value = client
+            status, text, _, _ = await self.gateway.quick_check_hosted(
+                "travel", "2", "Example question?", max_output_tokens=4096)
+        self.assertEqual((status, text), ("completed", "Example answer"))
+        self.assertEqual(requests, [{"input": "Example question?", "store": False, "max_output_tokens": 4096,
+                                     "agent_session_id": "session-1"}])
+        self.assertEqual(self.project.agents.create_session.await_args.kwargs["version_indicator"].agent_version, "2")
+        self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
+
+    async def test_hosted_reply_must_name_its_pinned_session_and_strays_are_deleted(self):
+        for echoed, deleted in ((None, ["session-1"]), ("session-2", ["session-1", "session-2"])):
+            with self.subTest(echoed=echoed):
+                self.hosted_session()
+                reply = {
+                    "id": "resp-example", "status": "completed", "model": "gpt-4.1-mini",
+                    "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                                "content": [{"type": "output_text", "text": "Example answer", "annotations": []}]}],
+                    "usage": {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220},
+                    **({"agent_session_id": echoed} if echoed else {}),
+                }
+                transport = httpx.MockTransport(lambda request, reply=reply: httpx.Response(200, json=reply))
+                async with AsyncOpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
+                                       http_client=httpx.AsyncClient(transport=transport)) as client:
+                    self.project.get_openai_client.return_value = client
+                    with self.assertRaises(HostedVersionUnverified):
+                        await self.gateway.quick_check_hosted(
+                            "travel", "2", "Example question?", max_output_tokens=4096)
+                self.assertEqual([call.args for call in self.project.agents.delete_session.await_args_list],
+                                 [("travel", session) for session in deleted])
+
+    async def test_hosted_quick_check_refuses_a_session_pinned_elsewhere(self):
+        for pinned, status in (("1", "active"), ("2", "failed")):
+            with self.subTest(pinned=pinned, status=status):
+                self.hosted_session(pinned, status)
+                self.project.get_openai_client.reset_mock()
+                with self.assertRaises(HostedVersionUnverified):
+                    await self.gateway.quick_check_hosted("travel", "2", "Example question?", max_output_tokens=4096)
+                self.project.get_openai_client.assert_not_called()
+                self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
 
     async def test_pinned_reference_is_serialized_without_storage_or_model_override(self):
         requests = []
@@ -155,9 +231,22 @@ class CapabilityProfileTests(unittest.TestCase):
             if item["status"] == "unavailable":
                 self.assertTrue(item["next"], item["id"])
 
+    def test_hosted_version_served_alone_is_runnable_with_honest_cost_labels(self):
+        profile = assess_foundry_version(
+            {"kind": "hosted", "version": "4", "endpoint_version": "4", "model": "gpt-4.1-mini", "uses_tools": False},
+            priced=True)
+        self.assertTrue(profile["runnable"])
+        items = {item["id"]: item for item in profile["evidence"]}
+        self.assertEqual((items["version"]["status"], items["toolCalls"]["status"], items["cost"]["status"]),
+                         ("available", "unavailable", "estimated"))
+        self.assertIn("Container compute", items["cost"]["detail"])
+        self.assertIn("pinned", items["version"]["detail"])
+
     def test_targets_that_cannot_run_explain_why_and_promise_no_evidence(self):
         for version, phrase in (
-            ({"kind": "hosted", "model": "gpt-4.1", "uses_tools": False}, "hosted agents"),
+            ({"kind": "hosted", "version": "1", "endpoint_version": "2", "model": "gpt-4.1"}, "serves version 2"),
+            ({"kind": "hosted", "version": "1", "endpoint_version": None, "model": "gpt-4.1"}, "splits traffic"),
+            ({"kind": "hosted", "version": "1", "endpoint_version": "1", "model": None}, "doesn't name the model"),
             ({"kind": "unsupported", "model": "gpt-4.1"}, "doesn't recognize"),
             ({"kind": "prompt", "model": None}, "doesn't name the model"),
             ({"kind": "prompt", "model": "unlisted"}, "no list price for unlisted"),

@@ -16,24 +16,43 @@ These runs use fixed checks, not a Foundry judge model. The separate
 ## Quick Check a connected Foundry agent
 
 In the private Lab's **Evaluate** page, pick an entry under **Your Foundry agents**,
-select a released Prompt agent version and write up to five non-sensitive questions.
-Each question runs independently through the project's Responses API with a pinned
-`agent_reference` (`name` and `version`) and `store: false`. The Lab does not publish
+select a released Prompt or hosted agent version and write up to five non-sensitive
+questions. Each question to a Prompt version runs independently through the project's
+Responses API with a pinned `agent_reference` (`name` and `version`) and `store: false`. The Lab does not publish
 anything or run client-side function tools. This is a live call, not a practice run
 or a test of imported instructions. The deployed agent may use its own configured tools.
 
 The Lab managed identity lists agents and versions in its configured project only,
 using existing **Foundry User** access. Successful lists are cached for about a minute.
-Local preview and the recorded tour have no connected project. Hosted versions are
-listed for discovery but are not runnable here: the Lab cannot demonstrate the same
-pinned execution and model-price guarantees for hosted runtimes.
+Local preview and the recorded tour have no connected project.
+
+A hosted version runs only when the Lab can tie each answer to it:
+
+- The agent's endpoint must route all traffic to that version. The Lab re-reads the
+  routing, uncached, just before a run starts. A split or different route refuses the
+  start with `foundry_version_unrouted`.
+- Each question runs in a new session created with that version pinned
+  (`VersionRefIndicator`). The Lab reads the pin back before calling, sends the
+  question on that session with `store: false`, and deletes the session afterward.
+  If the pin doesn't match, the session doesn't start, or the reply doesn't name that
+  session, the answer isn't scored and the run stops with `version_unverified`. A
+  session the reply names instead is deleted too.
+- The model comes only from the hosted agent's `FOUNDRY_MODEL_NAME` setting, which
+  this repository's publishers set. No other hosted setting is read or returned.
+  The cost cap budgets the version as a tool-using agent. If the agent doesn't report
+  priceable usage, the run stops with `unpriced_usage`. If it reports a different model
+  than `FOUNDRY_MODEL_NAME` (ignoring case and a date suffix), the reply didn't come from
+  the configuration the start check priced: the answer isn't scored, its cost is still
+  counted, and the run stops with `version_unverified`. Container compute, tool fees
+  and model calls the agent doesn't report are not included.
+- Reply time includes starting each fresh session.
 
 ### Before you start: connection and evidence
 
 Selecting a version shows whether the Lab reached it and what this Quick Check can and
 can't produce, before anything runs or is charged. The profile comes from the version's
-own settings (kind, model, tools) and the Lab's price list. It makes no extra Foundry
-calls. Each kind of evidence is marked:
+own settings (kind, model, tools) and the Lab's price list. For an agent with hosted
+versions, the same cached read also fetches the endpoint's routing. Each kind of evidence is marked:
 
 | Evidence | Prompt version | Why |
 | --- | --- | --- |
@@ -47,10 +66,13 @@ calls. Each kind of evidence is marked:
 | Traces | Not available | The Lab doesn't store Quick Check replies or send them to tracing. |
 | Evaluator scores | Not available | No groundedness or relevance scores yet ([#905](https://github.com/michael-rechani/foundry-agent-accelerator/issues/905)). |
 
+Hosted versions add an available **Version check** item. Tool calls are always
+marked not available for them, and cost excludes container compute and unreported calls.
+
 A version that can't run shows one reason and one next step instead, and Start stays
-disabled. That covers hosted versions ([#918](https://github.com/michael-rechani/foundry-agent-accelerator/issues/918)), versions
-that don't name a model, and models with no list price, using the same rule that
-refuses a start with `no_list_price`.
+disabled. That covers hosted versions the endpoint doesn't serve alone, versions that
+don't name a model, and models with no list price, using the same rule that refuses a
+start with `no_list_price`. The version list marks these versions "can't run".
 
 When discovery fails, the message names the cause and who can fix it:
 
@@ -94,6 +116,12 @@ non-sensitive marker in **Expected point**. Confirm the scorecard names the pinn
 version, reports the literal check and shows estimated token cost. If testing Stop live,
 use a second short run and stop while it is active; a call already in flight may be
 billed. Do not create an agent, change permissions or open a public route for this test.
+
+For a hosted version, use an approved hosted agent that sets `FOUNDRY_MODEL_NAME` and
+whose endpoint routes all traffic to one version. Confirm that the scorecard names that
+version and reports a priced cost, that the Lab deletes the session afterward, and that
+another version of the same agent shows "can't run". Hosted calls also bill container
+compute, which the Lab doesn't measure.
 
 ## Settings
 
@@ -169,8 +197,8 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/agents?source=foundry` | `[{name, kind, latestVersion}]` for the connected project. |
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model, runnable, blocker, evidence}]` for the selected agent. `blocker` is `{reason, next}` or `null`; `evidence` is `[{id, label, status, detail, next}]` with `status` `available`, `estimated`, `unavailable` or `notApplicable`, and is empty when `runnable` is false. Both discovery reads can return `foundry_permission_missing`, `foundry_identity_unavailable`, `foundry_network_unreachable` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
-| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. |
-| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable` or `unpriced_usage`. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if cost is unknown and no such estimate is available. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted toward the cap for them. |
+| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
+| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable`, `unpriced_usage` or `version_unverified`. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if cost is unknown and no such estimate is available. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted toward the cap for them. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>` | `{source, asOf, agents, points}`. See [Trends](#trends). |

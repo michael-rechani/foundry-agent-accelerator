@@ -16,7 +16,7 @@ from agent_runtime.mcp_client import (
     validate_token_scope,
 )
 from agent_runtime.router_context import log_lab_routing
-from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
+from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from intent_router import (
     TRIAGE_MAX_OUTPUT_TOKENS,
     TRIAGE_PIN_COOLDOWN_SECONDS,
@@ -46,6 +46,8 @@ WARM_JOIN_SECONDS = 6
 SESSION_DELETE_TIMEOUT_SECONDS = 5
 MAX_WARMING_SESSIONS = 8
 WARM_READY_STATES = {"active", "idle"}
+# The hosted-agent setting this repository's publishers use to name the model (agent_publisher.py, hosted-agents).
+HOSTED_MODEL_SETTING = "FOUNDRY_MODEL_NAME"
 # A new session can't fix these: sign-in and permission errors, timeouts, and rate limits.
 SESSION_RETRY_EXCLUDED_STATUSES = {401, 403, 408, 429, 504}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
@@ -209,6 +211,9 @@ def _project_agent_version(version):
     definition = _field(version, "definition")
     model = _field(definition, "model")
     kind = _field(definition, "kind")
+    if kind == "hosted" and not model:
+        # Only the model name is read; no other hosted setting leaves this function.
+        model = _field(_field(definition, "environment_variables"), HOSTED_MODEL_SETTING)
     return {
         "version": str(_field(version, "version") or ""),
         "kind": kind if kind in ("prompt", "hosted") else "unsupported",
@@ -332,18 +337,22 @@ class FoundryGateway:
             cached = self._agent_discovery.get(key)
             if cached and cached[0] > time.monotonic():
                 return cached[1]
-            try:
-                async with asyncio.timeout(AGENT_DISCOVERY_TIMEOUT):
-                    result = await load()
-            except (AzureError, TimeoutError) as problem:
-                code = discovery_error_code(problem, versions=bool(key))
-                LOGGER.warning(json.dumps({"event": "workbench_foundry_discovery_failed", "code": code,
-                                           "error_type": type(problem).__name__}))
-                raise FoundryDiscoveryError(code) from None
+            result = await self._read(load, versions=bool(key))
             if key not in self._agent_discovery and len(self._agent_discovery) >= AGENT_DISCOVERY_CACHE_SIZE:
                 del self._agent_discovery[next(iter(self._agent_discovery))]
             self._agent_discovery[key] = (time.monotonic() + AGENT_DISCOVERY_TTL, result)
             return result
+
+    @staticmethod
+    async def _read(load, *, versions):
+        try:
+            async with asyncio.timeout(AGENT_DISCOVERY_TIMEOUT):
+                return await load()
+        except (AzureError, TimeoutError) as problem:
+            code = discovery_error_code(problem, versions=versions)
+            LOGGER.warning(json.dumps({"event": "workbench_foundry_discovery_failed", "code": code,
+                                       "error_type": type(problem).__name__}))
+            raise FoundryDiscoveryError(code) from None
 
     @property
     def project_name(self):
@@ -368,16 +377,76 @@ class FoundryGateway:
             raise FoundryDiscoveryError("foundry_agent_missing")
 
         async def load():
+            project = self._review_project()
             versions = []
-            async for item in self._review_project().agents.list_versions(
+            async for item in project.agents.list_versions(
                 agent_name=name, include_drafts=False, logging_enable=False,
             ):
                 version = _project_agent_version(item)
                 if not _field(item, "draft") and PROJECT_AGENT_VERSION.fullmatch(version["version"]):
                     versions.append(version)
+            if any(version["kind"] == "hosted" for version in versions):
+                served = routed_agent_version(await project.agents.get(name, logging_enable=False))
+                for version in versions:
+                    if version["kind"] == "hosted":
+                        version["endpoint_version"] = served
             return versions
 
         return await self._discover(name, load)
+
+    async def hosted_endpoint_version(self, name):
+        """A fresh read of the version a hosted endpoint serves, or None when it splits traffic."""
+        if not PROJECT_AGENT_NAME.fullmatch(name):
+            raise FoundryDiscoveryError("foundry_agent_missing")
+
+        async def load():
+            return routed_agent_version(await self._review_project().agents.get(name, logging_enable=False))
+
+        return await self._read(load, versions=True)
+
+    async def quick_check_hosted(self, name, version, prompt, *, max_output_tokens):
+        """Call one hosted version through a new session pinned to it, then delete the session.
+
+        Raises HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this
+        session, so an answer is never attributed to a version that may not have produced it.
+        """
+        from azure.ai.projects.models import VersionRefIndicator
+
+        project = self._review_project()
+        session = await project.agents.create_session(
+            name, version_indicator=VersionRefIndicator(agent_version=version))
+        session_id = _field(session, "agent_session_id")
+        foreign = None
+        try:
+            if not isinstance(session_id, str) or not session_id:
+                raise HostedVersionUnverified()
+            while _field(session, "status") not in WARM_READY_STATES:
+                if _field(session, "status") != "creating":
+                    raise HostedVersionUnverified()
+                await asyncio.sleep(0.5)
+                session = await project.agents.get_session(name, session_id)
+            if str(_field(_field(session, "version_indicator"), "agent_version")) != version:
+                raise HostedVersionUnverified()
+            client = project.get_openai_client(
+                agent_name=name, timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
+            )
+            response = await client.responses.create(
+                input=prompt, store=False, max_output_tokens=max_output_tokens,
+                extra_body={"agent_session_id": session_id},
+            )
+            answered_in = (getattr(response, "model_extra", None) or {}).get("agent_session_id")
+            if answered_in != session_id:
+                if isinstance(answered_in, str) and answered_in:
+                    foreign = answered_in
+                raise HostedVersionUnverified()
+            if response_content_filtered(response):
+                raise ContentFilterBlocked()
+            return (response.status, _response_text(response, response.output),
+                    usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"))
+        finally:
+            # Best effort: also remove a session the reply was routed to instead, so nothing is left allocated.
+            for stale in dict.fromkeys(item for item in (session_id, foreign) if isinstance(item, str) and item):
+                await asyncio.shield(self._delete_session(name, stale))
 
     async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution."""

@@ -10,3 +10,7 @@ class FoundryDiscoveryError(Exception):
     def __init__(self, code):
         self.code = code
         super().__init__(code)
+
+
+class HostedVersionUnverified(Exception):
+    """A hosted reply could not be tied to the version that was asked for, so it must not be scored."""

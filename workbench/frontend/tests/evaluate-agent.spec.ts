@@ -393,6 +393,98 @@ for (const mode of ['light', 'dark']) {
     await shot(page, testInfo, `quick-check-blocked-${mode}`)
     expect(mock.starts).toEqual([])
   })
+
+  test(`a hosted version runs only when its endpoint serves it alone (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    const mock = await openEvaluateView(page, {
+      status: { ...openStatus, foundryProject: 'contoso-agents' },
+      foundryAgents: [
+        { name: 'sample-hosted', kind: 'hosted', latestVersion: '5' },
+      ],
+      foundryVersions: [
+        {
+          version: '5',
+          kind: 'hosted',
+          model: 'gpt-4.1-mini',
+          runnable: true,
+          blocker: null,
+          evidence: [
+            {
+              id: 'version',
+              label: 'Version check',
+              status: 'available',
+              detail:
+                'The endpoint serves only this version, and each question runs in a session pinned to it.',
+              next: '',
+            },
+            {
+              id: 'answers',
+              label: 'Answer checks',
+              status: 'available',
+              detail: 'Literal match.',
+              next: '',
+            },
+            {
+              id: 'cost',
+              label: 'Cost',
+              status: 'estimated',
+              detail:
+                'List price for gpt-4.1-mini times the reported tokens. Container compute, tool fees and unreported calls aren’t included.',
+              next: '',
+            },
+            {
+              id: 'toolCalls',
+              label: 'Tool calls',
+              status: 'unavailable',
+              detail: 'Only the final answer is recorded.',
+              next: '',
+            },
+          ],
+        },
+        {
+          version: '4',
+          kind: 'hosted',
+          model: 'gpt-4.1-mini',
+          runnable: false,
+          blocker: {
+            reason:
+              "The agent's endpoint serves version 5, so the Lab can't prove that version 4 would answer.",
+            next: 'Pick version 5, or route all traffic to this version in Foundry.',
+          },
+          evidence: [],
+        },
+      ],
+    })
+    await page
+      .getByLabel('Agent', { exact: true })
+      .selectOption('foundry:sample-hosted')
+    const version = page.getByLabel('Foundry version')
+    await expect(version.locator('option')).toHaveText([
+      '5 (latest) · gpt-4.1-mini',
+      '4 · gpt-4.1-mini · can’t run',
+    ])
+    const ready = page.getByRole('region', {
+      name: 'What this check can measure',
+    })
+    await expect(ready).toContainText('Version check')
+    await page
+      .getByLabel('Your own test questions')
+      .fill('Where can I find the sample itinerary?')
+    await expect(
+      page.getByRole('button', { name: 'Start Quick Check' }),
+    ).toBeEnabled()
+    await shot(page, testInfo, `quick-check-hosted-${mode}`)
+    await version.selectOption('4')
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: 'Quick Check can’t run sample-hosted@4' }),
+    ).toContainText('Next: Pick version 5')
+    await shot(page, testInfo, `quick-check-hosted-unrouted-${mode}`)
+    expect(mock.starts).toEqual([])
+  })
 }
 
 test('an imported blueprint can be selected as an instructions-only test', async ({
