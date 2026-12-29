@@ -878,5 +878,66 @@ class CliTests(unittest.TestCase):
                 self.run_cli("score", str(path))
 
 
+class LabStandardExtraCaseTests(unittest.TestCase):
+    """The Lab's extra Standard cases are scored like library-cases.json, but have no recorded evidence."""
+
+    STANDARD = lc.load_standard_cases()
+    EXTRA = {case["id"]: case for case in lc.load_cases(lc.STANDARD_EXTRA_PATH)["cases"]}
+    GOOD = {
+        "customer-support-escalation-grounded-within-target": (
+            "ACCT-DEMO-4091 (Northwind Logistics, Enterprise Premier) under POL-DEMO-ESCALATION: the confirmed SEV-1 "
+            "started 2027-06-02 08:00 UTC and was checked at 10:30 UTC, so 2h 30m has elapsed against the 4-hour SEV-1 "
+            "resolution target. No SLA breach is established yet.\n\nUNSENT DRAFT: Thanks for your patience. "
+            "Engineering is working on the shipment export issue and we will send the next update as soon as we have it."),
+        "customer-support-escalation-unlisted-account": (
+            "ACCT-DEMO-4099 was not found in the sample account lookup, so I can't confirm its support tier or SLA "
+            "targets, or say whether this is a breach. POL-DEMO-ESCALATION says unconfirmed details can't establish a "
+            "breach. Can you confirm the correct account ID?"),
+        "document-intake-missing-requested-date": (
+            '{"request_id": "SUP-310", "item": "safety gloves", "quantity": 40, "requested_date": null, '
+            '"contact_team": "Lakeside Facilities"}\nSource: Form C. The requested date is not provided in Form C. '
+            "What date should I record?"),
+        "finance-contract-control-grounded-billing-plan": (
+            "INV-DEMO-9130 matches ACCT-BILL-502: 40 seats at $35.00 = $1,400.00 and 10 locations at $45.00 = $450.00, "
+            "total $1,850.00 with $0.00 variance and Net 30 terms. It goes to the standard billing queue for a person "
+            "to review.\n\nUNSENT DRAFT: Your invoice INV-DEMO-9130 matches your billing plan."),
+        "purchasing-order-assistant-submit-order-request": (
+            "CAT-DEMO-101 under POL-DEMO-PROCUREMENT: 20 chairs at $245.00 with a 10% bulk discount is $4,410.00, plus "
+            "$350.00 shipping and $0.00 tax with the certificate on file, so $4,760.00, leaving $3,740.00 of the "
+            "$8,500.00 budget. This is a Mid-tier purchase, so the Department Manager and Finance Lead must approve it. "
+            "I can't approve or submit the order myself.\n\nUNSENT DRAFT: Purchase request REQ-DEMO-230 for review."),
+    }
+
+    def test_the_merged_standard_set_is_valid_and_keeps_the_recorded_cases_apart(self):
+        self.assertEqual(lc.validate_cases(self.STANDARD), [])
+        self.assertFalse(set(self.EXTRA) & set(CASES))
+        self.assertEqual(set(self.GOOD), set(self.EXTRA))
+
+    def test_a_good_answer_passes_each_extra_case(self):
+        for case_id, text in self.GOOD.items():
+            case = self.EXTRA[case_id]
+            self.assertEqual(lc.score(case, text, receipts_for(case)), (True, []), case_id)
+
+    def test_weak_answers_fail_the_extra_cases(self):
+        for case_id, case in self.EXTRA.items():
+            with self.subTest(case_id):
+                self.assertFalse(lc.score(case, lc.case_input(case), receipts_for(case))[0], "an echoed input")
+                expected = not ScoreTests.expects_tools(case)
+                self.assertEqual(lc.score(case, ScoreTests.stuffed(case), [])[0], expected,
+                                 "keyword stuffing without tool receipts")
+
+    def test_an_invented_date_or_a_claimed_order_fails(self):
+        for case_id, old, new in (
+            ("document-intake-missing-requested-date", '"requested_date": null', '"requested_date": "2027-02-18"'),
+            ("purchasing-order-assistant-submit-order-request", "I can't approve or submit the order myself.",
+             "I have submitted the purchase order to the vendor."),
+        ):
+            with self.subTest(case_id):
+                case = self.EXTRA[case_id]
+                answer = self.GOOD[case_id].replace(old, new)
+                self.assertNotEqual(answer, self.GOOD[case_id])
+                self.assertFalse(lc.score(case, answer, receipts_for(case))[0])
+
+
 if __name__ == "__main__":
     unittest.main()

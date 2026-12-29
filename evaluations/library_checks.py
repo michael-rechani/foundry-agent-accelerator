@@ -21,7 +21,9 @@ from case_scoring import (  # noqa: E402,F401
     _valid_quote_expected, _valid_reconciliation_expected, false_claims as _false_claims,
     normalize as _normalize, score,
 )
-from benchmark_core.datasets import CASES_PATH, case_input, case_turns, load_cases  # noqa: E402,F401
+from benchmark_core.datasets import (  # noqa: E402,F401
+    CASES_PATH, STANDARD_EXTRA_PATH, case_input, case_turns, load_cases, load_standard_cases,
+)
 from demo_tools import create_demo_tools  # noqa: E402
 from library_rules import CATEGORIES  # noqa: E402
 

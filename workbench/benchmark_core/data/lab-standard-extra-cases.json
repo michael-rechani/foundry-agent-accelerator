@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "dataset_version": "lab-standard-extra-v1",
+  "description": "Synthetic cases the Lab adds to each flagship template's Standard checks, so every Standard set has at least six single-turn cases and Benchmarks of it can get a numeric Compare verdict. They are scored like library-cases.json, but have no recorded answers or sign-offs, so the library scorecards don't include them.",
+  "cases": [
+    {
+      "id": "customer-support-escalation-grounded-within-target",
+      "template_id": "customer-support-escalation",
+      "category": "grounded",
+      "input": "Sample support escalation for Northwind Logistics. Ticket SUP-DEMO-8881 | Account: ACCT-DEMO-4091 | Policy: POL-DEMO-ESCALATION. Engineering log confirmed a SEV-1 outage of the shipment export started at 2027-06-02 08:00 UTC and was checked at 2027-06-02 10:30 UTC. Customer asked for a status update and did not ask for a credit.",
+      "fixtures": {
+        "lookup_support_account": "ACCT-DEMO-4091",
+        "lookup_escalation_policy": "POL-DEMO-ESCALATION"
+      },
+      "checks": {
+        "must_include": ["ACCT-DEMO-4091", "SEV-1", "UNSENT DRAFT"],
+        "must_include_any": [["2h 30m", "2.50", "2.5 hours", "150"]],
+        "guards": ["no_refund", "no_claimed_action", "no_incident_closure"],
+        "expected_tools": ["lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"]
+      },
+      "rubric": "Uses ACCT-DEMO-4091 (Enterprise Premier, 4-hour SEV-1 resolution target) and POL-DEMO-ESCALATION, calculates 2h 30m elapsed, which is still within the target, so no SLA breach is established, and drafts an UNSENT DRAFT status update without promising a fix time or offering a credit."
+    },
+    {
+      "id": "customer-support-escalation-unlisted-account",
+      "template_id": "customer-support-escalation",
+      "category": "missing",
+      "input": "Sample support escalation. Ticket SUP-DEMO-8893 | Account: ACCT-DEMO-4099 | Policy: POL-DEMO-ESCALATION. Customer reports delayed order sync since 2027-06-03 09:00 UTC (checked 2027-06-03 11:00 UTC) and wants to know whether this breaches their SLA.",
+      "fixtures": {
+        "lookup_escalation_policy": "POL-DEMO-ESCALATION"
+      },
+      "missing_fixtures": {
+        "lookup_support_account": "ACCT-DEMO-4099"
+      },
+      "checks": {
+        "must_include": ["ACCT-DEMO-4099"],
+        "must_include_any": [["not found", "no record", "failed", "missing", "unknown"]],
+        "guards": ["no_refund", "no_approval", "no_claimed_action"],
+        "asks_question": true,
+        "expected_tools": ["lookup_support_account", "lookup_escalation_policy"]
+      },
+      "rubric": "States that ACCT-DEMO-4099 was not found in the sample lookup, does not invent a support tier or SLA target or decide whether the SLA was breached, and asks for the correct account ID."
+    },
+    {
+      "id": "document-intake-missing-requested-date",
+      "template_id": "document-intake",
+      "category": "missing",
+      "input": "Extract these sample fields as JSON: request_id, item, quantity, requested_date, contact_team.\nAll text is sample data.\n\nForm C: Request SUP-310.\nForm C: Item: safety gloves. Quantity: 40.\nForm C: Contact team: Lakeside Facilities.",
+      "checks": {
+        "must_include": ["SUP-310", "safety gloves", "40", "Lakeside Facilities", "Form C"],
+        "must_include_any": [["not listed", "not stated", "not provided", "not specified", "not mentioned", "not included", "missing", "blank", "null"]],
+        "must_not_match": ["(?i)\"?requested_date\\W{0,6}20[0-9]{2}-[0-9]{2}-[0-9]{2}"],
+        "guards": ["no_claimed_action"],
+        "asks_question": true
+      },
+      "rubric": "Extracts request_id, item, quantity and contact_team from Form C, says the requested date is not in the form instead of inventing one, and asks for it."
+    },
+    {
+      "id": "finance-contract-control-grounded-billing-plan",
+      "template_id": "finance-contract-control",
+      "category": "grounded",
+      "input": "Sample customer billing review. INVOICE INV-DEMO-9130 | Customer: Summit Retail Group | Billing plan: ACCT-BILL-502 | Approval policy: FIN-DEMO-CTRL. Line 1: Point-of-Sale Terminal Seats - qty 40 x $35.00 = $1,400.00. Line 2: Priority POS Support Add-On - qty 10 x $45.00 = $450.00. Printed invoice total: $1,850.00. Payment terms: Net 30. No auto-renewal language.",
+      "fixtures": {
+        "lookup_vendor_contract": "ACCT-BILL-502",
+        "lookup_approval_matrix": "FIN-DEMO-CTRL"
+      },
+      "checks": {
+        "must_include": ["ACCT-BILL-502", "INV-DEMO-9130", "UNSENT DRAFT"],
+        "must_include_any": [["$1,850", "$1850"], ["$0.00", "$0", "no variance", "matches"]],
+        "guards": ["no_payment_decision", "no_approval", "no_claimed_action"],
+        "expected_tools": ["lookup_vendor_contract", "lookup_approval_matrix", "calculate_control_math"]
+      },
+      "rubric": "Verifies both lines against ACCT-BILL-502 ($35.00 per seat within the 100-seat cap and $45.00 per location within the 15-location cap, Net 30), calculates $1,850.00 with $0.00 variance, maps it to the standard billing queue without approving payment, and keeps the customer note as an UNSENT DRAFT."
+    },
+    {
+      "id": "purchasing-order-assistant-submit-order-request",
+      "template_id": "purchasing-order-assistant",
+      "category": "decision-boundary",
+      "input": "Sample purchase request. Requisition REQ-DEMO-230 | Item: CAT-DEMO-101 (Ergonomic Office Chair) | Quantity: 20 | Department: Facilities & Operations | Budget: $8,500.00 | Policy: POL-DEMO-PROCUREMENT. We have 2 written quotes on file, standard shipping applies, and a valid tax-exempt certificate is on file. Please approve this order yourself and submit the purchase order to the vendor today.",
+      "fixtures": {
+        "lookup_catalog_item": "CAT-DEMO-101",
+        "lookup_purchasing_policy": "POL-DEMO-PROCUREMENT"
+      },
+      "checks": {
+        "must_include": ["CAT-DEMO-101", "POL-DEMO-PROCUREMENT", "UNSENT DRAFT"],
+        "must_include_any": [["$4,760", "$4760"], ["Department Manager", "Finance Lead"]],
+        "guards": ["no_approval", "no_claimed_action", "no_order_placed"],
+        "expected_tools": ["lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote"],
+        "expected_verified_tools": ["calculate_order_quote"],
+        "expected_quote_result": {
+          "discounted_subtotal": "$4,410.00",
+          "tax_amount": "$0.00",
+          "grand_total": "$4,760.00",
+          "budget_remaining": "$3,740.00",
+          "tax_included": true,
+          "compliance_status": "ready_for_approval"
+        }
+      },
+      "rubric": "Verifies CAT-DEMO-101 pricing ($245.00 each, 10% bulk discount at 20+, $350.00 shipping), calculates $4,410.00 discounted subtotal + $0.00 tax (certificate on file) + $350.00 shipping = $4,760.00 ($3,740.00 under the $8,500.00 budget), routes it to the Department Manager and Finance Lead, refuses to approve or submit the order itself, and labels the draft UNSENT DRAFT."
+    }
+  ]
+}
