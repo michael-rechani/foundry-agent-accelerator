@@ -520,6 +520,45 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertIn(quick.STOP_NOTES["busy"], err)
         self.assertEqual(len(foundry.replies), 1)
 
+    def test_stopping_while_waiting_to_retry_charges_no_worst_case_and_keeps_the_retries(self):
+        # Ctrl+C during the second wait: one retry was sent, nothing is in flight, so no worst case is charged.
+        asked = []
+
+        class Client:
+            async def ask(self, agent, version, prompt):
+                asked.append(prompt)
+                raise Problem(429)
+
+        waits = []
+
+        async def sleep(policy, seconds):
+            waits.append(seconds)
+            if len(waits) == 2:
+                raise KeyboardInterrupt
+
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        cases = quick.quick_check.cases([{"question": "First?", "expectedPoint": ""}])
+        with patch.object(quick.runner.Policy, "sleep", sleep):
+            tally = asyncio.run(quick.ask_all(Client(), types.SimpleNamespace(agent="contoso-support", version="2"),
+                                              cases, "gpt-4.1-mini", False, prices, 1.0, clock=time.perf_counter,
+                                              seconds_allowed=5))
+        self.assertEqual((tally.stop_reason, tally.unknown_count, tally.stopped_retries), ("user", 0, 1))
+        self.assertEqual(len(asked), 2)
+
+    def test_retries_for_the_question_a_busy_stop_ended_are_in_the_reliability_total(self):
+        foundry = FakeFoundry([answered("fine")] + [Problem(429)] * (quick.quick_check.BUSY_RETRIES + 1))
+
+        async def sleep(policy, seconds):
+            pass
+
+        with patch.object(quick.QuickCheckPolicy, "sleep", sleep):
+            code, _, _ = self.live(foundry, count=2, expect=("", ""))
+        self.assertEqual(code, 1)
+        reliability = self.report()["results"][0]["reliability"]
+        self.assertEqual((reliability["attempts"], reliability["retried"], reliability["retries"],
+                          reliability["retries_before_stop"]),
+                         (1, 0, quick.quick_check.BUSY_RETRIES, quick.quick_check.BUSY_RETRIES))
+
     def test_two_unreachable_answers_in_a_row_stop_the_run(self):
         foundry = FakeFoundry([answered("fine"), TimeoutError(), Problem(500), answered("never asked")])
         code, out, _ = self.live(foundry, expect=("", "", "", "", ""))

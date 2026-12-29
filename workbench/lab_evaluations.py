@@ -384,6 +384,8 @@ class Run:
     # Questions with no known cost. Their worst-case estimate counts towards the cap but is never reported as spend.
     unknown_cost_questions: int = 0
     unknown_cost_estimate_usd: float = 0.0
+    # Retries sent for the question the run stopped on, which got no attempt (runner.Policy.stopped_retries).
+    stopped_retries: int = 0
     stop_reason: str | None = None
     error: dict | None = None
     finished_at: str | None = None
@@ -486,7 +488,7 @@ def build_report(run, prices, dataset_version):
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
             extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
-            runner=LAB_RUNNER))
+            runner=LAB_RUNNER, stopped_retries=run.stopped_retries))
     attempted = len(outcomes)
     foundry = False
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
@@ -1128,6 +1130,7 @@ class LabEvaluations:
                 run.error = {"code": "run_failed", "message": "The run could not be completed. Try again later."}
         finally:
             run.execution = None
+            run.stopped_retries = policy.stopped_retries
             if heartbeat is not None:
                 heartbeat.cancel()
                 await asyncio.gather(heartbeat, return_exceptions=True)
@@ -1649,6 +1652,9 @@ class LabRunPolicy(runner.Policy):
         return "busy"
 
     async def sleep(self, seconds):
+        # Nothing is in flight while waiting to ask again (`ask` sets `asking` before each send), so a stop during the
+        # wait charges no worst case.
+        self.asking = False
         await self.evaluations.sleep(seconds)
 
 

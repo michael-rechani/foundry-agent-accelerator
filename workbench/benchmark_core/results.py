@@ -112,12 +112,14 @@ def _share(count, total):
     return rounded(count / total, POINTS) if total else None
 
 
-def reliability(attempts, outcomes):
+def reliability(attempts, outcomes, stopped_retries=0):
     """How dependable the target was across every attempt: error, timeout and retry rates with their counts.
 
     An error is an infrastructure outcome (a timeout, an incomplete reply or an unreachable agent); a retry is a
     question sent again after a busy or transient failure, as the runner recorded it. Questions a run stopped before
-    asking (for example after the model stayed busy) aren't attempts, so they aren't in these rates.
+    asking (for example after the model stayed busy) aren't attempts, so they aren't in these rates. Retries sent for
+    the question a run stopped on are `stopped_retries`: they are in the `retries` total and listed as
+    `retries_before_stop`, but not in any rate, whose denominator stays the attempts.
     """
     total = len(attempts)
     errors = sum(outcomes[id(a)] in scoring_contract.INFRASTRUCTURE for a in attempts)
@@ -125,7 +127,8 @@ def reliability(attempts, outcomes):
     retried = sum(a.retries > 0 for a in attempts)
     return {"attempts": total, "errors": errors, "error_rate": _share(errors, total), "timeouts": timeouts,
             "timeout_rate": _share(timeouts, total), "retried": retried, "retry_rate": _share(retried, total),
-            "retries": sum(a.retries for a in attempts)}
+            "retries": sum(a.retries for a in attempts) + stopped_retries,
+            **({"retries_before_stop": stopped_retries} if stopped_retries else {})}
 
 
 def case_agreement(attempts, outcomes, excluded):
@@ -145,7 +148,8 @@ def case_agreement(attempts, outcomes, excluded):
     return {"cases": len(compared), "agreeing": agreeing, "rate": _share(agreeing, len(compared))}
 
 
-def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, routed=False, scoring_mode=None):
+def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, routed=False, scoring_mode=None,
+                 stopped_retries=0):
     """Roll a config's attempts into a report `result` dict, plus notes about anything left out.
 
     Every case must have exactly one attempt in every repeat. The scoring mode determines which outcomes to leave
@@ -225,7 +229,7 @@ def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, ro
         "cost_per_100_conversations_usd": rounded(mean_or_none(costs) * 100, MONEY) if costs and not unpriced else None,
         "cost_per_successful_task_usd": (rounded(sum(costs) / passes, CASE_MONEY)
                                          if costs and not unpriced and passes else None),
-        "reliability": reliability(attempts, outcomes),
+        "reliability": reliability(attempts, outcomes, stopped_retries),
         "case_agreement": case_agreement(attempts, outcomes, excluded),
         "case_measurements": case_measurements(attempts),
         "failed_cases": [{"case_id": a.case_id, "category": a.category, "repeat": a.repeat,

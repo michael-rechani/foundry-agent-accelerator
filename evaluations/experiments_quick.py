@@ -300,6 +300,8 @@ class Tally:
     def __init__(self):
         self.attempts, self.spent, self.unknown_worst, self.unknown_count = [], 0.0, 0.0, 0
         self.stop_reason = None
+        # Retries sent for the question the run stopped on, which got no attempt (runner.Policy.stopped_retries).
+        self.stopped_retries = 0
 
     @property
     def counted(self):
@@ -332,6 +334,9 @@ class QuickCheckPolicy(runner.Policy):
         self.unreached, self.asking = 0, False
 
     async def ask(self, case, repeat):
+        # Set just before each send, retries included, so a stop counts this question's worst case only once it may
+        # have reached the model.
+        self.asking = True
         started = self.clock()
         async with asyncio.timeout(self.seconds_allowed):
             status, text, usage, incomplete, *timing = await self.ask_target(
@@ -355,7 +360,6 @@ class QuickCheckPolicy(runner.Policy):
     def before(self, case, repeat):
         if self.tally.spent + (self.tally.unknown_count + 1) * self.worst > self.cap:
             return "cost_cap"
-        self.asking = True
         return None
 
     def after(self, attempt):
@@ -397,6 +401,11 @@ class QuickCheckPolicy(runner.Policy):
         self.asking = self.uses_tools
         return "busy"
 
+    async def sleep(self, seconds):
+        # Nothing is in flight while waiting to retry a throttled question, so a stop now charges no worst case.
+        self.asking = False
+        await super().sleep(seconds)
+
 
 async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted=False):
     """Ask each case once on the shared loop with the Lab's stop rules. Returns the Tally; Ctrl+C stops it with
@@ -408,6 +417,7 @@ async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock,
         policy.tally.stop_reason = ended.stop_reason
     except (asyncio.CancelledError, KeyboardInterrupt):
         policy.tally.stop_reason = policy.tally.stop_reason or "user"
+    policy.tally.stopped_retries = policy.stopped_retries
     if policy.asking:
         # The run ended during a question that may already have reached the model.
         policy.tally.add_cost(None, policy.worst)
@@ -422,7 +432,8 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, 
         origin_note="Run from the command line (evaluations/experiments.py quick). It is not one of the committed "
                     "reference reports.",
         dataset_id=f"cli-custom-{run_id}", price_file=library_runs.shown(PRICES_PATH),
-        stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted, runner=RUNNER)
+        stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted, runner=RUNNER,
+        stopped_retries=tally.stopped_retries)
     if report is None:
         return None
     result = report["results"][0]

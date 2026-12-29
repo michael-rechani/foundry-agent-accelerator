@@ -12,6 +12,8 @@ so the Lab (async SDK) and the command line (sync SDK in a thread) verify a host
 from __future__ import annotations
 
 import asyncio
+import datetime
+import email.utils
 import math
 import re
 from collections import Counter
@@ -237,13 +239,14 @@ def checked_line(attempts):
 
 def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_note, dataset_id, price_file,
            stop_note=None, uses_tools=False, hosted=False, tools=(), extra_notes=(), runner=None,
-           dataset_fingerprint=None):
+           dataset_fingerprint=None, stopped_retries=0):
     """The experiment-report-format report for the questions asked so far, or None when none were.
 
     `cases` are every case the run meant to ask (with their expected points, which are only counted here). The
     provenance names `runner` and the models that wrote the answers (never any text). The caller adds evidence_class
     if its contract needs it, may add build details to provenance, and validates the result.
     `dataset_fingerprint` names the exact question set when it is a saved suite version; None for one-off questions.
+    `stopped_retries` are retries sent for the question the run stopped on (runner.LoopResult.stopped_retries).
     """
     attempts = list(attempts)
     if not attempts:
@@ -251,7 +254,7 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
     attempted = len(attempts)
     # router_picks: which model wrote each answer, when the target is a model router.
     result, _ = build_result(CONFIG_ID, attempts, routed=pricing.is_router(model),
-                             scoring_mode=scoring_contract.QUICK_CHECK_MODE)
+                             scoring_mode=scoring_contract.QUICK_CHECK_MODE, stopped_retries=stopped_retries)
     counts = result["outcome_counts"]
     excluded = scoring_contract.NOT_CHECKED
     scored = scoring_contract.scored(counts, excluded)
@@ -352,18 +355,34 @@ def routed_agent_version(record):
     return str(version) if version else None
 
 
-def _seconds(value, scale):
+def _seconds(value, scale, now=None):
+    """A header's wait in seconds: a number in `scale` units, or (for Retry-After) an HTTP date. None when unreadable."""
     try:
         seconds = float(value) / scale
     except (TypeError, ValueError):
+        seconds = _until(value, now) if scale == 1.0 else None
+    return seconds if seconds is not None and math.isfinite(seconds) and seconds >= 0 else None
+
+
+def _until(value, now):
+    """Seconds from `now` (UTC) until an HTTP-date Retry-After, 0 when it has passed, or None when it isn't a date."""
+    if not isinstance(value, str):
         return None
-    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+    try:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return max((when - now).total_seconds(), 0.0)
 
 
-def busy_wait(problem, *, uses_tools):
+def busy_wait(problem, *, uses_tools, now=None):
     """Seconds to wait before asking a question again after an HTTP 429, or None when it must not be asked again.
 
-    The wait honors the service's retry-after-ms or Retry-After header within BUSY_WAIT_SECONDS. A question to an agent
+    The wait honors the service's retry-after-ms or Retry-After header (seconds or an HTTP date, timed from `now`
+    in UTC) within BUSY_WAIT_SECONDS. A question to an agent
     that uses tools isn't asked again: its 429 may follow model calls already billed in the same reply, which a retry
     would pay for twice and the cost cap's one reservation per question doesn't cover. Only the header is read.
     """
@@ -372,7 +391,7 @@ def busy_wait(problem, *, uses_tools):
     headers = getattr(getattr(problem, "response", None), "headers", None) or {}
     hint = None
     for name, scale in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
-        hint = _seconds(headers.get(name), scale)
+        hint = _seconds(headers.get(name), scale, now)
         if hint is not None:
             break
     low, high = BUSY_WAIT_SECONDS

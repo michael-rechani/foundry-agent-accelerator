@@ -508,6 +508,10 @@ export function reliabilityRows(
   const block = result?.reliability
   if (!result || !block) return null
   const { attempts, errors, timeouts, retried, retries } = block
+  const stopped = block.retries_before_stop ?? 0
+  const stoppedNote = stopped
+    ? ` ${stopped} of the retries went to the question the run stopped on, which got no reply.`
+    : ''
   const replies = (result.case_measurements ?? []).filter(
     (row) => row.latency_s !== null,
   ).length
@@ -541,10 +545,13 @@ export function reliabilityRows(
       value:
         of(retried, attempts) +
         (retries > retried ? ` (${retries} retries)` : ''),
-      detail: retried
-        ? 'Sent again after the model was busy or a request failed. A high share means the agent is close to its limits.'
-        : 'No question had to be sent again.',
-      tone: retried ? 'watch' : 'good',
+      detail:
+        (retried
+          ? 'Sent again after the model was busy or a request failed. A high share means the agent is close to its limits.'
+          : stopped
+            ? 'No answered question had to be sent again.'
+            : 'No question had to be sent again.') + stoppedNote,
+      tone: retried || stopped ? 'watch' : 'good',
     },
     {
       key: 'first',

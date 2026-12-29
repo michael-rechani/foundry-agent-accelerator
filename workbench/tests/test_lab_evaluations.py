@@ -226,19 +226,53 @@ class FoundryQuickCheckTests(Harness):
 
     async def test_a_service_that_stays_throttled_stops_the_run_without_counting_a_billed_call(self):
         gateway = self.gateway()
-        gateway.quick_check_agent.side_effect = Throttled(retry_after="600")
+        reply = gateway.quick_check_agent.return_value
+        gateway.quick_check_agent.side_effect = [reply] + [Throttled(retry_after="600")] * (lab.BUSY_RETRIES + 1)
         waits = []
 
         async def sleep(seconds):
             waits.append(seconds)
 
         client = self.build(foundry_gateway=gateway, sleep=sleep)
-        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["First?"])
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["First?", "Second?"])
         done = await self.finished(client, started.json()["runId"])
         self.assertEqual((done["state"], done["stopReason"]), ("stopped", "busy"))
         self.assertEqual(waits, [20.0] * lab.BUSY_RETRIES)
-        self.assertEqual(gateway.quick_check_agent.await_count, lab.BUSY_RETRIES + 1)
+        self.assertEqual(gateway.quick_check_agent.await_count, lab.BUSY_RETRIES + 2)
         self.assertEqual(done["unknownCostQuestions"], 0)
+        # The retries sent for the question the run stopped on are real calls: in the total, but with no attempt, so
+        # the rates and the pass rate still cover only the question that was answered.
+        reliability = done["report"]["results"][0]["reliability"]
+        self.assertEqual({key: reliability[key] for key in ("attempts", "retried", "retry_rate", "retries",
+                                                             "retries_before_stop")},
+                         {"attempts": 1, "retried": 0, "retry_rate": 0.0, "retries": lab.BUSY_RETRIES,
+                          "retries_before_stop": lab.BUSY_RETRIES})
+        self.assertEqual(done["report"]["results"][0]["pass_rate"]["mean"], 1.0)
+
+    async def test_stopping_while_waiting_to_retry_charges_no_worst_case(self):
+        # Nothing is in flight during the wait, so a stop then isn't a question that may have reached the model.
+        gateway = self.gateway()
+        reply = gateway.quick_check_agent.return_value
+        gateway.quick_check_agent.side_effect = [reply, Throttled(), Throttled()]
+        waiting = asyncio.Event()
+        waits = []
+
+        async def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 2:
+                waiting.set()
+                await asyncio.Future()
+
+        client = self.build(foundry_gateway=gateway, sleep=sleep)
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["First?", "Second?"])
+        run_id = started.json()["runId"]
+        await asyncio.wait_for(waiting.wait(), 2)
+        self.assertEqual((await client.post(f"/api/evaluate/runs/{run_id}/stop")).status_code, 200)
+        done = await self.finished(client, run_id)
+        self.assertEqual((done["state"], done["stopReason"], done["unknownCostQuestions"]), ("stopped", "user", 0))
+        self.assertEqual(gateway.quick_check_agent.await_count, 3)
+        reliability = done["report"]["results"][0]["reliability"]
+        self.assertEqual((reliability["retries"], reliability["retries_before_stop"]), (1, 1))
 
     async def test_output_limits_keep_partial_evidence_and_do_not_stop_later_questions(self):
         gateway = self.gateway("gpt-5-mini")

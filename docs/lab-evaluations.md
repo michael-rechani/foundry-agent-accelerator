@@ -479,8 +479,11 @@ The **Reliability** panel sits under the tiles, so a fast, cheap agent can't hid
 - **Retried**: questions the agent's service had to be asked again (a 429 or a service error, then a successful
   or failed retry). The Lab pacing itself to stay under its own model budget isn't a retry. Quick Check, in the Lab
   and the CLI, retries a busy service (HTTP 429) up to 3 times for an agent without tools. It waits the service's
-  `Retry-After` hint, kept between 1 and 20 seconds, or 5 seconds when there's none. A tool-using or hosted agent
-  may have made billed calls before the 429, so it isn't asked again and the run stops as busy.
+  `Retry-After` hint (seconds or an HTTP date), kept between 1 and 20 seconds, or 5 seconds when there's none. A
+  tool-using or hosted agent may have made billed calls before the 429, so it isn't asked again and the run stops as
+  busy. Retries sent for the question a run stopped on are in the retry total, listed as `retries_before_stop`, but
+  that question has no attempt, so it's in no rate or pass rate. Stopping a run while it waits to retry charges no
+  worst-case cost, because nothing is in flight.
 - **First words**: typical time to first token (TTFT), measured only on streamed replies. A reply that wasn't
   streamed is **not measured**, never 0. Prompt-agent Quick Checks stream; hosted versions and multi-call
   `experiments.py run` conversations don't, so they show reply time only.
