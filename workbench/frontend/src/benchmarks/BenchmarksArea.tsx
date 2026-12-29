@@ -1,8 +1,15 @@
 import { ArrowRight } from 'lucide-react'
+import { useState } from 'react'
 import { viewHashes, type View } from '../navigation'
-import { useEvaluateRun, useSavedRuns } from '../evaluate-client'
-import { stateWords, usdApprox, type SavedRun } from '../evaluate'
+import {
+  useEvaluateRun,
+  useEvaluateStatus,
+  useFoundryAgents,
+  useSavedRuns,
+} from '../evaluate-client'
+import { isFinal, stateWords, usdApprox, type SavedRun } from '../evaluate'
 import { formatPercent } from '../format-percent.ts'
+import { FirstRunGuide } from './FirstRunGuide'
 import './benchmarks.css'
 
 const steps = [
@@ -129,13 +136,36 @@ function OverviewRun({
 }
 
 export function BenchmarkOverview({
+  draft,
+  foundryPortal,
+  onLabAgents,
   onOpenRun,
+  onConfigureRun,
   onRecorded,
 }: {
+  draft: { agent: string; version: string }
+  foundryPortal?: string | null
+  onLabAgents: () => void
   onOpenRun: (item: SavedRun) => void
+  onConfigureRun: (item: SavedRun) => void
   onRecorded: () => void
 }) {
-  const saved = useSavedRuns(true, '')
+  const [savedKey, setSavedKey] = useState(0)
+  const saved = useSavedRuns(true, String(savedKey))
+  // Follow a run that is still going, and read the saved list again once it ends.
+  const going = saved.value?.find(
+    (item) => item.state === 'queued' || item.state === 'running',
+  )
+  const followed = useEvaluateRun(going?.runId ?? null)
+  const [refreshedFor, setRefreshedFor] = useState('')
+  const ended =
+    going && followed.run && isFinal(followed.run.state) ? going.runId : ''
+  if (ended && refreshedFor !== ended) {
+    setRefreshedFor(ended)
+    setSavedKey((value) => value + 1)
+  }
+  const status = useEvaluateStatus(true)
+  const foundryAgents = useFoundryAgents(true)
   const ordered = [...(saved.value ?? [])].sort((a, b) =>
     (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''),
   )
@@ -173,6 +203,16 @@ export function BenchmarkOverview({
             </button>
           </aside>
         </div>
+        <FirstRunGuide
+          status={status}
+          agents={foundryAgents}
+          runs={saved}
+          draft={draft}
+          foundryPortal={foundryPortal}
+          onLabAgents={onLabAgents}
+          onOpenRun={onOpenRun}
+          onConfigureRun={onConfigureRun}
+        />
         <section
           className="benchmark-recent"
           aria-labelledby="benchmark-recent"
@@ -198,11 +238,9 @@ export function BenchmarkOverview({
             <div className="benchmark-empty">
               <h3>No runs in this Lab yet</h3>
               <p>
-                Connect an agent and configure a few questions. Your first
-                result will appear here; browsing recorded scorecards does not
-                create a run.
+                Your first result appears here once a run finishes. Browsing
+                recorded scorecards doesn’t create a run.
               </p>
-              <Action to="connect">Connect an agent</Action>
             </div>
           ) : (
             <table className="benchmark-runs" aria-label="Recent Lab runs">

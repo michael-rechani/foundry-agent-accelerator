@@ -533,3 +533,158 @@
 .benchmark-design-evidence .benchmark-width {
   align-items: center;
 }
+
+.first-run {
+  margin-top: 32px;
+  padding: 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.first-run-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.benchmark-page .first-run-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.first-run > p {
+  font-size: 14px;
+}
+
+.first-run-steps,
+.first-run-after {
+  display: grid;
+  gap: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.first-run-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.first-run-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+
+.first-run-done .first-run-icon {
+  color: var(--success-strong);
+}
+
+.first-run-attention .first-run-icon {
+  color: var(--warning-strong);
+}
+
+.first-run-next .first-run-icon,
+.first-run-step[aria-current] .first-run-icon {
+  color: var(--accent);
+}
+
+.first-run-dot {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.first-run-step h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 3px 0 4px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.first-run-later h3 {
+  color: var(--text-secondary);
+}
+
+.first-run-state {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.first-run-done .first-run-state {
+  border-color: var(--success-line);
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.first-run-attention .first-run-state {
+  border-color: var(--warning-line);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+
+.first-run-step[aria-current] .first-run-state {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.first-run-body p {
+  font-size: 14px;
+}
+
+.first-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 10px;
+}
+
+.first-run-actions .benchmark-action {
+  margin-top: 0;
+}
+
+.first-run-after li {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2.4fr) minmax(150px, auto);
+  align-items: baseline;
+  gap: 16px;
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.first-run-after strong {
+  color: var(--text);
+}
+
+.first-run-after span {
+  color: var(--text-secondary);
+}
+
+.first-run-after a,
+.first-run-after button {
+  justify-self: end;
+}
+
+.benchmark-empty-note .benchmark-controls {
+  align-items: center;
+  margin-top: 12px;
+}

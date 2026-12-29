@@ -1250,6 +1250,21 @@ export default function ChatWorkspace() {
           />
         ) : view === 'benchmarks' ? (
           <BenchmarkOverview
+            draft={benchmarkDraft}
+            foundryPortal={config?.foundry_portal}
+            onLabAgents={() => {
+              setBenchmarkDraft(emptyBenchmarkDraft())
+              setEvaluateRunId('')
+              setEvaluateAgent('')
+              setView('configure')
+            }}
+            onConfigureRun={(item) => {
+              const next = draftForRun(benchmarkDraft, item.agent)
+              setBenchmarkDraft(next)
+              setEvaluateAgent(next.agent)
+              setEvaluateRunId('')
+              setView('configure')
+            }}
             onRecorded={() => {
               setEvaluateRunId('')
               setReferenceEvidence(null)
@@ -1268,6 +1283,7 @@ export default function ChatWorkspace() {
         ) : view === 'connect' ? (
           <ConnectStep
             draft={benchmarkDraft}
+            foundryPortal={config?.foundry_portal}
             onChange={updateBenchmarkDraft}
             onContinue={() => {
               setEvaluateRunId('')

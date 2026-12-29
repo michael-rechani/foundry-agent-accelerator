@@ -1,13 +1,17 @@
+import { useEffect, useState } from 'react'
 import { useFoundryAgents, useFoundryVersions } from '../evaluate-client'
 import type { BenchmarkDraft } from './benchmark-draft'
+import { noAgentsDetail } from './first-run'
 
 export function ConnectStep({
   draft,
+  foundryPortal,
   onChange,
   onContinue,
   onLabAgents,
 }: {
   draft: BenchmarkDraft
+  foundryPortal?: string | null
   onChange: (draft: BenchmarkDraft) => void
   onContinue: () => void
   onLabAgents: () => void
@@ -16,7 +20,34 @@ export function ConnectStep({
   const name = draft.agent.startsWith('foundry:') ? draft.agent.slice(8) : ''
   const selected = agents.value?.find((agent) => agent.name === name)
   const versions = useFoundryVersions(selected?.name ?? '')
-  const version = versions.value?.find((item) => item.version === draft.version)
+  // A version Quick Check can't run stays on this page only, to show why; the shared pin holds runnable versions.
+  const [blocked, setBlocked] = useState<{ agent: string; version: string }>()
+  const looking =
+    blocked && blocked.agent === draft.agent ? blocked.version : draft.version
+  const version = versions.value?.find((item) => item.version === looking)
+  // A first run starts from the latest version Quick Check can run; any other version stays one choice away.
+  const suggested =
+    versions.value?.find(
+      (item) => item.version === selected?.latestVersion && item.runnable,
+    ) ?? versions.value?.find((item) => item.runnable)
+  useEffect(() => {
+    if (!draft.version && !looking && suggested)
+      onChange({ ...draft, version: suggested.version })
+  }, [draft, looking, suggested, onChange])
+  // A pin that can no longer run (for example, restored from an earlier run) is released, not kept.
+  const stale =
+    !!draft.version &&
+    versions.value?.some(
+      (item) => item.version === draft.version && !item.runnable,
+    )
+  if (
+    stale &&
+    (blocked?.agent !== draft.agent || blocked.version !== draft.version)
+  )
+    setBlocked({ agent: draft.agent, version: draft.version })
+  useEffect(() => {
+    if (stale) onChange({ ...draft, version: '' })
+  }, [stale, draft, onChange])
 
   return (
     <main className="secondary-view benchmark-page">
@@ -34,10 +65,12 @@ export function ConnectStep({
           {agents.error ? (
             <div role="alert">
               <p>{agents.error}</p>
-              <p>
-                Ask the Lab owner to check project access and the Lab identity’s
-                Foundry permissions.
-              </p>
+              {agents.error === 'Foundry agents did not load. Try again.' && (
+                <p>
+                  If this keeps happening, ask your Lab admin to check the
+                  project connection and the Lab identity’s Foundry permissions.
+                </p>
+              )}
               <button className="eval-secondary" onClick={agents.retry}>
                 Reload Foundry agents
               </button>
@@ -45,17 +78,32 @@ export function ConnectStep({
           ) : !agents.value ? (
             <p role="status">Loading Foundry agents…</p>
           ) : !agents.value.length ? (
-            <p>
-              No agents are available in the connected project. Release an agent
-              in Foundry, or configure a Lab agent.
-            </p>
+            <div className="benchmark-empty-note">
+              <p>{noAgentsDetail('')}</p>
+              <div className="benchmark-controls">
+                <button className="eval-secondary" onClick={agents.retry}>
+                  Reload Foundry agents
+                </button>
+                {foundryPortal && (
+                  <a
+                    className="inline-link"
+                    href={foundryPortal}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open Foundry
+                  </a>
+                )}
+              </div>
+            </div>
           ) : (
             <>
               <label className="benchmark-field">
                 Foundry agent
                 <select
                   value={selected?.name ?? ''}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setBlocked(undefined)
                     onChange({
                       ...draft,
                       agent: `foundry:${event.target.value}`,
@@ -64,7 +112,7 @@ export function ConnectStep({
                       questions: '',
                       expectedPoints: new Map(),
                     })
-                  }
+                  }}
                 >
                   <option value="" disabled>
                     Choose a Foundry agent
@@ -101,9 +149,21 @@ export function ConnectStep({
                     Pinned version
                     <select
                       value={version?.version ?? ''}
-                      onChange={(event) =>
-                        onChange({ ...draft, version: event.target.value })
-                      }
+                      onChange={(event) => {
+                        const next = versions.value?.find(
+                          (item) => item.version === event.target.value,
+                        )
+                        if (next?.runnable) {
+                          setBlocked(undefined)
+                          onChange({ ...draft, version: next.version })
+                        } else {
+                          setBlocked({
+                            agent: draft.agent,
+                            version: event.target.value,
+                          })
+                          if (draft.version) onChange({ ...draft, version: '' })
+                        }
+                      }}
                     >
                       <option value="" disabled>
                         Choose a released version
@@ -115,16 +175,19 @@ export function ConnectStep({
                             ? ' (latest)'
                             : ''}
                           {item.model ? ` · ${item.model}` : ''} · {item.kind}
+                          {item.runnable ? '' : ' · can’t run'}
                         </option>
                       ))}
                     </select>
                   </label>
                 ))}
-              {version && version.kind !== 'prompt' && (
+              {version && !version.runnable && (
                 <p role="status">
-                  Quick Check currently supports deployed Prompt versions only.
-                  Choose a Prompt version; this hosted version will not be
-                  simulated.
+                  {version.blocker
+                    ? [version.blocker.reason, version.blocker.next]
+                        .filter(Boolean)
+                        .join(' ')
+                    : 'Quick Check can’t run this version. Choose another version.'}
                 </p>
               )}
             </>
@@ -137,7 +200,7 @@ export function ConnectStep({
           <div className="benchmark-controls">
             <button
               className="eval-primary"
-              disabled={!selected || version?.kind !== 'prompt'}
+              disabled={!selected || !version?.runnable}
               onClick={onContinue}
             >
               Continue to Configure

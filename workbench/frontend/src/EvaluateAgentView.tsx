@@ -24,6 +24,7 @@ import {
   normalizeTypedCheckPhrase,
 } from './benchmarks/literal-check'
 import type { SuiteChoice } from './benchmarks/suites'
+import { starterQuestions } from './benchmarks/first-run'
 import {
   EvaluateError,
   problemText,
@@ -360,8 +361,14 @@ export function EvaluateAgentView({
   const version = pickedVersion
     ? versions.value?.find((item) => item.version === pickedVersion)
     : (versions.value?.find(
+        (item) =>
+          item.version === foundryRecord?.latestVersion && item.runnable,
+      ) ??
+      versions.value?.find((item) => item.runnable) ??
+      versions.value?.find(
         (item) => item.version === foundryRecord?.latestVersion,
-      ) ?? versions.value?.[0])
+      ) ??
+      versions.value?.[0])
   const target = foundry
     ? version?.runnable
       ? foundryTarget(foundryName, version.version)
@@ -853,6 +860,33 @@ export function EvaluateAgentView({
                           {questionIssue ||
                             `Up to ${own.max} questions, one on each line. ${questions.length} added.`}
                         </p>
+                        {foundry && !questionText.trim() && (
+                          <p className="eval-hint">
+                            <button
+                              type="button"
+                              className="inline-link"
+                              onClick={() => {
+                                const starters = starterQuestions.slice(
+                                  0,
+                                  own.max,
+                                )
+                                setQuestionText(starters.join('\n'))
+                                // Starter questions only check for an answer, so drop any point left from earlier text.
+                                setExpectedPoints((points) => {
+                                  const next = new Map(points)
+                                  for (const question of starters)
+                                    next.delete(question)
+                                  return next
+                                })
+                              }}
+                            >
+                              Use starter questions
+                            </button>{' '}
+                            for a first run. They only check that the agent
+                            answers; add your own questions and the words each
+                            answer must contain to test what matters.
+                          </p>
+                        )}
                       </div>
                       {questions.length > 0 && (
                         <p
