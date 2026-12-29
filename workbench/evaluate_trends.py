@@ -117,6 +117,9 @@ class TrendPoint:
     model: str | None = None
     instructions_version: str | None = None
     dataset_fingerprint: str | None = None
+    # How the model was called, when that varies within one model: router mode or profile and reasoning effort.
+    # None when the config sets neither. Part of the setup, so a pinned router is never averaged with the default.
+    variant: str | None = None
     # The answers behind the pass rate (scored) and how many passed, for its confidence interval. None when the
     # run doesn't say.
     scored: int | None = None
@@ -144,6 +147,7 @@ class TrendPoint:
             "model": self.model,
             "instructionsVersion": self.instructions_version,
             "datasetFingerprint": self.dataset_fingerprint,
+            "variant": self.variant,
             "scored": self.scored,
             "passed": self.passed,
         }
@@ -241,7 +245,19 @@ def setup_fields(config, dataset):
     model = config.get("model")
     return {"model": model if isinstance(model, str) and model and model != "unknown" else None,
             "instructions_version": config.get("instructions_version") or None,
-            "dataset_fingerprint": dataset.get("fingerprint") or None}
+            "dataset_fingerprint": dataset.get("fingerprint") or None,
+            "variant": config_variant(config)}
+
+
+def config_variant(config):
+    """The router mode or profile and the reasoning effort of a config, as one short label, or None when unset."""
+    router = config.get("router") if isinstance(config.get("router"), dict) else {}
+    parts = [f"router {value}" for value in (router.get("mode"), router.get("profile"))
+             if isinstance(value, str) and value]
+    effort = config.get("reasoning_effort")
+    if isinstance(effort, str) and effort:
+        parts.append(f"{effort} reasoning")
+    return ", ".join(parts)[:80] or None
 
 
 def answer_counts(result, origin):
@@ -252,10 +268,10 @@ def answer_counts(result, origin):
     if counts is not None:
         scored = scoring_contract.scored(counts, scoring_contract.excluded_for(result["config_id"]))
         return {"scored": scored, "passed": counts[scoring_contract.PASSED]}
-    spread = result["pass_rate"]
-    if origin != "reference" or spread is None:
+    spread = result.get("pass_rate")
+    runs = (result.get("case_count") or 0) * (result.get("repeats") or 0)
+    if origin != "reference" or spread is None or spread.get("mean") is None or runs <= 0:
         return {}
-    runs = result["case_count"] * result["repeats"]
     passed = spread["mean"] * runs
     # The rate is rounded, so the passes are only taken when they come back as a whole number.
     if abs(passed - round(passed)) > 0.01:

@@ -601,6 +601,33 @@ describe('deltas', () => {
       assert.equal(kpi.interval, null)
     })
 
+    it('keeps a pinned router apart from the default router on the same model', () => {
+      const routed = { model: 'model-router' }
+      const data = parseTrends(
+        fixtureTrends([
+          run(45, { ...counted(50, 100), ...routed }),
+          run(44, { ...counted(50, 100), ...routed }),
+          run(43, { ...counted(50, 100), ...routed }),
+          run(2, {
+            ...counted(95, 100),
+            ...routed,
+            variant: 'router pin:gpt-4.1',
+          } as Partial<typeof base>),
+        ]),
+      )
+      const kpis = computeKpis(data, filters, UTC)
+      assert.equal(kpis.passRate.delta, null)
+      assert.deepEqual(
+        setupsOf(data, filters.agent)
+          .map((setup) => setup.label)
+          .sort(),
+        [
+          'model-router (router pin:gpt-4.1), instructions aaaaaaa',
+          'model-router, instructions aaaaaaa',
+        ],
+      )
+    })
+
     it('splits runs by model and instructions and never compares across them', () => {
       const data = parseTrends(
         fixtureTrends([

@@ -155,7 +155,7 @@ class RouteTests(Harness):
             # A Lab report without outcome counts is from before errors were counted apart.
             "errored": None, "scoring": "legacy", "inconclusive": False,
             # A legacy Lab report has no outcome counts, so its answers can't be counted.
-            "model": "m", "instructionsVersion": None, "datasetFingerprint": None, "scored": None, "passed": None})
+            "model": "m", "instructionsVersion": None, "datasetFingerprint": None, "variant": None, "scored": None, "passed": None})
         self.assertEqual(body["points"][1]["testSet"], "ref-set")
         # A reference report without counts stopped on any error, so every run was scored.
         self.assertEqual((body["points"][1]["scored"], body["points"][1]["passed"]), (5, 4))
@@ -311,6 +311,30 @@ class SetupAndCountTests(unittest.TestCase):
                          ("model-router", "sha256:aaaaaaaaaaaa", "f" * 16))
         self.assertEqual((second.model, second.instructions_version), (None, None))
 
+    def test_router_profiles_and_reasoning_effort_are_separate_setups(self):
+        folder = Path(__file__).resolve().parents[2] / "evaluations" / "experiments" / "reports"
+        pinned = lab.validate_report(json.loads(
+            (folder / "router-pin-706-customer-support-escalation.json").read_text(encoding="utf-8")))
+        points = trends.points_from_report(pinned, "reference")
+        self.assertEqual(len(points), 6)
+        self.assertEqual(points[0].variant, None)  # router-default sets no profile
+        self.assertEqual(points[1].variant, "router pin:gpt-4.1")
+        keys = {(p.model, p.variant, p.instructions_version, p.dataset_fingerprint) for p in points}
+        self.assertEqual(len(keys), 6)
+        self.assertEqual(points[1].as_json()["variant"], "router pin:gpt-4.1")
+        config = {"model": "gpt-5.4", "router": {"mode": "cost", "profile": None}, "reasoning_effort": "high"}
+        self.assertEqual(trends.config_variant(config), "router cost, high reasoning")
+        self.assertIsNone(trends.config_variant({"model": "gpt-5.4", "router": None, "reasoning_effort": None}))
+
+    def test_a_reference_result_with_no_pass_rate_mean_gives_no_counts_and_does_not_break_trends(self):
+        document = report("r", "2030-06-13T12:00:00+00:00", rate=0.8, cases=5)
+        result = document["results"][0]
+        result["pass_rate"]["mean"] = None
+        self.assertEqual(trends.answer_counts(result, "reference"), {})
+        self.assertEqual(trends.answer_counts({**result, "pass_rate": {"mean": 0.8}, "case_count": 0}, "reference"), {})
+        point = trends.points_from_report(document, "reference")[0]
+        self.assertEqual((point.scored, point.passed), (None, None))
+
     def test_logged_setup_and_counts_are_read_only_when_well_formed(self):
         row = {"RunId": run_id("0614"), "Agent": "document-intake", "TestSet": "standard", "Cases": 5,
                "FinishedAt": "2030-06-14T09:30:00Z", "Outcome": "done", "Errored": 0, "Scored": 5, "Passed": 4,
@@ -413,7 +437,7 @@ class ReaderTests(unittest.TestCase):
             "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1,
             "plannedCases": 5, "completion": "complete", "hasReport": False,
             "errored": None, "scoring": "legacy", "inconclusive": False,
-            "model": None, "instructionsVersion": None, "datasetFingerprint": None, "scored": None, "passed": None})
+            "model": None, "instructionsVersion": None, "datasetFingerprint": None, "variant": None, "scored": None, "passed": None})
         self.assertEqual(found[1].test_set, "custom-20300613120000-000001")
         self.assertEqual((found[1].completion, found[1].planned_cases), ("partial", None))
         self.assertEqual(found[2].completion, "unknown")

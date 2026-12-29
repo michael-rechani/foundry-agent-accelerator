@@ -293,11 +293,12 @@ with the previous period use only results from the same test set.
 A change from the previous period is only worth reading when the runs measured the same thing and enough of them.
 Trends applies these guards:
 
-- **Same setup.** `model`, `instructionsVersion` (a short `sha256:` fingerprint of the instructions that answered)
+- **Same setup.** `model`, `variant` (the router mode or profile and the reasoning effort, when the configuration
+  sets them), `instructionsVersion` (a short `sha256:` fingerprint of the instructions that answered)
   and `datasetFingerprint` name what a run measured. A run is only compared with earlier runs of the same test set
   **and** the same setup; a part that wasn't recorded counts as unknown, so it never matches a recorded one. The
   **Setup** filter charts one setup at a time, and a note says when the charts mix setups. Each configuration of a
-  reference report is its own setup.
+  reference report is its own setup, so a router pinned to one model is never averaged with the default router.
 - **At least 3 comparable earlier runs.** With fewer, a tile shows the latest value and says how many comparable
   runs there were, but no change.
 - **Uncertainty.** `scored` and `passed` are the answers behind a pass rate. The pass-rate tile gives `k of n answers

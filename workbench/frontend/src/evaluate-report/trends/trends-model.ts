@@ -57,6 +57,8 @@ export type TrendPoint = {
   model: string | null
   instructionsVersion: string | null
   datasetFingerprint: string | null
+  // Router mode or profile and reasoning effort, when the config sets them.
+  variant: string | null
   // The answers behind the pass rate and how many passed; null when the run doesn't say.
   scored: number | null
   passed: number | null
@@ -167,16 +169,19 @@ function parsePoint(raw: unknown): TrendPoint | null {
     model: text(raw.model),
     instructionsVersion: text(raw.instructionsVersion),
     datasetFingerprint: text(raw.datasetFingerprint),
+    variant: text(raw.variant),
     scored: counted ? scored : null,
     passed: counted ? passed : null,
   }
 }
 
-// What a run measured: the model, the instructions and the exact questions. Unrecorded parts count as unknown,
-// so a run that records them is never compared with one that doesn't.
+// What a run measured: the model and how it was called (router profile, reasoning effort), the instructions and the
+// exact questions. Unrecorded parts count as unknown, so a run that records them is never compared with one that
+// doesn't.
 export const setupKey = (point: TrendPoint) =>
   JSON.stringify([
     point.model,
+    point.variant,
     point.instructionsVersion,
     point.datasetFingerprint,
   ])
@@ -185,7 +190,8 @@ export function setupLabel(point: TrendPoint): string {
   const instructions = point.instructionsVersion
     ? `instructions ${point.instructionsVersion.replace(/^.*sha256:/, '').slice(0, 7)}`
     : 'instructions not recorded'
-  return `${point.model ?? 'model not recorded'}, ${instructions}`
+  const model = point.model ?? 'model not recorded'
+  return `${point.variant ? `${model} (${point.variant})` : model}, ${instructions}`
 }
 
 // Reads the response. A point that cannot be read is left out, and a number that is not a usable number becomes "not measured".
