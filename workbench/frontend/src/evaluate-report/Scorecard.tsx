@@ -34,6 +34,7 @@ import {
   confidenceFor,
   latencyRows,
   modelSegments,
+  answeredBy,
   originLabels,
   passRateLimit,
   quickCheckOutcomes,
@@ -91,6 +92,7 @@ function Header({
     .join(' \u00b7 ')
   const cases = result?.case_count || report.dataset.case_count
   const repeats = result?.repeats ?? 0
+  const answered = quickCheck ? answeredBy(report, result) : null
   return (
     <header className="ev-header">
       <div className="ev-title">
@@ -113,6 +115,11 @@ function Header({
           )}
           {` \u00b7 ${dateLabel(report.created_at)}`}
         </p>
+        {answered && (
+          <p className="ev-answered">
+            Answered by <span>{answered}</span>
+          </p>
+        )}
         <div className="ev-tags">
           {origin && <span className="ev-tag">{originLabels[origin]}</span>}
           <span className="ev-tag">{modeWords[report.mode]}</span>

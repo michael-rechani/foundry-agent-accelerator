@@ -108,6 +108,15 @@ replies are not saved in Lab reports or logs. These guarantees do not cover an a
 own services or logs. Live confirmation of permissions and pinned invocation requires
 an approved smoke test (tracked in [#895](https://github.com/michael-rechani/foundry-agent-accelerator/issues/895)).
 
+**Answered by** names the model that wrote each answer, as the service reported it (the last
+call's model, without its date suffix). For a model-router target it counts each model, for
+example `gpt-5-mini (2 of 3), not reported (1 of 3)`; for any other target it lists the
+reported names. A reply that names only the router, or no model, counts as **not reported**;
+the Lab never guesses. Only model names are recorded, in `router_picks` (router targets) and
+`provenance.models_reported`, never any text. A routed call is priced at the model that
+answered plus the router's per-input-token fee. When no model is reported, its cost is unknown,
+counts toward the cap at its worst case, and stops the run.
+
 For that smoke test, use the reviewed build in the private Lab with evaluations
 enabled and at least two turns available. Pick a non-latest released version of an
 approved, priced Prompt agent with no tools and a recognizable version-specific

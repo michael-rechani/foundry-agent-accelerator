@@ -265,7 +265,6 @@ class Tally:
     def __init__(self):
         self.attempts, self.spent, self.unknown_worst = [], 0.0, 0.0
         self.stop_reason = None
-        self.models = set()
 
     @property
     def counted(self):
@@ -306,8 +305,6 @@ class QuickCheckPolicy(runner.Policy):
         if not attempt.answered:
             return quick_check.failed(attempt.case, attempt.failure)
         reply = attempt.reply
-        if isinstance(reply["usage"].get("reported_model"), str):
-            self.tally.models.add(reply["usage"]["reported_model"])
         cost = pricing.conversation_cost(self.prices, self.model, [reply["usage"]], require_reported_model=True)
         return quick_check.judged(attempt.case, reply["text"], no_answer=reply["no_answer"],
                                   output_limited=reply["output_limited"], seconds=reply["seconds"],
@@ -374,7 +371,7 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, 
         origin_note="Run from the command line (evaluations/experiments.py quick). It is not one of the committed "
                     "reference reports.",
         dataset_id=f"cli-custom-{run_id}", price_file=library_runs.shown(PRICES_PATH),
-        stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted)
+        stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted, runner=RUNNER)
     if report is None:
         return None
     result = report["results"][0]
@@ -384,8 +381,8 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, 
     if result["latency_s"] is None:
         result["latency_s"] = {"p50": None, "p95": None, "first_reply_p50": None}
     report["evidence_class"] = "live_measured"
-    report["provenance"] = er.provenance(
-        RUNNER, models_reported={quick_check.CONFIG_ID: sorted(tally.models)} if tally.models else None)
+    # The same provenance as the Lab's, plus the build details only a checkout knows.
+    report["provenance"] = er.provenance(RUNNER, models_reported=report["provenance"]["models_reported"])
     er.validate(report)
     return report
 
@@ -422,6 +419,9 @@ def command_quick(args, *, open_client=None, environ, clock=time.monotonic, now=
     library_runs.say(f"{quick_check.checked_line(tally.attempts)}. Outcomes: "
                      f"{scoring_contract.describe(result['outcome_counts'])}. "
                      + ("Cost unknown." if cost is None else f"${cost:.2f} per 100 conversations."))
+    answered = quick_check.answered_by_line(tally.attempts)
+    if answered:
+        library_runs.say(answered)
     if tally.stop_reason:
         library_runs.say(STOP_NOTES[tally.stop_reason])
     library_runs.say(f"Spent about ${tally.spent:,.4f} at list prices. Report: {library_runs.shown(output)}")

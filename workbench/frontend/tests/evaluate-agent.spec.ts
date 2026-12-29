@@ -61,7 +61,8 @@ for (const mode of ['light', 'dark']) {
     result.configs[0].id = marker
     result.configs[0].label = 'sample-travel@2'
     result.configs[0].agent = 'sample-travel@2'
-    result.configs[0].model = 'gpt-4.1-mini'
+    // The answered run is through a model router, so the scorecard names the model that answered.
+    result.configs[0].model = timedOut ? 'gpt-4.1-mini' : 'model-router'
     result.configs[0].tools = []
     result.configs[0].instructions_version = null
     result.title = 'sample-travel@2: Quick Check — indicative'
@@ -115,9 +116,16 @@ for (const mode of ['light', 'dark']) {
               : blockedByFilter,
           },
         ],
-        router_picks: null,
+        router_picks: timedOut ? null : { 'gpt-5-mini': 1 },
       },
     ]
+    result.provenance = {
+      built_with_commit: null,
+      built_with_dirty_tree: null,
+      model_revision: null,
+      models_reported: timedOut ? null : { [marker]: ['gpt-5-mini'] },
+      runner: 'Lab Evaluate page',
+    }
     if (!timedOut)
       result.results[0].case_measurements?.push({
         case_id: 'your-question-2',
@@ -201,6 +209,11 @@ for (const mode of ['light', 'dark']) {
         timedOut ? /1 question attempted/ : /2 questions attempted/,
       ),
     ).toBeVisible()
+    // Only a reply that came back names a model; the timed-out run has none to name.
+    const answeredLine = page.locator('.ev-answered')
+    if (timedOut) await expect(answeredLine).toHaveCount(0)
+    else
+      await expect(answeredLine).toHaveText('Answered by gpt-5-mini (1 of 1)')
     const questions = page.getByRole('region', { name: 'Question outcomes' })
     await expect(
       questions.getByText('Answer contains', { exact: true }),
