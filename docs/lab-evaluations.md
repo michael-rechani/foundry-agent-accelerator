@@ -54,8 +54,11 @@ A hosted version runs only when the Lab can tie each answer to it:
   session the reply names instead is deleted too.
 - The model comes only from the hosted agent's `FOUNDRY_MODEL_NAME` setting, which
   this repository's publishers set. No other hosted setting is read or returned.
-  The cost cap budgets the version as a tool-using agent. If the agent doesn't report
-  priceable usage, the run stops with `unpriced_usage`. If it reports a different model
+  The cost cap budgets the version as a tool-using agent. An answer whose cost can't be
+  priced exactly but whose token counts bound it counts at that ceiling (see the cost cap
+  below), and the run goes on, with its cost shown as "at most". An answer with no token
+  counts, or one that names a model with no list price, stops the run with
+  `unpriced_usage`. If it reports a different model
   than `FOUNDRY_MODEL_NAME` (ignoring case and a date suffix), the reply didn't come from
   the configuration the start check priced: the answer isn't scored, its cost is still
   counted, and the run stops with `version_unverified`. When `FOUNDRY_MODEL_NAME` is a
@@ -68,8 +71,8 @@ A hosted version runs only when the Lab can tie each answer to it:
   build (`source_sha256` or `workbench_runtime_hash` in its metadata). Then each call
   is priced at its model plus the router fee, with the same token checks as the Lab's
   own reviews. Any other agent could write that list itself, and matching token totals
-  don't prove which models ran, so its reply names no priceable model and the run stops
-  with `unpriced_usage`. The digest is metadata written by whoever publishes the
+  don't prove which models ran, so its reply names no priceable model and counts at the
+  router's ceiling. The digest is metadata written by whoever publishes the
   version, not proof of where it came from: this trust rests on project write access,
   since only identities that can write to the project can publish a version, and the
   cost cap guards spend rather than defending against project admins. The command line
@@ -217,7 +220,7 @@ new session pinned to the version, which is deleted afterwards (with any other s
 reply names). An answer counts only when the reply names that session and the configured model
 (or, for a router, the model it picked, priced with the router fee).
 Otherwise the run stops with the answer unscored, and its cost is still counted. The run also
-stops on the Lab's other rules: the cap, an answer without priceable usage, two unreachable
+stops on the Lab's other rules: the cap, an answer whose cost can be neither priced nor bounded, two unreachable
 answers in a row, a model still busy after its retries, a refused sign-in, or Ctrl+C. The report covers the
 questions answered so far.
 
@@ -335,7 +338,14 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
     model the router's own routing trace says answered it, when exactly one model did; otherwise it keeps the
     router's name and counts at that ceiling.
   - When reported tokens can be neither priced nor bounded (for example, a reply names a model with no list
-    price), the run stops with `unpriced_usage` before asking another question.
+    price), the run stops with `unpriced_usage` before asking another question. A Foundry Quick Check answer with
+    no token counts stops it the same way. An answer with a ceiling never stops a run on its own (#985).
+  - When every unknown cost had a ceiling, the run's spend is shown as "at most" the priced spend plus those
+    ceilings, in the progress line, the run list and the report notes, which name the ceiling's assumption. A
+    worst-case estimate is a guess, not a bound, so a run that used one shows no "at most" figure.
+  - Even the Lab's own agents can't always be priced exactly. When model-router answers with several tool calls
+    at once, the service names only the router and sends no routing trace for that call, so it counts at the
+    ceiling.
   - With no token counts, the question counts at the worst-case estimate. That assumes a typical call size, not
     the largest possible one, so a very long question or reply can cost more than its estimate.
 - **Concurrency.** By default, up to three active runs per Lab and one per signed-in caller (`busy`). Without sign-in,
@@ -661,7 +671,7 @@ trace. New Lab reports keep reply time, input and output token counts, and estim
 attempted case, including passes. Missing measurements stay unknown, not zero. Cost is labeled **Estimated cost** on
 the scorecard and in Trends: it is token counts times list prices, not a bill. A reply that reports no cached-token
 count has no cost, because cached input has its own price. Like any unknown cost, it counts toward the run's cap at
-its worst case, and a Foundry Quick Check stops with `unpriced_usage`. When a report has no matching
+its ceiling (all input priced as uncached), and the run goes on. When a report has no matching
 case record, the trace labels the run median time and average tokens and cost instead. Blocked cases show no
 answer measurements. The trace does not show the question or the answer.
 

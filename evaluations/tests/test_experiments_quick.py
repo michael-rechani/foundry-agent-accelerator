@@ -558,10 +558,13 @@ class QuickCheckCliTest(unittest.TestCase):
                                      [round(cost, 6)] * 2)
                     self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
                 else:
-                    # The reply's own list isn't read, so its one record names no model: priced at nothing, it stops.
-                    self.assertEqual(code, 1)
-                    self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])
-                    self.assertEqual(project.agents.deleted, ["session-1"])
+                    # The reply's own list isn't read, so its one record names no model. Its tokens still bound its
+                    # cost, so it counts at that ceiling and the run goes on, its cost said as "at most" (#985).
+                    self.assertEqual(code, 0)
+                    self.assertEqual([row["cost_usd"] for row in report["results"][0]["case_measurements"]],
+                                     [None, None])
+                    self.assertTrue(any(note.startswith("Spent at most $") for note in report["notes"]))
+                    self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
 
     def test_lab_agents_are_the_names_the_lab_calls(self):
         self.assertIn("customer-support-escalation-agent", quick.lab_agents())

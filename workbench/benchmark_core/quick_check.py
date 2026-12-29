@@ -115,6 +115,23 @@ def runs_lab_runtime(name, version, lab_agents, digest):
             and _field(version, "runtime_digest") == digest)
 
 
+def cost_at_most(spent, unknown_at_most, unknown, unbounded):
+    """The most a run can have cost (its priced spend plus each unknown cost's ceiling, pricing.cost_at_most), or
+    None when no cost is unknown or any unknown cost had no ceiling (only a worst-case guess)."""
+    return None if not unknown or unbounded else spent + unknown_at_most
+
+
+def cost_at_most_note(at_most, unknown, deployment):
+    """Says a run's cost as "at most", for a run whose unknown costs all had a ceiling (`cost_at_most`)."""
+    if at_most is None:
+        return None
+    noun = "answer" if unknown == 1 else "answers"
+    note = (f"Spent at most ${at_most:,.4f} at list prices. The exact cost of {unknown} {noun} is unknown because "
+            "Foundry didn't report the model behind every call, so each counts at the most its reported tokens can "
+            "have cost.")
+    return f"{note} {pricing.CEILING_ASSUMPTION}" if pricing.is_router(deployment) else note
+
+
 QUESTION_KEYS = frozenset({"question", "expectedPoint"})
 # A question is a plain string or an object with these keys.
 QUESTION_FIELDS = field_paths(QUESTION_KEYS)

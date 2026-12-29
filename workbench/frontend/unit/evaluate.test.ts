@@ -15,6 +15,7 @@ import {
   percentDone,
   problemCode,
   progressSentence,
+  unknownCostNote,
   questionsProblem,
   runTiming,
   usd,
@@ -470,6 +471,28 @@ describe('run wording', () => {
     assert.equal(
       progressSentence({ ...run, spentUsd: null, unknownCostQuestions: 3 }),
       '3 of 12 test cases checked. Spend is unknown. The cap is $1.00.',
+    )
+    // #985: when every unknown cost had a ceiling, the spend is an upper bound, not a guess.
+    const bounded = parseRun({
+      runId: 'r',
+      agent: 'a',
+      state: 'running',
+      progress: { done: 3, total: 12 },
+      spentUsd: null,
+      unknownCostQuestions: 3,
+      unknownCostEstimateUsd: 0.07,
+      costAtMostUsd: 0.07,
+      capUsd: 1,
+    })
+    assert.equal(bounded.costAtMostUsd, 0.07)
+    assert.equal(
+      progressSentence(bounded),
+      '3 of 12 test cases checked. Spent at most $0.07 of $1.00.',
+    )
+    assert.match(unknownCostNote(bounded), /at the most its reported tokens/)
+    assert.match(
+      unknownCostNote({ ...bounded, costAtMostUsd: undefined }),
+      /worst-case estimate/,
     )
   })
 })

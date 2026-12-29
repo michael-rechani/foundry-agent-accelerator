@@ -298,7 +298,8 @@ class OutcomeCountCopiesTests(unittest.TestCase):
         run = types.SimpleNamespace(
             outcomes=outcomes, agent={"id": "agent"}, cases=[{"id": o.case_id} for o in outcomes],
             test_set=types.SimpleNamespace(id=lab_evaluations.CUSTOM), stop_reason=None, run_id="golden",
-            label="Golden", finished_at="2025-01-01T00:00:00Z", deployment="gpt-5.4", uses_tools=False)
+            label="Golden", finished_at="2025-01-01T00:00:00Z", deployment="gpt-5.4", uses_tools=False,
+            unknown_cost_questions=0, cost_at_most_usd=None)
         return lab_evaluations.build_report(run, {}, "v1")["results"][0]
 
     def experiment_result(self):
@@ -341,7 +342,8 @@ class SharedEngineGoldenTests(unittest.TestCase):
         run = types.SimpleNamespace(
             outcomes=outcomes, agent={"id": "agent"}, cases=[{"id": o.case_id} for o in outcomes],
             test_set=types.SimpleNamespace(id=lab_evaluations.CUSTOM), stop_reason=None, run_id="golden",
-            label="Golden", finished_at="2025-01-01T00:00:00Z", deployment="gpt-5.4", uses_tools=False)
+            label="Golden", finished_at="2025-01-01T00:00:00Z", deployment="gpt-5.4", uses_tools=False,
+            unknown_cost_questions=0, cost_at_most_usd=None)
         return lab_evaluations.build_report(run, {}, "v1")["results"][0]
 
     def experiment_result(self):

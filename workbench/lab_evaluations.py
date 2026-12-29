@@ -409,6 +409,8 @@ class Run:
     # Questions with no known cost. Their worst-case estimate counts towards the cap but is never reported as spend.
     unknown_cost_questions: int = 0
     unknown_cost_estimate_usd: float = 0.0
+    # Of those, questions counted at a worst-case guess rather than a ceiling from their reported tokens.
+    unbounded_cost_questions: int = 0
     # Retries sent for the question the run stopped on, which got no attempt (runner.Policy.stopped_retries).
     stopped_retries: int = 0
     stop_reason: str | None = None
@@ -442,9 +444,16 @@ class Run:
         or else the run's estimated worst case, against the cap; it is never reported as spend."""
         if cost is None:
             self.unknown_cost_questions += 1
+            self.unbounded_cost_questions += at_most is None
             self.unknown_cost_estimate_usd += worst_case if at_most is None else at_most
         else:
             self.spent_usd += cost
+
+    @property
+    def cost_at_most_usd(self):
+        """The most the run can have cost, when every unknown cost had a ceiling (quick_check.cost_at_most)."""
+        return quick_check.cost_at_most(self.spent_usd, self.unknown_cost_estimate_usd, self.unknown_cost_questions,
+                                        self.unbounded_cost_questions)
 
 
 summed = quick_check.summed
@@ -481,7 +490,8 @@ def stop_message(reason):
         "daily_budget": "Today's turn budget ran out, so the run stopped. The report covers the questions answered so far.",
         "busy": "The model was too busy, so the run stopped. The report covers the questions answered so far.",
         "unavailable": "The agent could not be reached, so the run stopped. The report covers the questions answered so far.",
-        "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
+        "unpriced_usage": ("Foundry did not report usage for the last answer that can be priced or bounded, so the "
+                       "cost cap can't hold. No further questions were sent."),
         "version_unverified": ("The Lab couldn't confirm that the pinned hosted version answered with its configured "
                                "model, so that answer was not scored and no further questions were sent."),
     }.get(reason)
@@ -520,7 +530,8 @@ def build_report(run, prices, dataset_version):
             price_file="The Lab's built-in price list",
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
-            extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
+            extra_notes=[note for note in (suite_note, run.agent.get("evidence_note"), quick_check.cost_at_most_note(
+                run.cost_at_most_usd, run.unknown_cost_questions, run.deployment)) if note],
             runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats)
         return validate_report(report) if report is not None else None
     # Only a repeat that asked every question is scored, the rule Quick Check uses, so every question counts the same
@@ -574,6 +585,9 @@ def build_report(run, prices, dataset_version):
     if foundry:
         notes.append(f"Quick Check — indicative: live run against {run.label}. "
                      "This is not a simulation, a benchmark, or a release decision.")
+    bound_note = quick_check.cost_at_most_note(run.cost_at_most_usd, run.unknown_cost_questions, run.deployment)
+    if bound_note:
+        notes.append(bound_note)
     if blocked:
         notes.append(
             f"{blocked} of {attempted} {noun} were blocked by the platform content filter, so the agent did not "
@@ -685,8 +699,9 @@ def headline(run):
     counts = result["outcome_counts"]
     if scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result.get("scoring_mode"))):
         parts.append("inconclusive")
-    cost = result["cost_per_100_conversations_usd"]
-    parts.append("cost unknown" if cost is None else f"${cost:.2f} per 100 conversations")
+    cost, at_most = result["cost_per_100_conversations_usd"], run.cost_at_most_usd
+    parts.append(f"${cost:.2f} per 100 conversations" if cost is not None
+                 else f"cost at most ${at_most:,.4f}" if at_most is not None else "cost unknown")
     if run.state == "stopped":
         parts.append("stopped early")
     return " · ".join(parts)
@@ -1353,6 +1368,7 @@ class LabEvaluations:
                 "inFlight": run.in_flight, "owner": self.worker, "caller": self.caller_digest(run.caller),
                 "leaseUntil": time.time() + LEASE_SECONDS, "checkpointAt": now_iso(),
                 "spentUsd": None if unknown and not run.spent_usd else round(run.spent_usd, 6),
+                "costAtMostUsd": None if run.cost_at_most_usd is None else round(run.cost_at_most_usd, 6),
                 "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error, "keepText": run.keep_text,
@@ -1564,7 +1580,8 @@ class LabEvaluations:
         result = {key: meta[key] for key in ("runId", "agent", "testSetId", "state", "progress", "spentUsd", "capUsd",
                                               "startedAt", "finishedAt", "stopReason", "message")}
         # Runs saved before these were recorded don't have them.
-        result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "cases", "label",
+        result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "costAtMostUsd",
+                                                  "cases", "label",
                                                   "testSetLabel", "inFlight", "keepText", "repeats", "benchmark") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
@@ -1721,11 +1738,11 @@ class LabRunPolicy(runner.Policy):
         run.add_cost(outcome.cost, self.worst_case, outcome.cost_at_most)
         run.in_flight = False
         self.charge, self.asking = None, False
-        if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:
-            return "unpriced_usage"
-        if (outcome.cost is None and outcome.cost_at_most is None and outcome.input_tokens is not None
-                and outcome.output_tokens is not None):
-            # Reported tokens that can be neither priced nor bounded (a model with no list price): the cap can't hold.
+        # An answer whose cost can be neither priced nor bounded (a model with no list price, or a Foundry agent's
+        # answer with no token counts): the cap can't hold. One with a ceiling counts it and the run goes on.
+        reported = outcome.input_tokens is not None and outcome.output_tokens is not None
+        if (outcome.cost is None and outcome.cost_at_most is None
+                and (reported or (run.agent.get("foundry") and outcome.seconds is not None))):
             return "unpriced_usage"
         if run.counted_usd >= run.cap_usd:
             return "cost_cap"

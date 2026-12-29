@@ -239,31 +239,65 @@ class QuickCheckParityTests(lab_tests.Harness):
         self.assertTrue(any(line.startswith("No repeat finished, so nothing was scored and no report was written. "
                                             "Spent about $0.0") for line in self.said), self.said)
 
-    async def test_a_quick_checked_agents_own_model_call_list_is_ignored_and_both_stop_unpriced(self):
+    async def test_a_quick_checked_agents_own_model_call_list_is_ignored_and_counted_at_its_ceiling(self):
         # #986: a Quick Check target may be any project agent, which could list cheaper models than it used, so its
-        # list isn't trusted: the answer names no model, and both stop before the next question.
+        # list isn't trusted: the answer names no model. Its tokens still bound its cost, so both count that ceiling
+        # against the cap and go on (#985), and say the cost as "at most".
         lab_report, code, cli_report, _ = await self.run_both("model-router", breakdown_replies,
                                                               questions=QUESTIONS[:2])
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        ceiling = 2 * max(pricing.call_cost(prices, model, 2200, 0, 160, routed=True)
+                          for model in pricing.ceiling_models(prices))
         for report in (lab_report, cli_report):
             result = report["results"][0]
-            self.assertEqual(result["case_count"], 1)
-            self.assertIsNone(result["case_measurements"][0]["cost_usd"])
+            self.assertEqual(result["case_count"], 2)
+            self.assertEqual([item["cost_usd"] for item in result["case_measurements"]], [None, None])
             self.assertFalse(result["router_picks"])
-        self.assertEqual(self.lab_run["stopReason"], "unpriced_usage")
-        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (1, 1))
+            self.assertIn(f"Spent at most ${ceiling:,.4f} at list prices.", " ".join(report["notes"]))
+            self.assertIn(pricing.CEILING_ASSUMPTION, " ".join(report["notes"]))
+        self.assertIsNone(self.lab_run["stopReason"])
+        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (2, 2))
+        self.assertAlmostEqual(self.lab_run["costAtMostUsd"], round(ceiling, 6), 6)
+        self.assertAlmostEqual(self.cli_tally.at_most, ceiling, 9)
+        self.assertIn(f"cost at most ${ceiling:,.4f}", self.headline)
+        self.assertTrue(any(line.startswith(f"Spent at most ${ceiling:,.4f} at list prices.") for line in self.said))
+
+    async def test_an_answer_whose_cost_cant_be_bounded_stops_both(self):
+        # A model with no list price, or an answer with no token counts, has no ceiling: the cap can't hold.
+        def unbounded(usage):
+            return lambda: [("completed", "Open 9AM to 5pm", [usage], None),
+                            ("completed", "Never asked", [{"input_tokens": 10, "cached_tokens": 0, "output_tokens": 5,
+                                                           "reported_model": "gpt-5-mini"}], None)]
+
+        for name, usage in (("unpriced model", {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100,
+                                                "reported_model": "made-up-model"}),
+                            ("no token counts", {"input_tokens": None, "cached_tokens": None, "output_tokens": None,
+                                                 "reported_model": "gpt-5-mini"})):
+            with self.subTest(name):
+                (Path(self.folder.name) / "cli" / "report.json").unlink(missing_ok=True)
+                lab_report, code, cli_report, _ = await self.run_both("model-router", unbounded(usage),
+                                                                      questions=QUESTIONS[:2])
+                self.assertEqual(code, 1)
+                for report in (lab_report, cli_report):
+                    self.assertEqual(report["results"][0]["case_count"], 1)
+                    self.assertFalse(any("at most" in note for note in report["notes"]))
+                self.assertEqual(self.lab_run["stopReason"], "unpriced_usage")
+                self.assertIsNone(self.lab_run["costAtMostUsd"])
+                self.assertIsNone(self.cli_tally.at_most)
 
     async def test_a_router_records_which_model_answered_and_prices_it_with_the_router_fee(self):
         lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies)
-        self.assertEqual(code, 1)  # the reply that named only the router can't be priced, so the run stopped
+        # The reply that named only the router can't be priced, but its tokens bound it, so the run goes on (#985).
+        self.assertEqual(code, 0)
         for report in (lab_report, cli_report):
             result = report["results"][0]
-            self.assertEqual(result["router_picks"], {"gpt-5-mini": 2, "gpt-5.4-nano": 1})
+            self.assertEqual(result["router_picks"], {"gpt-5-mini": 3, "gpt-5.4-nano": 1})
             self.assertEqual(report["provenance"]["models_reported"],
                              {"foundry-quick-check": ["gpt-5-mini", "gpt-5.4-nano"]})
-            self.assertIn("Answered by: gpt-5-mini (2 of 4), gpt-5.4-nano (1 of 4), not reported (1 of 4).",
+            self.assertIn("Answered by: gpt-5-mini (3 of 5), gpt-5.4-nano (1 of 5), not reported (1 of 5).",
                           report["notes"])
-            self.assertEqual(result["case_count"], 4)
+            self.assertEqual(result["case_count"], 5)
             # The answering model's rate plus the router's per-input-token fee; unknown when no model was reported.
             prices = datasets.load_json(datasets.PRICES_PATH)
             costs = [item["cost_usd"] for item in result["case_measurements"]]
@@ -280,6 +314,6 @@ class QuickCheckParityTests(lab_tests.Harness):
         self.assertAlmostEqual(self.cli_tally.unknown_worst, dearest, 9)
         self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
         saved = output.read_text(encoding="utf-8")
-        for text in ("Open 9AM", "30 days", "sign-in page", "Canada"):
+        for text in ("Open 9AM", "30 days", "sign-in page", "Canada", "Never asked"):
             self.assertNotIn(text, saved)
             self.assertNotIn(text, json.dumps(lab_report))

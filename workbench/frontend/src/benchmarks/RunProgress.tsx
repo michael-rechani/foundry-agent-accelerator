@@ -74,8 +74,12 @@ export function RunProgress({
         <div>
           <dt>Estimated token cost / cap</dt>
           <dd>
-            {run.spentUsd === null ? 'Unknown' : usd(run.spentUsd)} /{' '}
-            {usd(run.capUsd)}
+            {run.unknownCostQuestions && run.costAtMostUsd !== undefined
+              ? `At most ${usd(run.costAtMostUsd)}`
+              : run.spentUsd === null
+                ? 'Unknown'
+                : usd(run.spentUsd)}{' '}
+            / {usd(run.capUsd)}
           </dd>
           {showMeter && (
             <meter

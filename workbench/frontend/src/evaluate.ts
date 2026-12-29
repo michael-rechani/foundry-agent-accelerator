@@ -99,6 +99,8 @@ export type EvaluateRun = {
   spentUsd: number | null
   unknownCostQuestions: number
   unknownCostEstimateUsd?: number
+  // The most the run can have cost: set when every unknown cost had a ceiling from its reported tokens.
+  costAtMostUsd?: number
   capUsd: number
   startedAt: string
   report: ExperimentReport | null
@@ -348,6 +350,7 @@ export function parseRun(value: unknown): EvaluateRun {
     ),
     unknownCostEstimateUsd:
       optionalAmount(value.unknownCostEstimateUsd) ?? undefined,
+    costAtMostUsd: optionalAmount(value.costAtMostUsd) ?? undefined,
     capUsd: optionalAmount(value.capUsd) ?? 0,
     startedAt: optionalText(value.startedAt),
     report: value.report ? parseReport(value.report) : null,
@@ -588,6 +591,8 @@ export function runTiming(run: EvaluateRun, now: number) {
 
 // What a run has spent, in words, or null when none of it could be measured.
 export function spentWords(run: EvaluateRun): string | null {
+  if (run.unknownCostQuestions && run.costAtMostUsd !== undefined)
+    return `at most ${usd(run.costAtMostUsd)}`
   if (run.spentUsd === null) return null
   return `${run.unknownCostQuestions ? 'at least ' : ''}${usd(run.spentUsd)}`
 }
@@ -595,7 +600,10 @@ export function spentWords(run: EvaluateRun): string | null {
 export function unknownCostNote(run: EvaluateRun): string {
   const count = run.unknownCostQuestions
   if (!count) return ''
-  return `The cost of ${count} ${count === 1 ? 'question' : 'questions'} is unknown. A worst-case estimate counts towards the cap instead.`
+  const questions = `${count} ${count === 1 ? 'question' : 'questions'}`
+  if (run.costAtMostUsd !== undefined)
+    return `The exact cost of ${questions} is unknown because Foundry didn't report the model behind every call. Each counts towards the cap at the most its reported tokens can have cost.`
+  return `The cost of ${questions} is unknown. A worst-case estimate counts towards the cap instead.`
 }
 
 export function spendSentence(run: EvaluateRun): string {
