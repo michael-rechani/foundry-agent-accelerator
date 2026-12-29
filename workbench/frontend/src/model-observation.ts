@@ -170,22 +170,23 @@ export function summarizeConversationRouting(
   observations: readonly (ModelObservation | null | undefined)[],
 ) {
   const replies = observations.map((observation) => {
-    const models = distinctReportedModels(observation ?? null).filter(
-      (model) => !isModelRouterDeployment(model),
-    )
-    const missingCall = observation?.calls.some(
-      (call) =>
-        call.model_status !== 'reported' ||
-        !call.reported_model ||
-        isModelRouterDeployment(call.reported_model),
-    )
+    const finalCall = observation?.calls.at(-1)
+    const answeringModel =
+      finalCall?.model_status === 'reported' &&
+      finalCall.reported_model &&
+      !isModelRouterDeployment(finalCall.reported_model)
+        ? finalCall.reported_model
+        : 'not reported'
+    const toolModels = observation
+      ? distinctReportedModels({
+          ...observation,
+          calls: observation.calls.slice(0, -1),
+        }).filter((model) => !isModelRouterDeployment(model))
+      : []
     return {
       deployment: observation?.deployment,
-      models,
-      label:
-        models.length === 0
-          ? 'not reported'
-          : `${models.join(', ')}${missingCall ? ' (some calls not reported)' : ''}`,
+      answeringModel,
+      toolModels,
     }
   })
   const last = replies.at(-1)
@@ -194,7 +195,7 @@ export function summarizeConversationRouting(
     summary =
       last.deployment && last.deployment !== deployment
         ? 'See reply models'
-        : `${last.models[0] ?? 'not reported'}${last.models.length > 1 ? ` + ${last.models.length - 1} more` : ''} (last reply)`
+        : `${last.answeringModel} (last reply)`
   }
   return { summary, replies }
 }

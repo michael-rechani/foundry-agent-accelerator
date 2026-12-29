@@ -44,28 +44,47 @@ describe('conversation routing', () => {
     ])
     assert.equal(result.summary, 'not reported (last reply)')
     assert.deepEqual(
-      result.replies.map((reply) => reply.label),
+      result.replies.map((reply) => reply.answeringModel),
       ['not reported', 'not reported'],
     )
   })
 
-  it('preserves reported models per reply in order and marks incomplete reports', () => {
+  it('credits the final answer and lists earlier models separately', () => {
     const result = summarizeConversationRouting('model-router', [
-      { ...observation, calls: [call] },
       {
         ...observation,
-        calls: [
-          { ...call, reported_model: 'gpt-4.1-mini' },
-          ...observation.calls,
-          call,
-        ],
+        calls: [call, { ...call, reported_model: 'gpt-4.1-mini' }],
       },
     ])
-    assert.equal(result.summary, 'gpt-4.1-mini + 1 more (last reply)')
-    assert.deepEqual(
-      result.replies.map((reply) => reply.label),
-      ['gpt-4.1', 'gpt-4.1-mini, gpt-4.1 (some calls not reported)'],
-    )
+    assert.equal(result.summary, 'gpt-4.1-mini (last reply)')
+    assert.equal(result.replies[0].answeringModel, 'gpt-4.1-mini')
+    assert.deepEqual(result.replies[0].toolModels, ['gpt-4.1'])
+  })
+
+  it('does not credit a tool model when the final model is unreported or invalid', () => {
+    for (const model_status of ['not_reported', 'invalid'] as const) {
+      const result = summarizeConversationRouting('model-router', [
+        {
+          ...observation,
+          calls: [call, { reported_model: null, model_status, usage: null }],
+        },
+      ])
+      assert.equal(result.summary, 'not reported (last reply)')
+      assert.equal(result.replies[0].answeringModel, 'not reported')
+      assert.deepEqual(result.replies[0].toolModels, ['gpt-4.1'])
+    }
+  })
+
+  it('does not credit a router name or an earlier model for the final answer', () => {
+    const result = summarizeConversationRouting('model-router', [
+      {
+        ...observation,
+        calls: [call, { ...call, reported_model: 'model-router-triage' }],
+      },
+    ])
+    assert.equal(result.summary, 'not reported (last reply)')
+    assert.equal(result.replies[0].answeringModel, 'not reported')
+    assert.deepEqual(result.replies[0].toolModels, ['gpt-4.1'])
   })
 
   it('does not present a different deployment’s reply as a route', () => {
@@ -74,7 +93,7 @@ describe('conversation routing', () => {
     ])
     assert.equal(result.summary, 'See reply models')
     assert.equal(result.replies[0].deployment, 'gpt-4.1')
-    assert.equal(result.replies[0].label, 'gpt-4.1')
+    assert.equal(result.replies[0].answeringModel, 'gpt-4.1')
   })
 })
 

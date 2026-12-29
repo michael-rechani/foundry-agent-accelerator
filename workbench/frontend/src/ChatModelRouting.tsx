@@ -63,7 +63,12 @@ export function ChatModelRouting({
                 {reply.deployment && reply.deployment !== deployment
                   ? `${reply.deployment} deployment: `
                   : ''}
-                {reply.label}
+                {reply.answeringModel}
+                {reply.toolModels.length > 0 && (
+                  <div>
+                    Also used (tool calls): {reply.toolModels.join(', ')}
+                  </div>
+                )}
               </li>
             ))}
           </ol>

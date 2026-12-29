@@ -517,7 +517,7 @@ test('shows a default-visible model routing badge with Developer tools off and s
         { reported_model: 'gpt-5-mini', model_status: 'reported', usage },
       ],
     },
-    observed,
+    { ...observed, calls: observed.calls.slice(0, 2) },
     {
       deployment: 'model-router',
       calls: [
@@ -600,13 +600,11 @@ test('shows a default-visible model routing badge with Developer tools off and s
   await expect(badge2).toBeVisible()
   await expect(badge2).toHaveText('model-router → gpt-4.1 + 1 more')
   await expect(badge2).toHaveClass(/is-routed/)
-  await expect(modelRouting).toHaveAccessibleName(
-    /gpt-4.1 \+ 1 more \(last reply\)/,
-  )
+  await expect(modelRouting).toHaveAccessibleName(/gpt-4.1-mini \(last reply\)/)
   await modelRouting.click()
   await expect(routingPanel.getByRole('listitem')).toHaveText([
     'Reply 1: gpt-5-mini',
-    'Reply 2: gpt-4.1, gpt-4.1-mini (some calls not reported)',
+    /Reply 2: gpt-4.1-mini\s*Also used \(tool calls\): gpt-4.1/,
   ])
   await expect(routingPanel).not.toContainText(
     'Second check with multiple calls',
