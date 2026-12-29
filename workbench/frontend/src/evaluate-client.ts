@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { requestJson } from './request'
+import {
+  FIREWALL_BLOCKED_MESSAGE,
+  isFirewallBlock,
+  requestJson,
+} from './request'
 import {
   isFinal,
   knownProblem,
@@ -55,6 +59,8 @@ async function evaluateRequest(
       controller.signal,
     )
     if (!response.ok) {
+      if (isFirewallBlock(data))
+        throw new EvaluateError(FIREWALL_BLOCKED_MESSAGE, null, response.status)
       const problem = knownProblem(problemCode(data))
       const said = problemMessage(data)
       // The Lab's own plain words for a refused start; "invalid" keeps the Lab's more specific reason.

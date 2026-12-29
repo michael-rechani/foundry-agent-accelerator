@@ -1,4 +1,9 @@
-import { requestJson } from '../request.ts'
+import {
+  FIREWALL_BLOCKED_MESSAGE,
+  isFirewallBlock,
+  readJson,
+  requestJson,
+} from '../request.ts'
 
 // A saved suite version as the Lab lists it. Suites are shared in the Lab; `canChange` says whether the signed-in
 // person (its creator) may add a version or delete it. The questions stay on the server until a
@@ -148,6 +153,8 @@ export function parseSuitePreview(value: unknown): SuitePreview {
 
 // A refused answer as a SuiteError: the server's plain words, and the problems by line when a file can't be read.
 export function suiteErrorFrom(body: unknown, status: number): SuiteError {
+  if (isFirewallBlock(body))
+    return new SuiteError(FIREWALL_BLOCKED_MESSAGE, 'firewall_blocked')
   const error = isObject(body) && isObject(body.error) ? body.error : {}
   const code = typeof error.code === 'string' ? error.code : 'failed'
   const message =
@@ -328,7 +335,7 @@ export async function deleteSuite(id: string): Promise<void> {
 
 async function bodyOf(response: Response): Promise<unknown> {
   try {
-    return await response.json()
+    return await readJson(response)
   } catch {
     return {}
   }

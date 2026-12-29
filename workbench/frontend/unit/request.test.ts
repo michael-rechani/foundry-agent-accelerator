@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
-import { errorBody, requestJson } from '../src/request.ts'
+import {
+  FIREWALL_BLOCKED_MESSAGE,
+  errorBody,
+  isFirewallBlock,
+  readJson,
+  requestJson,
+} from '../src/request.ts'
 import { failureFromResponse } from '../src/chat-failure.ts'
 
 const originalFetch = globalThis.fetch
@@ -136,6 +142,28 @@ describe('requestJson', () => {
     )
     assert.equal(response.status, 502)
     assert.deepEqual(data, {})
+  })
+
+  it('marks an HTML 403 as a web firewall block, and only that', async () => {
+    respond('<html><body>The request is blocked.</body></html>', 403)
+    const { data } = await requestJson(
+      '/api/benchmark-suites',
+      { method: 'POST' },
+      new AbortController().signal,
+    )
+    assert.equal(isFirewallBlock(data), true)
+    assert.deepEqual(data, {})
+    assert.deepEqual(errorBody(data), { error: 'firewall_blocked' })
+    const failure = failureFromResponse(new Response('', { status: 403 }), data)
+    assert.equal(failure.message, FIREWALL_BLOCKED_MESSAGE)
+    for (const [body, status] of [
+      ['<html>Bad gateway</html>', 502],
+      ['{"error":"forbidden"}', 403],
+      ['', 403],
+    ] as const) {
+      const read = await readJson(new Response(body, { status }))
+      assert.equal(isFirewallBlock(read), false, `${status} ${body}`)
+    }
   })
 
   it('returns an empty body for opaqueredirect responses without rejecting', async () => {

@@ -121,17 +121,22 @@ locals {
   # while keeping Prevention mode, RateLimitEntraClients, URI/header/query inspection, inspection of
   # every cookie except the sign-in session cookie below,
   # JSON property-name inspection, JSON body parsing checks, and structured field inspection active.
+  # workbench/tests/test_waf_exclusions.py checks this list against every write route's free-text fields.
   front_door_waf_excluded_json_fields = {
     # POST /api/reviews (chat prompts and multi-turn history)
     reviews_input           = "input"
     reviews_history_content = "history.content"
 
     # POST/PUT /api/conversations (saved chat turns, tool outputs, ratings, auto-route label)
-    conversations_question      = "turns.question"
-    conversations_result_text   = "turns.result.text"
-    conversations_receipt_out   = "turns.result.receipts.output"
-    conversations_rating_reason = "turns.rating.reason"
-    conversations_routing_label = "turns.result.routing.target_label"
+    conversations_question       = "turns.question"
+    conversations_result_text    = "turns.result.text"
+    conversations_receipt_out    = "turns.result.receipts.output"
+    conversations_rating_reason  = "turns.rating.reason"
+    conversations_routing_label  = "turns.result.routing.target_label"
+    conversations_routing_labels = "turns.result.routing.target_labels"
+    conversations_specialist     = "turns.result.timings.specialists.label"
+    conversations_source_title   = "turns.result.sources.title"
+    conversations_source_excerpt = "turns.result.sources.excerpt"
 
     # POST /api/agent-drafts, /api/agents, /api/agent-bundles (agent authoring)
     agents_goal         = "goal"
@@ -151,6 +156,19 @@ locals {
     design_failed_case_rubric      = "failed.case.rubric"
     design_failed_must_include     = "failed.case.checks.must_include"
     design_failed_must_include_any = "failed.case.checks.must_include_any"
+
+    # POST /api/benchmark-suites and /api/benchmark-suites/preview (uploaded or drafted questions; `name` is above)
+    suites_text            = "text"
+    suites_filename        = "filename"
+    suites_question_column = "columns.question"
+    suites_expected_column = "columns.expected_point"
+
+    # POST /api/evaluate/runs (Quick Check questions, and an imported agent's pasted name and instructions)
+    evaluate_questions       = "customQuestions"
+    evaluate_question        = "customQuestions.question"
+    evaluate_expected_point  = "customQuestions.expectedPoint"
+    evaluate_imported_name   = "agentSource.name"
+    evaluate_imported_prompt = "agentSource.instructions"
   }
 
   # Container Apps sign-in stores its session in this cookie as encrypted, random-looking text. Some
