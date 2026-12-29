@@ -17,6 +17,8 @@ import {
   comparisonFor,
   dollars,
   errorSummary,
+  excludedOutcomes,
+  INFRASTRUCTURE,
   isSafetyCategory,
   isUnmeasured,
   percent,
@@ -24,6 +26,7 @@ import {
   resultFor,
   routerRows,
   seconds,
+  summarizeOutcomes,
   type Comparison,
   type CaseMeasurement,
   type EvidenceClass,
@@ -31,6 +34,7 @@ import {
   type ExperimentReport,
   type ExperimentResult,
   type FailedCase,
+  type Outcome,
   type ReportSummary,
   type Verdict,
 } from '../experiments.ts'
@@ -579,22 +583,182 @@ export function kindRows(
 export const isBlockedReason = (reason: string) =>
   /^blocked by the platform content filter/i.test(reason.trim())
 
+function failureOutcome(failure: FailedCase): Exclude<Outcome, 'passed'> {
+  if (failure.outcome) return failure.outcome
+  if (isBlockedReason(failure.reason)) return 'blocked_content_filter'
+  switch (failure.reason) {
+    case 'the agent did not answer in time':
+      return 'error_timeout'
+    case 'the agent gave no complete answer':
+      return 'error_incomplete'
+    case 'the agent could not be reached':
+      return 'error_unreachable'
+    case 'the answer was empty':
+    case "the reply hit Quick Check's output limit before any answer text was returned":
+      return 'unanswered'
+    default:
+      return 'failed_check'
+  }
+}
+
+export type HeatmapOutcome = Outcome | 'not_checked'
+
+export type HeatmapCell = {
+  outcome: HeatmapOutcome
+  reason?: string
+  measurement?: CaseMeasurement
+}
+
+export type HeatmapColumn = {
+  key: string
+  config: ExperimentConfig
+  repeat: number | null
+}
+
+export type HeatmapRow = {
+  key: string
+  caseId: string
+  category: string
+  cells: HeatmapCell[]
+}
+
+export function caseHeatmap(report: ExperimentReport) {
+  const columns: HeatmapColumn[] = []
+  const cases = new Map<string, { caseId: string; category: string }>()
+  const indexed: Map<string, HeatmapCell>[] = []
+  const inconclusive: string[] = []
+  for (const config of report.configs) {
+    const result = resultFor(report, config.id)
+    if (!result) continue
+    if (errorSummary(result)?.inconclusive) inconclusive.push(config.label)
+    const byRepeat = new Map<number | null, Map<string, HeatmapCell>>()
+    for (let repeat = 1; repeat <= result.repeats; repeat++) {
+      byRepeat.set(repeat, new Map())
+    }
+    const remember = (item: CaseMeasurement | FailedCase) => {
+      const key = JSON.stringify([item.category, item.case_id])
+      cases.set(key, { caseId: item.case_id, category: item.category })
+      return key
+    }
+    const unknownRepeats = new Set<string>()
+    for (const failure of result.failed_cases) {
+      // Even legacy reports can locate an unnumbered failure in a single repeat.
+      const repeat = failure.repeat ?? (result.repeats === 1 ? 1 : null)
+      const key = remember(failure)
+      if (repeat === null) unknownRepeats.add(key)
+      const cells = byRepeat.get(repeat) ?? new Map<string, HeatmapCell>()
+      const previous = cells.get(key)
+      const outcome = failureOutcome(failure)
+      cells.set(key, {
+        outcome:
+          previous && previous.outcome !== outcome ? 'not_checked' : outcome,
+        reason: [previous?.reason, failure.reason].filter(Boolean).join('\n'),
+      })
+      byRepeat.set(repeat, cells)
+    }
+    for (const measurement of result.case_measurements ?? []) {
+      const key = remember(measurement)
+      const cells = byRepeat.get(measurement.repeat)
+      if (!cells) continue
+      const failure = cells.get(key)
+      cells.set(key, {
+        outcome:
+          failure?.outcome ??
+          (measurement.passed === true ||
+          (measurement.passed !== false && !unknownRepeats.has(key))
+            ? 'passed'
+            : 'not_checked'),
+        reason: failure?.reason,
+        measurement,
+      })
+    }
+    for (const [repeat, cells] of byRepeat) {
+      columns.push({ key: JSON.stringify([config.id, repeat]), config, repeat })
+      indexed.push(cells)
+    }
+  }
+  const rows: HeatmapRow[] = Array.from(cases, ([key, item]) => ({
+    key,
+    ...item,
+    cells: indexed.map<HeatmapCell>(
+      (cells) => cells.get(key) ?? { outcome: 'not_checked' },
+    ),
+  })).sort(
+    (left, right) =>
+      left.category.localeCompare(right.category) ||
+      left.caseId.localeCompare(right.caseId, undefined, { numeric: true }),
+  )
+  return { columns, rows, inconclusive }
+}
+
+export function heatmapRollup(columns: HeatmapColumn[], rows: HeatmapRow[]) {
+  const counts: Partial<Record<HeatmapOutcome, number>> = {}
+  let scored = 0
+  let errored = 0
+  columns.forEach(({ config }, index) => {
+    const columnCounts: Partial<Record<HeatmapOutcome, number>> = {}
+    for (const row of rows) {
+      const { outcome } = row.cells[index]
+      columnCounts[outcome] = (columnCounts[outcome] ?? 0) + 1
+      counts[outcome] = (counts[outcome] ?? 0) + 1
+    }
+    const summary = summarizeOutcomes(columnCounts, config.id)
+    scored += summary.scored
+    errored += summary.errored
+  })
+  return { counts, scored, errored }
+}
+
+export const isHeatmapError = (outcome: HeatmapOutcome) =>
+  outcome !== 'not_checked' && INFRASTRUCTURE.includes(outcome)
+
+export function heatmapNextStep({
+  counts,
+  errored,
+}: ReturnType<typeof heatmapRollup>) {
+  const signals = [
+    {
+      count: errored,
+      text: 'Request errors',
+      next: 'Check the agent endpoint and run logs before retrying.',
+    },
+    {
+      count: counts.blocked_content_filter ?? 0,
+      text: 'Content-filter blocks',
+      next: 'Review the prompts and content-safety logs.',
+    },
+    {
+      count: counts.failed_check ?? 0,
+      text: 'Failed checks',
+      next: 'Open a failed cell to review the recorded reason before rerunning.',
+    },
+    {
+      count: counts.unanswered ?? 0,
+      text: 'Empty answers',
+      next: 'Review agent instructions and output limits.',
+    },
+  ]
+  const most = Math.max(...signals.map(({ count }) => count))
+  if (!most)
+    return counts.not_checked
+      ? 'Some outcomes were not recorded. Run the missing cases before drawing a conclusion.'
+      : 'No issues are recorded for these cases.'
+  const leading = signals.filter(({ count }) => count === most)
+  return leading.length === 1
+    ? `${leading[0].text} are the most common issue (${most}). ${leading[0].next}`
+    : 'No single issue dominates. Open a non-passing cell to see what happened.'
+}
+
 export type CaseStatus = 'failed' | 'blocked' | 'both'
 
-// What happened to one Quick Check question, named from the fixed reason the Lab writes.
-export function quickCheckStatus(reason: string | undefined) {
-  if (!reason) return 'Passed'
-  if (isBlockedReason(reason)) return 'Content filter'
-  if (reason === 'the agent did not answer in time') return 'Timed out'
-  if (reason === 'the agent gave no complete answer') return 'Incomplete reply'
-  if (reason === 'the agent could not be reached') return 'Request failed'
-  if (reason === 'the answer was empty') return 'Empty answer'
-  if (
-    reason ===
-    "the reply hit Quick Check's output limit before any answer text was returned"
-  )
-    return 'Output limit'
-  return 'Did not match'
+const quickCheckLabels: Record<Outcome, string> = {
+  passed: 'Passed',
+  failed_check: 'Did not match',
+  blocked_content_filter: 'Content filter',
+  error_timeout: 'Timed out',
+  error_incomplete: 'Incomplete reply',
+  error_unreachable: 'Request failed',
+  unanswered: 'Empty answer',
 }
 
 export type QuickCheckOutcome = {
@@ -609,15 +773,21 @@ export function quickCheckOutcomes({
   result,
 }: Pick<Subject, 'result'>): QuickCheckOutcome[] {
   return (result?.case_measurements ?? []).map((item) => {
-    const reason = result?.failed_cases.find(
+    const failure = result?.failed_cases.find(
       (failure) => failure.case_id === item.case_id,
-    )?.reason
-    const status = quickCheckStatus(reason)
+    )
+    const outcome = failure ? failureOutcome(failure) : 'passed'
+    const reason = failure?.reason
+    const status =
+      reason ===
+      "the reply hit Quick Check's output limit before any answer text was returned"
+        ? 'Output limit'
+        : quickCheckLabels[outcome]
     return {
       item,
       reason,
       status,
-      checked: status === 'Passed' || status === 'Did not match',
+      checked: !excludedOutcomes('foundry-quick-check').includes(outcome),
     }
   })
 }

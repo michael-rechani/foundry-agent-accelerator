@@ -55,6 +55,7 @@ type Options = {
   allPassed?: boolean
   // Treat the sample's numbers as recorded from live runs, so its verdicts are shown.
   measured?: boolean
+  recordedCase?: boolean
 }
 
 async function openEvaluate(page: Page, options: Options = {}) {
@@ -65,6 +66,19 @@ async function openEvaluate(page: Page, options: Options = {}) {
   })
   const sample = structuredClone(report)
   if (options.measured) sample.evidence_class = 'recorded_from_live'
+  if (options.recordedCase) {
+    sample.evidence_class = 'recorded_from_live'
+    sample.results[0].case_measurements = [
+      {
+        case_id: 'recorded-case',
+        category: 'grounded',
+        repeat: 1,
+        passed: true,
+        question: 'Where is the example policy?',
+        answer: 'The example policy is in the employee handbook.',
+      },
+    ]
+  }
   if (options.blockedCase)
     sample.results
       .find((item: { config_id: string }) => item.config_id === 'router-cost')
@@ -166,6 +180,37 @@ const pickSetup = (page: Page, label: string) =>
 const notice = (page: Page) =>
   page.getByRole('status').filter({ hasText: /Showing the scorecard|Loading/ })
 
+test('comparison heatmap keeps repeat evidence scoped to its exact cell', async ({
+  page,
+}) => {
+  await openEvaluate(page, { recordedCase: true })
+  const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
+  const first = heatmap.getByRole('button', {
+    name: /recorded-case.*Fixed small model.*Repeat 1: Passed/,
+  })
+  const second = heatmap.getByRole('button', {
+    name: /recorded-case.*Fixed small model.*Repeat 2: Not checked/,
+  })
+  await first.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(second).toBeFocused()
+  await page.keyboard.press('Enter')
+  const drawer = page.getByRole('dialog', {
+    name: 'Case details: recorded-case',
+  })
+  await expect(drawer).toContainText(
+    'Question and answer text are not in this report.',
+  )
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ArrowLeft')
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(drawer).toContainText('Where is the example policy?')
+  await expect(drawer).toContainText(
+    'The example policy is in the employee handbook.',
+  )
+})
+
 test('Evaluate opens on an agent scorecard with readiness and three numbers, and only reads reports', async ({
   page,
 }, testInfo) => {
@@ -205,9 +250,11 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
     '677% higher than the reference setup',
   )
 
-  // One agent is being assessed, not two setups raced: no baseline column and no contest words.
+  // The scorecard charts assess one setup; the separate heatmap can line up all setups.
   await expect(
-    page.getByRole('columnheader', { name: /baseline/i }),
+    page
+      .getByRole('region', { name: 'Charts', exact: true })
+      .getByRole('columnheader', { name: /baseline/i }),
   ).toHaveCount(0)
   await expect(page.locator('.ev-page')).not.toContainText(
     /winner|loser|contest|regression/i,

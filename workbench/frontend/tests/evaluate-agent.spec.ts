@@ -201,8 +201,9 @@ for (const mode of ['light', 'dark']) {
         timedOut ? /1 question attempted/ : /2 questions attempted/,
       ),
     ).toBeVisible()
+    const questions = page.getByRole('region', { name: 'Question outcomes' })
     await expect(
-      page.getByText('Answer contains', { exact: true }).first(),
+      questions.getByText('Answer contains', { exact: true }),
     ).toBeVisible()
     const quality = page
       .getByRole('listitem')
@@ -214,7 +215,7 @@ for (const mode of ['light', 'dark']) {
     await expect(quality.locator('.ev-tile-value')).toHaveText(
       timedOut ? '0' : '1',
     )
-    const outcome = page.getByText(
+    const outcome = questions.getByText(
       timedOut ? 'Timed out' : 'Passed · Output limit',
       { exact: true },
     )
