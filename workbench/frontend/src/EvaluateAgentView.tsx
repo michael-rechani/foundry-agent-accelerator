@@ -23,6 +23,7 @@ import {
   literalCheckLabel,
   normalizeTypedCheckPhrase,
 } from './benchmarks/literal-check'
+import { DraftPanel } from './benchmarks/DraftPanel'
 import type { SuiteChoice } from './benchmarks/suites'
 import { starterQuestions } from './benchmarks/first-run'
 import {
@@ -812,6 +813,24 @@ export function EvaluateAgentView({
                       reported usage. It does not inspect tool actions or
                       internal traces.
                     </p>
+                  )}
+                  {agent && (
+                    <DraftPanel
+                      key={agent.id}
+                      agentId={agent.id}
+                      needsInstructions={
+                        agent.kind === 'imported' || agent.kind === 'foundry'
+                      }
+                      presetInstructions={
+                        agent.kind === 'imported'
+                          ? importedBlueprint?.spec.instructions
+                          : undefined
+                      }
+                      onSaved={(next) => {
+                        setSuite(next)
+                        setStartError('')
+                      }}
+                    />
                   )}
                   <SuitePanel
                     own={own}

@@ -208,6 +208,48 @@ run "signed_in_lab_wires_saved_suites" {
   }
 }
 
+run "signed_in_lab_wires_question_drafting" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled                = true
+    lab_evaluation_durable_storage_enabled = true
+    benchmark_suites_enabled               = true
+    benchmark_drafting_enabled             = true
+    entra_auth_enabled                     = true
+    entra_auth_tenant_id                   = "11111111-1111-1111-1111-111111111111"
+    entra_auth_client_id                   = "22222222-2222-2222-2222-222222222222"
+    entra_auth_client_secret_id            = "https://kv-lab.vault.azure.net/secrets/entra-client-secret"
+    entra_auth_client_secret_resource_id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-lab/secrets/entra-client-secret"
+  }
+
+  override_data {
+    target = data.azapi_resource.evaluation_cosmos_account[0]
+    values = {
+      output = { properties = { publicNetworkAccess = "Disabled", disableLocalAuth = true } }
+    }
+  }
+
+  assert {
+    condition = contains([
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.value
+      if env.name == "WORKBENCH_BENCHMARK_DRAFTING_ENABLED"
+    ], "true")
+    error_message = "Question drafting must be wired into the app when it is turned on."
+  }
+}
+
+run "reject_drafting_without_saved_suites" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled    = true
+    benchmark_drafting_enabled = true
+  }
+
+  expect_failures = [var.benchmark_drafting_enabled]
+}
+
 run "reject_suites_without_durable_storage_and_out_of_bounds_ttl" {
   command = plan
 

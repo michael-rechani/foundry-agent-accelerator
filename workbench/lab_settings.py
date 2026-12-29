@@ -183,6 +183,7 @@ class Settings:
     benchmark_suite_ttl_days: int = DEFAULT_SUITE_TTL_DAYS
     lab_evaluation_text_retention_enabled: bool = False
     lab_evaluation_text_ttl_hours: int = DEFAULT_TEXT_TTL_HOURS
+    benchmark_drafting_enabled: bool = False
 
     @classmethod
     def from_env(cls):
@@ -262,6 +263,9 @@ class Settings:
         text_retention = os.getenv("WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED", "false")
         if text_retention not in {"true", "false"}:
             raise ValueError("WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED must be true or false")
+        benchmark_drafting = os.getenv("WORKBENCH_BENCHMARK_DRAFTING_ENABLED", "false")
+        if benchmark_drafting not in {"true", "false"}:
+            raise ValueError("WORKBENCH_BENCHMARK_DRAFTING_ENABLED must be true or false")
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -304,7 +308,8 @@ class Settings:
                benchmark_suite_ttl_days=parse_suite_ttl_days(os.getenv("WORKBENCH_BENCHMARK_SUITE_TTL_DAYS")),
                lab_evaluation_text_retention_enabled=text_retention == "true",
                lab_evaluation_text_ttl_hours=parse_ttl_hours(
-                   os.getenv("WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"), "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"))
+                   os.getenv("WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"), "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"),
+               benchmark_drafting_enabled=benchmark_drafting == "true")
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -353,6 +358,12 @@ class Settings:
         if self.lab_evaluation_text_retention_enabled and not self.entra_auth.enabled:
             raise ValueError("WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED requires WORKBENCH_ENTRA_AUTH_ENABLED=true")
         validate_ttl_hours(self.lab_evaluation_text_ttl_hours, "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS")
+        if type(self.benchmark_drafting_enabled) is not bool:
+            raise ValueError("Benchmark question drafting enablement must be a boolean")
+        if self.benchmark_drafting_enabled and not (self.benchmark_suites_enabled and self.lab_evaluations_enabled):
+            raise ValueError("WORKBENCH_BENCHMARK_DRAFTING_ENABLED requires WORKBENCH_BENCHMARK_SUITES_ENABLED=true and "
+                             "WORKBENCH_LAB_EVALUATIONS_ENABLED=true: approved questions are saved as a suite, and "
+                             "each person's drafting spend is capped at the run cost cap per day")
         validate_model_limits(self.model_limits)
         if not isinstance(self.prebuilt_agent_models, dict) or any(
                 not isinstance(agent_id, str) or not NAME.fullmatch(agent_id)

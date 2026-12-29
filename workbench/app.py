@@ -12,6 +12,7 @@ from agent_availability import AgentAvailability
 from agent_bundle import AgentBundles
 from agent_creation import AgentCreations
 from agent_scorecards import SCORECARDS
+from benchmark_drafts import BenchmarkDrafts, drafting_gate
 from benchmark_suites import BenchmarkSuites, CosmosSuites, FileSuites
 from chat_reviews import ChatReviews, effective_tool_bindings, retry_after_seconds
 from customer_endpoints import CustomerEndpoints
@@ -139,6 +140,10 @@ def create_app(
     suite_store = (CosmosSuites(evaluation_store) if evaluation_store is not None
                    else FileSuites(runs_directory(settings)))
     benchmark_suites = BenchmarkSuites(settings, suite_store)
+    benchmark_drafts = BenchmarkDrafts(settings, gateway, drafting_gate(), model_budgets, usage_limits,
+                                       resolve_agent=chat.evaluation_agent, retry_after_seconds=retry_after_seconds)
+    design_loop.benchmark_drafts = benchmark_drafts
+    benchmark_suites.drafting = benchmark_drafts.status_for
     lab_evaluations = LabEvaluations(
         settings, list_agents=evaluable_agents, **customer_endpoints.wrap(
             resolve_agent=chat.evaluation_agent, turn=chat.evaluation_turn, deployment_for=chat.deployment_for,

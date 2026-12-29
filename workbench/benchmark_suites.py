@@ -428,6 +428,8 @@ class BenchmarkSuites:
     def __init__(self, settings, store, *, clock=utc_now):
         self.settings, self.store, self.clock = settings, store, clock
         self.write_gate = RateGate(30, 2)
+        # benchmark_drafts.BenchmarkDrafts.status_for: the list carries drafting's status, so it needs no route.
+        self.drafting = None
         self.router = APIRouter()
         for path, handler, methods in (
             ("/api/benchmark-suites", self.listing, ["GET"]),
@@ -540,6 +542,8 @@ class BenchmarkSuites:
             result["suites"] = sorted(
                 (summary(items[0], items, can_change=self.can_change(request, items[0])) for items in grouped.values()),
                 key=lambda item: item["createdAt"], reverse=True)
+        if self.drafting is not None:
+            result["drafting"] = self.drafting(request)
         return result
 
     async def preview(self, request: Request):

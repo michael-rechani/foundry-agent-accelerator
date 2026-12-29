@@ -609,7 +609,7 @@ class FoundryGateway:
                     self._discard_session(*abandoned)
 
     async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None,
-                      model=None, on_event=None, *, routing_mode=None):
+                      model=None, on_event=None, *, routing_mode=None, max_output_tokens=None):
         # A library preview calls the model deployment directly; there is no hosted agent or session to reuse.
         call_usage = usage if usage is not None else []
         usage_start = len(call_usage)
@@ -631,6 +631,8 @@ class FoundryGateway:
                 }
                 if on_event is not None:
                     preview_options["on_event"] = on_event
+                if max_output_tokens is not None:
+                    preview_options["max_output_tokens"] = max_output_tokens
                 status, text, output = await run_preview(client, **preview_options)
                 if status != "completed" or not isinstance(text, str) or not text.strip():
                     trace_recorder.mark_error("incomplete_response")
