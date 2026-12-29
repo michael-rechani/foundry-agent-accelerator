@@ -145,7 +145,8 @@ def worst_case(prices, model, turns, uses_tools):
 
 
 def money(value):
-    return "no list price" if value is None else f"${value:,.4f}"
+    """An upper bound in dollars, rounded up so it never says less than the bound."""
+    return "no list price" if value is None else f"${pricing.round_up(value, 4):,.4f}"
 
 
 def plan_lines(args, questions, prices):
@@ -551,7 +552,7 @@ def command_quick(args, *, open_client=None, environ, clock=time.perf_counter, n
         library_runs.say(first_token)
     if tally.stop_reason:
         library_runs.say(STOP_NOTES[tally.stop_reason])
-    spent = (f"at most ${tally.at_most:,.4f}" if tally.at_most is not None else f"about ${tally.spent:,.4f}")
+    spent = (f"at most {money(tally.at_most)}" if tally.at_most is not None else f"about ${tally.spent:,.4f}")
     library_runs.say(f"Spent {spent} at list prices. Report: {library_runs.shown(output)}")
     return 0 if len(tally.attempts) == len(cases) * repeats_of(args) else 1
 

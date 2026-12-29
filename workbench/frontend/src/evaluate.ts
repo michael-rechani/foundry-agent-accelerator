@@ -519,6 +519,16 @@ export function usd(value: number): string {
   return `$${value.toFixed(value < 10 ? 2 : 0)}`
 }
 
+// An upper bound, rounded up at the shown precision so it never says less than the bound: "$0.01" for any
+// amount up to a cent, then whole cents below $10 and whole dollars from there.
+export function usdAtMost(value: number): string {
+  if (value <= 0) return '$0.00'
+  const step = value <= 10 ? 100 : 1
+  // toPrecision drops float noise such as 0.07 * 100 = 7.000000000000001.
+  const up = Math.ceil(Number((value * step).toPrecision(12))) / step
+  return `$${up.toFixed(step === 100 && up < 10 ? 2 : 0)}`
+}
+
 // An estimate in words: "about $2.40", or "under $0.01" for a tiny amount.
 export const usdApprox = (value: number) =>
   value > 0 && value < 0.01 ? 'under $0.01' : `about ${usd(value)}`
@@ -592,7 +602,7 @@ export function runTiming(run: EvaluateRun, now: number) {
 // What a run has spent, in words, or null when none of it could be measured.
 export function spentWords(run: EvaluateRun): string | null {
   if (run.unknownCostQuestions && run.costAtMostUsd !== undefined)
-    return `at most ${usd(run.costAtMostUsd)}`
+    return `at most ${usdAtMost(run.costAtMostUsd)}`
   if (run.spentUsd === null) return null
   return `${run.unknownCostQuestions ? 'at least ' : ''}${usd(run.spentUsd)}`
 }

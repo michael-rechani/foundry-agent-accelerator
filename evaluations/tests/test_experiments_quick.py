@@ -302,7 +302,10 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("each asked 3 times, in a new conversation every time", out)
         money = [float(text.split("at most $")[1].split(" ")[0]) for text in (once, out)]
-        self.assertAlmostEqual(money[1], money[0] * 3, places=4)
+        # #990: each is the plan's unrounded bound rounded up, so it never says less than the bound.
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        self.assertEqual(money, [quick.pricing.round_up(quick.worst_case(prices, MODEL, turns, False)["usdAtMost"], 4)
+                                 for turns in (2, 6)])
 
         foundry = FakeFoundry([answered("Open 9am"), answered("fine"), answered("closed"), answered("fine")])
         code, out, _ = self.live(foundry, "--repeats", "2", count=2, expect=("9am", ""))
@@ -518,7 +521,7 @@ class QuickCheckCliTest(unittest.TestCase):
         project = FakeHostedProject([("gpt-5-mini-2025-08-07", "same"), ("gpt-5.4-nano", "same")],
                                     model_setting="model-router")
         code, out, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
-                            "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
+                            "--max-cost-usd", "10", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
         self.assertEqual(code, 0)
         report = self.report()
         result = report["results"][0]
@@ -549,7 +552,7 @@ class QuickCheckCliTest(unittest.TestCase):
                 with (patch.object(quick, "lab_agents", return_value=lab),
                       patch.object(quick.quick_check, "lab_runtime_digest", return_value=build)):
                     code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
-                                      "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)],
+                                      "--max-cost-usd", "10", "--endpoint", ENDPOINT, "--output", str(self.output)],
                                      project)
                 report = self.report()
                 if trusted:
@@ -698,7 +701,7 @@ class QuickCheckCliTest(unittest.TestCase):
         # #986: tokens of an unlisted model can be neither priced nor bounded, so the cap can't be kept.
         foundry = FakeFoundry([answered("fine", model="no-such-model-2026-01-01"), answered("never asked")],
                               model="model-router")
-        code, _, _ = self.live(foundry, expect=("", "", "", "", ""))
+        code, _, _ = self.live(foundry, expect=("", "", "", "", ""), cap="10")
         self.assertEqual(code, 1)
         report = self.report()
         self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])

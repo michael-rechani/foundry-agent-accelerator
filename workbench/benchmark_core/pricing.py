@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from decimal import ROUND_CEILING, Decimal
 
 # A model name's date or version suffix, which the price list leaves out: -2026-09-29 or -0613.
 DATE_SUFFIX = re.compile(r"-(?:20\d{2}-\d{2}-\d{2}|\d{4})$")
@@ -119,6 +120,12 @@ CEILING_ASSUMPTION = ("A routing deployment's own model list can't be read here,
                       "is counted at the dearest model in the price list, plus the router fee.")
 
 
+def round_up(value, places):
+    """`value` rounded up to `places` decimals, for showing or saving an upper bound: rounding one to the nearest
+    could say less than a run can have cost. The cap's own arithmetic stays unrounded."""
+    return float(Decimal(repr(value)).quantize(Decimal(1).scaleb(-places), rounding=ROUND_CEILING))
+
+
 def ceiling_models(prices, candidates=None):
     """The models a routed call that named no model is bounded at: `candidates` when the set is known (a pinned model
     or a declared model list), else every model in the price list (CEILING_ASSUMPTION). The price list has no flag
@@ -170,15 +177,25 @@ def router_candidates(prices):
 
 
 def estimate(prices, deployment, turns, *, likely_calls_per_turn=1, max_calls_per_turn=1,
-             output_tokens=CALL_OUTPUT_TOKENS):
-    """Calls and a dollar range, with an unrounded upper bound for budget decisions."""
+             output_tokens=CALL_OUTPUT_TOKENS, candidates=None):
+    """Calls and a dollar range, with an unrounded upper bound for budget decisions.
+
+    For a router, the likely figure averages the models it picks from by default, but the upper bound uses the same
+    models a routed call's ceiling does (`ceiling_models(prices, candidates)`), so a call the cap admits on this
+    reservation can never be counted dearer afterwards.
+    """
     likely_calls, most_calls = turns * likely_calls_per_turn, turns * max_calls_per_turn
-    models = router_candidates(prices) if is_router(deployment) else [deployment]
-    costs = [call_cost(prices, model, CALL_INPUT_TOKENS, 0, output_tokens, routed=is_router(deployment))
-             for model in models]
+    routed = is_router(deployment)
+
+    def costs(models):
+        found = [call_cost(prices, model, CALL_INPUT_TOKENS, 0, output_tokens, routed=routed) for model in models]
+        return [cost for cost in found if cost is not None]
+
+    likely = costs(router_candidates(prices) if routed else [deployment])
+    most = costs(ceiling_models(prices, candidates)) if routed else likely
     result = {"calls": likely_calls, "callsAtMost": most_calls, "usdLikely": None, "usdAtMost": None}
-    costs = [cost for cost in costs if cost is not None]
-    if costs:
-        result["usdLikely"] = round(statistics.mean(costs) * likely_calls, 4)
-        result["usdAtMost"] = (max(costs) * max_calls_per_turn) * turns
+    if likely:
+        result["usdLikely"] = round(statistics.mean(likely) * likely_calls, 4)
+    if most:
+        result["usdAtMost"] = (max(most) * max_calls_per_turn) * turns
     return result

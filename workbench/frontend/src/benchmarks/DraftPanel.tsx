@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Check, LoaderCircle, Pencil, Sparkles, X } from 'lucide-react'
-import { usd, usdApprox } from '../evaluate'
+import { usd, usdApprox, usdAtMost } from '../evaluate'
 import {
   approvedCases,
   categoryName,
@@ -244,7 +244,7 @@ export function DraftPanel({
                   <dd>
                     {estimate?.usdAtMost == null
                       ? 'Not available'
-                      : capitalized(usd(estimate.usdAtMost))}
+                      : capitalized(usdAtMost(estimate.usdAtMost))}
                   </dd>
                 </div>
               </dl>

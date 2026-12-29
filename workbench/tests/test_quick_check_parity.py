@@ -115,14 +115,14 @@ class FakeFoundry:
 
 
 class QuickCheckParityTests(lab_tests.Harness):
-    async def run_both(self, model, script, *, questions=QUESTIONS, repeats=1):
+    async def run_both(self, model, script, *, questions=QUESTIONS, repeats=1, cap=1.0):
         """(Lab report, CLI exit code, CLI report or None, CLI report path) for the same scripted replies.
 
         Sets self.lab_run (the finished Lab run), self.headline (the Lab's run-list headline) and self.said (the
         CLI's printed lines)."""
         gateway = lab_tests.FoundryQuickCheckTests.gateway(self, model)
         gateway.quick_check_agent.side_effect = script()
-        client = self.build(foundry_gateway=gateway)
+        client = self.build(foundry_gateway=gateway, cap=cap)
         started = await self.start(client, "foundry:sample@2", "custom", customQuestions=questions,
                                    **({"repeats": repeats} if repeats > 1 else {}))
         self.assertEqual(started.status_code, 202, started.text)
@@ -134,7 +134,7 @@ class QuickCheckParityTests(lab_tests.Harness):
         output = Path(self.folder.name) / "cli" / "report.json"
         args = argparse.Namespace(
             agent="sample", version="2", quick_questions=quick.QuestionList(), questions_file=None, model=None,
-            live=True, max_cost_usd=1.0, endpoint=lab_tests.ENDPOINT, timeout=30.0, output=output, overwrite=False,
+            live=True, max_cost_usd=cap, endpoint=lab_tests.ENDPOINT, timeout=30.0, output=output, overwrite=False,
             repeats=repeats)
         args.quick_questions.items = [dict(item) for item in questions]
         self.said = []
@@ -249,19 +249,57 @@ class QuickCheckParityTests(lab_tests.Harness):
         prices = datasets.load_json(datasets.PRICES_PATH)
         ceiling = 2 * max(pricing.call_cost(prices, model, 2200, 0, 160, routed=True)
                           for model in pricing.ceiling_models(prices))
+        # #990: a bound is shown rounded up, never to the nearest.
+        shown = pricing.round_up(ceiling, 4)
+        self.assertGreater(shown, round(ceiling, 4))
         for report in (lab_report, cli_report):
             result = report["results"][0]
             self.assertEqual(result["case_count"], 2)
             self.assertEqual([item["cost_usd"] for item in result["case_measurements"]], [None, None])
             self.assertFalse(result["router_picks"])
-            self.assertIn(f"Spent at most ${ceiling:,.4f} at list prices.", " ".join(report["notes"]))
+            self.assertIn(f"Spent at most ${shown:,.4f} at list prices.", " ".join(report["notes"]))
             self.assertIn(pricing.CEILING_ASSUMPTION, " ".join(report["notes"]))
         self.assertIsNone(self.lab_run["stopReason"])
         self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (2, 2))
-        self.assertAlmostEqual(self.lab_run["costAtMostUsd"], round(ceiling, 6), 6)
+        self.assertEqual(self.lab_run["costAtMostUsd"], pricing.round_up(ceiling, 6))
         self.assertAlmostEqual(self.cli_tally.at_most, ceiling, 9)
-        self.assertIn(f"cost at most ${ceiling:,.4f}", self.headline)
-        self.assertTrue(any(line.startswith(f"Spent at most ${ceiling:,.4f} at list prices.") for line in self.said))
+        self.assertIn(f"cost at most ${shown:,.4f}", self.headline)
+        self.assertTrue(any(line.startswith(f"Spent at most ${shown:,.4f} at list prices.") for line in self.said))
+
+    async def test_a_ceiling_plus_the_next_reservation_is_admitted_only_within_the_cap(self):
+        # #990: after an answer counted at its ceiling, the next question is sent only when that ceiling plus the next
+        # question's reservation fits under the cap, the same on both. Exactly at the cap it fits.
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        unnamed = {"input_tokens": 3000, "cached_tokens": 0, "output_tokens": 6000, "reported_model": None}
+        named = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": "gpt-5-mini"}
+        first_ceiling = pricing.call_cost_at_most(prices, "model-router", unnamed, require_reported_model=True)
+        exact = pricing.call_cost(prices, "gpt-5-mini", 1200, 0, 100, routed=True)
+        reservation = lab_tests.lab.estimate(prices, "model-router", 1, False, foundry=True)["usdAtMost"]
+        self.assertEqual(load_quick().worst_case(prices, "model-router", 1, False)["usdAtMost"], reservation)
+        self.assertGreater(first_ceiling, reservation)  # so the two-question preflight fits under either cap
+
+        def script():
+            return [("completed", "Open 9am", [dict(unnamed)], None), ("completed", "Open 9am", [dict(named)], None)]
+
+        boundary = first_ceiling + reservation
+        for name, cap, asked in (("just below", boundary - 1e-9, 1), ("exactly at", boundary, 2)):
+            with self.subTest(name):
+                (Path(self.folder.name) / "cli" / "report.json").unlink(missing_ok=True)
+                lab_report, code, cli_report, _ = await self.run_both("model-router", script,
+                                                                      questions=QUESTIONS[:2], cap=cap)
+                for report in (lab_report, cli_report):
+                    self.assertEqual(report["results"][0]["case_count"], asked)
+                self.assertEqual(self.lab_run["progress"]["done"], asked)
+                self.assertEqual(len(self.cli_tally.attempts), asked)
+                if asked == 1:
+                    self.assertEqual(self.lab_run["stopReason"], "cost_cap")
+                    self.assertEqual(code, 1)
+                    self.assertAlmostEqual(self.cli_tally.at_most, first_ceiling, 12)
+                else:
+                    self.assertIsNone(self.lab_run["stopReason"])
+                    self.assertEqual(code, 0)
+                    self.assertAlmostEqual(self.cli_tally.at_most, first_ceiling + exact, 12)
+                    self.assertEqual(self.lab_run["costAtMostUsd"], pricing.round_up(first_ceiling + exact, 6))
 
     async def test_an_answer_whose_cost_cant_be_bounded_stops_both(self):
         # A model with no list price, or an answer with no token counts, has no ceiling: the cap can't hold.
@@ -287,7 +325,7 @@ class QuickCheckParityTests(lab_tests.Harness):
                 self.assertIsNone(self.cli_tally.at_most)
 
     async def test_a_router_records_which_model_answered_and_prices_it_with_the_router_fee(self):
-        lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies)
+        lab_report, code, cli_report, output = await self.run_both("model-router", routed_replies, cap=10.0)
         # The reply that named only the router can't be priced, but its tokens bound it, so the run goes on (#985).
         self.assertEqual(code, 0)
         for report in (lab_report, cli_report):
@@ -310,7 +348,7 @@ class QuickCheckParityTests(lab_tests.Harness):
         dearest = max(pricing.call_cost(prices, model, 1200, 0, 100, routed=True)
                       for model in pricing.ceiling_models(prices))
         self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (1, 1))
-        self.assertAlmostEqual(self.lab_run["unknownCostEstimateUsd"], round(dearest, 6), 6)
+        self.assertEqual(self.lab_run["unknownCostEstimateUsd"], pricing.round_up(dearest, 6))
         self.assertAlmostEqual(self.cli_tally.unknown_worst, dearest, 9)
         self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
         saved = output.read_text(encoding="utf-8")

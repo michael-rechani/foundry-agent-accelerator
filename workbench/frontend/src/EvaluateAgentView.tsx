@@ -50,7 +50,7 @@ import {
   ownQuestions,
   questionsProblem,
   stateWords,
-  usd,
+  usdAtMost,
   usdApprox,
   usdOrUnknown,
   type EvaluateAgent,
@@ -1113,7 +1113,7 @@ export function EvaluateAgentView({
                     <dd>
                       {estimate.usdAtMost === null
                         ? 'Not available'
-                        : usd(estimate.usdAtMost)}
+                        : usdAtMost(estimate.usdAtMost)}
                     </dd>
                   </div>
                 </dl>

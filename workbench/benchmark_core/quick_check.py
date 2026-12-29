@@ -126,7 +126,7 @@ def cost_at_most_note(at_most, unknown, deployment):
     if at_most is None:
         return None
     noun = "answer" if unknown == 1 else "answers"
-    note = (f"Spent at most ${at_most:,.4f} at list prices. The exact cost of {unknown} {noun} is unknown because "
+    note = (f"Spent at most ${pricing.round_up(at_most, 4):,.4f} at list prices. The exact cost of {unknown} {noun} is unknown because "
             "Foundry didn't report the model behind every call, so each counts at the most its reported tokens can "
             "have cost.")
     return f"{note} {pricing.CEILING_ASSUMPTION}" if pricing.is_router(deployment) else note

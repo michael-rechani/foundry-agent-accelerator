@@ -701,7 +701,7 @@ def headline(run):
         parts.append("inconclusive")
     cost, at_most = result["cost_per_100_conversations_usd"], run.cost_at_most_usd
     parts.append(f"${cost:.2f} per 100 conversations" if cost is not None
-                 else f"cost at most ${at_most:,.4f}" if at_most is not None else "cost unknown")
+                 else f"cost at most ${pricing.round_up(at_most, 4):,.4f}" if at_most is not None else "cost unknown")
     if run.state == "stopped":
         parts.append("stopped early")
     return " · ".join(parts)
@@ -1368,8 +1368,8 @@ class LabEvaluations:
                 "inFlight": run.in_flight, "owner": self.worker, "caller": self.caller_digest(run.caller),
                 "leaseUntil": time.time() + LEASE_SECONDS, "checkpointAt": now_iso(),
                 "spentUsd": None if unknown and not run.spent_usd else round(run.spent_usd, 6),
-                "costAtMostUsd": None if run.cost_at_most_usd is None else round(run.cost_at_most_usd, 6),
-                "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
+                "costAtMostUsd": None if run.cost_at_most_usd is None else pricing.round_up(run.cost_at_most_usd, 6),
+                "unknownCostQuestions": unknown, "unknownCostEstimateUsd": pricing.round_up(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error, "keepText": run.keep_text,
                 "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {}) | (
@@ -1461,7 +1461,10 @@ class LabEvaluations:
 
     @staticmethod
     def interrupted(meta):
-        return {**meta, "state": "interrupted", "finishedAt": meta.get("checkpointAt") or meta["startedAt"],
+        # A question in flight when the Lab stopped may have been billed with no usage recorded, so the run's cost
+        # no longer has a known upper bound.
+        bound = {"costAtMostUsd": None} if meta.get("inFlight") and "costAtMostUsd" in meta else {}
+        return {**meta, **bound, "state": "interrupted", "finishedAt": meta.get("checkpointAt") or meta["startedAt"],
                 "stopReason": "interrupted",
                 "message": stop_message("interrupted"), "headline": "Interrupted · partial results"}
 

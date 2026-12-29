@@ -20,6 +20,7 @@ import {
   runTiming,
   usd,
   usdApprox,
+  usdAtMost,
   usdOrUnknown,
   type EvaluateStatus,
   type OwnQuestions,
@@ -490,6 +491,17 @@ describe('run wording', () => {
       '3 of 12 test cases checked. Spent at most $0.07 of $1.00.',
     )
     assert.match(unknownCostNote(bounded), /at the most its reported tokens/)
+    // #990: an upper bound is rounded up at the shown precision, never to the nearest.
+    assert.equal(
+      progressSentence({ ...bounded, costAtMostUsd: 0.0721 }),
+      '3 of 12 test cases checked. Spent at most $0.08 of $1.00.',
+    )
+    assert.equal(usdAtMost(0.07), '$0.07')
+    assert.equal(usdAtMost(0.004), '$0.01')
+    assert.equal(usdAtMost(0), '$0.00')
+    assert.equal(usdAtMost(9.991), '$10')
+    assert.equal(usdAtMost(12.1), '$13')
+    assert.equal(usd(12.1), '$12')
     assert.match(
       unknownCostNote({ ...bounded, costAtMostUsd: undefined }),
       /worst-case estimate/,

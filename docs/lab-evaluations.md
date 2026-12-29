@@ -317,6 +317,11 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
   report so far.
 - **Cost cap.** A run is refused with `over_budget` when its worst-case estimate is over the cap. While it runs, it
   stops before a question whose worst-case estimate could pass the cap, and stops once the amount counted reaches it.
+  For a model-router deployment, the worst case of a question is priced at the dearest model in the price list,
+  the same model a routed call that names no model is counted at afterwards (below), so a question the cap admits
+  can never be counted dearer than it reserved. The likely figure still averages the models the router picks by
+  default. With the default $1.00 cap, this means a router-backed agent with tools can be refused even for one
+  Foundry Quick Check question (each reserves about $1.18); raise the cap or see #992.
   - A model with no list price is refused with `no_list_price`, because the cap can't be enforced. No model call is
     made and no daily turn is used.
   - A question's cost is unknown when its reply has no token counts, reports an unlisted model, fails, or is cut off.
@@ -342,7 +347,10 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
     no token counts stops it the same way. An answer with a ceiling never stops a run on its own (#985).
   - When every unknown cost had a ceiling, the run's spend is shown as "at most" the priced spend plus those
     ceilings, in the progress line, the run list and the report notes, which name the ceiling's assumption. A
-    worst-case estimate is a guess, not a bound, so a run that used one shows no "at most" figure.
+    worst-case estimate is a guess, not a bound, so a run that used one shows no "at most" figure. Every shown or
+    saved upper bound is rounded up at its precision, never to the nearest; the cap's own arithmetic is unrounded.
+    A run interrupted with a question in flight shows no "at most" figure, because that question may have been
+    billed with no usage recorded.
   - Even the Lab's own agents can't always be priced exactly. When model-router answers with several tool calls
     at once, the service names only the router and sends no routing trace for that call, so it counts at the
     ceiling.
