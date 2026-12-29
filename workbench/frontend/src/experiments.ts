@@ -71,6 +71,21 @@ const NOT_CHECKED: readonly Outcome[] = [
 export const MAX_ERROR_SHARE = 0.1
 export const MIN_SCORED = 5
 
+// scoring_contract.LABELS, in plain words.
+export const outcomeLabels: Record<Outcome, string> = {
+  passed: 'Passed',
+  failed_check: 'Did not pass a check',
+  blocked_content_filter: 'Blocked by the content filter',
+  unanswered: 'No answer text',
+  error_timeout: 'Timed out',
+  error_incomplete: 'Incomplete reply',
+  error_unreachable: 'Agent unreachable',
+}
+
+// The outcomes a result's pass rate leaves out (scoring_contract.excluded_for).
+export const excludedOutcomes = (configId: string): readonly Outcome[] =>
+  configId === 'foundry-quick-check' ? NOT_CHECKED : INFRASTRUCTURE
+
 export type ErrorSummary = {
   attempted: number
   // In the pass rate's denominator.
@@ -87,8 +102,7 @@ export function errorSummary(
 ): ErrorSummary | null {
   const counts = result?.outcome_counts
   if (!result || !counts) return null
-  const excluded =
-    result.config_id === 'foundry-quick-check' ? NOT_CHECKED : INFRASTRUCTURE
+  const excluded = excludedOutcomes(result.config_id)
   const attempted = OUTCOMES.reduce((sum, name) => sum + counts[name], 0)
   const scored = OUTCOMES.filter((name) => !excluded.includes(name)).reduce(
     (sum, name) => sum + counts[name],

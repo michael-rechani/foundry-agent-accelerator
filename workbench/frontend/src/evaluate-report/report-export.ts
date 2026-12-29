@@ -1,0 +1,914 @@
+// A shareable copy of the scorecard: print-ready HTML, Markdown and JSON.
+// Uses erasable TypeScript only so `node --test` can import it directly.
+// Every number comes from the same report-model functions the scorecard uses, so the export
+// and the page always agree. Redaction is on unless the caller turns names on. Question and
+// answer text, and the free-text reason a case failed, are never exported.
+import {
+  OUTCOMES,
+  categoryTitles,
+  dateLabel,
+  evidenceMeanings,
+  evidenceWords,
+  errorSummary,
+  excludedOutcomes,
+  isUnmeasured,
+  modeMeanings,
+  modeWords,
+  outcomeLabels,
+  percent,
+  priceSummary,
+  provenanceRows,
+  score,
+  seconds,
+  whole,
+  type EvidenceClass,
+  type ExperimentReport,
+  type Outcome,
+} from '../experiments.ts'
+import {
+  agentName,
+  caseOutcomes,
+  confidenceFor,
+  kindRows,
+  latencyRows,
+  originLabels,
+  quickCheckOutcomes,
+  quickCheckTally,
+  readinessFor,
+  readinessLabels,
+  readinessSentence,
+  statusLabels,
+  storedVerdictNote,
+  subjectOf,
+  tiles,
+  unmeasuredVerdictNote,
+  type ReportOrigin,
+} from './report-model.ts'
+
+export const EXPORT_SCHEMA = 'foundry-agent-lab/benchmark-report-export'
+export const EXPORT_SCHEMA_VERSION = 1
+
+export type ExportOptions = {
+  // Off by default: agent, model, test set, tool and person names are hidden.
+  includeNames?: boolean
+  origin?: ReportOrigin | null
+  agentLabels?: Record<string, string>
+  generatedAt?: Date
+}
+
+export type MetricStatus =
+  'measured' | 'estimated' | 'unavailable' | 'unverified'
+
+export const metricStatusLabels: Record<MetricStatus, string> = {
+  measured: 'Measured',
+  estimated: 'Estimate',
+  unavailable: 'Unavailable',
+  unverified: 'Not assessed',
+}
+
+export type ExportMetric = {
+  key: string
+  label: string
+  value: string
+  raw: number | null
+  status: MetricStatus
+  change: string | null
+}
+
+export type ReportExport = {
+  schema: typeof EXPORT_SCHEMA
+  schema_version: typeof EXPORT_SCHEMA_VERSION
+  redacted: boolean
+  generated_at: string
+  kind: 'quick-check' | 'benchmark'
+  title: string
+  target: {
+    agent: string
+    version: string | null
+    model: string
+    setup: string | null
+    reference: string | null
+  }
+  run: {
+    date: string
+    created_at: string
+    origin: string | null
+    mode: string
+    evidence_class: EvidenceClass | null
+    evidence: string
+    evidence_meaning: string
+  }
+  verdict: {
+    label: string
+    sentence: string
+    indicative: boolean
+    notes: string[]
+  }
+  pass_rate: {
+    value: string
+    mean: number | null
+    passed: number | null
+    denominator: number | null
+    denominator_label: string
+    summary: string
+    note: string | null
+    inconclusive: boolean
+  }
+  outcomes: {
+    key: Outcome
+    label: string
+    count: number
+    in_pass_rate: boolean
+  }[]
+  metrics: ExportMetric[]
+  kinds: {
+    title: string
+    cases: number | null
+    pass_rate: string
+    rate: number | null
+    not_passed: number
+  }[]
+  cases: { id: string; kind: string; status: string }[]
+  confidence: string[]
+  method: string[]
+  limits: string[]
+  notes: string[]
+  provenance: { label: string; value: string }[]
+  evidence_legend: {
+    key: EvidenceClass
+    label: string
+    meaning: string
+    applies: boolean
+  }[]
+  redaction: string[]
+}
+
+const QUICK_CHECK = 'foundry-quick-check'
+
+// Placeholders for hidden names. Kept short so a sentence still reads.
+const HIDDEN = {
+  agent: 'Target agent',
+  model: '[model]',
+  testSet: '[test set]',
+  tool: '[tool]',
+  person: '[person]',
+  link: '[link]',
+  email: '[email]',
+  id: '[id]',
+  resource: '[resource]',
+  endpoint: '[endpoint]',
+}
+
+// Things that look like internal identifiers wherever they appear in free text.
+const PATTERNS: [RegExp, string][] = [
+  [/\/subscriptions\/[^\s,;)"'<>]+/gi, HIDDEN.resource],
+  [/\bhttps?:\/\/[^\s)"'<>]+/gi, HIDDEN.link],
+  [/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, HIDDEN.email],
+  [
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+    HIDDEN.id,
+  ],
+  [
+    /\b[\w-]+(?:\.[\w-]+)*\.(?:azure\.com|azure\.net|windows\.net|azurewebsites\.net|azurecontainerapps\.io|azurecr\.io|azure-api\.net|microsoft\.com)\b/gi,
+    HIDDEN.endpoint,
+  ],
+]
+
+// Words that are never treated as a name to hide, so ordinary text is left alone.
+const COMMON = new Set(['unknown', 'none', 'null', 'imported', 'this-agent'])
+
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+type Scrub = (text: string) => string
+
+// A function that replaces every known name with its placeholder, longest first, then hides
+// anything that looks like an address, email, GUID or Azure resource.
+function scrubber(names: Map<string, string>): Scrub {
+  const terms = [...names.entries()]
+    .filter(
+      ([term]) => term.trim().length >= 3 && !COMMON.has(term.toLowerCase()),
+    )
+    .sort((a, b) => b[0].length - a[0].length)
+  return (text) => {
+    let out = text
+    for (const [pattern, placeholder] of PATTERNS)
+      out = out.replace(pattern, placeholder)
+    for (const [term, placeholder] of terms)
+      out = out.replace(new RegExp(escapeRegExp(term), 'gi'), placeholder)
+    return out
+  }
+}
+
+const splitVersion = (label: string) => {
+  const at = label.lastIndexOf('@')
+  if (at <= 0 || at === label.length - 1) return { name: label, version: null }
+  return { name: label.slice(0, at), version: label.slice(at + 1) }
+}
+
+// Every name the report holds that could identify a customer, a person or a resource.
+function sensitiveNames(
+  report: ExperimentReport,
+  agentLabels: Record<string, string>,
+  setupId: string,
+): Map<string, string> {
+  const names = new Map<string, string>()
+  const add = (term: string | null | undefined, placeholder: string) => {
+    if (term && !names.has(term)) names.set(term, placeholder)
+  }
+  const single = report.configs.length === 1
+  report.configs.forEach((config, index) => {
+    add(
+      config.label,
+      single
+        ? HIDDEN.agent
+        : config.id === report.baseline_config_id
+          ? 'Reference setup'
+          : config.id === setupId
+            ? 'Compared setup'
+            : `Setup ${index + 1}`,
+    )
+  })
+  for (const config of report.configs) {
+    add(splitVersion(config.label).name, HIDDEN.agent)
+    add(config.agent, HIDDEN.agent)
+    add(splitVersion(config.agent).name, HIDDEN.agent)
+    add(agentLabels[config.agent], HIDDEN.agent)
+    add(config.model, HIDDEN.model)
+    for (const tool of config.tools) add(tool, HIDDEN.tool)
+  }
+  for (const label of Object.values(agentLabels)) add(label, HIDDEN.agent)
+  add(report.dataset.id, HIDDEN.testSet)
+  add(report.provenance?.runner, HIDDEN.person)
+  for (const [config, models] of Object.entries(
+    report.provenance?.models_reported ?? {},
+  )) {
+    add(config, HIDDEN.agent)
+    for (const model of models) add(model, HIDDEN.model)
+  }
+  return names
+}
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
+
+// The view model of the export. The page's own functions give every number and word.
+export function buildExport(
+  report: ExperimentReport,
+  setupId = '',
+  options: ExportOptions = {},
+): ReportExport {
+  const includeNames = options.includeNames ?? false
+  const agentLabels = options.agentLabels ?? {}
+  const subject = subjectOf(report, setupId)
+  const scrub: Scrub = includeNames
+    ? (text) => text
+    : scrubber(sensitiveNames(report, agentLabels, subject.setup.id))
+  const { setup, reference, result, comparison } = subject
+  const quickCheck = report.baseline_config_id === QUICK_CHECK
+  const evidence = report.evidence_class
+  const unmeasured = isUnmeasured(evidence)
+  const compared = setup.id !== reference.id
+
+  // Target
+  const shownName = quickCheck
+    ? setup.label
+    : agentName(setup, agentLabels, report.title)
+  const { name: agentOnly, version } = splitVersion(
+    quickCheck ? setup.label : setup.agent || shownName,
+  )
+  const target = {
+    agent: includeNames ? (quickCheck ? agentOnly : shownName) : HIDDEN.agent,
+    version,
+    model: includeNames ? setup.model || 'Unknown' : 'Hidden',
+    setup: compared ? (includeNames ? setup.label : 'Compared setup') : null,
+    reference: compared
+      ? includeNames
+        ? reference.label
+        : 'Reference setup'
+      : null,
+  }
+
+  // Verdict: the same words as the scorecard. Quick Check is indicative only.
+  const readiness = readinessFor(comparison?.verdict, evidence)
+  const verdictNotes = [
+    unmeasured ? null : storedVerdictNote(comparison),
+    unmeasuredVerdictNote(comparison?.verdict, evidence),
+    ...(!unmeasured && comparison ? comparison.reasons : []),
+  ]
+    .filter((line): line is string => !!line)
+    .map(scrub)
+  const verdict = quickCheck
+    ? {
+        label: 'Quick Check \u2014 indicative',
+        sentence:
+          'A small live check, not a release decision. Review the outcomes below. Investigate missing answers before changing the agent.',
+        indicative: true,
+        notes: verdictNotes,
+      }
+    : {
+        label: readinessLabels[readiness],
+        sentence: readinessSentence(readiness, compared, evidence),
+        indicative: false,
+        notes: verdictNotes,
+      }
+
+  // Pass rate with its denominator, from the same tiles and tallies as the page.
+  const tileList = tiles(result, comparison)
+  const quality = tileList.find((tile) => tile.key === 'quality')!
+  const speed = tileList.find((tile) => tile.key === 'speed')!
+  const cost = tileList.find((tile) => tile.key === 'cost')!
+  const errors = errorSummary(result)
+  const confidence = confidenceFor(report, result)
+  const counts = result?.outcome_counts ?? null
+  const qcOutcomes = quickCheck ? quickCheckOutcomes(subject) : []
+  const tally = quickCheckTally(qcOutcomes)
+  const passed = quickCheck
+    ? qcOutcomes.length
+      ? tally.passed
+      : (counts?.passed ?? null)
+    : (counts?.passed ?? null)
+  const denominator = quickCheck
+    ? qcOutcomes.length
+      ? tally.checked
+      : (errors?.scored ?? null)
+    : errors
+      ? errors.scored
+      : confidence.runs || null
+  const denominatorLabel = quickCheck
+    ? 'answers checked'
+    : errors
+      ? 'scored answers'
+      : 'runs'
+  const rateValue = quality.value ?? 'Not measured'
+  const singular: Record<string, string> = {
+    'answers checked': 'answer checked',
+    'scored answers': 'scored answer',
+    runs: 'run',
+  }
+  const counted =
+    denominator === null
+      ? ''
+      : `${denominator.toLocaleString('en-US')} ${denominator === 1 ? singular[denominatorLabel] : denominatorLabel}`
+  const summary =
+    denominator === 0
+      ? quickCheck
+        ? 'No answers were checked, so there is no rate'
+        : 'No answers were scored, so there is no rate'
+      : passed !== null && denominator !== null
+        ? `${passed.toLocaleString('en-US')} of ${counted} passed: ${rateValue}`
+        : denominator !== null
+          ? `${rateValue} of ${counted}`
+          : rateValue
+  const passRate = {
+    value: rateValue,
+    mean: result?.pass_rate?.mean ?? null,
+    passed,
+    denominator,
+    denominator_label: denominatorLabel,
+    summary,
+    note: quickCheck ? tally.uncheckedNote || quality.note : quality.note,
+    inconclusive: errors?.inconclusive ?? false,
+  }
+
+  const excluded = excludedOutcomes(setup.id)
+  const outcomes = counts
+    ? OUTCOMES.map((key) => ({
+        key,
+        label: outcomeLabels[key],
+        count: counts[key],
+        in_pass_rate: !excluded.includes(key),
+      }))
+    : []
+
+  // Measured, estimated and unavailable values, each labeled.
+  const status = (value: number | null, kind: MetricStatus): MetricStatus =>
+    value === null ? 'unavailable' : unmeasured ? 'unverified' : kind
+  const latency = latencyRows(result, subject.referenceResult)
+  const latencyBy = (key: string) => latency.find((row) => row.key === key)!
+  const metrics: ExportMetric[] = [
+    {
+      key: 'pass_rate',
+      label: quickCheck ? 'Checks passed' : 'Pass rate',
+      value: rateValue,
+      raw: passRate.mean,
+      status: status(passRate.mean, 'measured'),
+      change: quality.delta,
+    },
+    {
+      key: 'latency_p50',
+      label: 'Typical reply (p50)',
+      value: seconds(latencyBy('typical').value),
+      raw: latencyBy('typical').value,
+      status: status(latencyBy('typical').value, 'measured'),
+      change: speed.delta,
+    },
+    {
+      key: 'latency_p95',
+      label: 'Slow reply (p95)',
+      value: seconds(latencyBy('slow').value),
+      raw: latencyBy('slow').value,
+      status: status(latencyBy('slow').value, 'measured'),
+      change: null,
+    },
+    {
+      key: 'first_reply_p50',
+      label: 'First words (p50)',
+      value: seconds(latencyBy('first').value),
+      raw: latencyBy('first').value,
+      status: status(latencyBy('first').value, 'measured'),
+      change: null,
+    },
+    {
+      key: 'cost_per_100',
+      label: 'Cost per 100 conversations',
+      value: cost.value ?? 'Not measured',
+      raw: result?.cost_per_100_conversations_usd ?? null,
+      status: status(
+        result?.cost_per_100_conversations_usd ?? null,
+        'estimated',
+      ),
+      change: cost.delta,
+    },
+  ]
+  const tokens = result?.tokens
+  if (tokens)
+    metrics.push(
+      {
+        key: 'input_tokens_mean',
+        label: 'Input tokens per answer (mean)',
+        value: whole(tokens.input_mean),
+        raw: tokens.input_mean,
+        status: status(tokens.input_mean, 'measured'),
+        change: null,
+      },
+      {
+        key: 'output_tokens_mean',
+        label: 'Output tokens per answer (mean)',
+        value: whole(tokens.output_mean),
+        raw: tokens.output_mean,
+        status: status(tokens.output_mean, 'measured'),
+        change: null,
+      },
+    )
+  if (result?.judge_score?.mean != null)
+    metrics.push({
+      key: 'judge_score',
+      label: 'Judge score',
+      value: score(result.judge_score).value,
+      raw: result.judge_score.mean,
+      status: status(result.judge_score.mean, 'measured'),
+      change: null,
+    })
+  if (result?.cold_start_s != null)
+    metrics.push({
+      key: 'cold_start',
+      label: 'Cold start',
+      value: seconds(result.cold_start_s),
+      raw: result.cold_start_s,
+      status: status(result.cold_start_s, 'measured'),
+      change: null,
+    })
+
+  const kinds = kindRows(
+    report,
+    result,
+    subject.referenceResult,
+    comparison,
+  ).map((row) => ({
+    title: scrub(row.title),
+    cases: row.cases,
+    pass_rate: percent(row.rate),
+    rate: row.rate,
+    not_passed: row.failedCases,
+  }))
+
+  // Case IDs and outcomes only. The reason text can quote an expected answer, so it is never exported.
+  const cases = quickCheck
+    ? qcOutcomes.map((outcome, index) => ({
+        id: `Question ${index + 1}`,
+        kind: scrub(outcome.item.category),
+        status: outcome.status,
+      }))
+    : caseOutcomes(result?.failed_cases ?? []).map((row, index) => ({
+        id: includeNames ? row.caseId : `Case ${index + 1}`,
+        kind: scrub(categoryTitles[row.category] ?? row.category),
+        status: statusLabels[row.status],
+      }))
+
+  const cases_count = result?.case_count || report.dataset.case_count
+  const repeats = result?.repeats ?? 0
+  const method = [
+    modeMeanings[report.mode],
+    quickCheck
+      ? `Quick Check asked the pinned agent version ${plural(cases_count, 'question')}, once each, live.`
+      : `Test set ${includeNames ? report.dataset.id : '(name hidden)'}: ${plural(cases_count, 'case')}${repeats ? `, each answered ${plural(repeats, 'time')}` : ''}.`,
+    quickCheck
+      ? 'Answer present checks for a reply. Answer contains checks for literal text, not correctness. Only returned answers are checked.'
+      : 'Answers are scored by the checks in the test set.',
+    'Pass rate is passed answers divided by scored answers. Timeouts, incomplete replies and an unreachable agent are not the agent\u2019s answer, so they are counted apart and left out of the rate. When they are too many, the result is inconclusive.',
+    'Reply times are measured from the question being sent to the reply finishing. p50 is the typical reply; p95 is a slow one (1 in 20 takes longer).',
+    'Cost is an estimate from reported token counts and list prices. It is not a bill.',
+    ...(quickCheck
+      ? ['Quick Check results are indicative. They are not a release decision.']
+      : []),
+  ]
+
+  const provenance = provenanceRows(report.provenance)
+    .filter((row) => includeNames || row.label !== 'Run by')
+    .map((row) => ({ label: row.label, value: scrub(row.value) }))
+  const prices = priceSummary(report.price_table).map(scrub)
+  if (prices.length)
+    provenance.push({ label: 'Price list', value: prices.join('; ') })
+
+  const redaction = includeNames
+    ? [
+        'Names are included: agent, model, test set and tool names, and who ran the report.',
+        'Question and answer text, and the reason text of each case, are never included.',
+      ]
+    : [
+        'Redacted: agent, model, test set, tool and person names are hidden. Links, email addresses, IDs and Azure resource names in notes are hidden.',
+        'Case IDs are replaced with numbers.',
+        'Question and answer text, and the reason text of each case, are never included.',
+      ]
+
+  const generated = options.generatedAt ?? new Date()
+  return {
+    schema: EXPORT_SCHEMA,
+    schema_version: EXPORT_SCHEMA_VERSION,
+    redacted: !includeNames,
+    generated_at: generated.toISOString(),
+    kind: quickCheck ? 'quick-check' : 'benchmark',
+    title: quickCheck
+      ? 'Quick Check report \u2014 indicative'
+      : 'Agent benchmark report',
+    target,
+    run: {
+      date: dateLabel(report.created_at),
+      created_at: report.created_at,
+      origin: options.origin ? originLabels[options.origin] : null,
+      mode: modeWords[report.mode],
+      evidence_class: evidence,
+      evidence: evidence ? evidenceWords[evidence] : 'Not stated',
+      evidence_meaning: evidence
+        ? evidenceMeanings[evidence]
+        : 'The report does not say how its numbers were obtained.',
+    },
+    verdict,
+    pass_rate: passRate,
+    outcomes,
+    metrics,
+    kinds,
+    cases,
+    confidence: confidence.lines,
+    method,
+    limits: report.limits.map(scrub),
+    notes: report.notes.map(scrub),
+    provenance,
+    evidence_legend: (
+      [
+        'live_measured',
+        'recorded_from_live',
+        'transcribed',
+        'illustrative',
+      ] as const
+    ).map((key) => ({
+      key,
+      label: evidenceWords[key],
+      meaning: evidenceMeanings[key],
+      applies: key === evidence,
+    })),
+    redaction,
+  }
+}
+
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+
+export function exportFileName(doc: ReportExport, extension: string) {
+  const day =
+    doc.run.created_at.slice(0, 10).replace(/[^0-9-]/g, '') || 'undated'
+  const who = doc.redacted ? 'redacted' : slug(doc.target.agent) || 'agent'
+  return `${doc.kind}-report-${who}-${day}.${extension}`
+}
+
+export function toJson(doc: ReportExport) {
+  return `${JSON.stringify(doc, null, 2)}\n`
+}
+
+const targetLine = (doc: ReportExport) =>
+  `${doc.target.agent}${doc.target.version ? ` @ version ${doc.target.version}` : ''}`
+
+const cell = (text: string | number | null) =>
+  String(text ?? '\u2014')
+    .replace(/\|/g, '\\|')
+    .replace(/\n/g, ' ')
+
+const mdTable = (
+  head: string[],
+  rows: (string | number | null)[][],
+  numeric: number[] = [],
+) =>
+  [
+    `| ${head.map(cell).join(' | ')} |`,
+    `| ${head.map((_, index) => (numeric.includes(index) ? '---:' : '---')).join(' | ')} |`,
+    ...rows.map((row) => `| ${row.map(cell).join(' | ')} |`),
+  ].join('\n')
+
+const bullets = (lines: string[]) => lines.map((line) => `- ${line}`).join('\n')
+
+export function toMarkdown(doc: ReportExport) {
+  const parts: string[] = [
+    `# ${doc.title}`,
+    mdTable(
+      ['Item', 'Value'],
+      [
+        ['Agent', targetLine(doc)],
+        ['Model', doc.target.model],
+        ...(doc.target.setup
+          ? [
+              ['Setup', doc.target.setup],
+              ['Compared with', doc.target.reference],
+            ]
+          : []),
+        ['Run date', doc.run.date],
+        ['Evidence', doc.run.evidence],
+        ['Mode', doc.run.mode],
+        ...(doc.run.origin ? [['Source', doc.run.origin]] : []),
+        ['Redacted', doc.redacted ? 'Yes' : 'No'],
+      ],
+    ),
+    `## Result: ${doc.verdict.label}`,
+    doc.verdict.sentence,
+    ...(doc.verdict.notes.length ? [bullets(doc.verdict.notes)] : []),
+    `**Pass rate:** ${doc.pass_rate.summary}.${doc.pass_rate.note ? ` ${doc.pass_rate.note}.` : ''}`,
+    '## Measures',
+    mdTable(
+      ['Measure', 'Value', 'Status', 'Change from reference'],
+      doc.metrics.map((metric) => [
+        metric.label,
+        metric.value,
+        metricStatusLabels[metric.status],
+        metric.change,
+      ]),
+      [1],
+    ),
+  ]
+  if (doc.outcomes.length)
+    parts.push(
+      '## Outcomes',
+      mdTable(
+        ['Outcome', 'Count', 'In pass rate'],
+        doc.outcomes.map((row) => [
+          row.label,
+          row.count,
+          row.in_pass_rate ? 'Yes' : 'No, counted apart',
+        ]),
+        [1],
+      ),
+    )
+  if (doc.kinds.length)
+    parts.push(
+      '## Results by kind of test',
+      mdTable(
+        ['Kind', 'Cases', 'Pass rate', 'Not passed'],
+        doc.kinds.map((row) => [
+          row.title,
+          row.cases,
+          row.pass_rate,
+          row.not_passed,
+        ]),
+        [1, 2, 3],
+      ),
+    )
+  if (doc.cases.length)
+    parts.push(
+      doc.kind === 'quick-check'
+        ? '## Question outcomes'
+        : '## Cases that did not pass',
+      mdTable(
+        ['Case', 'Kind', 'Outcome'],
+        doc.cases.map((row) => [row.id, row.kind, row.status]),
+      ),
+    )
+  parts.push(
+    '## How much the numbers rest on',
+    bullets(doc.confidence),
+    '## Method',
+    bullets(doc.method),
+    '## Limits',
+    bullets(doc.limits.length ? doc.limits : ['The report lists no limits.']),
+  )
+  if (doc.notes.length) parts.push('## Notes', bullets(doc.notes))
+  parts.push(
+    '## Provenance',
+    ...(doc.provenance.length
+      ? [
+          mdTable(
+            ['Item', 'Value'],
+            doc.provenance.map((row) => [row.label, row.value]),
+          ),
+        ]
+      : []),
+    '**Evidence classes**',
+    bullets(
+      doc.evidence_legend.map(
+        (row) =>
+          `${row.applies ? '**' : ''}${row.label}${row.applies ? ' (this report)**' : ''}: ${row.meaning}`,
+      ),
+    ),
+    '## Redaction',
+    bullets(doc.redaction),
+    `_Generated ${doc.generated_at} by Foundry Agent Lab._`,
+  )
+  return `${parts.join('\n\n')}\n`
+}
+
+const esc = (text: string | number | null | undefined) =>
+  String(text ?? '\u2014')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+const htmlList = (lines: string[]) =>
+  `<ul>${lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`
+
+const htmlTable = (
+  caption: string,
+  head: string[],
+  rows: (string | number | null)[][],
+  numeric: number[] = [],
+) =>
+  `<table><caption>${esc(caption)}</caption><thead><tr>${head
+    .map(
+      (name, index) =>
+        `<th scope="col"${numeric.includes(index) ? ' class="rx-num"' : ''}>${esc(name)}</th>`,
+    )
+    .join('')}</tr></thead><tbody>${rows
+    .map(
+      (row) =>
+        `<tr>${row
+          .map((value, index) =>
+            index === 0
+              ? `<th scope="row">${esc(value)}</th>`
+              : `<td${numeric.includes(index) ? ' class="rx-num"' : ''}>${esc(value)}</td>`,
+          )
+          .join('')}</tr>`,
+    )
+    .join('')}</tbody></table>`
+
+const verdictTone = (doc: ReportExport) =>
+  doc.verdict.indicative
+    ? 'indicative'
+    : ((
+        {
+          'Within limits': 'ok',
+          'Outside limits': 'bad',
+          'Not enough evidence': 'warn',
+        } as Record<string, string>
+      )[doc.verdict.label] ?? 'none')
+
+// The report as an <article>. Shared by the downloaded HTML file and the in-app print view.
+export function toHtmlArticle(doc: ReportExport) {
+  const facts: [string, string][] = [
+    ['Agent', targetLine(doc)],
+    ['Model', doc.target.model],
+    ...(doc.target.setup
+      ? ([
+          ['Setup', doc.target.setup],
+          ['Compared with', doc.target.reference ?? ''],
+        ] as [string, string][])
+      : []),
+    ['Run date', doc.run.date],
+    ['Evidence', doc.run.evidence],
+    ['Mode', doc.run.mode],
+    ...(doc.run.origin
+      ? ([['Source', doc.run.origin]] as [string, string][])
+      : []),
+  ]
+  const tiles = doc.metrics
+    .filter((metric) =>
+      ['pass_rate', 'latency_p50', 'latency_p95', 'cost_per_100'].includes(
+        metric.key,
+      ),
+    )
+    .map(
+      (metric) =>
+        `<div class="rx-tile"><p class="rx-tile-label">${esc(metric.label)}</p><p class="rx-tile-value">${esc(
+          metric.key === 'pass_rate' &&
+            doc.kind === 'quick-check' &&
+            doc.pass_rate.denominator
+            ? `${doc.pass_rate.passed ?? '\u2014'} of ${doc.pass_rate.denominator}`
+            : metric.value,
+        )}</p><p class="rx-tile-status rx-status-${metric.status}">${esc(metricStatusLabels[metric.status])}</p></div>`,
+    )
+    .join('')
+  const sections: string[] = [
+    `<header class="rx-head"><p class="rx-eyebrow">Foundry Agent Lab${doc.redacted ? ' \u00b7 Redacted' : ''}</p><h1>${esc(doc.title)}</h1><dl class="rx-facts">${facts
+      .map(
+        ([label, value]) =>
+          `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`,
+      )
+      .join('')}</dl></header>`,
+    `<section class="rx-verdict rx-verdict-${verdictTone(doc)}" aria-labelledby="rx-verdict-title"><h2 id="rx-verdict-title">${esc(doc.verdict.label)}</h2><p>${esc(doc.verdict.sentence)}</p>${doc.verdict.notes.length ? htmlList(doc.verdict.notes) : ''}</section>`,
+    `<section aria-label="Headline measures"><div class="rx-tiles">${tiles}</div><p class="rx-pass">Pass rate: <strong>${esc(doc.pass_rate.summary)}</strong>.${doc.pass_rate.note ? ` ${esc(doc.pass_rate.note)}.` : ''}</p></section>`,
+    `<section aria-labelledby="rx-measures"><h2 id="rx-measures">Measures</h2>${htmlTable(
+      'Every measure, with whether it was measured, estimated or unavailable',
+      ['Measure', 'Value', 'Status', 'Change from reference'],
+      doc.metrics.map((metric) => [
+        metric.label,
+        metric.value,
+        metricStatusLabels[metric.status],
+        metric.change,
+      ]),
+      [1],
+    )}</section>`,
+  ]
+  if (doc.outcomes.length)
+    sections.push(
+      `<section aria-labelledby="rx-outcomes"><h2 id="rx-outcomes">Outcomes</h2>${htmlTable(
+        'What happened to every question asked',
+        ['Outcome', 'Count', 'In pass rate'],
+        doc.outcomes.map((row) => [
+          row.label,
+          row.count,
+          row.in_pass_rate ? 'Yes' : 'No, counted apart',
+        ]),
+        [1],
+      )}</section>`,
+    )
+  if (doc.kinds.length)
+    sections.push(
+      `<section aria-labelledby="rx-kinds"><h2 id="rx-kinds">Results by kind of test</h2>${htmlTable(
+        'Pass rate for each kind of test',
+        ['Kind', 'Cases', 'Pass rate', 'Not passed'],
+        doc.kinds.map((row) => [
+          row.title,
+          row.cases,
+          row.pass_rate,
+          row.not_passed,
+        ]),
+        [1, 2, 3],
+      )}</section>`,
+    )
+  if (doc.cases.length)
+    sections.push(
+      `<section aria-labelledby="rx-cases"><h2 id="rx-cases">${doc.kind === 'quick-check' ? 'Question outcomes' : 'Cases that did not pass'}</h2>${htmlTable(
+        'Case outcomes, without question or answer text',
+        ['Case', 'Kind', 'Outcome'],
+        doc.cases.map((row) => [row.id, row.kind, row.status]),
+      )}</section>`,
+    )
+  sections.push(
+    `<section aria-labelledby="rx-confidence"><h2 id="rx-confidence">How much the numbers rest on</h2>${htmlList(doc.confidence)}</section>`,
+    `<section aria-labelledby="rx-method"><h2 id="rx-method">Method</h2>${htmlList(doc.method)}</section>`,
+    `<section aria-labelledby="rx-limits"><h2 id="rx-limits">Limits</h2>${htmlList(doc.limits.length ? doc.limits : ['The report lists no limits.'])}</section>`,
+  )
+  if (doc.notes.length)
+    sections.push(
+      `<section aria-labelledby="rx-notes"><h2 id="rx-notes">Notes</h2>${htmlList(doc.notes)}</section>`,
+    )
+  sections.push(
+    `<section aria-labelledby="rx-provenance"><h2 id="rx-provenance">Provenance</h2>${
+      doc.provenance.length
+        ? htmlTable(
+            'Where the report came from',
+            ['Item', 'Value'],
+            doc.provenance.map((row) => [row.label, row.value]),
+          )
+        : ''
+    }<h3>Evidence classes</h3><ul class="rx-legend">${doc.evidence_legend
+      .map(
+        (row) =>
+          `<li${row.applies ? ' class="rx-applies"' : ''}><strong>${esc(row.label)}${row.applies ? ' (this report)' : ''}</strong>: ${esc(row.meaning)}</li>`,
+      )
+      .join('')}</ul></section>`,
+    `<section aria-labelledby="rx-redaction"><h2 id="rx-redaction">Redaction</h2>${htmlList(doc.redaction)}</section>`,
+    `<footer class="rx-foot">Generated ${esc(doc.generated_at)} by Foundry Agent Lab.</footer>`,
+  )
+  return `<article class="rx-doc" lang="en">${sections.join('')}</article>`
+}
+
+// A standalone, print-ready HTML file. Its styles are inside the file, so it needs nothing else.
+export function toHtml(doc: ReportExport, css: string) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(doc.title)}</title>
+<style>${css}</style>
+</head>
+<body class="rx-page">
+${toHtmlArticle(doc)}
+</body>
+</html>
+`
+}

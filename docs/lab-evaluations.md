@@ -261,6 +261,29 @@ attempted case, including passes. Missing measurements stay unknown, not zero. W
 case record, the trace labels the run median time and average tokens and cost instead. Blocked cases show no
 answer measurements. The trace does not show the question or the answer.
 
+### Share a report
+
+Every scorecard, including the **Analyze your run** view of a Quick Check, has a **Share this report** bar. It makes
+the files in the browser; nothing is sent to the Lab server or anywhere else.
+
+- **Print or save as PDF** opens the browser's print dialog with a light, print-ready copy of the report. Choose
+  **Save as PDF** there for a PDF.
+- **HTML** downloads the same copy as one standalone file, with its styles inside.
+- **Markdown** and **JSON** download the same content. The JSON has `schema`
+  `foundry-agent-lab/benchmark-report-export` and `schema_version` 1.
+
+Each export names the target (agent, version and model), run date, evidence class, method and limits, the pass rate
+with its denominator, the outcome counts, reply time p50 and p95, and cost. Every measure is labeled **Measured**,
+**Estimate** (cost is always an estimate) or **Unavailable**; copied or illustrative numbers are **Not assessed**. The
+numbers come from the same functions the scorecard uses
+([`report-export.ts`](../workbench/frontend/src/evaluate-report/report-export.ts)), so the export and the page agree.
+A Quick Check export says **Quick Check — indicative** and is never a release decision.
+
+Exports are redacted by default. Agent, model, test set, tool and person names are hidden, case IDs are replaced with
+numbers, and links, email addresses, GUIDs and Azure resource names or endpoints in notes and limits are hidden.
+**Include names and identifiers** turns names back on. Question and answer text, and the reason text written for each
+case, are never exported, because a reason can quote an expected answer.
+
 ## Trends
 
 `GET /api/evaluate/trends` returns one point per finished run, oldest first, so the Evaluate page can show how pass

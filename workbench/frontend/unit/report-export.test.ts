@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { describe, it } from 'node:test'
+import {
+  parseReport,
+  seconds,
+  type ExperimentReport,
+} from '../src/experiments.ts'
+import {
+  buildExport,
+  exportFileName,
+  toHtml,
+  toJson,
+  toMarkdown,
+} from '../src/evaluate-report/report-export.ts'
+import {
+  latencyRows,
+  quickCheckOutcomes,
+  quickCheckTally,
+  subjectOf,
+  tiles,
+} from '../src/evaluate-report/report-model.ts'
+
+const raw = JSON.parse(
+  await readFile(
+    new URL('../tests/fixtures/experiment-report.json', import.meta.url),
+    'utf8',
+  ),
+)
+const report = () => parseReport(structuredClone(raw))
+const when = new Date('2026-12-28T12:00:00Z')
+
+const SECRETS = {
+  agent: 'contoso-claims-bot',
+  model: 'contoso-prod-gpt41',
+  person: 'alice.smith@contoso.com',
+  runner: 'Alice Smith',
+  endpoint: 'https://contoso-ai.services.ai.azure.com/api/projects/claims',
+  subscription: '1b2c3d4e-0000-4a5b-9c8d-123456789abc',
+  resource:
+    '/subscriptions/1b2c3d4e-0000-4a5b-9c8d-123456789abc/resourceGroups/rg-claims',
+  tool: 'claims-db-lookup',
+  reason: 'Expected the reply to mention policy number 88-1234',
+  caseId: 'refund-for-jane-doe',
+}
+
+// A Quick Check report carrying names, identifiers and a free-text reason that must not leak.
+function quickCheck(): ExperimentReport {
+  const marker = 'foundry-quick-check'
+  return parseReport({
+    schema_version: 1,
+    experiment_id: 'run-7',
+    title: `${SECRETS.agent}@4: Quick Check \u2014 indicative`,
+    created_at: '2026-12-20T09:00:04Z',
+    mode: 'live',
+    evidence_class: 'live_measured',
+    provenance: {
+      built_with_commit: 'abc1234',
+      built_with_dirty_tree: false,
+      model_revision: null,
+      models_reported: {},
+      runner: SECRETS.runner,
+    },
+    notes: [
+      `Asked ${SECRETS.agent} at ${SECRETS.endpoint} for ${SECRETS.person}.`,
+      `Resource ${SECRETS.resource} in subscription ${SECRETS.subscription}.`,
+    ],
+    dataset: {
+      id: `lab-custom-${SECRETS.agent}`,
+      fingerprint: null,
+      case_count: 4,
+      categories: { 'Answer contains': 2, 'Answer present': 2 },
+    },
+    baseline_config_id: marker,
+    configs: [
+      {
+        id: marker,
+        label: `${SECRETS.agent}@4`,
+        agent: `${SECRETS.agent}@4`,
+        model: SECRETS.model,
+        router: null,
+        reasoning_effort: null,
+        instructions_version: null,
+        tools: [SECRETS.tool],
+        snapshots: null,
+        idle_timeout_minutes: null,
+      },
+    ],
+    results: [
+      {
+        config_id: marker,
+        repeats: 1,
+        case_count: 4,
+        pass_rate: { mean: 0.5, min: 0.5, max: 0.5, per_repeat: [0.5] },
+        category_pass_rates: { 'Answer contains': 0.5, 'Answer present': 0.5 },
+        judge_score: null,
+        latency_s: { p50: 2.44, p95: 6.81, first_reply_p50: null },
+        cold_start_s: null,
+        tokens: { input_mean: 1200, output_mean: 300 },
+        cost_per_100_conversations_usd: 0.70336,
+        outcome_counts: {
+          passed: 1,
+          failed_check: 1,
+          blocked_content_filter: 0,
+          unanswered: 0,
+          error_timeout: 1,
+          error_incomplete: 0,
+          error_unreachable: 0,
+        },
+        case_measurements: ['a', 'b', 'c'].map((id, index) => ({
+          case_id: `${SECRETS.caseId}-${id}`,
+          category: index ? 'Answer present' : 'Answer contains',
+          repeat: 1,
+          latency_s: 2.4,
+          input_tokens: 1200,
+          output_tokens: 300,
+          cost_usd: 0.007,
+        })),
+        failed_cases: [
+          {
+            case_id: `${SECRETS.caseId}-b`,
+            category: 'Answer present',
+            repeat: 1,
+            reason: SECRETS.reason,
+            outcome: 'failed_check',
+          },
+          {
+            case_id: `${SECRETS.caseId}-c`,
+            category: 'Answer present',
+            repeat: 1,
+            reason: 'the agent did not answer in time',
+            outcome: 'error_timeout',
+          },
+        ],
+        router_picks: null,
+      },
+    ],
+    comparisons: [],
+    limits: [`Cost covers ${SECRETS.model} tokens only.`],
+    price_table: null,
+  })
+}
+
+const everyFormat = (doc: ReturnType<typeof buildExport>) => [
+  toMarkdown(doc),
+  toJson(doc),
+  toHtml(doc, '.rx-doc{}'),
+  exportFileName(doc, 'md'),
+]
+
+describe('report export redaction', () => {
+  it('hides names, people, endpoints and IDs by default in every format', () => {
+    const doc = buildExport(quickCheck(), '', {
+      generatedAt: when,
+      agentLabels: { [`${SECRETS.agent}@4`]: 'Contoso Claims' },
+    })
+    assert.equal(doc.redacted, true)
+    for (const text of everyFormat(doc)) {
+      for (const secret of [
+        SECRETS.agent,
+        SECRETS.model,
+        SECRETS.person,
+        SECRETS.runner,
+        SECRETS.endpoint,
+        'contoso-ai',
+        SECRETS.subscription,
+        'rg-claims',
+        SECRETS.tool,
+        SECRETS.caseId,
+        'Contoso Claims',
+      ])
+        assert.ok(!text.includes(secret), `leaked ${secret}`)
+      assert.ok(!text.includes(SECRETS.reason), 'leaked a reason')
+    }
+    assert.equal(doc.target.agent, 'Target agent')
+    assert.equal(doc.target.version, '4')
+  })
+
+  it('includes names only when asked, and still never the reason text', () => {
+    const doc = buildExport(quickCheck(), '', {
+      includeNames: true,
+      generatedAt: when,
+    })
+    const markdown = toMarkdown(doc)
+    assert.equal(doc.redacted, false)
+    assert.match(markdown, new RegExp(SECRETS.agent))
+    assert.match(markdown, new RegExp(SECRETS.model))
+    assert.ok(!markdown.includes(SECRETS.reason))
+    assert.ok(!toJson(doc).includes(SECRETS.reason))
+  })
+
+  it('escapes report text in the HTML', () => {
+    const value = quickCheck()
+    value.limits = ['<script>alert(1)</script>']
+    const html = toHtml(buildExport(value, '', { generatedAt: when }), '')
+    assert.ok(!html.includes('<script>alert'))
+    assert.match(html, /&lt;script&gt;/)
+  })
+})
+
+describe('report export numbers', () => {
+  it('uses the same numbers as the scorecard for a Quick Check', () => {
+    const value = quickCheck()
+    const subject = subjectOf(value, '')
+    const tally = quickCheckTally(quickCheckOutcomes(subject))
+    const doc = buildExport(value, '', { generatedAt: when })
+    assert.equal(doc.kind, 'quick-check')
+    assert.equal(doc.verdict.label, 'Quick Check \u2014 indicative')
+    assert.equal(doc.pass_rate.passed, tally.passed)
+    assert.equal(doc.pass_rate.denominator, tally.checked)
+    assert.equal(doc.pass_rate.value, tiles(subject.result, null)[0].value)
+    assert.equal(doc.pass_rate.summary, '1 of 2 answers checked passed: 50%')
+    assert.equal(
+      doc.outcomes.find((row) => row.key === 'error_timeout')?.in_pass_rate,
+      false,
+    )
+    const cost = doc.metrics.find((metric) => metric.key === 'cost_per_100')
+    assert.equal(cost?.status, 'estimated')
+    assert.equal(cost?.value, tiles(subject.result, null)[2].value)
+    assert.equal(
+      doc.metrics.find((metric) => metric.key === 'first_reply_p50')?.status,
+      'unavailable',
+    )
+    for (const text of [toMarkdown(doc), toHtml(doc, '')])
+      assert.doesNotMatch(text, /ready to ship/i)
+  })
+
+  it('uses the same numbers as the scorecard for a compared setup', () => {
+    const value = report()
+    value.evidence_class = 'recorded_from_live'
+    const subject = subjectOf(value, 'large-fixed')
+    const shown = tiles(subject.result, subject.comparison)
+    const latency = latencyRows(subject.result, subject.referenceResult)
+    const doc = buildExport(value, 'large-fixed', { generatedAt: when })
+    const metric = (key: string) =>
+      doc.metrics.find((item) => item.key === key)!
+    assert.equal(metric('pass_rate').value, shown[0].value)
+    assert.equal(metric('pass_rate').change, shown[0].delta)
+    assert.equal(metric('latency_p50').value, shown[1].value)
+    assert.equal(metric('latency_p95').value, seconds(latency[2].value))
+    assert.equal(metric('cost_per_100').value, shown[2].value)
+    assert.equal(doc.pass_rate.denominator, 120)
+    assert.equal(doc.target.setup, 'Compared setup')
+    assert.equal(doc.target.reference, 'Reference setup')
+    const markdown = toMarkdown(doc)
+    for (const tile of shown) assert.ok(markdown.includes(tile.value!))
+  })
+
+  it('marks copied or made-up numbers as not assessed', () => {
+    const doc = buildExport(report(), 'large-fixed', { generatedAt: when })
+    assert.equal(doc.verdict.label, 'Not assessed')
+    assert.equal(
+      doc.metrics.find((item) => item.key === 'pass_rate')?.status,
+      'unverified',
+    )
+    assert.ok(doc.evidence_legend.find((row) => row.applies))
+  })
+
+  it('writes JSON with the schema fields', () => {
+    const parsed = JSON.parse(
+      toJson(buildExport(report(), '', { generatedAt: when })),
+    )
+    assert.equal(parsed.schema, 'foundry-agent-lab/benchmark-report-export')
+    assert.equal(parsed.schema_version, 1)
+    assert.equal(parsed.generated_at, when.toISOString())
+    for (const key of [
+      'target',
+      'run',
+      'verdict',
+      'pass_rate',
+      'metrics',
+      'method',
+      'limits',
+      'evidence_legend',
+      'redaction',
+    ])
+      assert.ok(key in parsed, key)
+  })
+})
