@@ -250,9 +250,11 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
     '677% higher than the reference setup',
   )
 
-  // One agent is being assessed, not two setups raced: no baseline column and no contest words.
+  // The scorecard charts assess one setup; the separate heatmap can line up all setups.
   await expect(
-    page.getByRole('columnheader', { name: /baseline/i }),
+    page
+      .getByRole('region', { name: 'Charts', exact: true })
+      .getByRole('columnheader', { name: /baseline/i }),
   ).toHaveCount(0)
   await expect(page.locator('.ev-page')).not.toContainText(
     /winner|loser|contest|regression/i,
