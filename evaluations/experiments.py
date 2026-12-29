@@ -9,6 +9,9 @@ produces one report: quality, speed, cost and safety, with a verdict for each co
   python evaluations/experiments.py compare report.json       recompute the verdicts, maybe against another baseline
   python evaluations/experiments.py compare report.json --gate  fail unless every comparison is ok (offline CI)
   python evaluations/experiments.py render report.json        a markdown summary
+  python evaluations/experiments.py quick --agent A --version V --question "..."
+                                                              Quick Check one Foundry agent version (offline plan;
+                                                              add --live --max-cost-usd to ask it)
 """
 from __future__ import annotations
 
@@ -25,6 +28,7 @@ from pathlib import Path
 import experiment_report as er
 import experiments_import as importer
 import experiments_judge as judge_scoring
+import experiments_quick
 import experiments_run as runner
 import foundry_evaluators
 import library_runs
@@ -378,6 +382,7 @@ def build_parser():
     add_threshold_flags(compare)
     show = commands.add_parser("render", allow_abbrev=False, help="print a markdown summary of a report")
     show.add_argument("report", type=Path)
+    experiments_quick.add_parser(commands)
     return parser
 
 
@@ -394,6 +399,8 @@ def main(argv=None, *, open_client=None, clock=time.monotonic, sleep=asyncio.sle
             return command_import(args)
         if args.command == "compare":
             return command_compare(args)
+        if args.command == "quick":
+            return experiments_quick.command_quick(args, open_client=open_client, environ=environ, clock=clock)
         return command_render(args)
     except library_runs.Stop as stop:
         say(f"Stopped: {stop}", error=True)

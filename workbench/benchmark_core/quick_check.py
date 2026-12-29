@@ -1,0 +1,244 @@
+"""Quick Check: up to five questions sent once each to one pinned Foundry agent version.
+
+The one copy of Quick Check's rules. The Lab's Evaluate page (lab_evaluations.py) and the command line
+(`evaluations/experiments.py quick`) both build the cases, read each reply, check it and write the report here, so
+the same answers give the same outcomes, check rate, notes and limits wherever they were run.
+
+Each answer is checked only for an answer ("Answer present") or for a case-insensitive literal expected point
+("Answer contains"). Neither is a check of meaning or correctness. Pure functions: no Azure calls, and the report
+holds no question, expected point or reply text.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+import scoring_contract
+from benchmark_core import pricing
+from benchmark_core.results import Attempt, answered, build_result
+from benchmark_core.targets import BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TurnFailed
+
+CONFIG_ID = scoring_contract.QUICK_CHECK_CONFIG
+MAX_QUESTIONS = 5
+MAX_QUESTION_CHARACTERS = 1000
+# Room for a reasoning model's hidden tokens as well as the answer. The estimate and the cap assume all of it.
+OUTPUT_TOKENS = 4096
+LIKELY_CALLS_WITH_TOOLS = 2
+ANSWER_CONTAINS, ANSWER_PRESENT = "Answer contains", "Answer present"
+TITLE = "Quick Check — indicative"
+# The hosted-agent setting this repository's publishers use to name the model (agent_publisher.py, hosted-agents).
+HOSTED_MODEL_SETTING = "FOUNDRY_MODEL_NAME"
+# Control and bidirectional-override characters, refused in questions and expected points.
+CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
+
+OUTPUT_LIMIT_REASON = "the reply hit Quick Check's output limit before any answer text was returned"
+EXPECTED_POINT_MISSING = "the expected point was not found"
+# The only failure codes `check` returns, and their fixed report wording.
+PLAIN = {"empty answer": EMPTY_ANSWER_REASON, "expected point not found": EXPECTED_POINT_MISSING}
+INCONCLUSIVE_LIMIT = (
+    "Inconclusive: {errored} of {attempted} questions got no answer because of a timeout, an incomplete reply or an "
+    "unreachable agent. Too few answers are left to read the pass rate as a result, and errors this often can hide "
+    "an unreliable agent. Run it again when the agent answers reliably."
+)
+
+
+def _field(value, name):
+    getter = getattr(value, "get", None)
+    return getter(name) if callable(getter) else getattr(value, name, None)
+
+
+def describe_version(version):
+    """{version, kind (prompt, hosted or unsupported), model, uses_tools} from an SDK agent version or a dict."""
+    definition = _field(version, "definition")
+    model = _field(definition, "model")
+    kind = _field(definition, "kind")
+    if kind == "hosted" and not model:
+        # Only the model name is read; no other hosted setting leaves this function.
+        model = _field(_field(definition, "environment_variables"), HOSTED_MODEL_SETTING)
+    return {
+        "version": str(_field(version, "version") or ""),
+        "kind": kind if kind in ("prompt", "hosted") else "unsupported",
+        "model": model if isinstance(model, str) and model else None,
+        "uses_tools": bool(_field(definition, "tools")),
+    }
+
+
+def clean_questions(items):
+    """`[{question, expectedPoint}]` trimmed, from questions given as strings or dicts. Raises ValueError with why."""
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_QUESTIONS:
+        raise ValueError(f"Give between 1 and {MAX_QUESTIONS} questions.")
+    cleaned = []
+    for number, item in enumerate(items, 1):
+        if isinstance(item, str):
+            item = {"question": item}
+        if not isinstance(item, dict) or not {"question"} <= set(item) <= {"question", "expectedPoint"}:
+            raise ValueError(f"Question {number} must have a question and, optionally, an expected point.")
+        question, point = item["question"], item.get("expectedPoint", "")
+        if not isinstance(question, str) or not question.strip():
+            raise ValueError(f"Question {number} is empty.")
+        if not isinstance(point, str):
+            raise ValueError(f"Question {number}'s expected point must be text.")
+        if CONTROL.search(question) or CONTROL.search(point):
+            raise ValueError(f"Question {number} contains control characters.")
+        if len(question.strip()) > MAX_QUESTION_CHARACTERS or len(point.strip()) > MAX_QUESTION_CHARACTERS:
+            raise ValueError(f"Question {number} or its expected point is longer than "
+                             f"{MAX_QUESTION_CHARACTERS} characters.")
+        cleaned.append({"question": question.strip(), "expectedPoint": point.strip()})
+    return cleaned
+
+
+def cases(questions):
+    """Cases for `[{question, expectedPoint}]`. A case with an expected point checks it; the rest check for an answer."""
+    return tuple({"id": f"your-question-{number}",
+                  "category": ANSWER_CONTAINS if item["expectedPoint"] else ANSWER_PRESENT,
+                  "prompt": item["question"], "expected_point": item["expectedPoint"], "checks": None}
+                 for number, item in enumerate(questions, 1))
+
+
+def estimate(prices, model, turns, uses_tools, *, max_calls_with_tools):
+    """Calls and a dollar range for `turns` questions, with None dollars when the model has no list price."""
+    return pricing.estimate(prices, model, turns,
+                            likely_calls_per_turn=LIKELY_CALLS_WITH_TOOLS if uses_tools else 1,
+                            max_calls_per_turn=max_calls_with_tools if uses_tools else 1,
+                            output_tokens=OUTPUT_TOKENS)
+
+
+def read_reply(status, text, incomplete_reason):
+    """(no_answer, output_limited) for one Responses API reply.
+
+    A reply cut off by the output limit is still checked on the text it returned, and flagged. Any other incomplete
+    reply has no answer to check. A status other than completed or incomplete raises TurnFailed("incomplete").
+    """
+    if status not in ("completed", "incomplete"):
+        raise TurnFailed("incomplete")
+    output_limited = status == "incomplete" and incomplete_reason == "max_output_tokens"
+    if status == "incomplete" and not output_limited:
+        return INCOMPLETE_REASON, output_limited
+    if not text.strip():
+        return (OUTPUT_LIMIT_REASON if output_limited else EMPTY_ANSWER_REASON), output_limited
+    return "", output_limited
+
+
+def check(case, text):
+    """(passed, failure codes) for one answer: the literal expected point, or just an answer."""
+    if case.get("expected_point"):
+        passed = bool(text.strip()) and case["expected_point"].casefold() in text.casefold()
+        return passed, [] if passed else ["empty answer" if not text.strip() else "expected point not found"]
+    return (True, []) if text.strip() else (False, ["empty answer"])
+
+
+def summed(records, key):
+    """Total of one token count across a question's calls, or None when any call lacks it."""
+    if not records or not all(isinstance(record.get(key), int) for record in records):
+        return None
+    return sum(record[key] for record in records)
+
+
+def judged(case, text, *, no_answer, output_limited, seconds, usage, cost):
+    """The attempt for a question that got a reply."""
+    if no_answer:
+        passed, reason = False, no_answer
+        outcome = scoring_contract.ERROR_INCOMPLETE if no_answer == INCOMPLETE_REASON else scoring_contract.UNANSWERED
+    else:
+        passed, failures = check(case, text)
+        reason = "" if passed else "; ".join(dict.fromkeys(PLAIN[code] for code in failures))
+        outcome = scoring_contract.PASSED if passed else scoring_contract.FAILED_CHECK
+    return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=passed,
+                   failures=(reason,) if reason else (), seconds=seconds, input_tokens=summed(usage, "input_tokens"),
+                   output_tokens=summed(usage, "output_tokens"), cost_usd=cost, outcome=outcome,
+                   output_limited=output_limited)
+
+
+def failed(case, failure):
+    """The attempt for a question that raised, from benchmark_core.targets.classify_failure."""
+    blocked = failure.outcome == scoring_contract.BLOCKED
+    return Attempt(case_id=case["id"], category=case["category"], repeat=1, passed=False,
+                   failures=(BLOCKED_REASON if blocked else failure.reason,), blocked=blocked, outcome=failure.outcome)
+
+
+def checked_line(attempts):
+    """"P of C checked": passes over answers that were checked. Blocked and errored questions are not in C."""
+    checked = sum(answered(attempt) for attempt in attempts)
+    passed = sum(attempt.passed for attempt in attempts)
+    return f"{passed} of {checked} checked" if checked else "No answers checked"
+
+
+def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_note, dataset_id, price_file,
+           stop_note=None, uses_tools=False, hosted=False, tools=(), extra_notes=()):
+    """The experiment-report-format report for the questions asked so far, or None when none were.
+
+    `cases` are every case the run meant to ask (with their expected points, which are only counted here). The
+    caller adds evidence_class and provenance if its contract needs them, and validates the result.
+    """
+    attempts = list(attempts)
+    if not attempts:
+        return None
+    attempted = len(attempts)
+    result, _ = build_result(CONFIG_ID, attempts)
+    counts = result["outcome_counts"]
+    excluded = scoring_contract.NOT_CHECKED
+    scored = scoring_contract.scored(counts, excluded)
+    errored = scoring_contract.errored(counts)
+    blocked = counts[scoring_contract.BLOCKED]
+    checked = [attempt for attempt in attempts if answered(attempt)]
+    notes = [origin_note, f"{attempted} of {len(cases)} questions were asked, one conversation each, one time."]
+    if stop_note:
+        notes.append(stop_note)
+    notes.extend(extra_notes)
+    notes.append(f"{TITLE}: live run against {label}. This is not a simulation, a benchmark, or a release decision.")
+    if blocked:
+        notes.append(f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent "
+                     "did not answer them. They are not included in the check rate.")
+    limits = [
+        "These questions are checked only for an answer: the agent replied. Nothing here checks that the answer is "
+        "correct.",
+        "Speed is the time the agent took to answer. It does not include the time to open the page.",
+        "Cost is at list prices and ignores any discount. It counts tokens only.",
+        f"{scored} scored {'conversation is' if scored == 1 else 'conversations is'} a small sample, "
+        "so a few answers can move the pass rate a lot.",
+    ]
+    if uses_tools:
+        limits.append("Agent-managed tools may have their own costs. Those are not included in this estimate.")
+    if hosted:
+        limits.append("Each question ran in a new session pinned to this hosted version. Container compute and model "
+                      "calls the agent didn't report are not included in cost.")
+    if any(attempt.output_limited for attempt in attempts):
+        limits.append("Replies that hit Quick Check's output limit are checked only on the text returned. "
+                      "If no text was returned, there is no answer to check.")
+    checked_ids = {attempt.case_id for attempt in checked}
+    points = sum(bool(case.get("expected_point")) for case in cases if case["id"] in checked_ids)
+    notes.append(f"Checks used: answer contains (literal text): {points}; answer present: {len(checked) - points}.")
+    if points:
+        limits[0] = ("Expected points use case-insensitive literal text matches, not a check of meaning or "
+                     "correctness. Questions without an expected point are checked only for an answer.")
+    if len(checked) < attempted:
+        notes.append(f"{attempted - len(checked)} questions had no answer to check.")
+    notes.append(f"Outcomes: {scoring_contract.describe(counts)}.")
+    if not checked:
+        limits[0] = "No answers were available to check."
+    if result["cost_per_100_conversations_usd"] is None:
+        limits.append("The cost could not be worked out for every answer, so cost per 100 conversations is not shown.")
+    if scoring_contract.inconclusive(counts, excluded):
+        # First, because it changes how everything after it reads.
+        limits.insert(0, INCONCLUSIVE_LIMIT.format(errored=errored, attempted=attempted))
+    return {
+        "schema_version": 1,
+        "experiment_id": run_id,
+        "title": f"{label}: {TITLE}",
+        "created_at": created_at,
+        "mode": "live",
+        "notes": notes,
+        "dataset": {"id": dataset_id, "fingerprint": None, "case_count": attempted,
+                    "categories": dict(Counter(attempt.category for attempt in attempts))},
+        "baseline_config_id": CONFIG_ID,
+        "configs": [{
+            "id": CONFIG_ID, "label": label, "agent": label, "model": model or "unknown", "router": None,
+            "reasoning_effort": None, "instructions_version": None, "tools": list(tools), "snapshots": None,
+            "idle_timeout_minutes": None,
+        }],
+        "results": [result],
+        "comparisons": [],
+        "limits": limits,
+        "price_table": {key: prices.get(key) for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")}
+        | {"file": price_file},
+    }

@@ -16,6 +16,8 @@ from agent_runtime.mcp_client import (
     validate_token_scope,
 )
 from agent_runtime.router_context import log_lab_routing
+from benchmark_core import quick_check
+from benchmark_core.targets import response_text as _response_text
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from intent_router import (
     TRIAGE_MAX_OUTPUT_TOKENS,
@@ -46,8 +48,6 @@ WARM_JOIN_SECONDS = 6
 SESSION_DELETE_TIMEOUT_SECONDS = 5
 MAX_WARMING_SESSIONS = 8
 WARM_READY_STATES = {"active", "idle"}
-# The hosted-agent setting this repository's publishers use to name the model (agent_publisher.py, hosted-agents).
-HOSTED_MODEL_SETTING = "FOUNDRY_MODEL_NAME"
 # A new session can't fix these: sign-in and permission errors, timeouts, and rate limits.
 SESSION_RETRY_EXCLUDED_STATUSES = {401, 403, 408, 429, 504}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
@@ -65,29 +65,6 @@ def timed_step(timings, stage):
         yield
     finally:
         timings[f"{stage}_ms"] = round((time.monotonic() - started) * 1000)
-
-
-def _response_text(response, output):
-    """Return response.output_text, or assemble text parts from message output items when blank."""
-    text = getattr(response, "output_text", None) if response is not None else None
-    if isinstance(text, str) and text.strip():
-        return text
-    if isinstance(output, list):
-        parts = []
-        for item in output:
-            if not isinstance(item, dict) or item.get("type") != "message":
-                continue
-            for content in item.get("content") or ():
-                if (
-                    isinstance(content, dict)
-                    and content.get("type") in {"output_text", "text"}
-                    and isinstance(content.get("text"), str)
-                    and content["text"]
-                ):
-                    parts.append(content["text"])
-        if parts:
-            return "".join(parts)
-    return text if isinstance(text, str) else ""
 
 
 def _flatten_hosted_history(prompt):
@@ -207,19 +184,7 @@ def routed_agent_version(record):
     return str(version) if version else None
 
 
-def _project_agent_version(version):
-    definition = _field(version, "definition")
-    model = _field(definition, "model")
-    kind = _field(definition, "kind")
-    if kind == "hosted" and not model:
-        # Only the model name is read; no other hosted setting leaves this function.
-        model = _field(_field(definition, "environment_variables"), HOSTED_MODEL_SETTING)
-    return {
-        "version": str(_field(version, "version") or ""),
-        "kind": kind if kind in ("prompt", "hosted") else "unsupported",
-        "model": model if isinstance(model, str) and model else None,
-        "uses_tools": bool(_field(definition, "tools")),
-    }
+_project_agent_version = quick_check.describe_version
 
 
 def discovery_error_code(problem, *, versions):

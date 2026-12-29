@@ -44,7 +44,7 @@ from request_guard import RateGate, RequestRejected, is_content_filter_error, re
 from usage_limits import Denial, caller_key
 import evaluate_trends
 import scoring_contract
-from benchmark_core import datasets, pricing, runner
+from benchmark_core import datasets, pricing, quick_check, runner
 from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, is_router  # noqa: F401
 from benchmark_core.results import Attempt, build_result
 from benchmark_core.targets import (  # noqa: F401
@@ -61,15 +61,15 @@ RUNS_COSMOS_ENV = "WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER"
 
 DEFAULT_RUN_CAP_USD = 1.0
 MAX_RUN_CAP_USD = 100.0
-MAX_CUSTOM_QUESTIONS = 5
-MAX_QUESTION_CHARACTERS = 1000
+MAX_CUSTOM_QUESTIONS = quick_check.MAX_QUESTIONS
+MAX_QUESTION_CHARACTERS = quick_check.MAX_QUESTION_CHARACTERS
 MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
 MAX_BODY_BYTES = 131072
 # The estimate assumes a typical call (benchmark_core.pricing). The cap counts measured cost, and this guess only
 # where a cost is unknown.
-FOUNDRY_OUTPUT_TOKENS = 4096
-LIKELY_CALLS_WITH_TOOLS = 2
+FOUNDRY_OUTPUT_TOKENS = quick_check.OUTPUT_TOKENS
+LIKELY_CALLS_WITH_TOOLS = quick_check.LIKELY_CALLS_WITH_TOOLS
 MAX_CALLS_PER_TURN = MAX_TOOL_ROUNDS + 1
 BUSY_RETRIES = 3
 MAX_BUSY_WAIT_SECONDS = 20
@@ -84,12 +84,8 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
 ACTIVE = frozenset({"queued", "running"})
 
-OUTPUT_LIMIT_REASON = "the reply hit Quick Check's output limit before any answer text was returned"
-INCONCLUSIVE_LIMIT = (
-    "Inconclusive: {errored} of {attempted} questions got no answer because of a timeout, an incomplete reply or an "
-    "unreachable agent. Too few answers are left to read the pass rate as a result, and errors this often can hide "
-    "an unreliable agent. Run it again when the agent answers reliably."
-)
+OUTPUT_LIMIT_REASON = quick_check.OUTPUT_LIMIT_REASON
+INCONCLUSIVE_LIMIT = quick_check.INCONCLUSIVE_LIMIT
 BLOCKED_LIMIT = (
     "A question the platform's content filter rejected is not a pass and not an agent failure: the agent never "
     "answered it. It is listed in the failed cases as blocked and counts as not passed in the pass rate, so read "
@@ -246,8 +242,9 @@ def test_sets_for(agent, cases_file):
 
 
 def custom_cases(questions, *, foundry=False):
-    return tuple({"id": f"your-question-{number}", "category": (
-                      ("Answer contains" if item["expectedPoint"] else "Answer present") if foundry else "your questions"),
+    if foundry:
+        return quick_check.cases(questions)
+    return tuple({"id": f"your-question-{number}", "category": "your questions",
                   "prompt": item["question"], "expected_point": item["expectedPoint"], "checks": None}
                  for number, item in enumerate(questions, 1))
 
@@ -367,11 +364,7 @@ class Run:
             self.spent_usd += cost
 
 
-def summed(records, key):
-    """Total of one token count across a conversation's calls, or None when any call lacks it."""
-    if not records or not all(isinstance(record.get(key), int) for record in records):
-        return None
-    return sum(record[key] for record in records)
+summed = quick_check.summed
 
 
 def runs_directory(settings, directory=None):
@@ -419,8 +412,21 @@ def build_report(run, prices, dataset_version):
     outcomes = run.outcomes
     if not outcomes:
         return None
+    tool_names = sorted(run.agent.get("tools") or {})[:30]
+    if run.agent.get("foundry"):
+        # Quick Check's rules are shared with the command line: benchmark_core.quick_check.
+        return validate_report(quick_check.report(
+            run_id=run.run_id, label=run.label, model=run.deployment, cases=run.cases,
+            attempts=[attempt_of(outcome) for outcome in outcomes], prices=prices,
+            created_at=run.finished_at or now_iso(),
+            origin_note="Run in this Lab. It is saved with the Lab's other runs and is not one of the committed "
+                        "reference reports.",
+            dataset_id=f"lab-custom-{run.run_id}", price_file="The Lab's built-in price list",
+            stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
+            hosted=bool(run.agent.get("hosted")), tools=tool_names,
+            extra_notes=[run.agent["evidence_note"]] if run.agent.get("evidence_note") else ()))
     attempted = len(outcomes)
-    foundry = run.agent.get("foundry")
+    foundry = False
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
     # The rollup the experiment runner uses too: one denominator, one set of rounding and missing-value rules.
     result, _ = build_result(config_id, [attempt_of(outcome) for outcome in outcomes])
@@ -432,7 +438,6 @@ def build_report(run, prices, dataset_version):
     by_category = Counter(outcome.category for outcome in outcomes)
     blocked = counts[scoring_contract.BLOCKED]
     checked = run.test_set.id != CUSTOM and run.test_set.id != SAMPLES
-    tool_names = sorted(run.agent.get("tools") or {})[:30]
     notes = [
         "Run in this Lab. It is saved with the Lab's other runs and is not one of the committed reference reports.",
         f"{attempted} of {len(run.cases)} questions were asked, one conversation each, one time.",
@@ -530,9 +535,7 @@ def build_report(run, prices, dataset_version):
 def headline(run):
     result = run.report["results"][0]
     if run.agent.get("foundry"):
-        checked = sum(outcome.answered for outcome in run.outcomes)
-        passed = sum(outcome.passed for outcome in run.outcomes)
-        parts = [f"{passed} of {checked} checked" if checked else "No answers checked"]
+        parts = [quick_check.checked_line([attempt_of(outcome) for outcome in run.outcomes])]
     else:
         counts = result["outcome_counts"]
         scored = scoring_contract.scored(counts)
@@ -797,21 +800,10 @@ class LabEvaluations:
 
     @staticmethod
     def valid_questions(value):
-        if not isinstance(value, list) or not 1 <= len(value) <= MAX_CUSTOM_QUESTIONS:
+        try:
+            return quick_check.clean_questions(value)
+        except ValueError:
             return None
-        cleaned = []
-        for item in value:
-            if isinstance(item, str):
-                item = {"question": item}
-            if not isinstance(item, dict) or not {"question"} <= set(item) <= {"question", "expectedPoint"}:
-                return None
-            question, point = item["question"], item.get("expectedPoint", "")
-            if (not isinstance(question, str) or CONTROL.search(question) or not question.strip()
-                    or len(question.strip()) > MAX_QUESTION_CHARACTERS or not isinstance(point, str)
-                    or CONTROL.search(point) or len(point.strip()) > MAX_QUESTION_CHARACTERS):
-                return None
-            cleaned.append({"question": question.strip(), "expectedPoint": point.strip()})
-        return cleaned
 
     def active_run(self):
         return next((run for run in self.runs.values() if run.state in ACTIVE or run.saving), None)
@@ -910,14 +902,7 @@ class LabEvaluations:
                 agent["agent"], agent["version"], prompt, max_output_tokens=FOUNDRY_OUTPUT_TOKENS)
         if agent.get("hosted"):
             self.check_hosted_model(agent, usage)
-        if status not in ("completed", "incomplete"):
-            raise EvaluationTurnFailed("incomplete")
-        output_limited = status == "incomplete" and incomplete_reason == "max_output_tokens"
-        no_answer = ""
-        if status == "incomplete" and not output_limited:
-            no_answer = INCOMPLETE_REASON
-        elif not text.strip():
-            no_answer = OUTPUT_LIMIT_REASON if output_limited else EMPTY_ANSWER_REASON
+        no_answer, output_limited = quick_check.read_reply(status, text, incomplete_reason)
         return {"text": text, "receipts": [], "elapsed_s": time.monotonic() - started,
                 "usage": [usage], "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited}
 
@@ -935,11 +920,8 @@ class LabEvaluations:
         no_answer = reply.get("no_answer")
         if no_answer:
             passed, failures = False, []
-        elif case.get("expected_point"):
-            passed = bool(text.strip()) and case["expected_point"].casefold() in text.casefold()
-            failures = [] if passed else ["empty answer" if not text.strip() else "expected point not found"]
-        elif case["checks"] is None:
-            passed, failures = (True, []) if text.strip() else (False, ["empty answer"])
+        elif case.get("expected_point") or case["checks"] is None:
+            passed, failures = quick_check.check(case, text)
         else:
             passed, failures = score(case, text, reply["receipts"])
         return Outcome(case["id"], case["category"], passed, no_answer or ("" if passed else plain_reasons(failures)),
