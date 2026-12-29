@@ -142,6 +142,15 @@ def build_prompt_agent_tools(profile: AgentProfile) -> list:
     return [WebSearchTool(**kwargs)]
 
 
+def deployment_is_router(deployment: object) -> bool:
+    """Whether a Foundry model deployment serves model-router, read from the deployment's own model name (as the
+    Lab's pricing reads a router: a name starting with "model-router"), never from the deployment name."""
+    model = getattr(deployment, "model_name", None)
+    if model is None and isinstance(deployment, dict):
+        model = deployment.get("model_name")
+    return isinstance(model, str) and model.strip().lower().startswith("model-router")
+
+
 def positive_number(value: str) -> str:
     number = float(value)
     if not math.isfinite(number) or number <= 0:
@@ -641,7 +650,7 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
             AIProjectClient(endpoint=args.endpoint, credential=credential, **FOUNDRY_CLIENT_OPTIONS) as client,
         ):
             verify_specialist_endpoints(client, profile, args.agent_name)
-            client.deployments.get(name=args.model)
+            routed = deployment_is_router(client.deployments.get(name=args.model))
             original_endpoint = endpoint_snapshot(client, args.agent_name)
             if is_prompt_agent:
                 instructions_sha256 = hashlib.sha256(args.instructions.encode("utf-8")).hexdigest()
@@ -690,6 +699,8 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
                                 **dict(profile.environment_variables),
                                 "FOUNDRY_PROJECT_ENDPOINT": args.endpoint,
                                 "FOUNDRY_MODEL_NAME": args.model,
+                                # The runtime asks a router for one tool call per step (#985, #991).
+                                "FOUNDRY_MODEL_IS_ROUTER": str(routed).lower(),
                                 "AGENT_NAME": args.agent_name,
                                 "AGENT_INSTRUCTIONS": args.instructions,
                                 "AGENT_STORE_RESPONSES": "false",

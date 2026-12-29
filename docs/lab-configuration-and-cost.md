@@ -354,6 +354,13 @@ returns several tool calls at once, it names neither the model nor its routing t
 that step, so the Lab can't price it exactly (#985). Agents on any other deployment allow
 several independent tool calls in one step.
 
+"On a router" means the deployment's model, not its name. The Lab and the hosted-agent
+publishers read the deployment and set `FOUNDRY_MODEL_IS_ROUTER` to `true` when its model is
+`model-router`, so a renamed router deployment (say `production-balanced`) is still a router
+and a pinned `gpt-4.1-router-fallback` is not. The header, the routing middleware and the
+one-tool-call rule all follow that flag. Agents published before the flag existed fall back to
+the deployment name starting with `model-router`, the same rule the Lab's pricing uses.
+
 When a demo tool rejects its input (for example a wrong type or an unknown ID), the agent
 returns the reason to the model as `{"status": "failed", "error": "..."}` so it can fix the
 input on the next try. Without this, the framework shows only "Error: Function failed." and

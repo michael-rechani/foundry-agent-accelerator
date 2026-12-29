@@ -114,6 +114,15 @@ class DeploymentSDKTests(unittest.TestCase):
         self.client.deployments.get.assert_called_once_with(name="model")
         self.client.agents.delete_version.assert_not_called()
 
+    def test_the_router_flag_comes_from_the_deployments_model_not_its_name(self):
+        # #991: a renamed router deployment is a router; a pinned model whose name contains "router" isn't.
+        for model, flag in (("model-router", "true"), ("Model-Router", "true"), ("gpt-4.1", "false"), (None, "false")):
+            with self.subTest(model=model):
+                self.client.deployments.get.return_value = SimpleNamespace(model_name=model)
+                deploy(self.profile, self.args)
+                definition = self.client.agents.create_version_from_code.call_args.kwargs["definition"]
+                self.assertEqual(definition.environment_variables["FOUNDRY_MODEL_IS_ROUTER"], flag)
+
     def test_memory_snapshot_is_requested_only_when_enabled(self):
         deploy(self.profile, self.args)
         default_definition = self.client.agents.create_version_from_code.call_args.kwargs["definition"]

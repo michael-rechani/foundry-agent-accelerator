@@ -9,6 +9,7 @@ from datetime import timedelta
 from azure.core.exceptions import ResourceNotFoundError
 
 from agent_package import runtime_package as build_runtime_package
+from benchmark_core import pricing
 from agent_runtime.main import demo_policy
 
 
@@ -40,6 +41,15 @@ def runtime_package():
         return build_runtime_package()
     except (OSError, ValueError) as error:
         raise PublicationError("runtime_unavailable") from error
+
+
+def deployment_is_router(deployment):
+    """Whether a Foundry model deployment serves model-router, read from the deployment's own model name with the
+    rule the Lab's pricing uses (benchmark_core.pricing.is_router), never from the deployment name."""
+    model = getattr(deployment, "model_name", None)
+    if model is None and isinstance(deployment, dict):
+        model = deployment.get("model_name")
+    return isinstance(model, str) and pricing.is_router(model.strip())
 
 
 def resource_name(identifier):
@@ -266,9 +276,10 @@ class FoundryPublisher:
             else:
                 raise PublicationError("resource_changed")
             try:
-                await client.deployments.get(name=document["model"])
+                deployment = await client.deployments.get(name=document["model"])
             except ResourceNotFoundError as problem:
                 raise PublicationError("model_unavailable") from problem
+            routed = deployment_is_router(deployment)
 
             if kind == "prompt":
                 await progress("publishing", publication_started=True)
@@ -305,6 +316,8 @@ class FoundryPublisher:
                             environment_variables={
                                 "FOUNDRY_PROJECT_ENDPOINT": self.endpoint,
                                 "FOUNDRY_MODEL_NAME": document["model"],
+                                # The runtime asks a router for one tool call per step (#985, #991).
+                                "FOUNDRY_MODEL_IS_ROUTER": str(routed).lower(),
                                 "AGENT_NAME": document["runtime_name"],
                                 "AGENT_INSTRUCTIONS": document["instructions"],
                                 "AGENT_STORE_RESPONSES": "false",

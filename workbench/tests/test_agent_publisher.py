@@ -78,15 +78,16 @@ class FakeAgents:
 
 
 class FakeDeployments:
-    def __init__(self, names):
+    def __init__(self, names, models=None):
         self.names = set(names)
+        self.models = dict(models or {})
         self.reads = []
 
     async def get(self, *, name):
         self.reads.append(name)
         if name not in self.names:
             raise ResourceNotFoundError()
-        return SimpleNamespace(name=name)
+        return SimpleNamespace(name=name, model_name=self.models.get(name, name))
 
 
 class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
@@ -257,6 +258,20 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         await self.publisher.create(self.document, self.progress)
         variables = self.agents.created[0]["definition"].environment_variables
         self.assertEqual(variables["FOUNDRY_MODEL_NAME"], "extraction-model")
+        self.assertEqual(variables["FOUNDRY_MODEL_IS_ROUTER"], "false")
+
+    async def test_the_router_flag_comes_from_the_deployments_model_not_its_name(self):
+        # #991: a renamed router deployment is a router; a pinned model whose name contains "router" isn't.
+        for deployment, model, flag in (("production-balanced", "model-router", "true"),
+                                        ("gpt-4.1-router-fallback", "gpt-4.1", "false")):
+            with self.subTest(deployment=deployment):
+                await self.asyncSetUp()
+                self.document["model"] = deployment
+                self.deployments.names.add(deployment)
+                self.deployments.models[deployment] = model
+                await self.publisher.create(self.document, self.progress)
+                variables = self.agents.created[0]["definition"].environment_variables
+                self.assertEqual(variables["FOUNDRY_MODEL_IS_ROUTER"], flag)
 
     async def test_existing_name_is_never_given_a_new_version(self):
         self.agents.exists = True

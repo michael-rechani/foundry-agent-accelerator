@@ -172,17 +172,34 @@ class RuntimeTests(unittest.TestCase):
         # #985: a router names neither the model nor its routing trace for a call that returns parallel tool calls.
         from agent_framework import Agent
 
-        for model, parallel in (("model-router", False), ("Model-Router-Triage", False), ("gpt-4.1-mini", True)):
-            with self.subTest(model=model), patch("agent_framework.Agent", wraps=Agent) as constructor:
-                build_agent(MagicMock(), {**environment("customer-support-escalation"), "FOUNDRY_MODEL_NAME": model})
-                self.assertIs(constructor.call_args.kwargs["default_options"]["allow_multiple_tool_calls"], parallel)
+        from agent_framework.foundry import FoundryChatClient
+
+        # The publisher's flag (from the deployment's own model) decides, not the deployment's name: a pinned model
+        # whose name contains "router" keeps parallel calls, and a renamed router deployment loses them. Without the
+        # flag, the name is read as the Lab's pricing reads it (a "model-router" prefix).
+        for model, flag, routed in (("gpt-4.1-router-fallback", "false", False), ("production-balanced", "true", True),
+                                    ("model-router", "true", True), ("gpt-4.1-mini", "false", False),
+                                    ("model-router", None, True), ("Model-Router-Triage", None, True),
+                                    ("gpt-4.1-router-fallback", None, False), ("production-balanced", None, False)):
+            settings = {**environment("customer-support-escalation"), "FOUNDRY_MODEL_NAME": model}
+            if flag is not None:
+                settings["FOUNDRY_MODEL_IS_ROUTER"] = flag
+            with self.subTest(model=model, flag=flag), patch("agent_framework.Agent", wraps=Agent) as constructor, \
+                    patch("agent_framework.foundry.FoundryChatClient", wraps=FoundryChatClient) as client:
+                build_agent(MagicMock(), settings)
+                options = constructor.call_args.kwargs
+                self.assertIs(options["default_options"]["allow_multiple_tool_calls"], not routed)
+                self.assertEqual("Foundry-Features" in (client.call_args.kwargs["default_headers"] or {}), routed)
+                self.assertEqual(len(options["middleware"]), 3 if routed else 2)
+        for bad in ("True", "yes", "", "1"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "FOUNDRY_MODEL_IS_ROUTER"):
+                read_configuration({**environment("customer-support-escalation"), "FOUNDRY_MODEL_IS_ROUTER": bad})
 
     def test_router_affinity_header_is_only_sent_for_router_deployments(self):
         from agent_runtime.main import router_request_headers
 
-        self.assertEqual(router_request_headers("model-router"), {"Foundry-Features": "ModelRouterControls=V1Preview"})
-        self.assertEqual(router_request_headers("Model-Router-Triage"), {"Foundry-Features": "ModelRouterControls=V1Preview"})
-        self.assertIsNone(router_request_headers("gpt-4.1-mini"))
+        self.assertEqual(router_request_headers(True), {"Foundry-Features": "ModelRouterControls=V1Preview"})
+        self.assertIsNone(router_request_headers(False))
 
     def test_tool_input_errors_reach_the_model_with_their_reason(self):
         from agent_framework import Agent

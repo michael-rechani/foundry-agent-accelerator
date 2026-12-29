@@ -102,15 +102,31 @@ def demo_policy(template_id):
     return DEMO_POLICY
 
 
-def router_request_headers(model_name):
+def router_request_headers(routed):
     """Opt model-router deployments into adaptive session affinity (preview).
 
     The header keeps a conversation on one underlying model while its prompt cache is warm, so a
     tool loop is not re-routed every round. Other deployments get no extra header.
     """
-    if "router" in model_name.lower():
+    if routed:
         return {"Foundry-Features": "ModelRouterControls=V1Preview"}
     return None
+
+
+def model_is_router(environment):
+    """Whether FOUNDRY_MODEL_NAME is a model-router deployment.
+
+    The publishers set FOUNDRY_MODEL_IS_ROUTER from the deployment's own model name (true or false, exactly), so a
+    renamed router deployment still counts and a model whose deployment name merely contains "router" doesn't.
+    Without it (a version published before it existed, or by hand), the deployment name is read the way the Lab's
+    pricing reads it (benchmark_core.pricing.is_router): a name starting with "model-router".
+    """
+    value = environment.get("FOUNDRY_MODEL_IS_ROUTER")
+    if value is None:
+        return environment["FOUNDRY_MODEL_NAME"].lower().startswith("model-router")
+    if value not in ("true", "false"):
+        raise ValueError("FOUNDRY_MODEL_IS_ROUTER must be true or false")
+    return value == "true"
 
 
 def report_input_errors(tools):
@@ -170,6 +186,7 @@ def read_configuration(environment=None):
     encrypted_reasoning = environment.get("AGENT_INCLUDE_ENCRYPTED_REASONING", "false")
     if encrypted_reasoning not in ("true", "false"):
         raise ValueError("AGENT_INCLUDE_ENCRYPTED_REASONING must be true or false")
+    routed = model_is_router(environment)
     mcp_server_url = _optional_setting(environment, "WORKBENCH_MCP_SERVER_URL", validate_mcp_server_url)
     search_endpoint = _optional_setting(environment, "KNOWLEDGE_SEARCH_ENDPOINT", validate_search_endpoint)
     search_index = _optional_setting(environment, "KNOWLEDGE_SEARCH_INDEX", validate_search_index) or DEFAULT_SEARCH_INDEX
@@ -204,6 +221,7 @@ def read_configuration(environment=None):
     return {
         **{key: environment[key] for key in required},
         "AGENT_INCLUDE_ENCRYPTED_REASONING": encrypted_reasoning == "true",
+        "FOUNDRY_MODEL_IS_ROUTER": routed,
         "WORKBENCH_MCP_SERVER_URL": mcp_server_url,
         "WORKBENCH_MCP_TOKEN_SCOPE": mcp_token_scope,
         "KNOWLEDGE_SEARCH_ENDPOINT": search_endpoint,
@@ -617,7 +635,7 @@ def build_agent(credential, environment=None):
     if tools:
         # model-router doesn't say which model answered a call that returns several tool calls at once (no model and
         # no routing trace), so the Lab couldn't price that call. One tool call per call names it (#985).
-        options["allow_multiple_tool_calls"] = "router" not in config["FOUNDRY_MODEL_NAME"].lower()
+        options["allow_multiple_tool_calls"] = not config["FOUNDRY_MODEL_IS_ROUTER"]
     if tools and config["AGENT_INCLUDE_ENCRYPTED_REASONING"]:
         options["include"] = ["reasoning.encrypted_content"]
     knowledge_note = (
@@ -642,7 +660,7 @@ def build_agent(credential, environment=None):
             model=config["FOUNDRY_MODEL_NAME"],
             credential=credential,
             allow_preview=True,
-            default_headers=router_request_headers(config["FOUNDRY_MODEL_NAME"]),
+            default_headers=router_request_headers(config["FOUNDRY_MODEL_IS_ROUTER"]),
         )
     return Agent(
         client=chat_client,
@@ -653,7 +671,7 @@ def build_agent(credential, environment=None):
         middleware=[
             _separate_round_text_middleware(),
             _stateless_reasoning_compaction_middleware(),
-            *router_chat_middleware(config["FOUNDRY_MODEL_NAME"]),
+            *router_chat_middleware(config["FOUNDRY_MODEL_IS_ROUTER"]),
         ],
     )
 
