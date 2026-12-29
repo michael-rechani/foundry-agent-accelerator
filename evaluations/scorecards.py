@@ -56,6 +56,8 @@ from library_rules import (
     CONTEXT_KEY, METRIC_KEYS, MODEL_IDENTITY_KEY, REPORTED_MODEL_NAME, is_int, is_number, valid_date,
 )
 from agent_runtime.main import demo_policy
+from benchmark_core import datasets as benchmark_datasets
+from benchmark_core.pricing import rate_for, token_cost  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "evidence"
@@ -69,10 +71,9 @@ RUNS = (("direct", ANSWERS),)
 METRICS = EVIDENCE / "library-acceptance-metrics.jsonl"
 # Runs 2 and up of the same cases, each row carrying its own answer and metrics.
 REPEATS = EVIDENCE / "library-repeat.jsonl"
-PRICES = EVIDENCE / "model-prices-2026-12.json"
+PRICES = benchmark_datasets.PRICES_PATH
 SIGNOFFS = EVIDENCE / "signoffs.json"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_MODEL_DATE_SUFFIX = re.compile(r"-(?:20\d{2}-\d{2}-\d{2}|\d{4})$")
 # The deployment settings the Lab reads, one per model profile or one for all; the same names library_runs.py uses.
 ENV_MODEL = "WORKBENCH_AGENT_CREATION_MODEL"
 ENV_MODELS = "WORKBENCH_AGENT_CREATION_MODELS"
@@ -82,29 +83,7 @@ def _lines(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _resolve_model_rate(prices, model):
-    models = prices["models"]
-    if model in models:
-        return models[model]
-    lowered = {key.lower(): value for key, value in models.items()}
-    candidate = model.strip()
-    if candidate.lower() in lowered:
-        return lowered[candidate.lower()]
-    stripped = _MODEL_DATE_SUFFIX.sub("", candidate)
-    if stripped.lower() in lowered:
-        return lowered[stripped.lower()]
-    raise KeyError(model)
-
-
-def token_cost(prices, model, input_tokens, cached_tokens, output_tokens):
-    rate = _resolve_model_rate(prices, model)
-    uncached = input_tokens - cached_tokens
-    if uncached < 0:
-        raise ValueError(f"{model}: cached tokens exceed input tokens")
-    cached_rate = rate["input"] if rate.get("cached_input") is None else rate["cached_input"]
-    total = uncached * rate["input"] + cached_tokens * cached_rate + output_tokens * rate["output"]
-    return total / 1_000_000
-
+_resolve_model_rate = rate_for
 
 def load_answers(cases, runs):
     answers = {}

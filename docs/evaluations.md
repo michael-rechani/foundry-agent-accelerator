@@ -26,7 +26,7 @@ candidate comparison, and tracing. For offline validation commands, see
 example cases with exact source identifiers and expected outcomes: five for
 each of the four flagship agents and four for Auto-Route.
 Offline library acceptance cases live separately in
-[`evaluations/library-cases.json`](../evaluations/library-cases.json)
+[`workbench/benchmark_core/data/library-cases.json`](../workbench/benchmark_core/data/library-cases.json)
 (`library-flagship-v1`).
 
 | Profile (`--profile`) | Sample (`--sample`) | Cases | Coverage |

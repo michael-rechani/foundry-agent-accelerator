@@ -14,8 +14,6 @@ verify_private.py
 !agent_scorecards.json
 !recorded_answers.json
 !use_case_library.json
-!lab_evaluation_cases.json
-!lab_model_prices.json
 !agent_runtime/
 agent_runtime/*
 !agent_runtime/main.py
@@ -37,6 +35,13 @@ agent_templates/*
 !agent_templates/agents/
 agent_templates/agents/*
 !agent_templates/agents/*.json
+# The shared benchmark engine core, with the one copy of the library cases and list prices in data/.
+!benchmark_core/
+benchmark_core/*
+!benchmark_core/*.py
+!benchmark_core/data/
+benchmark_core/data/*
+!benchmark_core/data/*.json
 # experiment_reports/ holds one JSON report per experiment, so a new report needs no edit here.
 !experiment_reports/
 experiment_reports/*

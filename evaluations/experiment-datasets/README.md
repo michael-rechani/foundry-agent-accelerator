@@ -1,6 +1,6 @@
 # Extended experiment datasets
 
-`evaluations/library-cases.json` (dataset `library-v4`) checks each flagship agent with about 15 cases. That is too
+`workbench/benchmark_core/data/library-cases.json` (dataset `library-v4`) checks each flagship agent with about 15 cases. That is too
 thin to tell a real regression from noise. The files here are bigger and harder: 40 or more cases per agent plus an
 Auto-Route set, each tagged with a category, a severity and a plain-language reason. They use the same case schema
 and the same deterministic checks as `library-v4`, so `library_checks.score()` and `auto_route_checks.py` can score

@@ -97,7 +97,7 @@ An experiment is a small JSON file. This is `evaluations/experiments/samples/sam
   It can also be `auto-route`, or your own agent: see
   [Experiments on your own agent](experiments-own-agents.md).
 - **`dataset`** is `library-v4` (the Lab's acceptance cases for that agent), or
-  a `path` to a file in the same format as `evaluations/library-cases.json`.
+  a `path` to a file in the same format as `workbench/benchmark_core/data/library-cases.json`.
   Add `limit` to use fewer cases.
 - **`baseline_config_id`** must be one of the config ids. Every other config is
   compared with it.
@@ -510,7 +510,7 @@ report. These are the only label changes:
   and record the spending threshold you agreed on. The first live run is in
   [First live result](#first-live-result).
 - **Costs come from the committed price file**
-  `evaluations/evidence/model-prices-2026-12.json`. The estimate assumes
+  `workbench/benchmark_core/data/model-prices-2026-12.json`. The estimate assumes
   3,000 input and 500 output tokens a call, which is higher than the recorded
   runs, so treat it as a guide. A router run is priced as the dearest model it
   may pick, plus the router's per-token fee. A model with no listed price gives

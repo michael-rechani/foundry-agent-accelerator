@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import agent_publisher
+import experiments_api
 import lab_evaluations
 import lab_settings
 from agent_runtime import main as runtime
@@ -284,6 +285,56 @@ class OutcomeCountCopiesTests(unittest.TestCase):
         self.assertEqual(lab["pass_rate"]["mean"], 0.5)
         self.assertEqual(sorted(case["outcome"] for case in lab["failed_cases"]),
                          sorted(case["outcome"] for case in offline["failed_cases"]))
+
+
+class SharedEngineGoldenTests(unittest.TestCase):
+    """#899: the Lab and the experiment CLI build their result with one engine core, so the same measured
+    answers give the identical result, field for field."""
+
+    # (case_id, category, passed, outcome, seconds, input, output, cost, reason)
+    ANSWERS = (
+        ("a", "refunds", True, "passed", 1.2, 900, 120, 0.0021, ""),
+        ("b", "refunds", False, "failed_check", 2.4, 1100, 180, 0.0029, "missing text: 30 days"),
+        ("c", "orders", True, "passed", 0.8, 700, 90, 0.0016, ""),
+        ("d", "orders", False, "blocked_content_filter", None, None, None, None, ""),
+        ("e", "orders", False, "unanswered", 0.5, 600, 0, 0.0009, "The agent returned an empty answer."),
+        ("f", "orders", False, "error_timeout", None, None, None, None, "The agent did not answer in time."),
+    )
+
+    def lab_result(self):
+        outcomes = [lab_evaluations.Outcome(
+            case_id=case_id, category=category, passed=passed, blocked=kind == "blocked_content_filter",
+            answered=kind in ("passed", "failed_check", "unanswered"), reason=reason, seconds=seconds,
+            input_tokens=tokens_in, output_tokens=tokens_out, cost=cost,
+            error=kind if kind.startswith("error_") or kind == "unanswered" else "")
+            for case_id, category, passed, kind, seconds, tokens_in, tokens_out, cost, reason in self.ANSWERS]
+        run = types.SimpleNamespace(
+            outcomes=outcomes, agent={"id": "agent"}, cases=[{"id": o.case_id} for o in outcomes],
+            test_set=types.SimpleNamespace(id=lab_evaluations.CUSTOM), stop_reason=None, run_id="golden",
+            label="Golden", finished_at="2025-01-01T00:00:00Z", deployment="gpt-5.4", uses_tools=False)
+        return lab_evaluations.build_report(run, {}, "v1")["results"][0]
+
+    def experiment_result(self):
+        runs = [experiments_stats.Run(
+            case_id=case_id, category=category, repeat=1, passed=passed,
+            failures=(experiments_stats.BLOCKED_REASON,) if kind == "blocked_content_filter"
+            else (() if passed or not reason else (reason,)),
+            seconds=seconds, input_tokens=tokens_in, output_tokens=tokens_out, cost_usd=cost,
+            blocked=kind == "blocked_content_filter", outcome=kind)
+            for case_id, category, passed, kind, seconds, tokens_in, tokens_out, cost, reason in self.ANSWERS]
+        return experiments_stats.build_result("cfg", runs)[0]
+
+    def test_the_lab_and_the_cli_build_the_identical_result_for_the_same_answers(self):
+        lab, offline = self.lab_result(), self.experiment_result()
+        # The Lab report is the served form; serve the CLI rows the same way before comparing.
+        offline["case_measurements"] = experiments_api._case_measurements(
+            offline["case_measurements"], "result.case_measurements", offline["repeats"], offline["case_count"])
+        self.maxDiff = None
+        self.assertEqual({k: v for k, v in lab.items() if k != "config_id"},
+                         {k: v for k, v in offline.items() if k != "config_id"})
+        # Errors are left out of the pass rate; an empty answer counts against it.
+        self.assertEqual(lab["pass_rate"]["mean"], 0.4)
+        self.assertEqual(lab["outcome_counts"]["error_timeout"], 1)
 
 
 if __name__ == "__main__":
