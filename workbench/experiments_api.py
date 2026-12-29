@@ -519,7 +519,8 @@ class ExperimentReports:
         """"cli" for a command-line Quick Check report in an operator's folder, else "reference".
 
         The runner is only read outside the committed folder: a committed report is a reference report whatever its
-        provenance says. A command-line report was run on someone's own machine, not recorded through this Lab."""
+        provenance says. The runner is the report's own claim, so the label says only that it names command-line
+        Quick Check and was not recorded through this Lab."""
         if self.committed:
             return "reference"
         provenance = report.get("provenance") or {}

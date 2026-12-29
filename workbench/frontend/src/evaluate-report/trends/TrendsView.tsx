@@ -487,15 +487,16 @@ export function TrendsView({
           </p>
           {data.telemetryStatus === 'not_configured' && (
             <p>
-              Only runs saved in this Lab are shown. Private monitoring isn’t
-              set up, so runs recorded elsewhere won’t appear. The Lab owner can
-              turn it on.
+              Only locally available reports and saved Lab runs are shown.
+              Private monitoring isn’t set up, so runs recorded elsewhere won’t
+              appear. The Lab owner can turn it on.
             </p>
           )}
           {data.telemetryStatus === 'unavailable' && (
             <p>
-              Private monitoring didn’t answer, so only runs saved in this Lab
-              are shown. Check again in a few minutes.
+              Private monitoring didn’t answer, so only locally available
+              reports and saved Lab runs are shown. Check again in a few
+              minutes.
             </p>
           )}
           <div className="tr-empty-actions">
@@ -593,13 +594,14 @@ export function TrendsView({
           )}
           {data.telemetryStatus === 'not_configured' && (
             <p className="tr-asof ev-quiet">
-              Showing runs saved in this Lab. Private monitoring isn’t set up.
+              Showing locally available reports and saved Lab runs. Private
+              monitoring isn’t set up.
             </p>
           )}
           {data.telemetryStatus === 'unavailable' && (
             <p className="tr-asof ev-quiet">
-              Private monitoring didn’t answer, so only runs saved in this Lab
-              are shown.
+              Private monitoring didn’t answer, so only locally available
+              reports and saved Lab runs are shown.
             </p>
           )}
           <Charts

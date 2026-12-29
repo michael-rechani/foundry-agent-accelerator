@@ -149,7 +149,7 @@ export const originLabels: Record<ReportOrigin, string> = {
 
 // Said under the title, so a command-line report is never read as a reference or a Lab run.
 export const CLI_ORIGIN_NOTE =
-  'Run with command-line Quick Check on its owner’s machine and read from this Lab’s reports folder. It was not recorded through this Lab and is not a reference report.'
+  'Read from this Lab’s reports folder, where the report names command-line Quick Check as its runner. It was not recorded through this Lab and is not a reference report.'
 
 export const servedOrigin = (report: ExperimentReport): ListedOrigin =>
   report.origin === 'cli' ? 'cli' : 'reference'

@@ -181,13 +181,14 @@ the shared run loop, `benchmark_core/runner.py`, with the Lab's stop rules. The 
 `provenance.runner: evaluations/experiments.py quick`. It holds no question, expected point or
 reply text, and the console prints only outcomes. To see it on the Evaluate page of a local
 Lab, start the Lab with `WORKBENCH_EXPERIMENT_REPORTS_DIR` set to that folder. It is listed
-as a **Command-line Quick Check**, apart from reference and Lab runs, with a note that it ran on
-its owner's machine and was not recorded through the Lab. The runner is read only outside the
+as a **Command-line Quick Check**, apart from reference and Lab runs, with a note that it was
+read from the Lab's reports folder and was not recorded through the Lab. The runner is read only outside the
 committed `workbench/experiment_reports/` folder, so a committed report is always a reference
 report. On Trends, the **Command line** origin filter shows these runs. A command-line report
 records how many questions it asked but not how many were planned, so a run stopped at its cost
 cap can't be told from a finished one. Trends therefore lists these runs as
-**completion not recorded** and leaves them out of comparisons. Recording the planned count is
+**completion not recorded**, counts them as runs, and leaves them out of the charts, daily
+averages and comparisons. Recording the planned count is
 tracked in [#946](https://github.com/michael-rechani/foundry-agent-accelerator/issues/946).
 
 ## Settings

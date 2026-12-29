@@ -7,8 +7,8 @@ export type ReportMode = 'recorded' | 'live' | 'imported'
 // How the numbers were obtained. Only the first two were measured from per-run rows.
 export type EvidenceClass =
   'live_measured' | 'recorded_from_live' | 'transcribed' | 'illustrative'
-// Where the server says a report came from. "cli" is command-line Quick Check, run on someone's own machine
-// and read from an operator's reports folder; it is neither recorded through this Lab nor a reference report.
+// Where the server says a report came from. "cli" is a report in an operator's reports folder whose runner is
+// command-line Quick Check; it is neither recorded through this Lab nor a reference report.
 export type ReportOrigin = 'lab' | 'cli' | 'reference'
 export type ListedOrigin = Exclude<ReportOrigin, 'lab'>
 // Anything the server doesn't name as command-line is shown as it always was: a reference report.

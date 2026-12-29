@@ -454,7 +454,12 @@ test.describe('Trends', () => {
     }))
     const state = await openTrends(
       page,
-      { body: fixtureTrends([...fixturePoints({ runs: 4 }), ...cli]) },
+      {
+        body: {
+          ...fixtureTrends([...fixturePoints({ runs: 4 }), ...cli]),
+          telemetryStatus: 'not_configured',
+        },
+      },
       [['quick-check-support-agent-2', '2025-06-27T12:00:00Z']],
     )
     const bar = filters(page)
@@ -462,6 +467,14 @@ test.describe('Trends', () => {
     await expect(
       bar.getByRole('button', { name: 'Command line', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true')
+    await expect(
+      page.getByText('Showing locally available reports and saved Lab runs.'),
+    ).toBeVisible()
+    await expect(points(page, 'Pass rate')).toHaveCount(0)
+    await expect(
+      points(page, 'Estimated cost per 100 conversations'),
+    ).toHaveCount(0)
+    await expect(tile(page, 'Runs')).toContainText('2')
     await page.getByText('2 with unknown completion').click()
     const entries = page.getByText(
       'Command-line Quick Check, completion not recorded: 3 cases attempted',

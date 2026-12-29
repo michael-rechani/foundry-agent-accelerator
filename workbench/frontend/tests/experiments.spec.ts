@@ -669,6 +669,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await expect(scorecard(page)).toContainText(
       'It was not recorded through this Lab and is not a reference report.',
     )
+    await expect(scorecard(page)).not.toContainText(/machine/i)
     await expect(scorecard(page)).not.toContainText('Reference report')
     await screenshot(page, testInfo, `cli-origin-${colorScheme}.png`)
   })
