@@ -91,6 +91,24 @@ python -m unittest discover -s addons/tests -t addons -p 'test_*.py' -v
 For the Workbench, use the [local development instructions](workbench/README.md#local-development);
 `python -m pytest --collect-only workbench/tests` also works if pytest is installed.
 
+## Add a Lab route that accepts text
+
+Front Door's managed web firewall rules read every JSON request body. Ordinary
+text, such as an apostrophe, a dollar amount or a pasted prompt, can look like
+an attack and get an HTML `403` before the request reaches the Lab. When a new
+`POST`, `PUT` or `PATCH` route accepts free text from a person or a model:
+
+1. Add each free-text JSON field to `front_door_waf_excluded_json_fields` in
+   [`workbench/infra/front-door.tf`](workbench/infra/front-door.tf). Use the
+   dotted path with arrays left out, such as `turns.question`.
+2. Declare the route and its fields in `ROUTES` in
+   [`workbench/tests/test_waf_exclusions.py`](workbench/tests/test_waf_exclusions.py).
+   The test fails when a write route is missing or the two lists disagree.
+
+Exclude free-text fields only. IDs, flags, numbers and choice values stay
+inspected. See [two different 403s](docs/ingress-access.md#operate-and-recover-front-door)
+for how to tell a firewall block from a Lab error.
+
 ## What the maintainers check
 
 - Template lookups stay read-only and return built-in example records.

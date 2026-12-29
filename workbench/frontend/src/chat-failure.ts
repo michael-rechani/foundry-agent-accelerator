@@ -1,4 +1,4 @@
-import { errorBody } from './request.ts'
+import { FIREWALL_BLOCKED_MESSAGE, errorBody } from './request.ts'
 
 // What a failed send tells the visitor: a plain sentence about what happened
 // and what to do, with the technical reference kept apart from the sentence.
@@ -14,6 +14,7 @@ export type ChatFailure = {
 }
 
 export const failureMessages: Record<string, string> = {
+  firewall_blocked: FIREWALL_BLOCKED_MESSAGE,
   preview_only:
     'Foundry isn’t connected in local preview, so no agent call was made.',
   busy: 'The Lab is handling a lot of requests right now. Wait a moment and try again.',

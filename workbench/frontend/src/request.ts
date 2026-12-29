@@ -11,6 +11,16 @@ function fetchResponse(url: string, options: RequestInit) {
   return fetch(url, options)
 }
 
+export const FIREWALL_BLOCKED_MESSAGE =
+  "The Lab's web firewall blocked this request. Ask the Lab's owner to check the firewall rules."
+
+// The Lab answers its own errors as JSON. A 403 with any other body comes from
+// the web firewall in front of it, before the request reached the Lab. It reads
+// as an empty body, so callers that don't check for it keep their own message.
+const firewallBlock: Record<string, never> = Object.freeze({})
+
+export const isFirewallBlock = (data: unknown) => data === firewallBlock
+
 // Proxies and gateways can return HTML or empty error bodies; callers then fall
 // back to their generic messages instead of surfacing a JSON parse error.
 export async function readJson(response: Response) {
@@ -21,7 +31,7 @@ export async function readJson(response: Response) {
   } catch {
     if (response.ok)
       throw new Error('The server returned an unreadable response.')
-    return {}
+    return response.status === 403 && text.trim() ? firewallBlock : {}
   }
 }
 
@@ -55,6 +65,7 @@ export function errorBody(value: unknown): {
   error?: string
   request_id?: string
 } {
+  if (isFirewallBlock(value)) return { error: 'firewall_blocked' }
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     return {}
   return {

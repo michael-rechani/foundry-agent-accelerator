@@ -9,6 +9,7 @@ import {
   suiteErrorFrom,
   typedQuestions,
 } from '../src/benchmarks/suites.ts'
+import { FIREWALL_BLOCKED_MESSAGE, readJson } from '../src/request.ts'
 
 const kase = (question: string, point = '') => ({
   inputs: { question },
@@ -92,6 +93,20 @@ describe('benchmark suites', () => {
     assert.deepEqual(error.columns, ['Prompt'])
     assert.equal(error.needsMapping, true)
     assert.match(suiteErrorFrom('<html>', 429).message, /Try again in a minute/)
+  })
+
+  it('says the web firewall blocked a save instead of asking to try again', async () => {
+    const blocked = new Response(
+      '<html><body>The request is blocked.</body></html>',
+      {
+        status: 403,
+        headers: { 'Content-Type': 'text/html' },
+      },
+    )
+    const error = suiteErrorFrom(await readJson(blocked), 403)
+    assert.equal(error.message, FIREWALL_BLOCKED_MESSAGE)
+    assert.equal(error.code, 'firewall_blocked')
+    assert.match(suiteErrorFrom({}, 403).message, /could not do that/)
   })
 
   it('detects the format from the file name, then the text', () => {

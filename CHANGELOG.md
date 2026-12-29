@@ -30,6 +30,11 @@ Pull request numbers link to the full discussion.
   input writer takes `-EntraTenantId` and `-EntraClientId`, or `-NoSignIn`.
   `deploy.ps1 -Stage verify` checks a Lab with sign-in without signing in and
   refuses `-IncludeAgentCall` for it.
+- The Front Door web firewall no longer inspects the free text in saved
+  benchmark suites and imports, Quick Check custom questions, imported agent
+  instructions, and saved chat sources and routing labels. A test now fails when
+  a write route accepts free text without an exclusion. When the firewall does
+  block a request, the Lab says so instead of asking to try again.
 - The Workbench Voice Live backend is split into `voice_live_*` modules by
   responsibility, with `voice_live.py` kept as a compatibility module. Routes,
   the WebSocket protocol, limits and behavior are unchanged ([#867](https://github.com/michael-rechani/foundry-agent-accelerator/issues/867)).

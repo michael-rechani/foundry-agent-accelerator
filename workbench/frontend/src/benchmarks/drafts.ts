@@ -1,7 +1,11 @@
 // Drafting benchmark questions with the Lab's model (S16): one billable call proposes questions, each with a reason,
 // and a person approves, edits or rejects each one. Only approved questions are saved, as a suite.
 // Uses erasable TypeScript only so `node --test` can import it directly.
-import { requestJson } from '../request.ts'
+import {
+  FIREWALL_BLOCKED_MESSAGE,
+  isFirewallBlock,
+  requestJson,
+} from '../request.ts'
 import { normalizeTypedCheckPhrase } from './literal-check.ts'
 import type { SuiteCase } from './suites.ts'
 
@@ -193,9 +197,11 @@ async function draftsRequest(
     if (!response.ok) {
       const error = isObject(data) && isObject(data.error) ? data.error : {}
       throw new DraftError(
-        typeof error.message === 'string' && error.message
-          ? error.message
-          : 'The questions could not be drafted. Try again.',
+        isFirewallBlock(data)
+          ? FIREWALL_BLOCKED_MESSAGE
+          : typeof error.message === 'string' && error.message
+            ? error.message
+            : 'The questions could not be drafted. Try again.',
         typeof error.code === 'string' ? error.code : 'failed',
         parseSpend(error.spend),
       )
