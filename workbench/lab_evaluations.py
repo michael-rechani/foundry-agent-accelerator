@@ -434,6 +434,8 @@ def build_report(run, prices, dataset_version):
     ]
     if run.stop_reason:
         notes.append(stop_message(run.stop_reason))
+    if run.agent.get("evidence_note"):
+        notes.append(run.agent["evidence_note"])
     if run.agent.get("simulation"):
         notes.append("Instructions-only test of the imported agent. The uploaded agent's original runtime and tools did not run.")
     if foundry:
@@ -1001,7 +1003,10 @@ class LabEvaluations:
             return Outcome(case["id"], case["category"], False, BLOCKED_REASON, blocked=True), False
         if getattr(problem, "status_code", None) == 429:
             return None, True
-        if isinstance(problem, TimeoutError):
+        if isinstance(getattr(problem, "plain_reason", None), str):
+            # A target adapter's fixed phrase, such as a customer endpoint's (customer_endpoints.py).
+            reason = problem.plain_reason
+        elif isinstance(problem, TimeoutError):
             reason = "the agent did not answer in time"
         elif isinstance(problem, EvaluationTurnFailed):
             reason = INCOMPLETE_REASON

@@ -13,6 +13,7 @@ from agent_bundle import AgentBundles
 from agent_creation import AgentCreations
 from agent_scorecards import SCORECARDS
 from chat_reviews import ChatReviews, effective_tool_bindings, retry_after_seconds
+from customer_endpoints import CustomerEndpoints
 from design_loop import DesignLoop
 from experiments_api import experiments_router
 from fastapi import FastAPI
@@ -132,9 +133,11 @@ def create_app(
             for document in records if document["status"] == "ready"
         ]
 
+    customer_endpoints = CustomerEndpoints.from_env(settings)
     lab_evaluations = LabEvaluations(
-        settings, list_agents=evaluable_agents, resolve_agent=chat.evaluation_agent, turn=chat.evaluation_turn,
-        deployment_for=chat.deployment_for, uses_tools=lambda agent: bool(effective_tool_bindings(agent)),
+        settings, list_agents=evaluable_agents, **customer_endpoints.wrap(
+            resolve_agent=chat.evaluation_agent, turn=chat.evaluation_turn, deployment_for=chat.deployment_for,
+            uses_tools=lambda agent: bool(effective_tool_bindings(agent))),
         limits=usage_limits, telemetry=telemetry, durable_store=evaluation_store, foundry_gateway=gateway,
         foundry_budgets=model_budgets)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store, mcp_plane)
@@ -161,6 +164,7 @@ def create_app(
                     await asyncio.gather(active_evaluation.task, return_exceptions=True)
                 await asyncio.to_thread(evaluation_store.close)
             await created_agents.close()
+            await customer_endpoints.close()
             await voice_live.close()
             await gateway.close()
             if history_store is not None:
@@ -221,6 +225,7 @@ def create_app(
     application.include_router(mcp_router(settings, mcp_plane))
     application.include_router(AgentBundles(settings).router)
     application.include_router(recorded_answers_router(settings))
+    application.include_router(customer_endpoints.router)
     application.include_router(lab_evaluations.router)
     application.include_router(experiments_router(settings, lab_reports=lab_evaluations.reports))
     application.mount("/", StaticFiles(directory=ROOT / "static", html=True, check_dir=False), name="static")

@@ -55,6 +55,7 @@ attacking it.
 | Lab user → Lab | Chats, uploads, create and delete calls. | Request-origin checks. No sign-in by default. Opt-in Entra sign-in ([access](lab-pages-and-access.md#who-can-open-the-lab-and-what-do-they-share)). |
 | Document or tool output → model | Uploaded text, retrieved passages, tool results. **Untrusted.** | Instructions that call it untrusted data, read-only tools, thin Foundry guardrails. |
 | Lab → Foundry, Cosmos | Model calls, saved records. | Managed identity, no keys, private endpoints. |
+| Lab → customer endpoint (opt-in) | Quick Check questions, an endpoint-scoped token or a Key Vault secret, replies. | Admin allow-list of endpoints and hosts, HTTPS only, no redirects, local and platform addresses refused, no Foundry token ([customer endpoints](customer-endpoints.md#threats-and-how-the-adapter-handles-them)). |
 | GitHub → runner → Azure | Workflow code, images, a short-lived OIDC token. | Dispatch from `main` only, SHA and image-digest checks, environment branch policy. |
 | Operator → Terraform state | State reads and writes. | Entra-locked private backend ([permissions](permissions.md)). |
 
