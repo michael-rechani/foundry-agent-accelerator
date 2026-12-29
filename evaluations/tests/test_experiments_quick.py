@@ -115,7 +115,8 @@ class FakeHostedProject:
             "id": "resp-example", "status": "completed", "model": model,
             "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
                         "content": [{"type": "output_text", "text": SECRET_REPLY, "annotations": []}]}],
-            "usage": {"input_tokens": 200, "output_tokens": 50, "total_tokens": 250},
+            "usage": {"input_tokens": 200, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 50,
+                      "total_tokens": 250},
             **({"agent_session_id": session} if session else {}),
         })
 

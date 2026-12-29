@@ -35,7 +35,7 @@ def load_quick():
 
 
 def replies():
-    usage = {"input_tokens": 1200, "output_tokens": 100, "reported_model": MODEL}
+    usage = {"input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": MODEL}
     return [("completed", "Open 9AM to 5pm", dict(usage), None),
             ("completed", "Returns within 14 days", dict(usage), None),
             ("completed", "  ", dict(usage), None),
