@@ -6,8 +6,13 @@ export const literalCheckHelp =
 export const literalCheckWarning =
   'This looks like a description of a good answer. Enter a short phrase the agent should actually say. No judge-based check is available for these questions.'
 
+export function normalizeTypedCheckPhrase(value: string): string {
+  // Match Python's strip() for accepted inputs; its extra C0 separators are rejected by the backend.
+  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+}
+
 export function looksLikeAnswerDescription(value: string): boolean {
-  const words = value.trim().match(/[\p{L}\p{N}]+/gu) ?? []
+  const words = value.match(/[\p{L}\p{N}]+/gu) ?? []
   return (
     words.length >= 8 ||
     (words.length >= 2 &&

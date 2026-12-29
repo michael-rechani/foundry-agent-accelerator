@@ -116,6 +116,52 @@ test('an imported file is previewed with line errors, saved as a suite and run b
   })
 })
 
+test('imported literal checks preserve invisible characters in the preview and run', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  const evaluation = await mockEvaluate(page)
+  await mockSuites(page)
+  await openConfigure(page)
+
+  await page.getByRole('button', { name: 'Import CSV or JSONL' }).click()
+  await page
+    .getByLabel('Upload a file')
+    .setInputFiles(
+      file(
+        'invisible-phrase.csv',
+        'question,expected_point\nWhat is the refund window?,\uFEFF30 days\nIs the order ready?,\uFEFF\n',
+      ),
+    )
+  const table = page.getByRole('table', { name: 'Imported questions' })
+  const phrases = table.locator('code')
+  await expect(phrases.nth(0)).toHaveJSProperty(
+    'textContent',
+    '“\uFEFF30 days”',
+  )
+  await expect(phrases.nth(1)).toHaveJSProperty('textContent', '“\uFEFF”')
+  await expect(table.getByText('Answer present', { exact: false })).toHaveCount(
+    0,
+  )
+  await expect(table.getByText(/includes an invisible character/)).toHaveCount(
+    2,
+  )
+
+  await page.getByRole('button', { name: 'Use without saving' }).click()
+  await page.getByRole('button', { name: 'Continue to Run' }).click()
+  await page.getByRole('button', { name: 'Start evaluation' }).click()
+  await expect.poll(() => evaluation.starts.length).toBe(1)
+  expect(evaluation.starts[0]).toMatchObject({
+    customQuestions: [
+      {
+        question: 'What is the refund window?',
+        expectedPoint: '\uFEFF30 days',
+      },
+      { question: 'Is the order ready?', expectedPoint: '\uFEFF' },
+    ],
+  })
+})
+
 test('a small import fills the typed questions, other columns are mapped, and saved suites are shared, reused, exported and deleted', async ({
   page,
 }) => {

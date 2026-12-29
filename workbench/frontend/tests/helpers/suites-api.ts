@@ -63,6 +63,16 @@ export const previews: Record<string, unknown> = {
     columns: [],
     ignoredColumns: [],
   },
+  'invisible-phrase.csv': {
+    format: 'csv',
+    fingerprint: 'ab235678a1c2d4e5',
+    cases: [
+      kase('What is the refund window?', '\uFEFF30 days'),
+      kase('Is the order ready?', '\uFEFF'),
+    ],
+    columns: ['question', 'expected_point'],
+    ignoredColumns: [],
+  },
   'mapped.csv': {
     format: 'csv',
     fingerprint: '3f01e41c00000000',

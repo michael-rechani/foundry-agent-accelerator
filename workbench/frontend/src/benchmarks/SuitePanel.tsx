@@ -437,7 +437,7 @@ export function SuitePanel({
                         <td>{item.inputs.question}</td>
                         <td>
                           <LiteralCheckPreview
-                            value={item.outputs.expected_point}
+                            phrase={item.outputs.expected_point}
                           />
                         </td>
                         <td>
