@@ -1,13 +1,14 @@
-# Optional Microsoft Entra ID sign-in via Azure Container Apps built-in authentication (EasyAuth).
-# Everything is off by default so existing live Lab deployments do not change until explicitly
-# opted in and approved. Nothing here creates an Entra app registration or opens
-# public network access.
+# Microsoft Entra ID sign-in via Azure Container Apps built-in authentication (EasyAuth).
+# On by default: a deployment must supply an existing app registration, or set
+# entra_auth_enabled = false to run the Lab without sign-in. A deployment that does neither
+# fails at plan time instead of changing silently. Nothing here creates an Entra app
+# registration or opens public network access.
 
 variable "entra_auth_enabled" {
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
-  description = "Opt in to Microsoft Entra ID sign-in on the Lab Container App using an existing app registration. Off by default so existing deployments stay unchanged until approved."
+  description = "Microsoft Entra ID sign-in on the Lab Container App, using an existing app registration (entra_auth_tenant_id and entra_auth_client_id). On by default. Set it to false only for a Lab without sign-in, where everyone who can reach it shares saved chats."
 }
 
 variable "entra_auth_tenant_id" {

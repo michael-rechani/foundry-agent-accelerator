@@ -12,8 +12,24 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/check-subscription.ps1` checks, read-only, whether a subscription
+  can host the Lab before any inputs exist: tools, Azure roles, Entra
+  app-registration rights, region, providers, service availability and Model
+  Router quota. `workbench/infra/minimal.tfvars.example` shows the smallest
+  set of Lab inputs, and the deploy docs gain a prerequisites table, a
+  sign-in registration section and a "first 30 minutes" path.
+
 ### Changed
 
+- **Upgrade note:** Microsoft Entra sign-in for the Lab is now on by default
+  (`entra_auth_enabled = true`). A Lab plan fails until you set
+  `entra_auth_tenant_id` and `entra_auth_client_id`, or set
+  `entra_auth_enabled = false` to keep a Lab without sign-in. The fresh-install
+  input writer takes `-EntraTenantId` and `-EntraClientId`, or `-NoSignIn`.
+  `deploy.ps1 -Stage verify` checks a Lab with sign-in without signing in and
+  refuses `-IncludeAgentCall` for it.
 - The Workbench Voice Live backend is split into `voice_live_*` modules by
   responsibility, with `voice_live.py` kept as a compatibility module. Routes,
   the WebSocket protocol, limits and behavior are unchanged ([#867](https://github.com/michael-rechani/foundry-agent-accelerator/issues/867)).

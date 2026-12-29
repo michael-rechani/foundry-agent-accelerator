@@ -18,7 +18,37 @@ You need an Azure subscription, deployment roles, model quota, and an
 approved private host. The reduced-size profile doesn't create public
 endpoints or public IPs. It still creates billable services; get approval
 using the [fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
-Allow roughly a working day, plus time for approvals and networking.
+Allow roughly a working day, plus time for approvals and networking. That
+estimate hasn't been measured on a fresh subscription yet.
+
+## The first 30 minutes
+
+These steps change nothing in Azure. They tell you whether this subscription
+can host the Lab before you spend time on approvals.
+
+1. **Install the tools** (about 10 minutes): run `./scripts/install-tools.ps1 -Check`
+   and install whatever it reports missing. See [tool versions](tool-versions.md).
+2. **Sign in:** `az login`, then pick the subscription.
+3. **Check the subscription** (about 2 minutes). This is read-only:
+
+   ```powershell
+   ./scripts/check-subscription.ps1 -Subscription '<subscription-id>' -Location westus3
+   ```
+
+   Fix each FAIL with the step it prints. The usual ones are a missing role,
+   an unregistered resource provider, or too little Model Router quota.
+4. **Request quota** if the check reports too little. Approval can take from
+   minutes to days, so start it now.
+5. **Plan the sign-in app registration.** The Lab requires Microsoft Entra
+   sign-in by default. You create the registration after bootstrap; if you
+   can't register apps, ask someone with Application Developer now.
+   [Create the sign-in app registration](lab-deployment.md#create-the-sign-in-app-registration).
+6. **Choose a path** for the private host: [Path A or Path B](#choose-your-path).
+   Path B needs approval for a temporary host before you start.
+7. **Get the cost estimate approved** with the [fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
+
+When every check passes and you have the approvals, continue with the stages
+below.
 
 ## Start with private access
 
@@ -40,7 +70,7 @@ Allow roughly a working day, plus time for approvals and networking.
 
 ## In this guide
 
-[Choose your path](#choose-your-path) · [The stages](#the-stages) ·
+[The first 30 minutes](#the-first-30-minutes) · [Choose your path](#choose-your-path) · [The stages](#the-stages) ·
 [Common failures](#common-failures)
 
 ## Choose your path
@@ -56,8 +86,9 @@ Allow roughly a working day, plus time for approvals and networking.
 
 ### Before you start
 
-- [ ] Confirm tools, subscription, roles, providers, and quota. Approve costs
-  before applying. [Prerequisite checks](lab-deployment.md#fresh-install-prerequisites).
+- [ ] Confirm tools, subscription, roles, providers, and quota with
+  `./scripts/check-subscription.ps1`. Approve costs before applying.
+  [Prerequisite checks](lab-deployment.md#fresh-install-prerequisites).
 
 ### 1. Bootstrap the state backend
 
@@ -65,12 +96,14 @@ Allow roughly a working day, plus time for approvals and networking.
   private blob DNS zone ID, and preserve bootstrap state and inputs. On Path A,
   connect your host's VNet. Don't preflight yet.
   [Bootstrap procedure](lab-deployment.md#bootstrap-the-private-state-backend).
+- [ ] Create the sign-in app registration and record its tenant and client IDs.
+  [Sign-in registration](lab-deployment.md#create-the-sign-in-app-registration).
 
 ### 2. Write the inputs
 
 - [ ] Prepare inputs offline in a separate clean checkout of the same commit.
-  Use the recorded zone ID, add the Path A host VNet if applicable, and review
-  the monthly alert (not a spending cap).
+  Use the recorded zone ID and the sign-in IDs, add the Path A host VNet if
+  applicable, and review the monthly alert (not a spending cap).
   [Input procedure](lab-deployment.md#fresh-install-reduced-size-profile).
 
 ### 3. Run preflight
@@ -99,8 +132,9 @@ Allow roughly a working day, plus time for approvals and networking.
 
 ### 7. Publish agents and get your first reply
 
-- [ ] Approve publication, verify agent routes and dependencies, and approve one
-  billable test reply. Authoring and broader demo readiness are separate
+- [ ] Add the sign-in redirect URI and assign yourself. Approve publication,
+  verify agent routes and dependencies, then sign in and send one approved
+  billable test message. Authoring and broader demo readiness are separate
   gates. [Publication and verification procedure](lab-deployment.md#publish-the-agents-and-verify-a-first-reply).
 
 ## Common failures

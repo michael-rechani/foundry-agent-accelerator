@@ -220,6 +220,7 @@ See the [flagship agent lineup](docs/flagship-agent-lineup.md) for who decides w
 | --- | --- |
 | PowerShell 7 | Run `deploy.ps1` with `pwsh`. Windows PowerShell 5.1 isn't supported. |
 | Azure sign-in | `az login` to the target tenant, then `az account set --subscription <subscription-id>` to the same subscription you pass as `-Subscription`. |
+| Subscription check | `./scripts/check-subscription.ps1 -Subscription <subscription-id>` reports your roles, app-registration rights, region, providers and Model Router quota. It's read-only. |
 | Azure roles | Contributor and User Access Administrator on the subscription. See [permissions](docs/permissions.md). |
 | Resource providers | See the [fresh-install prerequisite checks](docs/lab-deployment.md#fresh-install-prerequisites). |
 | Model quota | Preflight checks quota for the models in your inputs. |
@@ -257,7 +258,7 @@ authoring. More: [Terraform roots](terraform/README.md#at-a-glance) ·
 
 - **Sample, not production or an official Microsoft product.** Built for demonstrations, workshops and technical validation. Agents process only supplied text with sample data and never connect to live customer systems or Microsoft 365.
 - **People decide, and scorecards are samples.** Quoted matches show where text came from, not that it's true. Each prebuilt template stays **Waiting for a person** until someone records sign-off. Results are in [`workbench/agent_scorecards.json`](workbench/agent_scorecards.json) and explained in the [library scorecards](docs/reference/library-scorecards.md). Treat them as a sample check, not proof of production quality.
-- **Live and opt-in are different.** The maintainers' Lab uses Front Door and Entra sign-in. A fresh Terraform deployment does not enable either by default; without Entra, saved records are shared. Agent publishing, live evaluation runs, and [preview memory snapshots](hosted-agents/README.md#faster-first-reply-with-memory-snapshots-preview-off-by-default) each have their own opt-in. See [ingress access](docs/ingress-access.md) and [Lab evaluations](docs/lab-evaluations.md).
+- **Live and opt-in are different.** The maintainers' Lab uses Front Door and Entra sign-in. A fresh Terraform deployment turns on Entra sign-in by default and needs an app registration; Front Door stays off. With sign-in turned off, saved records are shared. Agent publishing, live evaluation runs, and [preview memory snapshots](hosted-agents/README.md#faster-first-reply-with-memory-snapshots-preview-off-by-default) each have their own opt-in. See [ingress access](docs/ingress-access.md) and [Lab evaluations](docs/lab-evaluations.md).
 - **Governance and guardrails.** Controls and open gaps are mapped to the **OWASP Top 10 for Agentic Applications** in the [governance map](docs/governance.md). Content-safety blocks from the `lab-baseline` Responsible AI policy ([`terraform/guardrails.tf`](terraform/guardrails.tf)) surface as `content_filtered` (`HTTP 400`). Indirect prompt injection in hosted-agent and retrieval paths is resisted by instructions, not blocked by a filter.
 
 ---

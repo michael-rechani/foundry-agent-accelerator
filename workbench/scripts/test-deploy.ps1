@@ -100,7 +100,7 @@ try {
     # The stub keeps test-private.ps1's real parameter block, so a renamed or retyped parameter fails here.
     $checkAst = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot 'test-private.ps1')), [ref]$null, [ref]$null)
     $stub = Join-Path $temporary 'stub-check.ps1'
-    Set-Content -LiteralPath $stub -Value ($checkAst.ParamBlock.Extent.Text + "`n[pscustomobject]@{ BaseUrl = `$BaseUrl; PythonCommand = `$PythonCommand; SkipAgentCall = [bool]`$SkipAgentCall } | ConvertTo-Json -Compress")
+    Set-Content -LiteralPath $stub -Value ($checkAst.ParamBlock.Extent.Text + "`n[pscustomobject]@{ BaseUrl = `$BaseUrl; PythonCommand = `$PythonCommand; SkipAgentCall = [bool]`$SkipAgentCall; SignedOut = [bool]`$SignedOut } | ConvertTo-Json -Compress")
 
     $bound = Invoke-PrivateCheck $stub 'https://lab.internal' $true | ConvertFrom-Json
     Assert-Equal 'https://lab.internal' $bound.BaseUrl 'verify passes the URL as BaseUrl'
@@ -110,6 +110,9 @@ try {
     Assert-Equal 'https://lab.internal' $bound.BaseUrl 'verify passes the URL as BaseUrl with the agent call'
     Assert-Equal 'python' $bound.PythonCommand 'the agent call does not shift the URL into PythonCommand'
     Assert-Equal $false $bound.SkipAgentCall 'verify runs the agent call when asked'
+    Assert-Equal $false $bound.SignedOut 'verify runs the full check by default'
+    $bound = Invoke-PrivateCheck $stub 'https://lab.internal' $true $true | ConvertFrom-Json
+    Assert-Equal $true $bound.SignedOut 'a Lab with sign-in gets the signed-out check'
 
     $originalPlatformDir = $platformDir
     $originalBootstrapDir = $bootstrapDir
@@ -277,10 +280,14 @@ try {
 
     # Runs the real verify stage with every external call replaced, to prove how it chooses the check's arguments.
     function Initialize-LabRoot { }
-    function Get-Native { 'https://lab.internal' }
+    $script:signInOutput = { throw 'Output "entra_sign_in_enabled" not found' }
+    function Get-Native([string]$Command, [string[]]$Arguments) {
+        if ($Arguments -contains 'entra_sign_in_enabled') { return & $script:signInOutput }
+        'https://lab.internal'
+    }
     function Test-PrivateHost { $true }
-    function Invoke-PrivateCheck([string]$Path, [string]$Url, [bool]$SkipAgentCall) {
-        $script:verifyCall = [pscustomobject]@{ Path = $Path; Url = $Url; SkipAgentCall = $SkipAgentCall }
+    function Invoke-PrivateCheck([string]$Path, [string]$Url, [bool]$SkipAgentCall, [bool]$SignedOut = $false) {
+        $script:verifyCall = [pscustomobject]@{ Path = $Path; Url = $Url; SkipAgentCall = $SkipAgentCall; SignedOut = $SignedOut }
     }
     function Confirm-Apply([string]$Label) { $script:approvalAsked = $Label; $script:approval }
     foreach ($case in @(
@@ -298,6 +305,19 @@ try {
     try { Invoke-VerifyStage; throw 'an unapproved agent call ran' } catch { if ($_.Exception.Message -notmatch 'not approved') { throw } }
     Assert-Equal $null $script:verifyCall 'a declined agent call never runs the check'
     $IncludeAgentCall = [switch]$false
+    Assert-Equal $false $script:approvalAsked.Contains('sign') 'a Lab without the sign-in output is verified the old way'
+
+    $script:signInOutput = { 'true' }
+    $script:verifyCall = $null
+    Invoke-VerifyStage 6>$null
+    Assert-Equal $true $script:verifyCall.SignedOut 'a Lab with sign-in gets only the signed-out check'
+    Assert-Equal $true $script:verifyCall.SkipAgentCall 'the signed-out check makes no model call'
+    $script:verifyCall = $null; $script:approvalAsked = $null; $IncludeAgentCall = [switch]$true
+    try { Invoke-VerifyStage; throw 'a signed-in Lab ran the agent call from outside' } catch { if ($_.Exception.Message -notmatch 'requires Microsoft Entra sign-in') { throw } }
+    Assert-Equal $null $script:verifyCall 'a Lab with sign-in never sends the agent call from outside'
+    Assert-Equal $null $script:approvalAsked 'it refuses before asking to approve a billable call'
+    $IncludeAgentCall = [switch]$false
+    $script:signInOutput = { 'false' }
 
     # Publication uses only test doubles; no process, Azure, or Terraform is invoked.
     function Initialize-PlatformRoot { }

@@ -673,7 +673,7 @@ resource "azurerm_container_app" "this" {
     }
     precondition {
       condition     = !var.entra_auth_enabled || (var.entra_auth_tenant_id != null && var.entra_auth_client_id != null)
-      error_message = "Microsoft Entra sign-in requires entra_auth_tenant_id and entra_auth_client_id."
+      error_message = "Microsoft Entra sign-in is on by default and needs entra_auth_tenant_id and entra_auth_client_id. Create the app registration (docs/lab-deployment.md#create-the-sign-in-app-registration), or set entra_auth_enabled = false to run the Lab without sign-in, where everyone who can reach it shares saved chats."
     }
     precondition {
       condition     = !(var.entra_auth_enabled && var.private_presenter_mode)
@@ -963,4 +963,8 @@ output "container_app_name" { value = var.name }
 output "managed_identity_name" { value = azurerm_user_assigned_identity.this.name }
 output "managed_identity_principal_id" { value = azurerm_user_assigned_identity.this.principal_id }
 output "private_url" { value = var.bootstrap_only ? null : "https://${local.hostname}" }
+output "entra_sign_in_enabled" {
+  description = "True when the Lab requires Microsoft Entra sign-in. deploy.ps1 -Stage verify then checks only that signed-out API calls go to sign-in."
+  value       = var.entra_auth_enabled && !var.bootstrap_only
+}
 output "internal_ip" { value = azurerm_container_app_environment.this.static_ip_address }

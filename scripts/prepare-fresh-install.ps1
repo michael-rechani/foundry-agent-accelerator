@@ -12,6 +12,9 @@ By default this profile keeps Terraform's 17-model cost-capped Model Router enab
 exclusively ($0 idle cost, model_deployment = null, with agent_creation_model = null
 inheriting model-router from platform_state) and deploys no standalone fixed model.
 Pass -DisableModelRouter only to disable Model Router and pin gpt-4.1-mini.
+The Lab gets Microsoft Entra sign-in: pass the app registration's -EntraTenantId and
+-EntraClientId (docs/lab-deployment.md#create-the-sign-in-app-registration). -NoSignIn writes
+a Lab without sign-in instead, where everyone who can reach it shares saved chats.
 #>
 [CmdletBinding()]
 param(
@@ -31,6 +34,10 @@ param(
     # Optional: the operator's Entra object ID, pinned so a later runner-identity apply keeps the operator's Foundry User grant.
     [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')][string]$DeploymentPrincipalId,
     [switch]$DisableModelRouter,
+    # Microsoft Entra sign-in for the Lab (on unless -NoSignIn): the tenant and the existing app registration's client ID.
+    [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')][string]$EntraTenantId,
+    [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')][string]$EntraClientId,
+    [switch]$NoSignIn,
     [switch]$ConfirmNewInstallation
 )
 $ErrorActionPreference = 'Stop'
@@ -38,6 +45,11 @@ $ErrorActionPreference = 'Stop'
 function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Parent)) {
     if (-not $ConfirmNewInstallation) { throw 'Confirm a new installation and unused backend keys with -ConfirmNewInstallation. Never use this profile to resize or adopt an existing installation.' }
     if ($StateContainer -match '--') { throw 'StateContainer cannot contain consecutive hyphens.' }
+    if ($NoSignIn -and ($EntraTenantId -or $EntraClientId)) { throw 'Pass either -NoSignIn or the Entra app registration IDs, not both.' }
+    if (-not $NoSignIn -and -not ($EntraTenantId -and $EntraClientId)) {
+        throw ('The Lab uses Microsoft Entra sign-in. Pass -EntraTenantId and -EntraClientId of its app registration ' +
+            '(docs/lab-deployment.md#create-the-sign-in-app-registration), or -NoSignIn for a Lab where everyone who can reach it shares saved chats.')
+    }
     if ($BlobPrivateDnsZoneId -notmatch "^/subscriptions/$([regex]::Escape($Subscription))/resourceGroups/[^/]+/providers/Microsoft.Network/privateDnsZones/privatelink\.blob\.core\.windows\.net$") {
         throw 'Supply the reviewed bootstrap-owned blob private DNS zone ID in the selected subscription.'
     }
@@ -97,6 +109,7 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
         agent_creation_enabled = $false
         agent_creation_model = if ($DisableModelRouter) { 'gpt-4.1-mini' } else { $null }
         model_limits = @{}
+        entra_auth_enabled = -not $NoSignIn
         platform_state = @{
             subscription_id = $Subscription
             resource_group_name = $StateResourceGroup
@@ -110,6 +123,10 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
             contact_emails = @($BudgetRecipient)
         }
     }
+    if (-not $NoSignIn) {
+        $labInputs['entra_auth_tenant_id'] = $EntraTenantId
+        $labInputs['entra_auth_client_id'] = $EntraClientId
+    }
     # CreateNew prevents an unexpected concurrent writer from being overwritten.
     foreach ($entry in @(
             @{ Path = (Join-Path $platform 'terraform.tfvars.json'); Inputs = $platformInputs },
@@ -121,6 +138,7 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
         } finally { $stream.Dispose() }
     }
     Write-Host 'Prepared ignored LowCost inputs only. No Azure operations or state access occurred. Review both files before use.'
+    if ($NoSignIn) { Write-Warning 'The Lab has no sign-in: everyone who can reach it shares saved chats. Use sample data only.' }
     Write-Warning 'The monthly budget alerts on the shared platform/Lab resource group only; it is NOT a spending cap and excludes separate runner/backend groups. Availability, permissions, private access, and demo publication remain unverified.'
 }
 

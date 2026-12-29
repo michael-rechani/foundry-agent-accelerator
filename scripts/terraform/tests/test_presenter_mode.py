@@ -25,7 +25,12 @@ WORKBENCH_INFRA_ENTRA = REPO_ROOT / "workbench" / "infra" / "entra-auth.tf"
 SCRUBBED_PREFIXES = ("TF_VAR_", "TF_CLI_ARGS", "ARM_", "AZURE_")
 SCRUBBED_EXACT = {"TF_DATA_DIR", "TF_INPUT"}
 
+# These contracts cover a Lab without Microsoft Entra sign-in, which is on by default.
 PRESENTER_MODE_TFTEST_HCL = """\
+variables {
+  entra_auth_enabled = false
+}
+
 run "presenter_mode_defaults_off" {
   command = plan
 
@@ -194,15 +199,16 @@ EXPECTED_RUNS = (
 INVALID_MESSAGE_CASES = (
     (
         "creation requires a key by default",
-        ["-var=agent_creation_enabled=true", "-var=agent_creation_model=demo-model"],
+        ["-var=entra_auth_enabled=false", "-var=agent_creation_enabled=true", "-var=agent_creation_model=demo-model"],
     ),
     (
         "default Router still requires a key",
-        ["-var=agent_creation_enabled=true"],
+        ["-var=entra_auth_enabled=false", "-var=agent_creation_enabled=true"],
     ),
     (
         "presenter mode still requires a model",
         [
+            "-var=entra_auth_enabled=false",
             "-var=agent_creation_enabled=true",
             "-var=private_presenter_mode=true",
             "-var=agent_creation_model=",

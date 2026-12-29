@@ -1216,10 +1216,11 @@ function Invoke-LabStage {
     Invoke-ReviewedApply $labDir 'lab' @("-var-file=$(Get-LabInputFile)")
 }
 
-function Invoke-PrivateCheck([string]$Path, [string]$Url, [bool]$SkipAgentCall) {
+function Invoke-PrivateCheck([string]$Path, [string]$Url, [bool]$SkipAgentCall, [bool]$SignedOut = $false) {
     # A hashtable binds by parameter name; an array of '-Name' strings would bind positionally.
     $parameters = @{ BaseUrl = $Url }
     if ($SkipAgentCall) { $parameters.SkipAgentCall = $true }
+    if ($SignedOut) { $parameters.SignedOut = $true }
     & $Path @parameters
 }
 
@@ -1228,6 +1229,18 @@ function Invoke-VerifyStage {
     $url = Get-Native $TerraformCommand @("-chdir=$labDir", 'output', '-raw', 'private_url')
     $hostName = ([Uri]$url).Host
     if (-not (Test-PrivateHost $hostName)) { throw "$hostName doesn't resolve to a private address from this host. Run verify from the private network." }
+    # A Lab applied before this output existed has no answer; verify it the old way.
+    $signIn = $false
+    try { $signIn = "$(Get-Native $TerraformCommand @("-chdir=$labDir", 'output', '-raw', 'entra_sign_in_enabled'))".Trim() -eq 'true' } catch { $signIn = $false }
+    if ($signIn) {
+        if ($IncludeAgentCall) {
+            throw ('The Lab requires Microsoft Entra sign-in, so the billable agent check cannot run from here. Sign in with a browser ' +
+                'on the private host, or run verify_private.py --loopback inside the container (docs/lab-deployment.md#7-verify-the-deployed-application).')
+        }
+        Invoke-PrivateCheck (Join-Path $PSScriptRoot 'workbench/scripts/test-private.ps1') $url $true $true
+        Write-Host "Sign-in is enforced. Next, open $url from the private host, sign in, and check Chat and saved chats (docs/lab-deployment.md#7-verify-the-deployed-application)."
+        return
+    }
     if ($IncludeAgentCall -and -not (Confirm-Apply 'one billable sample agent request')) {
         throw 'The billable agent call was not approved.'
     }

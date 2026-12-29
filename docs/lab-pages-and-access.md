@@ -89,7 +89,7 @@ Lab remembers your toggle choice in this browser.
 | Developer tools | **Overview** (`/#operations`) | Live and cached service health (**Foundry** per-agent probes over Private Endpoint, **Cosmos DB**, and the **MCP tool plane**) with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, current-tab request/token counters, and a jump card to **Troubleshoot** (`/#architecture`). |
 | Sidebar | **Troubleshoot** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the focused 9-node live runtime path. The standalone [GitHub Pages Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) adds the 15-node runtime and platform topology with **Default Auto-Route** vs reference **Coordinator** comparison across 6 scenarios, Component Inspector, and Live Wire Stream. |
 | Developer tools | **Request log** (`/#logs`) | Live requests from this browser tab with outcome, elapsed time, reported tokens, and copyable server `request_id` references. |
-| Developer tools | **Recent chats / Shared history** (`/#history`) | Reopen or delete saved chats (30-day TTL). Shared across Lab users by default (`entra_auth_enabled = false`, labeled **Shared history**); scoped per signed-in user when opt-in Microsoft Entra sign-in is enabled (labeled **Recent chats**). |
+| Developer tools | **Recent chats / Shared history** (`/#history`) | Reopen or delete saved chats (30-day TTL). Scoped per signed-in user when Microsoft Entra sign-in is on, the Terraform default (labeled **Recent chats**); shared across Lab users when `entra_auth_enabled = false` (labeled **Shared history**). |
 
 **Chat** can't change an agent's instructions, tools, or model. That's a
 [developer or operator task](lab-configuration-and-cost.md#workspace-configuration).
@@ -207,12 +207,14 @@ authentication prerequisites, host/origin configuration, and agent-request
 behavior. Neither gateway is enabled by default (Front Door Premium is an
 opt-in, off-by-default Terraform option).
 
-By default (`WORKBENCH_ENTRA_AUTH_ENABLED=false`), the private Lab doesn't
-require end-user Microsoft Entra ID sign-in and isn't a user-isolated
+The Lab's Terraform turns on Microsoft Entra sign-in by default
+(`entra_auth_enabled = true`, which sets `WORKBENCH_ENTRA_AUTH_ENABLED=true`)
+and needs an app registration to plan. With `entra_auth_enabled = false`, the
+private Lab doesn't require end-user sign-in and isn't a user-isolated
 application. Azure resource access still uses managed identities. Restrict a
-default deployment to trusted operators and sample inputs.
+Lab without sign-in to trusted operators and sample inputs.
 
-**Private mode (default).** `WORKBENCH_MODE=private` without Entra sign-in is a
+**Private mode without sign-in.** `WORKBENCH_MODE=private` without Entra sign-in is a
 shared demo, not an authenticated team mode. No end-user app registration or
 Entra sign-in is required. The Lab header and origin checks prevent cross-site
 browser requests, but they don't identify a user. The operator key protects
@@ -222,8 +224,8 @@ explicitly enabled
 removes the key requirement, so everyone with Lab access can create, resume and
 delete shared agents. Cost confirmation and existing request checks remain.
 
-**Opt-in Microsoft Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`).**
-Operators can opt in to Container Apps EasyAuth with Microsoft Entra sign-in
+**Microsoft Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`).**
+The Lab uses Container Apps EasyAuth with Microsoft Entra sign-in
 ([agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in), verified
 live in the `westus3` dev Lab during the
 [Entra sign-in rollout](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)).
@@ -236,11 +238,11 @@ untrusted participants or use sensitive data on the assumption that private
 networking alone provides user isolation.
 
 In the private Lab, a short note below the message box covers sample data,
-model costs, and whether saved chats are shared (default) or belong to your
-signed-in account (when Entra sign-in is enabled). The collapsed
+model costs, and whether saved chats belong to your signed-in account (when
+Entra sign-in is on, the default) or are shared (without sign-in). The collapsed
 **Privacy & billing** details summarize access. The full boundaries are:
 
-| Item | Default (`WORKBENCH_ENTRA_AUTH_ENABLED=false`) | Opt-in Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`) |
+| Item | Without sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=false`) | Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`, the Terraform default) |
 | --- | --- | --- |
 | Saved chats | Everyone with workspace access can read, modify, and delete them. | Scoped strictly to the signed-in user (`owner:<oid>`); cross-user and legacy shared IDs return `404`. |
 | Created-agent setups | Everyone with workspace access can read the setups. Publication and deletion require the shared operator key by default (or keyless presenter mode). | Everyone with Lab access can read setups and chat with ready agents. Publication, resume, and deletion are restricted to allowed Entra users/groups (`created_by` recorded; operator key retired unless break-glass is enabled). |
@@ -298,13 +300,13 @@ in `workbench/tests/test_history.py` fail if the guard changes.
 
 ## Who can open the Lab and what do they share
 
-By default nobody signs in. Anyone who can send traffic from the approved
-network can open the Lab, and everyone sees the same saved chats and
-created-agent setups. Opt-in Microsoft Entra sign-in changes some of that, not
-all of it. This table is the short version. The sections above and the
+Without sign-in (`entra_auth_enabled = false`), anyone who can send traffic
+from the approved network can open the Lab, and everyone sees the same saved
+chats and created-agent setups. Microsoft Entra sign-in, the Terraform
+default, changes some of that, not all of it. This table is the short version. The sections above and the
 [threat model](threat-model.md) have the detail.
 
-| Question | Default (`entra_auth_enabled = false`) | Entra sign-in on |
+| Question | Without sign-in (`entra_auth_enabled = false`) | Entra sign-in on (the default) |
 | --- | --- | --- |
 | Who can open the Lab | Any host in the allowed source subnet. That's the management (jump box) subnet, plus the AI Gateway MCP subnet and private Front Door ranges only if you enabled them (`workbench/infra/main.tf:704-735`). There's no public access. | The same network rule, plus a Microsoft sign-in. Which users get past it depends on **Assignment required?**; see [Turn on Entra sign-in](#turn-on-entra-sign-in). |
 | Who the Lab knows you are | Nobody. The Lab doesn't identify a person. | Your name, sign-in name, and object ID, read from the sign-in headers (`workbench/entra_auth.py:273`). |
@@ -329,7 +331,10 @@ What this means:
 
 ### Turn on Entra sign-in
 
-Sign-in is opt-in and off by default. The rollout summary is in
+Sign-in is on by default in the Lab's Terraform, and a plan fails until you
+set the tenant and client IDs or set `entra_auth_enabled = false`. For a fresh
+install, [create the sign-in app registration](lab-deployment.md#create-the-sign-in-app-registration)
+with the Azure CLI. The rollout summary is in
 [agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in). These steps
 add the variable names and the one setting that file doesn't mention.
 

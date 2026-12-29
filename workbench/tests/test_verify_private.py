@@ -4,7 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from verify_private import SAMPLE_PROMPT, CheckError, PrivateClient, main, verify
+from verify_private import SAMPLE_PROMPT, CheckError, PrivateClient, main, verify, verify_signed_out
 
 
 class FakeClient:
@@ -139,3 +139,44 @@ class PrivateVerificationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignedOutClient:
+    def __init__(self, status, location=None, health="ready"):
+        self.status, self.location, self.health = status, location, health
+        self.calls = []
+
+    def call(self, method, path, body=None, etag=None, expected=200):
+        self.calls.append((method, path))
+        if path != "/healthz":
+            raise AssertionError("A signed-out check must not read Lab data")
+        return {"status": self.health, "mode": "private"}
+
+    def probe(self, path):
+        self.calls.append(("PROBE", path))
+        return self.status, self.location
+
+
+class SignedOutVerificationTests(unittest.TestCase):
+    def test_a_redirect_to_sign_in_or_a_401_passes(self):
+        for status, location in ((302, "/.auth/login/aad?post_login_redirect_uri=%2Fapi%2Fconfig"),
+                                 (302, "https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize"), (401, None)):
+            client = SignedOutClient(status, location)
+            self.assertEqual(verify_signed_out(client), ["healthz", "sign_in_required"])
+            self.assertEqual(client.calls, [("GET", "/healthz"), ("PROBE", "/api/config")])
+
+    def test_an_api_that_answers_without_sign_in_fails(self):
+        for status, location in ((200, None), (302, "https://example.com/elsewhere"), (403, None)):
+            with self.assertRaisesRegex(CheckError, "without sign-in"):
+                verify_signed_out(SignedOutClient(status, location))
+
+    def test_an_unready_lab_fails_before_the_sign_in_probe(self):
+        client = SignedOutClient(302, "/.auth/login/aad", health="starting")
+        with self.assertRaisesRegex(CheckError, "not ready"):
+            verify_signed_out(client)
+        self.assertEqual(client.calls, [("GET", "/healthz")])
+
+    def test_signed_out_can_not_be_combined_with_data_or_model_checks(self):
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), patch("sys.stderr", io.StringIO()):
+            main(["--base-url", "https://lab.example.internal", "--signed-out", "--run-agent"])
+
