@@ -18,7 +18,11 @@ import type { SubmittedQuestion } from './benchmarks/benchmark-evidence'
 import { RunProgress } from './benchmarks/RunProgress'
 import { SuitePanel } from './benchmarks/SuitePanel'
 import { LiteralCheckPreview } from './benchmarks/LiteralCheckPreview'
-import { literalCheckHelp, literalCheckLabel } from './benchmarks/literal-check'
+import {
+  literalCheckHelp,
+  literalCheckLabel,
+  normalizeTypedCheckPhrase,
+} from './benchmarks/literal-check'
 import type { SuiteChoice } from './benchmarks/suites'
 import {
   EvaluateError,
@@ -445,7 +449,9 @@ export function EvaluateAgentView({
     setStartError('')
     const submitted = questions.map((question) => ({
       question,
-      expectedPoint: expectedPoints.get(question)?.trim() ?? '',
+      expectedPoint: normalizeTypedCheckPhrase(
+        expectedPoints.get(question) ?? '',
+      ),
     }))
     void startRun(
       target,
@@ -877,7 +883,9 @@ export function EvaluateAgentView({
                           />
                           <LiteralCheckPreview
                             id={`${questionsId}-preview-${index}`}
-                            value={expectedPoints.get(question) ?? ''}
+                            phrase={normalizeTypedCheckPhrase(
+                              expectedPoints.get(question) ?? '',
+                            )}
                           />
                         </div>
                       ))}

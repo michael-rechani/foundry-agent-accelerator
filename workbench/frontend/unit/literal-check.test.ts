@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { looksLikeAnswerDescription } from '../src/benchmarks/literal-check.ts'
+import {
+  looksLikeAnswerDescription,
+  normalizeTypedCheckPhrase,
+} from '../src/benchmarks/literal-check.ts'
+
+it('trims surrounding whitespace like the scorer without stripping U+FEFF', () => {
+  assert.equal(
+    normalizeTypedCheckPhrase('\u0085 \uFEFF30 days \u00A0'),
+    '\uFEFF30 days',
+  )
+  assert.equal(normalizeTypedCheckPhrase(' \u0085 '), '')
+  assert.equal(normalizeTypedCheckPhrase(' \uFEFF '), '\uFEFF')
+})
 
 describe('looksLikeAnswerDescription', () => {
   it('flags description verbs near the start, regardless of casing and punctuation', () => {
