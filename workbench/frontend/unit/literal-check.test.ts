@@ -34,6 +34,29 @@ describe('looksLikeAnswerDescription', () => {
     )
   })
 
+  it('flags short descriptions of what a support answer does', () => {
+    for (const phrase of [
+      'Offers refund or replacement and asks for a photo',
+      'Offers a refund',
+      'Asks for the order number',
+      'Should apologize first',
+      'Refund within thirty days of purchase',
+    ]) {
+      assert.equal(looksLikeAnswerDescription(phrase), true, phrase)
+    }
+  })
+
+  it('leaves literal ids and short product phrases alone', () => {
+    for (const phrase of [
+      'ACCT-DEMO-4091',
+      'order number',
+      'Special refund window',
+      'photo of the damage',
+    ]) {
+      assert.equal(looksLikeAnswerDescription(phrase), false, phrase)
+    }
+  })
+
   it('leaves blank fields, short phrases, and partial verb matches alone', () => {
     for (const phrase of [
       '  ',

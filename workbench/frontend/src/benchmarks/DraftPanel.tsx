@@ -202,7 +202,8 @@ export function DraftPanel({
                 questions from this agent&apos;s instructions and tools, each
                 with a reason. You approve, edit or reject each one. Only
                 approved questions are saved, and nothing runs until you start a
-                run.
+                run. Each question&apos;s words to find are short, exact words a
+                good answer would contain, never a description of the answer.
               </p>
               {needsInstructions && (
                 <div className="eval-field">

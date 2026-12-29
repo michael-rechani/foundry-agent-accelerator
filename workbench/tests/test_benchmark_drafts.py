@@ -211,6 +211,18 @@ class DraftTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         proposals, rejected = bd.proposals_from([{**CASES[0], "checks": {"must_include": ["777-555", "order"]}}], "")
         self.assertEqual((proposals[0]["expectedPoint"], rejected), ("order", []))
 
+    def test_expected_words_are_literal_words_never_a_description_of_the_answer(self):
+        self.assertIn("exact words the answer must contain", bd.DRAFTER_NOTE)
+        self.assertIn("Never write a description of the answer", bd.DRAFTER_NOTE)
+        described = "Offers refund or replacement and asks for a photo"
+        proposals, rejected = bd.proposals_from([
+            {**CASES[1], "id": "mixed", "checks": {"must_include": [described, "photo"]}},
+            {**CASES[1], "id": "described", "checks": {"must_include": [described]}}], "")
+        # A literal phrase is preferred; a question with only a description keeps no words to find, not a trap.
+        self.assertEqual([(item["id"], item["expectedPoint"]) for item in proposals],
+                         [("mixed", "photo"), ("described", "")])
+        self.assertEqual(rejected, [])
+
     async def test_output_is_capped_and_the_worst_case_comes_from_the_request_actually_sent(self):
         client = self.build()
         pasted = "\U0001F600" * bd.MAX_SOURCE_CHARACTERS

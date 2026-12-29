@@ -56,9 +56,14 @@ FRAMING_TOKENS = 256
 ESTIMATE_TOOL_NAMES = 32
 SOURCE_METADATA = "ai-draft"
 DRAFTER_NOTE = (
-    " These cases become benchmark questions for a person to review. Keep every input under 900 characters, and "
-    "put the most important exact fact a good answer must repeat first in must_include. Only use facts, ids, "
-    "amounts and dates that appear in the agent's instructions or in the input itself."
+    " These cases become benchmark questions for a person to review. Keep every input under 900 characters. "
+    "Each must_include entry is checked as exact words the answer must contain, ignoring capitalization, with no "
+    "judge: put first the most important short literal word or phrase (one to five words) that any good answer "
+    "would contain word for word, such as 30 days, a ticket id or a product name. Never write a description of "
+    "the answer, such as Offers a refund and asks for a photo; a good answer would not contain it and would fail. "
+    "If no exact words would fit, leave must_include out. Only use facts, ids, amounts and dates that appear in "
+    "the agent's instructions or in the input itself. Write the rubric so it says why a good answer contains those "
+    "exact words."
 )
 GUIDANCE_LABELS = (("input", "What it receives"), ("output", "What it returns"), ("limits", "Its limits"),
                    ("delegation", "What it leaves to people"))
@@ -187,7 +192,9 @@ def proposals_from(cases, source):
     """Draft cases as suite questions with a reason each. Returns (proposals, rejected).
 
     A case in the wrong shape is rejected, never raised. Its expected point is the first word or phrase the checks
-    expect that isn't a made-up fact (draft_revision.is_test_fact) missing from both the source and the question."""
+    expect that isn't a made-up fact (draft_revision.is_test_fact) missing from both the source and the question, and
+    doesn't read as a description of the answer (suites.looks_like_description), since it's matched literally. A
+    case whose only expected words are descriptions keeps its question with no expected point."""
     known = squash(source)
     proposals, rejected = [], []
     for case in cases:
@@ -206,7 +213,7 @@ def proposals_from(cases, source):
         if points and not grounded:
             rejected.append({"id": identifier, "problems": [UNGROUNDED]})
             continue
-        point = grounded[0] if grounded else ""
+        point = next((item for item in grounded if not suites.looks_like_description(item)), "")
         candidate = suites.make_case(question, point, {"category": case["category"], "source": SOURCE_METADATA})
         try:
             suites.check_cases([candidate])

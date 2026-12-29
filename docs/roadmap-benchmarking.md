@@ -29,7 +29,7 @@ The Lab already has two evaluation engines that don't share code:
    It's off by default, capped per run (≤ $100, default $1), runs one job across the whole Lab, executes cases
    sequentially in an in-process `asyncio` task, the UI polls every 2 s, and it keeps no prompt or response text. It targets
    library agents, Lab-published agents and an instructions-only imported blueprint. Custom questions are capped at 5, and
-   their optional expected point is checked by **case-insensitive substring**.
+   their optional expected point (**words the answer must contain**) is checked by **case-insensitive substring**.
 2. **CLI experiment runner** (`evaluations/experiments*.py`). This is much stronger: a deployed agent is called by
    `agent_reference` (with a version per config), with repeats, checkpoint/resume, a plan with a spend estimate, regex/guard checks,
    paired bootstrap statistics on case clusters (`experiments_stats.paired_pass_summary`, `experiments_verdict.compare_pair`),

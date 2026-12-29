@@ -269,6 +269,20 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(suites.fingerprint(csv_cases), suites.fingerprint(cases))
 
 
+class DescriptionTests(unittest.TestCase):
+    # The same phrases as unit/literal-check.test.ts, so the Lab and the page agree on what reads as a description.
+    def test_descriptions_of_an_answer_are_spotted_and_literal_words_are_not(self):
+        for phrase in ("Offers refund or replacement and asks for a photo", "Offers a refund",
+                       "Asks for the order number", "Should apologize first", "Describes the document types it supports",
+                       "Refund within thirty days of purchase", "\u201cMentions receipts\u201d"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(suites.looks_like_description(phrase))
+        for phrase in ("", "  ", "30 days", "ACCT-DEMO-4091", "order number", "PDF and Word", "listserv settings",
+                       "policy summary", "Special refund window", "photo of the damage"):
+            with self.subTest(phrase=phrase):
+                self.assertFalse(suites.looks_like_description(phrase))
+
+
 class FileStoreTests(unittest.TestCase):
     def test_expired_and_tampered_versions_are_dropped(self):
         with tempfile.TemporaryDirectory() as folder:

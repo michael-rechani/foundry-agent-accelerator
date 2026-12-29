@@ -46,6 +46,15 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\
 FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 QUOTE_HINT = ("Put a field that contains a comma in double quotes, and give every row the same columns "
               "(leave expected_point empty if it has none).")
+# An expected point is words the answer must contain, matched literally. These spot one written as a description of
+# a good answer instead ("Offers a refund and asks for a photo"), which a good answer almost never contains word for
+# word. Keep in step with looksLikeAnswerDescription in workbench/frontend/src/benchmarks/literal-check.ts.
+MAX_LITERAL_WORDS = 5
+DESCRIBING_VERBS = re.compile(
+    r"\b(?:describes?|explains?|mentions?|summari[sz]es?|states?|lists?|identif(?:y|ies)|includes?|offers|asks|"
+    r"provides|suggests|recommends|apologi[sz]es|confirms|acknowledges|tells|says|gives|refuses|declines|directs|"
+    r"escalates|informs|advises|reassures|outlines|clarifies|responds|should|must)\b", re.IGNORECASE)
+WORD = re.compile(r"[^\W_]+")
 
 
 @dataclass(frozen=True)
@@ -87,6 +96,12 @@ def _guard(value):
 def _unguard(value):
     """The inverse of `_guard`: drops the one quote `_guard` adds, and leaves every other cell alone."""
     return value[1:] if value.startswith("'") and value[1:].lstrip("'").startswith(FORMULA_START) else value
+
+
+def looks_like_description(expected_point):
+    """True when an expected point reads as a description of a good answer rather than words from one."""
+    words = WORD.findall(expected_point or "")
+    return len(words) > MAX_LITERAL_WORDS or (len(words) >= 2 and bool(DESCRIBING_VERBS.search(" ".join(words[:3]))))
 
 
 def make_case(question, expected_point="", metadata=None):
@@ -221,7 +236,7 @@ def parse_csv(text, columns=None):
                    and not name.startswith(METADATA_PREFIX)]
         if question_index is None or unknown:
             raise SuiteError([Problem(1, "Line 1 needs a question column and, optionally, an expected_point column "
-                                         "and metadata.<name> columns. Map your columns to use other names.")],
+                                         "(words the answer must contain) and metadata.<name> columns. Map your columns to use other names.")],
                              columns=header, needs_mapping=True)
     metadata_indexes = [(index, header[index][len(METADATA_PREFIX):]) for index, name in enumerate(lowered)
                         if name.startswith(METADATA_PREFIX) and index not in (question_index, point_index)]
