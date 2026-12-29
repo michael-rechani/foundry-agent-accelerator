@@ -85,6 +85,14 @@ class OneCopyTests(unittest.TestCase):
         self.assertIs(library_checks.CHECK_KEYS, case_scoring.CHECK_KEYS)
         self.assertIs(library_checks.GUARDS, case_scoring.GUARDS)
 
+    def test_experiments_run_on_the_one_run_loop_the_lab_uses(self):
+        import experiments_run
+        from benchmark_core import runner
+
+        self.assertIs(experiments_run.runner, runner)
+        self.assertTrue(issubclass(experiments_run.ConfigRun, runner.Policy))
+        self.assertFalse(hasattr(experiments_run, "classify_failure"))
+
     def test_the_date_rule_is_one_function(self):
         self.assertIs(scorecards.valid_date, library_rules.valid_date)
         self.assertIs(library_runs.valid_date, library_rules.valid_date)

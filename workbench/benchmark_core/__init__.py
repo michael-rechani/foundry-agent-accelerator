@@ -4,6 +4,8 @@
 - `pricing`: list-price cost of a model call or a conversation, and run estimates.
 - `targets`: what a target returns for one question, and how a failed question is classified.
 - `results`: one configuration's attempts rolled into one report result.
+- `runner`: the one run loop. It asks every case once per repeat through a target adapter, resumes, retries a busy
+  model and classifies failures; each caller adds its own rules as a `Policy`.
 
 The outcome names and pass-rate denominators are in `scoring_contract`, the answer checks in `case_scoring` and the
 verdict rules in `verdict_rules`. The package ships in the Lab image. `evaluations/` imports it from `workbench/`,

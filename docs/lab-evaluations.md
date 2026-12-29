@@ -185,9 +185,21 @@ Reports identify the checks actually used on answers. They do not include questi
 
 The Lab and the experiment CLI share one engine core, `workbench/benchmark_core/` ([#899](https://github.com/michael-rechani/foundry-agent-accelerator/issues/899)).
 It holds the only copy of the library cases and the price table (`benchmark_core/data/`), the failure
-taxonomy, pricing and the result builder, and it ships in the Lab image. The same answers therefore give the
-same pass rate, counts, timing, tokens and cost in a Lab report and in a CLI report; a golden test checks this.
-Each engine still has its own run loop (the Lab's caps and live progress; the CLI's repeats, checkpoints and judge).
+taxonomy, pricing, the run loop and the result builder, and it ships in the Lab image. The same answers therefore
+give the same pass rate, counts, timing, tokens and cost in a Lab report and in a CLI report; a golden test checks
+this.
+
+Both engines run their questions through one loop, `benchmark_core/runner.py`. It asks each case once per repeat in
+order and skips attempts that already finished, so a CLI checkpoint can resume. It retries a busy model and
+classifies every failure the same way. Each target plugs in as an `ask(case, repeat)` adapter:
+
+- Lab: its chat runtime, Foundry Quick Check, customer endpoints, and imported blueprints run on their
+  instructions only.
+- CLI: library templates, its own agent folders, deployed agents, and Auto-Route.
+
+What differs is each caller's `Policy`. The Lab's covers the run cap, the daily budget, a target that stops
+answering, and hosted-version checks. The CLI's covers checkpoints, spend against `--max-cost-usd`, transcripts and
+judge batches.
 
 ## API
 

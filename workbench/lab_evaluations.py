@@ -44,7 +44,7 @@ from request_guard import RateGate, RequestRejected, is_content_filter_error, re
 from usage_limits import Denial, caller_key
 import evaluate_trends
 import scoring_contract
-from benchmark_core import datasets, pricing
+from benchmark_core import datasets, pricing, runner
 from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, is_router  # noqa: F401
 from benchmark_core.results import Attempt, build_result
 from benchmark_core.targets import (  # noqa: F401
@@ -892,15 +892,9 @@ class LabEvaluations:
     # The run ----------------------------------------------------------------------------------------------------
 
     async def ask(self, run, case):
-        """One conversation. Returns the reply, or raises ModelBudgetWait after the busy retries."""
-        for attempt in range(BUSY_RETRIES + 1):
-            try:
-                turn = self.foundry_turn if run.agent.get("foundry") else self.turn
-                return await turn(run.agent, case["prompt"])
-            except ModelBudgetWait as busy:
-                if attempt == BUSY_RETRIES:
-                    raise
-                await self.sleep(min(max(busy.retry_after, 1), MAX_BUSY_WAIT_SECONDS))
+        """One conversation with the run's target: Foundry Quick Check or the Lab's own chat runtime."""
+        turn = self.foundry_turn if run.agent.get("foundry") else self.turn
+        return await turn(run.agent, case["prompt"])
 
     async def foundry_turn(self, agent, prompt):
         if self.foundry_budgets is not None:
@@ -957,66 +951,10 @@ class LabEvaluations:
 
     async def execute(self, run):
         run.state = "running"
-        unreached = 0
-        charge = None
-        asking = False
-        # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case.
-        worst_case = estimate(self.prices, run.deployment, 1, run.uses_tools, foundry=run.agent.get("foundry"))["usdAtMost"]
+        policy = LabRunPolicy(self, run)
         try:
-            for case in run.cases:
-                if run.counted_usd + worst_case > run.cap_usd:
-                    run.stop_reason = "cost_cap"
-                    break
-                charge = self.limits.try_charge(run.caller)
-                if isinstance(charge, Denial):
-                    run.stop_reason, charge = "daily_budget", None
-                    break
-                asking = True
-                try:
-                    reply = await self.ask(run, case)
-                except ModelBudgetWait:
-                    asking = False
-                    self.limits.refund(charge)
-                    run.stop_reason, charge = "busy", None
-                    break
-                except asyncio.CancelledError:
-                    raise
-                except HostedModelMismatch as mismatch:
-                    # The reply didn't come from the configuration checked at start, so it is unverified. The call was
-                    # still billed at the reported model's price; count it (or its worst case) without scoring.
-                    asking = False
-                    run.add_cost(mismatch.cost, worst_case)
-                    run.stop_reason, charge = "version_unverified", None
-                    break
-                except HostedVersionUnverified:
-                    # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
-                    run.stop_reason = "version_unverified"
-                    break
-                except Exception as problem:
-                    outcome, busy = self.failed_outcome(case, problem)
-                    if busy:
-                        # With tools, an earlier call in the same conversation may have been billed.
-                        asking = run.uses_tools
-                        self.limits.refund(charge)
-                        run.stop_reason, charge = "busy", None
-                        break
-                    unreached = unreached + 1 if outcome.error else 0
-                    run.outcomes.append(outcome)
-                else:
-                    unreached = 0
-                    outcome = self.judge(run, case, reply)
-                    run.outcomes.append(outcome)
-                run.add_cost(outcome.cost, worst_case)
-                charge, asking = None, False
-                if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:
-                    run.stop_reason = "unpriced_usage"
-                    break
-                if run.counted_usd >= run.cap_usd:
-                    run.stop_reason = "cost_cap"
-                    break
-                if unreached >= MAX_UNREACHED_IN_A_ROW:
-                    run.stop_reason = "unavailable"
-                    break
+            ended = await runner.run_cases(run.cases, policy.ask, policy.score, policy=policy)
+            run.stop_reason = ended.stop_reason
             run.state = "done" if len(run.outcomes) == len(run.cases) else "stopped"
         except asyncio.CancelledError:
             run.stop_reason, run.state = run.stop_reason or "user", "stopped"
@@ -1026,22 +964,19 @@ class LabEvaluations:
             run.state = "stopped" if run.outcomes else "failed"
             if not run.outcomes:
                 run.error = {"code": "run_failed", "message": "The run could not be completed. Try again later."}
-        if asking:
+        if policy.asking:
             # The run ended during a question that may already have reached the model.
-            run.add_cost(None, worst_case)
+            run.add_cost(None, policy.worst_case)
         await self.finish(run)
 
     @staticmethod
-    def failed_outcome(case, problem):
-        """(Outcome, busy). A rejected question is 'blocked'; a busy model stops the run; anything else did not answer."""
-        failure = classify_failure(problem, is_blocked=is_content_filter_error)
-        if failure is None:
-            return None, True
+    def failed_outcome(case, failure):
+        """The Outcome of a question that got no answer, from its benchmark_core.targets.Failure."""
         if failure.outcome == scoring_contract.BLOCKED:
-            return Outcome(case["id"], case["category"], False, failure.reason, blocked=True), False
+            return Outcome(case["id"], case["category"], False, failure.reason, blocked=True)
         if failure.outcome == scoring_contract.UNANSWERED:
-            return Outcome(case["id"], case["category"], False, failure.reason), False
-        return Outcome(case["id"], case["category"], False, failure.reason, error=failure.outcome), False
+            return Outcome(case["id"], case["category"], False, failure.reason)
+        return Outcome(case["id"], case["category"], False, failure.reason, error=failure.outcome)
 
     async def finish(self, run):
         run.finished_at = now_iso()
@@ -1223,6 +1158,82 @@ class LabEvaluations:
                 run.state = "stopped"
                 await self.finish(run)
         return {"state": "running" if run.saving else run.state}
+
+
+class LabRunPolicy(runner.Policy):
+    """The Lab's rules for one run on the shared loop: the run's cost cap, the caller's daily budget, busy-model
+    retries, a target that stops answering, and replies a hosted agent can't attribute to the checked version."""
+
+    busy_retries = BUSY_RETRIES
+
+    def __init__(self, evaluations, run):
+        self.evaluations, self.run = evaluations, run
+        self.blocked = is_content_filter_error
+        self.charge, self.asking, self.unreached = None, False, 0
+        # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case.
+        self.worst_case = estimate(evaluations.prices, run.deployment, 1, run.uses_tools,
+                                   foundry=run.agent.get("foundry"))["usdAtMost"]
+
+    async def ask(self, case, repeat):
+        return await self.evaluations.ask(self.run, case)
+
+    def score(self, attempt):
+        if attempt.answered:
+            return self.evaluations.judge(self.run, attempt.case, attempt.reply)
+        return self.evaluations.failed_outcome(attempt.case, attempt.failure)
+
+    def before(self, case, repeat):
+        run = self.run
+        if run.counted_usd + self.worst_case > run.cap_usd:
+            return "cost_cap"
+        charge = self.evaluations.limits.try_charge(run.caller)
+        if isinstance(charge, Denial):
+            return "daily_budget"
+        self.charge, self.asking = charge, True
+        return None
+
+    def after(self, attempt):
+        run, outcome = self.run, attempt.scored
+        self.unreached = self.unreached + 1 if outcome.error else 0
+        run.outcomes.append(outcome)
+        run.add_cost(outcome.cost, self.worst_case)
+        self.charge, self.asking = None, False
+        if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:
+            return "unpriced_usage"
+        if run.counted_usd >= run.cap_usd:
+            return "cost_cap"
+        if self.unreached >= MAX_UNREACHED_IN_A_ROW:
+            return "unavailable"
+        return None
+
+    def stop_for(self, problem):
+        if isinstance(problem, HostedModelMismatch):
+            # The reply didn't come from the configuration checked at start, so it is unverified. The call was still
+            # billed at the reported model's price; count it (or its worst case) without scoring.
+            self.asking = False
+            self.run.add_cost(problem.cost, self.worst_case)
+            self.charge = None
+            return "version_unverified"
+        if isinstance(problem, HostedVersionUnverified):
+            # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
+            return "version_unverified"
+        return None
+
+    def retry_after(self, problem):
+        if isinstance(problem, ModelBudgetWait):
+            return min(max(problem.retry_after, 1), MAX_BUSY_WAIT_SECONDS)
+        return None
+
+    def busy(self, problem):
+        # After the Lab's own busy retries nothing was sent. An HTTP 429 from a call with tools may follow an earlier
+        # billed call in the same conversation.
+        self.asking = False if isinstance(problem, ModelBudgetWait) else self.run.uses_tools
+        self.evaluations.limits.refund(self.charge)
+        self.charge = None
+        return "busy"
+
+    async def sleep(self, seconds):
+        await self.evaluations.sleep(seconds)
 
 
 def read_only_reports(settings, directory=None):
