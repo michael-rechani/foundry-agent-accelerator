@@ -652,7 +652,7 @@ async def record_run(item, case, run, client, today):
         messages.append({"role": "assistant", "content": row["text"]})
     total = summarize_usage(usage)
     row.update(text=turns[0]["text"], receipts=turns[0]["receipts"],
-               input_tokens=total["input_tokens"], cached_tokens=total["cached_tokens"] or 0,
+               input_tokens=total["input_tokens"], cached_tokens=total["cached_tokens"],
                output_tokens=total["output_tokens"], seconds=round(client.seconds, 1))
     served = {record["reported_model"] for record in usage}
     # Kept only when every call reported the same model; a mix (a router) or a silent call says nothing sure.
@@ -679,8 +679,12 @@ def finish_run(item, case, run, outcome, usage, seconds, today):
     if total is None or total["input_tokens"] is None or total["output_tokens"] is None:
         raise Stop(f"{where}: Foundry didn't report token counts, so its cost can't be recorded.",
                    outcome=scoring_contract.ERROR_INCOMPLETE)
-    # A cached count the service left out is taken as 0, which can only overstate the cost.
-    cached = total["cached_tokens"] or 0
+    # Cached input is billed at its own rate, so a run without a cached count has no exact cost. It isn't saved
+    # rather than saved with a made-up 0.
+    cached = total["cached_tokens"]
+    if cached is None:
+        raise Stop(f"{where}: Foundry didn't report a cached token count, so its cost can't be recorded. Run the same "
+                   "command again to retry.", outcome=scoring_contract.ERROR_INCOMPLETE)
     if cached > total["input_tokens"]:
         raise Stop(f"{where}: Foundry reported more cached tokens than input tokens.",
                    outcome=scoring_contract.ERROR_INCOMPLETE)

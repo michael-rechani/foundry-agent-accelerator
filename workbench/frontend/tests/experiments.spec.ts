@@ -200,8 +200,8 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
   await expect(tile(page, 'Speed')).toContainText(
     '104% slower than the reference setup',
   )
-  await expect(tile(page, 'Cost')).toContainText('$14.30')
-  await expect(tile(page, 'Cost')).toContainText(
+  await expect(tile(page, 'Estimated cost')).toContainText('$14.30')
+  await expect(tile(page, 'Estimated cost')).toContainText(
     '677% higher than the reference setup',
   )
 
@@ -257,7 +257,7 @@ test('Evaluate shows Not measured, never zero, and says the report left somethin
 }) => {
   await openEvaluate(page)
   await pickSetup(page, 'Imported run (partial data)')
-  const cost = tile(page, 'Cost')
+  const cost = tile(page, 'Estimated cost')
   await expect(cost).toContainText('Not measured')
   await expect(cost).not.toContainText('$0')
   await expect(page.getByRole('note')).toContainText(

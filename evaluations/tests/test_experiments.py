@@ -492,6 +492,22 @@ class StoredVerdictTests(unittest.TestCase):
                 self.assertNotIn("## Verdicts", text)
                 self.assertIn("no setup is assessed", text)
 
+    def test_render_labels_cost_as_a_list_price_estimate_and_names_the_price_table(self):
+        report = er.read_json(SAMPLE_REPORT)
+        report["price_table"] = {"file": "prices.json", "retrieved_on": "2026-12-08", "currency": "USD",
+                                 "unit": "per 1M tokens", "region": "westus3", "deployment_type": "Global Standard"}
+        text = "\n".join(experiments_render.render(report))
+        self.assertIn("Est. cost per 100 chats", text)
+        self.assertNotIn("| Cost per 100 chats", text)
+        self.assertIn("Cost is an estimate: token counts times list prices (USD, westus3 Global Standard; retrieved "
+                      "2026-12-08). It is not a billed amount.", text)
+
+    def test_a_call_without_a_cached_count_has_no_cost(self):
+        config = {"model": "gpt-4.1-mini", "deployed": False}
+        call = {"input_tokens": 1000, "cached_tokens": None, "output_tokens": 100, "reported_model": "gpt-4.1-mini"}
+        self.assertIsNone(runner._call_cost(PRICES, config, call))
+        self.assertGreater(runner._call_cost(PRICES, config, {**call, "cached_tokens": 0}), 0)
+
     def test_render_adds_no_stored_note_when_the_verdicts_agree(self):
         text = "\n".join(experiments_render.render(verdict.recompute(er.read_json(SAMPLE_REPORT))))
         self.assertNotIn("(stored:", text)

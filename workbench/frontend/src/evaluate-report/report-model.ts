@@ -383,9 +383,10 @@ export function tiles(
     },
     {
       key: 'cost',
-      label: 'Cost',
+      label: 'Estimated cost',
       value: cost === null ? null : dollars(cost),
-      unit: 'per 100 conversations',
+      // Token counts times list prices: an estimate, not a bill.
+      unit: 'per 100 conversations, at list prices',
       note: null,
       delta: comparison
         ? percentText(comparison.cost_delta_pct, 'higher', 'lower')

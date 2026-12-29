@@ -732,7 +732,7 @@ def _priced_as(config, call, answering):
 
 def _call_cost(prices, config, call, answering=None):
     model, _ = _priced_as(config, call, answering)
-    return run_cost(prices, model, call["input_tokens"], call["cached_tokens"] or 0, call["output_tokens"],
+    return run_cost(prices, model, call["input_tokens"], call["cached_tokens"], call["output_tokens"],
                     routed=is_router(config["model"]))
 
 
@@ -905,8 +905,9 @@ async def chat_run(client, case, repeat):
         turns.append({"input": prompt, "text": text, "receipts": []})
         messages.append({"role": "assistant", "content": text})
     total = summarize_usage(usage)
-    cached = total["cached_tokens"] or 0
-    if cached > total["input_tokens"]:
+    # A missing cached count stays unknown, and so does the cost it decides.
+    cached = total["cached_tokens"]
+    if cached is not None and cached > total["input_tokens"]:
         raise library_runs.Stop(f"{case['id']} run {repeat}: Foundry reported more cached tokens than input tokens.",
                                 outcome=scoring_contract.ERROR_INCOMPLETE)
     row = {"text": turns[0]["text"], "receipts": [], "input_tokens": total["input_tokens"], "cached_tokens": cached,

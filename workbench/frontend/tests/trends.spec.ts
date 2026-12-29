@@ -102,13 +102,15 @@ test.describe('Trends', () => {
     ).toHaveAttribute('aria-current', 'page')
     await expect(tile(page, 'Pass rate')).toBeVisible()
     await expect(tile(page, 'Typical reply')).toBeVisible()
-    await expect(tile(page, 'Cost per 100')).toBeVisible()
+    await expect(tile(page, 'Estimated cost')).toBeVisible()
     await expect(tile(page, 'Runs')).toContainText('12')
     await expect(points(page, 'Pass rate')).toHaveCount(12)
     await expect(chart(page, 'Reply time').locator('.ev-lc-line')).toHaveCount(
       2,
     )
-    await expect(points(page, 'Cost per 100 conversations')).toHaveCount(12)
+    await expect(
+      points(page, 'Estimated cost per 100 conversations'),
+    ).toHaveCount(12)
     await expect(chart(page, 'Pass rate')).toContainText('Readiness limit')
     await expect(summary(page)).toContainText('12 runs')
     await expect(page.locator('.ev-page [style]')).toHaveCount(0)

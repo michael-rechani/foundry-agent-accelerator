@@ -41,6 +41,13 @@ class PricingTests(unittest.TestCase):
         for name in ("gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.4-0305"):
             self.assertIsNotNone(pricing.find_rate(self.PRICES["models"], name), name)
 
+    def test_a_missing_cached_count_makes_the_cost_unknown_not_zero(self):
+        self.assertIsNone(pricing.call_cost(self.PRICES, "gpt-5.4", 1000, None, 10))
+        record = {"input_tokens": 1000, "output_tokens": 10, "reported_model": "gpt-5.4"}
+        self.assertIsNone(pricing.conversation_cost(self.PRICES, "gpt-5.4", [record]))
+        self.assertIsNone(pricing.conversation_cost(self.PRICES, "gpt-5.4", [{**record, "cached_tokens": None}]))
+        self.assertIsNotNone(pricing.conversation_cost(self.PRICES, "gpt-5.4", [{**record, "cached_tokens": 0}]))
+
     def test_cost_is_unknown_rather_than_clamped_when_cached_exceeds_input(self):
         self.assertIsNone(pricing.call_cost(self.PRICES, "gpt-5.4", 100, 200, 10))
         self.assertAlmostEqual(pricing.call_cost(self.PRICES, "gpt-5.4", 1_000_000, 0, 0), 2.0)
