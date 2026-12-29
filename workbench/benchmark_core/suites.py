@@ -48,12 +48,15 @@ QUOTE_HINT = ("Put a field that contains a comma in double quotes, and give ever
               "(leave expected_point empty if it has none).")
 # An expected point is words the answer must contain, matched literally. These spot one written as a description of
 # a good answer instead ("Offers a refund and asks for a photo"), which a good answer almost never contains word for
-# word. Keep in step with looksLikeAnswerDescription in workbench/frontend/src/benchmarks/literal-check.ts.
+# word. Each of the first three words is matched whole, after lowercasing A-Z only, so this and
+# looksLikeAnswerDescription in workbench/frontend/src/benchmarks/literal-check.ts agree on every Unicode word.
+# Keep the two in step.
 MAX_LITERAL_WORDS = 5
 DESCRIBING_VERBS = re.compile(
-    r"\b(?:describes?|explains?|mentions?|summari[sz]es?|states?|lists?|identif(?:y|ies)|includes?|offers|asks|"
+    r"(?:describes?|explains?|mentions?|summari[sz]es?|states?|lists?|identif(?:y|ies)|includes?|offers|asks|"
     r"provides|suggests|recommends|apologi[sz]es|confirms|acknowledges|tells|says|gives|refuses|declines|directs|"
-    r"escalates|informs|advises|reassures|outlines|clarifies|responds|should|must)\b", re.IGNORECASE)
+    r"escalates|informs|advises|reassures|outlines|clarifies|responds|should|must)")
+ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 WORD = re.compile(r"[^\W_]+")
 
 
@@ -101,7 +104,8 @@ def _unguard(value):
 def looks_like_description(expected_point):
     """True when an expected point reads as a description of a good answer rather than words from one."""
     words = WORD.findall(expected_point or "")
-    return len(words) > MAX_LITERAL_WORDS or (len(words) >= 2 and bool(DESCRIBING_VERBS.search(" ".join(words[:3]))))
+    return len(words) > MAX_LITERAL_WORDS or (
+        len(words) >= 2 and any(DESCRIBING_VERBS.fullmatch(word.translate(ASCII_LOWER)) for word in words[:3]))
 
 
 def make_case(question, expected_point="", metadata=None):

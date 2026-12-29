@@ -52,6 +52,9 @@ describe('looksLikeAnswerDescription', () => {
       'order number',
       'Special refund window',
       'photo of the damage',
+      // Unicode words: never a verb, whatever their case or accents, as in the Lab.
+      'listés ici',
+      'İncludes taxes',
     ]) {
       assert.equal(looksLikeAnswerDescription(phrase), false, phrase)
     }
