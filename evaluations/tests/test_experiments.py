@@ -1765,6 +1765,15 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(code, expected, text)
                     self.assertIn(message, text)
 
+            save(candidate, 1)
+            for path in (baseline, candidate):
+                report = json.loads(path.read_text(encoding="utf-8"))
+                del report["evidence_class"]
+                path.write_text(json.dumps(report), encoding="utf-8")
+            code, text = self.main("regression", str(baseline), str(candidate))
+            self.assertEqual(code, 2, text)
+            self.assertIn("evidence is not recorded", text)
+
     def test_plan_prints_the_matrix_and_the_estimate_without_touching_the_network(self):
         code, text = self.main("plan", str(SAMPLE_EXPERIMENT))
         self.assertEqual(code, 0)

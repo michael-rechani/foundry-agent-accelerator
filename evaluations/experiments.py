@@ -337,6 +337,9 @@ def command_regression(args):
         for reason in found["reasons"]:
             say(reason, error=True)
         return 2
+    for report in (baseline, candidate):
+        if er.is_unmeasured(report):
+            raise ValueError(f"{report['experiment_id']}: the report's evidence is not recorded, so it can't pass a gate.")
     verdict = found["paired"][candidate_id]["tracking_verdict"]
     say(f"{candidate_id} vs {baseline_id}: {verdict}")
     for reason in found["comparisons"][0]["reasons"]:

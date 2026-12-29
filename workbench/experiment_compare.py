@@ -28,6 +28,9 @@ def run_summary(report):
     single = len(report["configs"]) == 1 and len(report["results"]) == 1
     result = report["results"][0] if single else None
     config = report["configs"][0] if single else None
+    completion = report.get("completion", "unknown")
+    if report.get("origin") == "reference" and result is not None:
+        completion = ("complete" if result["case_count"] == report["dataset"]["case_count"] else "partial")
     return {
         "id": report["experiment_id"],
         "title": report["title"],
@@ -42,6 +45,7 @@ def run_summary(report):
         "fingerprint": report["dataset"].get("fingerprint"),
         "case_count": result["case_count"] if result else report["dataset"]["case_count"],
         "repeats": result["repeats"] if result else None,
+        "completion": completion,
         "pass_rate": ((result or {}).get("pass_rate") or {}).get("mean"),
         "unavailable": _own_problem(report),
     }

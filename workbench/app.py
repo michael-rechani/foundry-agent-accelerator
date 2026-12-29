@@ -230,6 +230,7 @@ def create_app(
     application.include_router(customer_endpoints.router)
     application.include_router(lab_evaluations.router)
     application.include_router(benchmark_suites.router)
-    application.include_router(experiments_router(settings, lab_reports=lab_evaluations.reports))
+    application.include_router(experiments_router(settings, lab_reports=lab_evaluations.reports,
+                                                  lab_comparison_reports=lab_evaluations.comparison_reports))
     application.mount("/", StaticFiles(directory=ROOT / "static", html=True, check_dir=False), name="static")
     return application

@@ -562,7 +562,7 @@ under **Track regressions**. A pin replaces the previous pin for that agent,
 test-set ID, and fingerprint. Pins store only saved run IDs in this browser;
 they are not shared across browsers or devices. Use **Unpin baseline** to remove one.
 
-When you open Compare, each pin checks the newest later saved run for the same
+When you open Compare, each pin checks the newest later saved, complete run for the same
 agent and test-set fingerprint. If only a changed fingerprint is available,
 Compare explains why it cannot judge the run. Quick Checks and other
 incomparable runs follow the same restrictions as manual Compare. **Improvement**
@@ -609,7 +609,8 @@ A comparison shows:
 
 `GET /api/comparisons/runs` returns every saved report the picker can show:
 `{runs: [{id, title, label, agent, model, created_at, origin, mode, evidence_class, dataset_id, fingerprint,
-case_count, repeats, pass_rate, unavailable}]}`, where `unavailable` is the reason a run can't be compared, or
+case_count, repeats, completion, pass_rate, unavailable}]}`, where `completion` is `complete`, `partial`, or
+`unknown`, and `unavailable` is the reason a run can't be compared, or
 `null`. `GET /api/comparisons?ids=<a,b[,c,d]>&baseline=<id>` returns
 `{status: "matched", baseline, runs, paired, report}`, where `report` is one merged report with a setup per run (the
 baseline first) and comparisons recomputed the way Analyze serves them. The per-candidate `paired` evidence includes

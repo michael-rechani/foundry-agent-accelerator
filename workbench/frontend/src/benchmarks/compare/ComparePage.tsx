@@ -808,10 +808,14 @@ function TrackedBaselines({
                   {baseline.datasetId} · {runWhen(baseline)} · fingerprint{' '}
                   <code>{baseline.fingerprint}</code>
                 </p>
-                <TrackedRun
-                  baseline={baseline}
-                  candidate={latestTrackedRun(baseline, runs)}
-                />
+                {baseline.unavailable ? (
+                  <p role="status">{baseline.unavailable}</p>
+                ) : (
+                  <TrackedRun
+                    baseline={baseline}
+                    candidate={latestTrackedRun(baseline, runs)}
+                  />
+                )}
               </>
             ) : (
               <p>The pinned run is no longer available.</p>

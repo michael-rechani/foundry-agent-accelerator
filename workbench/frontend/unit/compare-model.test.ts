@@ -6,6 +6,7 @@ import {
   compareNextStep,
   costPerSuccess,
   deltaRows,
+  latestTrackedRun,
   parseCompareResponse,
   parseCompareRuns,
   setupMetrics,
@@ -28,6 +29,19 @@ const matched = (name: string) => {
 }
 
 describe('compare picker', () => {
+  it('skips partial and unknown runs when tracking a baseline', () => {
+    const runs = parseCompareRuns(fixture.runs).map((run) =>
+      run.id === 'lab-run-support-mini'
+        ? { ...run, completion: 'partial' as const }
+        : run.id === 'lab-run-support-v3'
+          ? { ...run, completion: 'unknown' as const }
+          : run,
+    )
+    const baseline = runs.find((run) => run.id === 'lab-run-support-v1')
+    assert.ok(baseline)
+    assert.equal(latestTrackedRun(baseline, runs)?.id, 'lab-run-support-v2')
+  })
+
   it('groups runs by test set and fingerprint and keeps unavailable runs out', () => {
     const runs = parseCompareRuns(fixture.runs)
     const groups = testSetGroups(runs)

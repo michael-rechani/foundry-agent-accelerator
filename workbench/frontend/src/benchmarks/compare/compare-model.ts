@@ -41,6 +41,7 @@ export type CompareRun = {
   fingerprint: string | null
   caseCount: number
   repeats: number | null
+  completion: 'complete' | 'partial' | 'unknown'
   passRate: number | null
   // Why the run can't be compared with any other, or null when it can.
   unavailable: string | null
@@ -105,6 +106,9 @@ function parseRun(value: unknown): CompareRun | null {
     fingerprint: textOrNull(value.fingerprint),
     caseCount: numberOrNull(value.case_count) ?? 0,
     repeats: numberOrNull(value.repeats),
+    completion:
+      oneOf(value.completion, ['complete', 'partial', 'unknown'] as const) ??
+      'unknown',
     passRate: numberOrNull(value.pass_rate),
     unavailable:
       value.unavailable === null || value.unavailable === undefined
@@ -195,6 +199,7 @@ export function latestTrackedRun(baseline: CompareRun, runs: CompareRun[]) {
   const later = runs.filter(
     (run) =>
       run.id !== baseline.id &&
+      run.completion === 'complete' &&
       run.agent === baseline.agent &&
       run.datasetId === baseline.datasetId &&
       Date.parse(run.createdAt) > Date.parse(baseline.createdAt),
