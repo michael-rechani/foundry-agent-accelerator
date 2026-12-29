@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { guidedReview } from './fixtures'
 import { seedAppearance } from './helpers/appearance'
@@ -242,6 +243,31 @@ for (const mode of ['light', 'dark']) {
       }),
     ).toBeVisible()
     await shot(page, testInfo, `quick-check-results-${mode}`)
+    // The redacted export of the Quick Check: indicative, with the same count as the page.
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page
+        .getByRole('group', { name: 'Export' })
+        .getByRole('button', { name: 'Markdown', exact: true })
+        .click(),
+    ])
+    const markdown = await readFile(await file.path(), 'utf8')
+    expect(markdown).toContain('Quick Check — indicative')
+    expect(markdown).toContain('@ version 2')
+    expect(markdown).not.toContain('sample-travel')
+    expect(markdown).not.toContain('gpt-4.1-mini')
+    expect(markdown).not.toMatch(/ready to ship/i)
+    if (!timedOut)
+      expect(markdown).toContain('1 of 1 answer checked passed: 100%')
+    await page.evaluate(() => {
+      window.print = () => {}
+    })
+    await page.getByRole('button', { name: 'Print or save as PDF' }).click()
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.getByTestId('report-print-view')).toBeVisible()
+    await shot(page, testInfo, `quick-check-print-${mode}`)
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    await page.emulateMedia({ media: 'screen' })
     expect(mock.stops).toBe(1)
     expect(mock.starts).toEqual([
       {

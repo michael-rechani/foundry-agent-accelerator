@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { screenshot } from './fixtures'
 import { labConfig, modeFor } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
@@ -576,3 +576,96 @@ test('Evaluate scorecard stays readable in the dark theme', async ({
   expect(text).not.toBe('rgb(0, 0, 0)')
   await screenshot(page, testInfo, 'experiments-dark.png')
 })
+
+const readDownload = async (page: Page, button: string) => {
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page
+      .getByRole('group', { name: 'Export' })
+      .getByRole('button', { name: button, exact: true })
+      .click(),
+  ])
+  const path = await file.path()
+  return { name: file.suggestedFilename(), text: await readFile(path, 'utf8') }
+}
+
+// Set EXPORT_SHOTS to a folder outside the repo to keep the export screenshots.
+const exportShot = async (page: Page, testInfo: TestInfo, name: string) => {
+  await screenshot(page, testInfo, `${name}.png`)
+  const folder = process.env.EXPORT_SHOTS
+  if (folder)
+    await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true })
+}
+
+for (const mode of ['light', 'dark'] as const)
+  test(`The scorecard exports a redacted report as Markdown, JSON, HTML and print (${mode})`, async ({
+    page,
+    browser,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme: mode })
+    const state = await openEvaluate(page, { measured: true })
+    const requests = state.paths.length
+    const share = page.getByRole('region', { name: 'Share this report' })
+    await expect(share).toBeVisible()
+    const names = share.getByLabel('Include names and identifiers')
+    await expect(names).not.toBeChecked()
+    await exportShot(page, testInfo, `report-export-menu-${mode}`)
+
+    const markdown = await readDownload(page, 'Markdown')
+    expect(markdown.name).toMatch(/^benchmark-report-redacted-.*\.md$/)
+    expect(markdown.text).toContain('94%')
+    expect(markdown.text).toContain('4.9 s')
+    expect(markdown.text).toContain('$14.30')
+    expect(markdown.text).toContain('Target agent')
+    for (const secret of ['support-triage', 'gpt-5', 'Fixed large model'])
+      expect(markdown.text).not.toContain(secret)
+    expect(markdown.text).not.toContain('Did not say the two sources disagree')
+
+    const json = JSON.parse((await readDownload(page, 'JSON')).text)
+    expect(json.schema).toBe('foundry-agent-lab/benchmark-report-export')
+    expect(json.redacted).toBe(true)
+
+    await names.check()
+    const named = await readDownload(page, 'Markdown')
+    expect(named.text).toContain('Fixed large model')
+    expect(named.text).not.toContain('Did not say the two sources disagree')
+    await names.uncheck()
+
+    // The downloaded HTML file stands alone and is always light.
+    const html = await readDownload(page, 'HTML')
+    const file = await browser.newPage({
+      viewport: { width: 1000, height: 1200 },
+    })
+    await file.setContent(html.text)
+    await expect(
+      file.getByRole('heading', { level: 1, name: 'Agent benchmark report' }),
+    ).toBeVisible()
+    await expect(
+      file.getByRole('heading', { level: 2, name: 'Outside limits' }),
+    ).toBeVisible()
+    await exportShot(file, testInfo, `report-export-html-${mode}`)
+    await file.emulateMedia({ media: 'print' })
+    await exportShot(file, testInfo, `report-export-html-print-${mode}`)
+    await file.close()
+
+    // Print shows only the report.
+    await page.evaluate(() => {
+      window.print = () => {
+        document.body.dataset.printed = 'yes'
+      }
+    })
+    await share.getByRole('button', { name: 'Print or save as PDF' }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-printed', 'yes')
+    await page.emulateMedia({ media: 'print' })
+    const printView = page.getByTestId('report-print-view')
+    await expect(printView).toBeVisible()
+    await expect(page.locator('#root')).toBeHidden()
+    await expect(printView).toContainText('Target agent')
+    await expect(printView).not.toContainText('support-triage')
+    await exportShot(page, testInfo, `report-export-print-preview-${mode}`)
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    await page.emulateMedia({ media: 'screen' })
+    await expect(printView).toHaveCount(0)
+    // Exporting is done in the browser: no request is made.
+    expect(state.paths.length).toBe(requests)
+  })

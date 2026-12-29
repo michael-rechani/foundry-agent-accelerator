@@ -32,11 +32,12 @@ import {
   agentName,
   caseOutcomes,
   confidenceFor,
-  isBlockedReason,
   latencyRows,
   modelSegments,
   originLabels,
   passRateLimit,
+  quickCheckOutcomes,
+  quickCheckTally,
   readinessFor,
   readinessLabels,
   readinessSentence,
@@ -51,6 +52,7 @@ import {
   type Subject,
 } from './report-model'
 import { ReportPanels } from './ReportPanels'
+import { ExportMenu } from './ExportMenu'
 
 const FIRST_CASES = 6
 const isQuickCheck = (report: ExperimentReport) =>
@@ -179,18 +181,8 @@ function Tiles({
   labRun: boolean
 }) {
   const list = tiles(subject.result, subject.comparison)
-  const outcomes = quickCheck ? quickCheckOutcomes(subject) : []
-  const checked = outcomes.filter((outcome) => outcome.checked)
-  const unchecked = new Map<string, number>()
-  for (const outcome of outcomes) {
-    if (!outcome.checked)
-      unchecked.set(outcome.status, (unchecked.get(outcome.status) ?? 0) + 1)
-  }
-  const uncheckedNote = Array.from(
-    unchecked,
-    ([status, count]) =>
-      `${count} ${status === 'Content filter' ? 'blocked' : status.toLowerCase()}`,
-  ).join(' · ')
+  const tally = quickCheckTally(quickCheck ? quickCheckOutcomes(subject) : [])
+  const uncheckedNote = tally.uncheckedNote
   const partial = list.some(
     (item) => item.value === null && (!quickCheck || item.key !== 'quality'),
   )
@@ -227,7 +219,7 @@ function Tiles({
             }
             value={
               quickCheck && item.key === 'quality'
-                ? checked.filter((outcome) => !outcome.reason).length
+                ? tally.passed
                 : (item.value ?? (
                     <span
                       className="ev-missing"
@@ -239,8 +231,8 @@ function Tiles({
             }
             unit={
               quickCheck && item.key === 'quality'
-                ? checked.length
-                  ? `of ${checked.length} checked`
+                ? tally.checked
+                  ? `of ${tally.checked} checked`
                   : 'answers checked'
                 : labRun && item.key === 'quality'
                   ? ''
@@ -459,36 +451,6 @@ function passedDetail(total: number) {
   return `${total.toLocaleString('en-US')} ${total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
 }
 
-function quickCheckStatus(reason: string | undefined) {
-  if (!reason) return 'Passed'
-  if (isBlockedReason(reason)) return 'Content filter'
-  if (reason === 'the agent did not answer in time') return 'Timed out'
-  if (reason === 'the agent gave no complete answer') return 'Incomplete reply'
-  if (reason === 'the agent could not be reached') return 'Request failed'
-  if (reason === 'the answer was empty') return 'Empty answer'
-  if (
-    reason ===
-    "the reply hit Quick Check's output limit before any answer text was returned"
-  )
-    return 'Output limit'
-  return 'Did not match'
-}
-
-function quickCheckOutcomes({ result }: Subject) {
-  return (result?.case_measurements ?? []).map((item) => {
-    const reason = result?.failed_cases.find(
-      (failure) => failure.case_id === item.case_id,
-    )?.reason
-    const status = quickCheckStatus(reason)
-    return {
-      item,
-      reason,
-      status,
-      checked: status === 'Passed' || status === 'Did not match',
-    }
-  })
-}
-
 function QuickCheckCases({ subject }: { subject: Subject }) {
   const outcomes = quickCheckOutcomes(subject)
   return (
@@ -661,6 +623,12 @@ export function Scorecard({
         agentLabels={agentLabels}
         setups={setups}
         onSetup={onSetup}
+      />
+      <ExportMenu
+        report={report}
+        setupId={subject.setup.id}
+        origin={origin}
+        agentLabels={agentLabels}
       />
       <Tiles
         subject={subject}

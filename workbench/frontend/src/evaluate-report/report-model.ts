@@ -25,6 +25,7 @@ import {
   routerRows,
   seconds,
   type Comparison,
+  type CaseMeasurement,
   type EvidenceClass,
   type ExperimentConfig,
   type ExperimentReport,
@@ -579,6 +580,75 @@ export const isBlockedReason = (reason: string) =>
   /^blocked by the platform content filter/i.test(reason.trim())
 
 export type CaseStatus = 'failed' | 'blocked' | 'both'
+
+// What happened to one Quick Check question, named from the fixed reason the Lab writes.
+export function quickCheckStatus(reason: string | undefined) {
+  if (!reason) return 'Passed'
+  if (isBlockedReason(reason)) return 'Content filter'
+  if (reason === 'the agent did not answer in time') return 'Timed out'
+  if (reason === 'the agent gave no complete answer') return 'Incomplete reply'
+  if (reason === 'the agent could not be reached') return 'Request failed'
+  if (reason === 'the answer was empty') return 'Empty answer'
+  if (
+    reason ===
+    "the reply hit Quick Check's output limit before any answer text was returned"
+  )
+    return 'Output limit'
+  return 'Did not match'
+}
+
+export type QuickCheckOutcome = {
+  item: CaseMeasurement
+  reason: string | undefined
+  status: string
+  // Only answers that came back are checked.
+  checked: boolean
+}
+
+export function quickCheckOutcomes({
+  result,
+}: Pick<Subject, 'result'>): QuickCheckOutcome[] {
+  return (result?.case_measurements ?? []).map((item) => {
+    const reason = result?.failed_cases.find(
+      (failure) => failure.case_id === item.case_id,
+    )?.reason
+    const status = quickCheckStatus(reason)
+    return {
+      item,
+      reason,
+      status,
+      checked: status === 'Passed' || status === 'Did not match',
+    }
+  })
+}
+
+export type QuickCheckTally = {
+  passed: number
+  checked: number
+  // "1 blocked · 1 timed out": the questions that could not be checked.
+  uncheckedNote: string
+}
+
+// The Quick Check headline: how many checked answers passed, and what could not be checked.
+export function quickCheckTally(
+  outcomes: QuickCheckOutcome[],
+): QuickCheckTally {
+  const checked = outcomes.filter((outcome) => outcome.checked)
+  const unchecked = new Map<string, number>()
+  for (const outcome of outcomes) {
+    if (!outcome.checked)
+      unchecked.set(outcome.status, (unchecked.get(outcome.status) ?? 0) + 1)
+  }
+  return {
+    passed: checked.filter((outcome) => !outcome.reason).length,
+    checked: checked.length,
+    uncheckedNote: Array.from(
+      unchecked,
+      ([status, count]) =>
+        `${count} ${status === 'Content filter' ? 'blocked' : status.toLowerCase()}`,
+    ).join(' \u00b7 '),
+  }
+}
 
 export type CaseOutcome = {
   caseId: string

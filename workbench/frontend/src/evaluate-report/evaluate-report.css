@@ -184,6 +184,65 @@
 .ev-button:hover {
   background: var(--surface-hover);
 }
+.ev-button-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ev-button-primary:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+
+/* Share this report */
+.ev-export {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.ev-export-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.ev-export-text h3 {
+  margin: 0;
+}
+.ev-export-text p {
+  margin: 0;
+}
+.ev-export-names {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ev-export-names input {
+  accent-color: var(--accent);
+}
+.ev-export-names input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ev-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ev-export-actions .ev-button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
 .ev-field {
   display: grid;
   gap: 5px;
