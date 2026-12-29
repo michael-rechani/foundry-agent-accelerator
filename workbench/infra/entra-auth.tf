@@ -1,13 +1,14 @@
-# Optional Microsoft Entra ID sign-in via Azure Container Apps built-in authentication (EasyAuth).
-# Everything is off by default so existing live Lab deployments do not change until explicitly
-# opted in and approved. Nothing here creates an Entra app registration or opens
-# public network access.
+# Microsoft Entra ID sign-in via Azure Container Apps built-in authentication (EasyAuth).
+# On by default: a deployment must supply an existing app registration, or set
+# entra_auth_enabled = false to run the Lab without sign-in. A deployment that does neither
+# fails at plan time instead of changing silently. Nothing here creates an Entra app
+# registration or opens public network access.
 
 variable "entra_auth_enabled" {
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
-  description = "Opt in to Microsoft Entra ID sign-in on the Lab Container App using an existing app registration. Off by default so existing deployments stay unchanged until approved."
+  description = "Microsoft Entra ID sign-in on the Lab Container App, using an existing app registration (entra_auth_tenant_id and entra_auth_client_id). On by default. Set it to false only for a Lab without sign-in, where everyone who can reach it shares saved chats."
 }
 
 variable "entra_auth_tenant_id" {
@@ -15,8 +16,8 @@ variable "entra_auth_tenant_id" {
   default     = null
   description = "Microsoft Entra tenant ID (GUID) that issues sign-in tokens for the Lab app registration. Required when entra_auth_enabled is true."
   validation {
-    condition     = var.entra_auth_tenant_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_tenant_id))
-    error_message = "Use a valid Microsoft Entra tenant GUID, or null when Entra sign-in is disabled."
+    condition     = var.entra_auth_tenant_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_tenant_id)) && var.entra_auth_tenant_id != "00000000-0000-0000-0000-000000000000"
+    error_message = "Use a valid Microsoft Entra tenant GUID (not the all-zero placeholder), or null when Entra sign-in is disabled."
   }
 }
 
@@ -25,8 +26,8 @@ variable "entra_auth_client_id" {
   default     = null
   description = "Application (client) ID (GUID) of an existing Microsoft Entra app registration for the Lab. Required when entra_auth_enabled is true."
   validation {
-    condition     = var.entra_auth_client_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_client_id))
-    error_message = "Use a valid Microsoft Entra application (client) GUID, or null when Entra sign-in is disabled."
+    condition     = var.entra_auth_client_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_client_id)) && var.entra_auth_client_id != "00000000-0000-0000-0000-000000000000"
+    error_message = "Use a valid Microsoft Entra application (client) GUID (not the all-zero placeholder), or null when Entra sign-in is disabled."
   }
 }
 

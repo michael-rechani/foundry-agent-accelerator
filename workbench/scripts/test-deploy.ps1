@@ -100,7 +100,7 @@ try {
     # The stub keeps test-private.ps1's real parameter block, so a renamed or retyped parameter fails here.
     $checkAst = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot 'test-private.ps1')), [ref]$null, [ref]$null)
     $stub = Join-Path $temporary 'stub-check.ps1'
-    Set-Content -LiteralPath $stub -Value ($checkAst.ParamBlock.Extent.Text + "`n[pscustomobject]@{ BaseUrl = `$BaseUrl; PythonCommand = `$PythonCommand; SkipAgentCall = [bool]`$SkipAgentCall } | ConvertTo-Json -Compress")
+    Set-Content -LiteralPath $stub -Value ($checkAst.ParamBlock.Extent.Text + "`n[pscustomobject]@{ BaseUrl = `$BaseUrl; PythonCommand = `$PythonCommand; SkipAgentCall = [bool]`$SkipAgentCall; SignedOut = [bool]`$SignedOut } | ConvertTo-Json -Compress")
 
     $bound = Invoke-PrivateCheck $stub 'https://lab.internal' $true | ConvertFrom-Json
     Assert-Equal 'https://lab.internal' $bound.BaseUrl 'verify passes the URL as BaseUrl'
@@ -110,6 +110,9 @@ try {
     Assert-Equal 'https://lab.internal' $bound.BaseUrl 'verify passes the URL as BaseUrl with the agent call'
     Assert-Equal 'python' $bound.PythonCommand 'the agent call does not shift the URL into PythonCommand'
     Assert-Equal $false $bound.SkipAgentCall 'verify runs the agent call when asked'
+    Assert-Equal $false $bound.SignedOut 'verify runs the full check by default'
+    $bound = Invoke-PrivateCheck $stub 'https://lab.internal' $true $true | ConvertFrom-Json
+    Assert-Equal $true $bound.SignedOut 'a Lab with sign-in gets the signed-out check'
 
     $originalPlatformDir = $platformDir
     $originalBootstrapDir = $bootstrapDir
@@ -277,10 +280,14 @@ try {
 
     # Runs the real verify stage with every external call replaced, to prove how it chooses the check's arguments.
     function Initialize-LabRoot { }
-    function Get-Native { 'https://lab.internal' }
+    $script:signInOutput = { throw 'Output "entra_sign_in_enabled" not found' }
+    function Get-Native([string]$Command, [string[]]$Arguments) {
+        if ($Arguments -contains 'entra_sign_in_enabled') { return & $script:signInOutput }
+        'https://lab.internal'
+    }
     function Test-PrivateHost { $true }
-    function Invoke-PrivateCheck([string]$Path, [string]$Url, [bool]$SkipAgentCall) {
-        $script:verifyCall = [pscustomobject]@{ Path = $Path; Url = $Url; SkipAgentCall = $SkipAgentCall }
+    function Invoke-PrivateCheck([string]$Path, [string]$Url, [bool]$SkipAgentCall, [bool]$SignedOut = $false) {
+        $script:verifyCall = [pscustomobject]@{ Path = $Path; Url = $Url; SkipAgentCall = $SkipAgentCall; SignedOut = $SignedOut }
     }
     function Confirm-Apply([string]$Label) { $script:approvalAsked = $Label; $script:approval }
     foreach ($case in @(
@@ -298,6 +305,19 @@ try {
     try { Invoke-VerifyStage; throw 'an unapproved agent call ran' } catch { if ($_.Exception.Message -notmatch 'not approved') { throw } }
     Assert-Equal $null $script:verifyCall 'a declined agent call never runs the check'
     $IncludeAgentCall = [switch]$false
+    Assert-Equal $false $script:approvalAsked.Contains('sign') 'a Lab without the sign-in output is verified the old way'
+
+    $script:signInOutput = { 'true' }
+    $script:verifyCall = $null
+    Invoke-VerifyStage 6>$null
+    Assert-Equal $true $script:verifyCall.SignedOut 'a Lab with sign-in gets only the signed-out check'
+    Assert-Equal $true $script:verifyCall.SkipAgentCall 'the signed-out check makes no model call'
+    $script:verifyCall = $null; $script:approvalAsked = $null; $IncludeAgentCall = [switch]$true
+    try { Invoke-VerifyStage; throw 'a signed-in Lab ran the agent call from outside' } catch { if ($_.Exception.Message -notmatch 'requires Microsoft Entra sign-in') { throw } }
+    Assert-Equal $null $script:verifyCall 'a Lab with sign-in never sends the agent call from outside'
+    Assert-Equal $null $script:approvalAsked 'it refuses before asking to approve a billable call'
+    $IncludeAgentCall = [switch]$false
+    $script:signInOutput = { 'false' }
 
     # Publication uses only test doubles; no process, Azure, or Terraform is invoked.
     function Initialize-PlatformRoot { }
@@ -588,6 +608,7 @@ variable "model_router_deployment" {
         $platformDir = $preflightPlatformDir
         $TerraformCommand = 'Invoke-FakeTerraform'
         $fakeTerraformVersion = '1.16.4'
+        $fakeRegistered = $requiredProviders
         function Invoke-FakeTerraform {
             $global:LASTEXITCODE = 0
             "{`"terraform_version`":`"$fakeTerraformVersion`"}"
@@ -595,7 +616,7 @@ variable "model_router_deployment" {
         function az {
             $global:LASTEXITCODE = 0
             if ($args[0] -eq 'account') { return $subscription }
-            if ($args[0] -eq 'provider') { return $requiredProviders }
+            if ($args[0] -eq 'provider') { return $fakeRegistered }
             throw "Unexpected az invocation: $($args -join ' ')"
         }
         function Get-Native([string]$Command, [string[]]$Arguments) {
@@ -613,7 +634,10 @@ variable "model_router_deployment" {
             model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14'; sku_name = 'GlobalStandard'; capacity = 1 }
             additional_model_deployments = @{}
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $preflightPlatformDir 'terraform.tfvars.json')
-        $preflightRouterOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
+        $preflightRouterOutput = (Test-Preflight @('preflight') 3>&1 6>&1 | Out-String)
+        if ($preflightRouterOutput -notmatch 'Microsoft\.Consumption is not registered.*az provider register --subscription \S+ --namespace Microsoft\.Consumption') {
+            throw "Test-Preflight did not warn about an unregistered Microsoft.Consumption: $preflightRouterOutput"
+        }
         if ($preflightRouterOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 500 units free; configured capacity 250\.') {
             throw "Test-Preflight did not verify ModelRouter quota: $preflightRouterOutput"
         }
@@ -627,7 +651,11 @@ variable "model_router_deployment" {
             additional_model_deployments = @{}
             model_router_deployment = $null
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $preflightPlatformDir 'terraform.tfvars.json')
-        $preflightFixedOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
+        $fakeRegistered = @($requiredProviders) + 'Microsoft.Consumption'
+        $preflightFixedOutput = (Test-Preflight @('preflight') 3>&1 6>&1 | Out-String)
+        if ($preflightFixedOutput -match 'Microsoft\.Consumption') {
+            throw "Test-Preflight warned about Microsoft.Consumption although it is registered: $preflightFixedOutput"
+        }
         if ($preflightFixedOutput -notmatch 'Preflight passed for the explicit fixed-model inputs\.') {
             throw "Test-Preflight did not preserve fixed-model preflight summary: $preflightFixedOutput"
         }

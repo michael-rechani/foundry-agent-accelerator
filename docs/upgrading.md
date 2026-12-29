@@ -61,6 +61,10 @@ links the detailed procedures instead of copying them.
 - [ ] You wrote down the current UTC time. It's the restore point if Cosmos DB data
   is damaged ([Restore Cosmos DB](restore-cosmos.md)). Backups cover 30 days.
 - [ ] Nobody else is deploying. A hosted agent allows one deployment at a time.
+- [ ] Your Lab inputs set `entra_auth_enabled` explicitly. Sign-in is now on by
+  default, so a Lab without sign-in needs `entra_auth_enabled = false` in its
+  `dev.tfvars`, or the Lab plan fails. To turn sign-in on instead, follow
+  [Turn on Entra sign-in](lab-pages-and-access.md#turn-on-entra-sign-in).
 
 ## 3. Re-run order and which stages are safe
 

@@ -31,6 +31,21 @@ class NoRedirects(HTTPRedirectHandler):
         raise CheckError("Unexpected redirect; use the verified Lab origin")
 
 
+class KeepRedirects(HTTPRedirectHandler):
+    """Report a redirect instead of following it: urllib then raises HTTPError with the 3xx status."""
+
+    def redirect_request(self, request, file, code, message, headers, new_url):
+        return None
+
+
+SIGN_IN_REDIRECTS = (301, 302, 303, 307, 308)
+
+
+def _is_sign_in(location):
+    target = urlsplit(location or "")
+    return target.path.startswith("/.auth/login/aad") or target.hostname == "login.microsoftonline.com"
+
+
 def _loopback_easyauth_headers():
     principal_id = str(uuid4())
     principal_name = "verify-private@loopback.invalid"
@@ -70,6 +85,18 @@ class PrivateClient:
             self.base_url = base_url.rstrip("/")
             self.origin, self.host = self.base_url, parsed.netloc
         self.opener = build_opener(NoRedirects)
+
+    def probe(self, path):
+        """GET without following redirects. Returns (status, Location header)."""
+        headers = {"X-Workbench-Request": "1", "Origin": self.origin, "Host": self.host, **self.extra_headers}
+        request = Request(self.base_url + path, method="GET", headers=headers)  # noqa: S310
+        try:
+            with build_opener(KeepRedirects).open(request, timeout=45) as response:
+                return response.status, None
+        except HTTPError as problem:
+            return problem.code, problem.headers.get("Location")
+        except (URLError, TimeoutError) as problem:
+            raise CheckError(f"GET {path}: private connection unavailable or timed out") from problem
 
     def call(self, method, path, body=None, etag=None, expected=200):
         headers = {"X-Workbench-Request": "1", "Origin": self.origin, "Host": self.host, **self.extra_headers}
@@ -168,6 +195,19 @@ def verify(client, *, check_storage=False, run_agent=False):
     return checks
 
 
+def verify_signed_out(client):
+    """For a Lab with Microsoft Entra sign-in: /healthz answers, and a signed-out API call goes to sign-in.
+
+    It reads no Lab data and calls no model. Checks behind sign-in need a signed-in browser or --loopback.
+    """
+    health = client.call("GET", "/healthz")
+    require(health.get("status") == "ready", "GET /healthz: the Lab is not ready")
+    status, location = client.probe("/api/config")
+    require(status == 401 or (status in SIGN_IN_REDIRECTS and _is_sign_in(location)),
+            f"GET /api/config answered HTTP {status} without sign-in; expected a redirect to Microsoft sign-in")
+    return ["healthz", "sign_in_required"]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Verify the existing Lab without deploying resources or logging review content.")
     target = parser.add_mutually_exclusive_group(required=True)
@@ -176,7 +216,21 @@ def main(argv=None):
     parser.add_argument("--check-storage", action="store_true", help="Create, read, update, and delete one test conversation")
     parser.add_argument("--run-agent", action="store_true",
                         help="Make one explicitly approved, billable test agent call")
+    parser.add_argument("--signed-out", action="store_true",
+                        help="For a Lab with Entra sign-in: check /healthz and that the API requires sign-in, nothing more")
     arguments = parser.parse_args(argv)
+    if arguments.signed_out:
+        if arguments.loopback or arguments.check_storage or arguments.run_agent:
+            parser.error("--signed-out checks the private HTTPS origin only; it can't be combined with other checks")
+        try:
+            checks = verify_signed_out(PrivateClient(arguments.base_url))
+        except CheckError as problem:
+            print(json.dumps({"status": "failed", "error": str(problem)}), file=sys.stderr)
+            return 1
+        print(json.dumps({"status": "passed", "path": "private_https", "checks": checks, "ingress_verified": True,
+                          "signed_in_checks": "not run; sign in with a browser or use --loopback",
+                          "model_quality_verified": False}))
+        return 0
     try:
         checks = verify(PrivateClient(arguments.base_url, arguments.loopback),
                         check_storage=arguments.check_storage, run_agent=arguments.run_agent)

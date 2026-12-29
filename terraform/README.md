@@ -406,8 +406,8 @@ and validate upgrades with offline tests and a reviewed plan.
 > - **`deploy.ps1` (recommended):** it writes `backend.hcl` and `backend.tf` for
 >   you. Its preflight reads only `terraform/terraform.tfvars.json`, which
 >   [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
->   writes. Pass `-DeploymentPrincipalId <operator-object-id>` to the script
->   on a fresh install. Preflight refuses an HCL `terraform.tfvars`, `*.auto.tfvars`, `TF_VAR_*` and
+>   writes. The script requires `-DeploymentPrincipalId <operator-object-id>`
+>   (`az ad signed-in-user show --query id -o tsv`), because the platform needs it. Preflight refuses an HCL `terraform.tfvars`, `*.auto.tfvars`, `TF_VAR_*` and
 >   `TF_CLI_ARGS*`. The default stage list is `preflight, platform, lab-foundation,
 >   image, lab, verify`; `bootstrap` isn't in it, so run `-Stage bootstrap` by itself first. Follow the
 >   [stage order](../docs/lab-deployment.md#stage-order-on-a-fresh-clone) or

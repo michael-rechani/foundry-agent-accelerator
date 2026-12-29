@@ -15,6 +15,7 @@ or [Day 2 operations](day-2.md).
 - [Stage order on a fresh clone](#stage-order-on-a-fresh-clone)
 - [Fresh-install prerequisites](#fresh-install-prerequisites)
 - [Bootstrap the private state backend](#bootstrap-the-private-state-backend)
+- [Create the sign-in app registration](#create-the-sign-in-app-registration)
 - [Prepare reduced-size inputs](#fresh-install-reduced-size-profile)
 - [Run preflight](#run-fresh-install-preflight) and [apply the platform](#apply-the-platform)
 - [Establish private access](#establish-and-verify-private-access)
@@ -55,7 +56,8 @@ been exercised end to end on a fresh Azure subscription.
 
 0. [Check prerequisites](#fresh-install-prerequisites).
 1. [Bootstrap the private state backend](#bootstrap-the-private-state-backend)
-   in a retained working copy.
+   in a retained working copy, then
+   [create the sign-in app registration](#create-the-sign-in-app-registration).
 2. [Write inputs](#fresh-install-reduced-size-profile) in a clean checkout.
 3. [Run preflight](#run-fresh-install-preflight) against those inputs.
 4. [Apply the platform](#apply-the-platform). Path A uses remote state from a
@@ -99,8 +101,46 @@ skips billable model calls unless `-IncludeAgentCall` is passed.
 
 ### Fresh-install prerequisites
 
-Check the [tool versions](tool-versions.md), permissions and Azure subscription
-from a machine that can reach Azure Resource Manager:
+You need these before you start. Every role is the narrowest one the stage
+needs; Owner covers all the Azure ones.
+
+| You need | Scope | Why |
+| --- | --- | --- |
+| Owner, or Contributor plus User Access Administrator (or Role Based Access Control Administrator) | Subscription | The platform creates the resource group and assigns roles to managed identities. |
+| Application Developer, or a tenant that lets users register apps | Microsoft Entra tenant | Create the Lab's [sign-in app registration](#create-the-sign-in-app-registration). |
+| Cloud Application Administrator or Application Administrator, or someone who holds it | Microsoft Entra tenant | Grant admin consent and assign users to the sign-in app. |
+| Network Contributor | The private host's VNet (Path A only) | Peer the host VNet and link private DNS zones. |
+| Your Microsoft Entra object ID (`az ad signed-in-user show --query id -o tsv`) | Microsoft Entra tenant | The platform requires `deployment_principal_id`. Terraform grants that person **Foundry User** on the project (`deployer_foundry_user` in [`terraform/agent-access.tf`](../terraform/agent-access.tf)), so the deployer can publish the flagship agents. Pass it to the input writer as `-DeploymentPrincipalId`. |
+| Foundry User for anyone else who publishes | The Foundry project, after the platform exists | Other people, or a private runner, that publish agents need their own grant. This repository doesn't assign those; see [permissions](permissions.md#not-assigned-by-this-repository). |
+| Admin on the GitHub repository | Your fork | Only for the optional `identity` and `runner` stages. |
+| Model Router quota: 250 units of `GlobalStandard` | Subscription and region | The default model deployment. |
+| A supported region: `westus3` (default), `westus`, `northcentralus` or `southcentralus` | Subscription | Terraform rejects other regions. |
+| A private host with Docker, PowerShell 7, Terraform, Azure CLI and Python | Path A or Path B | Stages after `platform` reach private endpoints only. |
+
+Azure Policy can still deny an action these roles allow, for example a policy
+that blocks private endpoints or requires tags.
+
+Run the read-only subscription check first, from any machine that can reach
+Azure Resource Manager. It needs no inputs and changes nothing:
+
+```powershell
+./scripts/install-tools.ps1 -Check
+az login
+./scripts/check-subscription.ps1 -Subscription '<subscription-id>' -Location westus3
+```
+
+It first checks that the Azure CLI's current tenant is the subscription's
+tenant, because the directory lookups use that tenant; if they differ, it
+fails and skips the identity checks. It reports PASS, WARN or FAIL, with a fix, for the tools, your Azure roles,
+your right to create the sign-in app registration, the region, resource
+provider registrations (including `Microsoft.Consumption` for the budget
+alert), service availability in the region and the Model Router quota. It
+exits with code 1 on any FAIL. Add `-Json` for a machine-readable report or
+`-NoSignIn` if you'll deploy a Lab without sign-in. It doesn't check Azure
+Policy or AI Search, Cosmos DB and Container Apps capacity.
+
+To check the same things by hand, check the [tool versions](tool-versions.md),
+permissions and Azure subscription:
 
 ```powershell
 ./scripts/install-tools.ps1 -Check
@@ -114,13 +154,15 @@ az role assignment list --assignee $me --include-inherited --include-groups `
 
 Activate Owner, or both Contributor and User Access Administrator. Azure
 Policy can still deny an action those roles allow. Publishing also needs
-[Foundry User on the project](permissions.md#not-assigned-by-this-repository).
+Foundry User on the project. Terraform grants it to the deployer you name in
+`deployment_principal_id`; [anyone else who publishes](permissions.md#not-assigned-by-this-repository)
+needs their own grant.
 This prints missing providers; register only those required for the approved
 deployment:
 
 ```powershell
 $required = 'Microsoft.App', 'Microsoft.Authorization', 'Microsoft.CognitiveServices',
-  'Microsoft.Compute', 'Microsoft.ContainerRegistry', 'Microsoft.DocumentDB',
+  'Microsoft.Compute', 'Microsoft.Consumption', 'Microsoft.ContainerRegistry', 'Microsoft.DocumentDB',
   'Microsoft.Insights', 'Microsoft.KeyVault', 'Microsoft.ManagedIdentity',
   'Microsoft.Network', 'Microsoft.OperationalInsights', 'Microsoft.Search',
   'Microsoft.Storage'
@@ -181,6 +223,39 @@ If the VNet already uses a different private blob zone for the same namespace,
 follow [the adoption guidance](../terraform/bootstrap/README.md#adopt-an-existing-platform)
 instead of creating a conflicting link.
 
+### Create the sign-in app registration
+
+The Lab turns on Microsoft Entra sign-in by default. Create its app
+registration before you write the inputs. You add the redirect URI later,
+because the Lab's address exists only after the `lab` stage.
+
+```powershell
+$app = az ad app create --display-name 'Foundry Agent Lab' `
+  --sign-in-audience AzureADMyOrg --enable-id-token-issuance true | ConvertFrom-Json
+az ad sp create --id $app.appId
+az ad sp update --id $app.appId --set appRoleAssignmentRequired=true
+az account show --query tenantId --output tsv   # the tenant ID
+$app.appId                                      # the client ID
+```
+
+Pass both IDs to the input writer below. The registration needs no client
+secret. After the `lab` stage, add the redirect URI, assign users, and have
+an administrator grant consent:
+
+```powershell
+$url = terraform -chdir=workbench/infra output -raw private_url
+az ad app update --id '<client-id>' --web-redirect-uris "$url/.auth/login/aad/callback"
+```
+
+Assign people or groups under **Enterprise applications** > the app >
+**Users and groups**. With **Assignment required?** set to **Yes**, nobody
+else can sign in. See [Turn on Entra sign-in](lab-pages-and-access.md#turn-on-entra-sign-in)
+for the full settings.
+
+To deploy without sign-in, skip this section and pass `-NoSignIn` to the
+input writer. Everyone who can reach that Lab shares its saved chats, so use
+it only with example inputs.
+
 ### Fresh install: reduced-size profile
 
 This profile picks smaller sizes where the code allows it. It is not a
@@ -202,8 +277,17 @@ the private host:
   -StateContainer '<approved-container>' -StateResourceGroup '<approved-group>' `
   -BlobPrivateDnsZoneId '<reviewed-bootstrap-owned-zone-resource-id>' `
   -MonthlyBudget <operator-amount-in-billing-currency> `
-  -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>'
+  -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>' `
+  -EntraTenantId '<tenant-id>' -EntraClientId '<client-id>' `
+  -DeploymentPrincipalId (az ad signed-in-user show --query id --output tsv)
 ```
+
+The writer needs both sign-in IDs, or `-NoSignIn` for a Lab without sign-in.
+It also needs `-DeploymentPrincipalId`: the deployer's Entra object ID, which
+Terraform grants Foundry User on the project. Without it, the platform plan
+fails. It rejects the all-zero placeholder GUID for any of these IDs.
+[`workbench/infra/minimal.tfvars.example`](../workbench/infra/minimal.tfvars.example)
+shows the smallest set of Lab inputs, with a comment on each value.
 
 Never run `-Stage bootstrap` in this checkout: `deploy.ps1` refuses it
 whenever the prepared JSON inputs exist.
@@ -253,7 +337,10 @@ In the clean checkout, run preflight after writing the inputs:
 
 Fix any errors before applying. The script also checks Docker when `image`
 is selected, Python for `verify` and `agents`, and GitHub CLI authentication
-or `GITHUB_TOKEN` for `identity`.
+or `GITHUB_TOKEN` for `identity`. It warns, without failing, when
+`Microsoft.Consumption` isn't registered. Only the optional monthly budget
+alert (`lab_budget`) needs that provider, and the warning prints the
+registration command.
 
 Quota preflight evaluates effective JSON inputs (`terraform/terraform.tfvars.json`,
 including default `model-router` and any `model_router_triage_deployment`) and
@@ -365,9 +452,12 @@ different set, see [Private deployment](private-deployment.md).
 ```
 
 Verify dependencies and routes. By default `verify` makes no model call.
-After explicit approval for a billable test reply, add
-`-IncludeAgentCall`; this sends one sample request to the default agent and
-requires a completed reply:
+When the Lab has sign-in (the default), `verify` checks that the Lab is
+healthy and that it rejects or redirects a request without sign-in, then
+asks you to sign in with a browser for the rest. It refuses
+`-IncludeAgentCall` for a Lab with sign-in. For a Lab without sign-in, after
+explicit approval for a billable test reply, add `-IncludeAgentCall`; this
+sends one sample request to the default agent and requires a completed reply:
 
 ```powershell
 ./deploy.ps1 -Subscription '<subscription-id>' `
@@ -376,8 +466,9 @@ requires a completed reply:
 terraform -chdir=workbench/infra output -raw private_url
 ```
 
-Open that address from the approved private host. For a Lab with Entra
-sign-in, follow the [signed-in verification guidance](#7-verify-the-deployed-application).
+Open that address from the approved private host. After you add the redirect
+URI and assign yourself, sign in and send a first message. For a Lab with
+Entra sign-in, follow the [signed-in verification guidance](#7-verify-the-deployed-application).
 
 ### Fresh-install approval and acceptance gates
 
@@ -586,7 +677,8 @@ can contain sensitive values.
 
 Retrieve `private_url` through an authorized private path and open it from an
 approved source subnet (see [Access](lab-pages-and-access.md#access)). By
-default (`entra_auth_enabled = false`), the Lab has shared history and no
+default (`entra_auth_enabled = true`), the Lab requires Microsoft Entra
+sign-in. A Lab with `entra_auth_enabled = false` has shared history and no
 sign-in; use example inputs only.
 
 ```powershell
@@ -596,7 +688,9 @@ python workbench/verify_private.py --base-url '<verified-private-url>'   # read-
 ```
 
 When `entra_auth_enabled = true`, EasyAuth redirects unauthenticated calls
-(except `/healthz`), so verify via a signed-in browser on the approved ingress
+(except `/healthz`). `python workbench/verify_private.py --base-url '<url>' --signed-out`
+(or `test-private.ps1 -SignedOut`) checks only that `/healthz` is ready and
+`/api/config` requires sign-in. Verify the rest via a signed-in browser on the approved ingress
 path or run `verify_private.py --loopback` inside the container via approved
 console access (remove the temporary helper afterward; loopback does not verify
 browser ingress). Successful private HTTPS, agent execution (with specialist

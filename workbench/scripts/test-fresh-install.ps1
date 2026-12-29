@@ -229,6 +229,24 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
             -BaseName custom -Environment test -ModelCapacity 4
         Assert-Rejected { New-FreshInstallInputs $temporary } 'Confirm a new installation'
         $ConfirmNewInstallation = [switch]$true
+        Assert-Rejected { New-FreshInstallInputs $temporary } 'Pass -DeploymentPrincipalId'
+        $DeploymentPrincipalId = '00000000-0000-0000-0000-000000000000'
+        Assert-Rejected { New-FreshInstallInputs $temporary } '-DeploymentPrincipalId is the all-zero placeholder'
+        $DeploymentPrincipalId = '55555555-5555-5555-5555-55555555555A'
+        Assert-Rejected { New-FreshInstallInputs $temporary } 'Microsoft Entra sign-in'
+        $EntraTenantId = '33333333-3333-3333-3333-333333333333'
+        $NoSignIn = [switch]$true
+        Assert-Rejected { New-FreshInstallInputs $temporary } 'either -NoSignIn or'
+        $NoSignIn = [switch]$false
+        Assert-Rejected { New-FreshInstallInputs $temporary } 'Microsoft Entra sign-in'
+        $EntraClientId = '44444444-4444-4444-4444-444444444444'
+        foreach ($zeroName in 'EntraTenantId', 'EntraClientId') {
+            $realId = Get-Variable -Name $zeroName -ValueOnly
+            Set-Variable -Name $zeroName -Value '00000000-0000-0000-0000-000000000000'
+            Assert-Rejected { New-FreshInstallInputs $temporary } "-$zeroName is the all-zero placeholder"
+            Set-Variable -Name $zeroName -Value $realId
+        }
+        Assert-Equal $false (Test-Path -LiteralPath (Join-Path $temporary 'workbench/infra/dev.tfvars.json')) 'missing sign-in inputs stop preparation before anything is written'
         $bootstrapInputs = Join-Path $temporary 'terraform/bootstrap/dev.tfvars'
         Set-Content -LiteralPath $bootstrapInputs -Value '# Synthetic retained bootstrap input'
         Assert-Rejected { New-FreshInstallInputs $temporary } 'Existing installation artifacts'
@@ -268,10 +286,13 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'enable_platform_alerts') 'fresh profile leaves alerts off because they need an owner email'
         Assert-Equal $null $platform.model_deployment 'fresh profile deploys Model Router only without a fixed fallback model'
         Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default Model Router subset'
-        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'deployment_principal_id') 'fresh profile keeps the running operator as deployer unless pinned'
+        Assert-Equal '55555555-5555-5555-5555-55555555555a' $platform.deployment_principal_id 'fresh profile pins the deployer that gets Foundry User'
         Assert-Equal $true ($lab.PSObject.Properties.Name -contains 'agent_creation_model') 'fresh profile declares agent_creation_model'
         Assert-Equal $null $lab.agent_creation_model 'fresh profile leaves agent_creation_model null so Lab inherits model-router from platform_state'
         Assert-Equal 17 $lab.lab_budget.amount 'only the operator supplies the budget'
+        Assert-Equal $true $lab.entra_auth_enabled 'fresh profile turns on Entra sign-in'
+        Assert-Equal '33333333-3333-3333-3333-333333333333' $lab.entra_auth_tenant_id 'sign-in tenant reaches Terraform'
+        Assert-Equal '44444444-4444-4444-4444-444444444444' $lab.entra_auth_client_id 'sign-in app registration reaches Terraform'
         Assert-Equal 'test@example.invalid' $lab.lab_budget.contact_emails[0] 'operator recipient reaches Terraform'
         Assert-Equal 'reviewed-state' $lab.platform_state.container_name 'explicit state container reaches Lab inputs'
         Assert-Equal 'ai-foundry/test.tfstate' $lab.platform_state.key 'state keys are environment-specific'
@@ -411,7 +432,7 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
                 -BlobPrivateDnsZoneId "/subscriptions/$subscription/resourceGroups/rg-state/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net" `
                 -MonthlyBudget 17 -BudgetRecipient test@example.invalid -BudgetStartDate '2026-12-01T00:00:00Z' `
                 -BaseName custom -Environment test -ModelCapacity 4 -DisableModelRouter -ConfirmNewInstallation `
-                -DeploymentPrincipalId 11111111-2222-3333-4444-555555555555
+                -DeploymentPrincipalId 11111111-2222-3333-4444-555555555555 -NoSignIn
             New-FreshInstallInputs $fixedTemporary
             $fixedPlatform = Get-Content -LiteralPath (Join-Path $fixedPlatformDir 'terraform.tfvars.json') -Raw | ConvertFrom-Json
             $fixedLab = Get-Content -LiteralPath (Join-Path $fixedLabDir 'dev.tfvars.json') -Raw | ConvertFrom-Json
@@ -421,6 +442,8 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
             Assert-Equal 'gpt-4.1-mini' $fixedPlatform.model_deployment.name '-DisableModelRouter keeps fixed gpt-4.1-mini deployment'
             Assert-Equal 4 $fixedPlatform.model_deployment.capacity '-DisableModelRouter preserves operator model capacity'
             Assert-Equal 'gpt-4.1-mini' $fixedLab.agent_creation_model '-DisableModelRouter pins Lab to gpt-4.1-mini'
+            Assert-Equal $false $fixedLab.entra_auth_enabled '-NoSignIn writes sign-in off explicitly'
+            Assert-Equal $false ($fixedLab.PSObject.Properties.Name -contains 'entra_auth_client_id') '-NoSignIn writes no app registration'
             Assert-Rejected { New-FreshInstallInputs $fixedTemporary } 'Existing installation artifacts'
         }
         $platformDir = $fixedPlatformDir

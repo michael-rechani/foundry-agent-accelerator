@@ -114,12 +114,52 @@ variables {
   image_digest                    = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 }
 
-run "default_entra_auth_disabled_preserves_existing_behavior" {
+run "default_requires_sign_in_ids" {
   command = plan
+
+  expect_failures = [azurerm_container_app.this]
+}
+
+run "zero_guid_sign_in_ids_are_rejected" {
+  command = plan
+
+  variables {
+    entra_auth_tenant_id = "00000000-0000-0000-0000-000000000000"
+    entra_auth_client_id = "00000000-0000-0000-0000-000000000000"
+  }
+
+  expect_failures = [var.entra_auth_tenant_id, var.entra_auth_client_id]
+}
+
+run "default_turns_on_sign_in_with_the_app_registration" {
+  command = plan
+
+  variables {
+    entra_auth_tenant_id = "11111111-1111-1111-1111-111111111111"
+    entra_auth_client_id = "22222222-2222-2222-2222-222222222222"
+  }
+
+  assert {
+    condition     = length(azapi_resource.entra_auth) == 1
+    error_message = "Entra sign-in must be on by default once the app registration IDs are supplied."
+  }
+
+  assert {
+    condition     = azapi_resource.entra_auth[0].body.properties.globalValidation.unauthenticatedClientAction == "RedirectToLoginPage"
+    error_message = "By default, a visitor who isn't signed in must be sent to the sign-in page."
+  }
+}
+
+run "sign_in_turned_off_adds_no_auth_settings" {
+  command = plan
+
+  variables {
+    entra_auth_enabled = false
+  }
 
   assert {
     condition     = length(azapi_resource.entra_auth) == 0
-    error_message = "Entra EasyAuth must remain disabled by default so existing deployments do not drift."
+    error_message = "Entra EasyAuth must not be planned when entra_auth_enabled is false."
   }
 
   assert {
@@ -359,6 +399,7 @@ run "reject_break_glass_when_entra_auth_is_off" {
   command = plan
 
   variables {
+    entra_auth_enabled              = false
     enable_creation_key_break_glass = true
     agent_creation_key_secret_id    = "https://kv-lab.vault.azure.net/secrets/operator-key-verifier"
   }
@@ -563,6 +604,7 @@ run "reject_front_door_empty_waf_ip_list_without_entra_auth" {
   }
 
   variables {
+    entra_auth_enabled             = false
     enable_front_door              = true
     approve_public_front_door      = true
     front_door_allowed_cidrs       = []
@@ -614,6 +656,7 @@ run "front_door_allows_disabling_telemetry" {
     front_door_allowed_cidrs       = ["203.0.113.10/32"]
     front_door_ingress_allow_cidrs = ["100.64.0.0/10"]
     enable_telemetry               = false
+    entra_auth_enabled             = false
   }
 
   assert {
