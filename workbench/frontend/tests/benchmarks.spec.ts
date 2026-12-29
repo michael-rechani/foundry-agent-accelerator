@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { docsScreenshot, guidedReview, screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
-import { mockEvaluate, run } from './helpers/evaluate-api'
+import { mockEvaluate, openStatus, run } from './helpers/evaluate-api'
 import { benchmarkNav, revealAgentActions } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -571,14 +571,16 @@ test('Connect exposes permission failures and recovery without changing the pin'
     ),
   )
   await page.goto('/#benchmarks/connect')
-  await expect(page.getByRole('alert')).toContainText('Foundry permissions')
+  await expect(page.getByRole('alert')).toContainText(
+    'The Lab identity cannot read this project.',
+  )
   await expect(
     page.getByRole('button', { name: 'Continue to Configure' }),
   ).toBeDisabled()
   denied = false
   await page.getByRole('button', { name: 'Reload Foundry agents' }).click()
   await expect(
-    page.getByText('No agents are available in the connected project.', {
+    page.getByText('No agents in the connected Foundry project yet.', {
       exact: false,
     }),
   ).toBeVisible()
@@ -650,4 +652,187 @@ test('overview offers an explicit retry for a failed run-list read', async ({
   await expect(
     page.getByRole('heading', { name: 'No runs in this Lab yet' }),
   ).toBeVisible()
+})
+
+const checklist = (page: Page) =>
+  page.getByRole('region', { name: 'Get started' })
+const step = (page: Page, name: string) =>
+  checklist(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name }) })
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`a fresh user goes from the landing page to a first Quick Check and next steps in ${colorScheme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme })
+    await openWorkspace(page)
+    const saved: unknown[] = []
+    const evaluation = await mockEvaluate(page, {
+      ...discovered,
+      status: { ...openStatus, foundryProject: 'contoso-agents' },
+      saved,
+      polls: [quickCheckResult],
+    })
+    await page.goto('/#benchmarks')
+    await expect(checklist(page)).toContainText('2 of 4 done')
+    await expect(step(page, 'The Lab can run checks')).toContainText('Done')
+    await expect(step(page, 'Find your Foundry agents')).toContainText(
+      '1 agent found in contoso-agents.',
+    )
+    const choose = step(page, 'Pick an agent and version')
+    await expect(choose).toHaveAttribute('aria-current', 'step')
+    await expect(step(page, 'Run a first Quick Check')).toContainText(
+      'Not started',
+    )
+    await expect(
+      page.getByRole('heading', { name: 'No runs in this Lab yet' }),
+    ).toBeVisible()
+    await screenshot(page, testInfo, `first-run-landing-${colorScheme}.png`)
+
+    await choose.getByRole('link', { name: 'Choose an agent' }).click()
+    await page
+      .getByRole('combobox', { name: 'Foundry agent', exact: true })
+      .selectOption('support-agent')
+    // The latest runnable version is the default pin for a first run.
+    await expect(
+      page.getByRole('combobox', { name: 'Pinned version', exact: true }),
+    ).toHaveValue('3')
+    await page.getByRole('button', { name: 'Continue to Configure' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Configure your check' }),
+    ).toBeFocused()
+    await page.getByRole('button', { name: 'Use starter questions' }).click()
+    const questions = page.getByRole('textbox', {
+      name: 'Your own test questions',
+      exact: true,
+    })
+    await expect(questions).toHaveValue(/What can you help me with\?/)
+    await expect(
+      page.getByRole('button', { name: 'Use starter questions' }),
+    ).toHaveCount(0)
+    await screenshot(page, testInfo, `first-run-configure-${colorScheme}.png`)
+    await page.getByRole('button', { name: 'Continue to Run' }).click()
+    expect(evaluation.starts).toEqual([])
+    await page.getByRole('button', { name: 'Start Quick Check' }).click()
+    await expect.poll(() => evaluation.starts.length).toBe(1)
+    expect(evaluation.starts[0]).toMatchObject({
+      agent: 'foundry:support-agent@3',
+      testSetId: 'custom',
+      customQuestions: [
+        'What can you help me with?',
+        'What kinds of requests should I not bring to you?',
+        'Give me a short example of a task you handle well.',
+      ],
+    })
+
+    saved.push({
+      runId: 'run-1',
+      agent: `foundry:${target}`,
+      label: target,
+      state: 'done',
+      finishedAt,
+    })
+    await benchmarkNav(page).getByRole('link', { name: 'Overview' }).click()
+    const next = page.getByRole('region', { name: 'What to do next' })
+    await expect(next).toBeVisible()
+    await expect(checklist(page)).toHaveCount(0)
+    await screenshot(page, testInfo, `first-run-next-${colorScheme}.png`)
+    await next.getByRole('button', { name: 'Open latest result' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Analyze your run', exact: true }),
+    ).toBeVisible()
+  })
+}
+
+test('a blocked first run says what is wrong and who can fix it', async ({
+  page,
+}, testInfo) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    status: {
+      ...openStatus,
+      enabled: false,
+      reason:
+        'Running evaluations is not turned on yet. A Lab admin enables running.',
+    },
+  })
+  let agents: { status: number; json: unknown } = {
+    status: 403,
+    json: {
+      error: {
+        code: 'foundry_permission_missing',
+        message:
+          "The Lab's managed identity doesn't have permission to read agents in the connected project. Ask your Lab admin or the project owner to give it the Foundry User role on that project.",
+      },
+    },
+  }
+  await page.route('**/api/evaluate/agents?source=foundry', (route) =>
+    route.fulfill(agents),
+  )
+  await page.goto('/#benchmarks')
+  const running = step(page, 'The Lab can run checks')
+  await expect(running).toContainText('Needs attention')
+  await expect(running).toContainText('A Lab admin enables running.')
+  const discovery = step(page, 'Find your Foundry agents')
+  await expect(discovery).toContainText('Foundry User role')
+  await expect(checklist(page)).toContainText('0 of 4 done')
+  await screenshot(page, testInfo, 'first-run-blocked.png')
+
+  agents = { status: 200, json: [] }
+  await discovery.getByRole('button', { name: 'Reload Foundry agents' }).click()
+  await expect(discovery).toContainText(
+    'No agents in the connected Foundry project yet.',
+  )
+  await expect(discovery).toContainText('Foundry User role')
+  // Nothing is claimed for a step the Lab hasn't confirmed.
+  await expect(running).not.toContainText('Done')
+  await discovery
+    .getByRole('button', { name: 'Test a Lab agent instead' })
+    .click()
+  await expect(
+    page.getByRole('heading', { name: 'Configure your check' }),
+  ).toBeVisible()
+})
+
+test('Connect pins a runnable hosted version and explains one it cannot run', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    foundryAgents: [
+      { name: 'hosted-agent', kind: 'hosted', latestVersion: '2' },
+    ],
+    foundryVersions: [
+      {
+        version: '2',
+        kind: 'hosted',
+        model: null,
+        runnable: false,
+        blocker: {
+          reason: 'The hosted endpoint no longer serves only this version.',
+          next: 'Choose the version it serves.',
+        },
+      },
+      { version: '1', kind: 'hosted', model: null, runnable: true },
+    ],
+  })
+  await page.goto('/#benchmarks/connect')
+  await page
+    .getByRole('combobox', { name: 'Foundry agent', exact: true })
+    .selectOption('hosted-agent')
+  const pin = page.getByRole('combobox', {
+    name: 'Pinned version',
+    exact: true,
+  })
+  await expect(pin).toHaveValue('1')
+  const go = page.getByRole('button', { name: 'Continue to Configure' })
+  await expect(go).toBeEnabled()
+  await pin.selectOption('2')
+  await expect(
+    page.getByText(
+      'The hosted endpoint no longer serves only this version. Choose the version it serves.',
+    ),
+  ).toBeVisible()
+  await expect(go).toBeDisabled()
 })

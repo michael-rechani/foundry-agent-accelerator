@@ -24,6 +24,7 @@ import {
   normalizeTypedCheckPhrase,
 } from './benchmarks/literal-check'
 import type { SuiteChoice } from './benchmarks/suites'
+import { starterQuestions } from './benchmarks/first-run'
 import {
   EvaluateError,
   problemText,
@@ -853,6 +854,24 @@ export function EvaluateAgentView({
                           {questionIssue ||
                             `Up to ${own.max} questions, one on each line. ${questions.length} added.`}
                         </p>
+                        {foundry && !questionText.trim() && (
+                          <p className="eval-hint">
+                            <button
+                              type="button"
+                              className="inline-link"
+                              onClick={() =>
+                                setQuestionText(
+                                  starterQuestions.slice(0, own.max).join('\n'),
+                                )
+                              }
+                            >
+                              Use starter questions
+                            </button>{' '}
+                            for a first run. They only check that the agent
+                            answers; add your own questions and expected points
+                            to test what matters.
+                          </p>
+                        )}
                       </div>
                       {questions.length > 0 && (
                         <p

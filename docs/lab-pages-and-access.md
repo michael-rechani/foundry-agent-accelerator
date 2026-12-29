@@ -40,12 +40,26 @@ The sidebar leads with **Benchmarks**. The **Workspace** group keeps Chat,
 Agent library, and Troubleshoot one click away. See the
 [Benchmarks overview screenshot](images/screenshots/lab-benchmarks-overview-dark.png).
 
-- **Benchmarks:** Start a Quick Check or inspect existing evidence. The guided
-  shell is **Connect → Configure → Run → Analyze → Compare → Improve**.
+- **Benchmarks:** Start a Quick Check or inspect existing evidence. Until a
+  first Quick Check finishes, the overview shows a **Get started** checklist
+  built from what the Lab reports right now: whether running is turned on,
+  whether Foundry agents were found, whether you've picked an agent and
+  version, and whether a run has finished with results. A step is marked done
+  only when the Lab's data shows it. While the data is loading, or the Lab
+  reports a problem, the step says so instead of guessing. A blocked step shows
+  the Lab's own reason and who can fix it. For example, the Lab's managed
+  identity needs the **Foundry User** role on the project. Where it helps, the
+  step also offers a reload, a Foundry link, or a Lab agent to test instead.
+  After the first finished run, the checklist becomes **What to do next**:
+  open the latest result, run a fuller check, compare in Trends, or export.
+  The guided shell is **Connect → Configure → Run → Analyze → Compare → Improve**.
   Connect discovers agents and released versions in the configured Foundry
-  project using the existing read-only discovery API. Choose a supported
-  Prompt version and pin it explicitly. Configure keeps that target while you
-  choose cases, enter any words the answer must contain, and review the cost. Run starts only after
+  project using the existing read-only discovery API. It suggests the latest
+  version Quick Check can run, and explains why a version can't run. Configure
+  keeps that target while you choose cases, enter any words the answer must
+  contain, and review the cost. For a first run against a Foundry agent,
+  **Use starter questions** adds three general questions. They only check that
+  the agent answers, not whether it's right. Run starts only after
   confirmation. Analyze opens that actual run; recorded scorecards remain
   separately reachable. Target, cases, and literal match phrases stay in memory
   across steps, not in browser storage; reloading discards unsent configuration.

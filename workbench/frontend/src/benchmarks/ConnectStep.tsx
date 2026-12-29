@@ -1,13 +1,17 @@
+import { useEffect } from 'react'
 import { useFoundryAgents, useFoundryVersions } from '../evaluate-client'
 import type { BenchmarkDraft } from './benchmark-draft'
+import { noAgentsDetail } from './first-run'
 
 export function ConnectStep({
   draft,
+  foundryPortal,
   onChange,
   onContinue,
   onLabAgents,
 }: {
   draft: BenchmarkDraft
+  foundryPortal?: string | null
   onChange: (draft: BenchmarkDraft) => void
   onContinue: () => void
   onLabAgents: () => void
@@ -17,6 +21,15 @@ export function ConnectStep({
   const selected = agents.value?.find((agent) => agent.name === name)
   const versions = useFoundryVersions(selected?.name ?? '')
   const version = versions.value?.find((item) => item.version === draft.version)
+  // A first run starts from the latest version Quick Check can run; any other version stays one choice away.
+  const suggested =
+    versions.value?.find(
+      (item) => item.version === selected?.latestVersion && item.runnable,
+    ) ?? versions.value?.find((item) => item.runnable)
+  useEffect(() => {
+    if (!draft.version && suggested)
+      onChange({ ...draft, version: suggested.version })
+  }, [draft, suggested, onChange])
 
   return (
     <main className="secondary-view benchmark-page">
@@ -34,10 +47,12 @@ export function ConnectStep({
           {agents.error ? (
             <div role="alert">
               <p>{agents.error}</p>
-              <p>
-                Ask the Lab owner to check project access and the Lab identity’s
-                Foundry permissions.
-              </p>
+              {agents.error === 'Foundry agents did not load. Try again.' && (
+                <p>
+                  If this keeps happening, ask your Lab admin to check the
+                  project connection and the Lab identity’s Foundry permissions.
+                </p>
+              )}
               <button className="eval-secondary" onClick={agents.retry}>
                 Reload Foundry agents
               </button>
@@ -45,10 +60,24 @@ export function ConnectStep({
           ) : !agents.value ? (
             <p role="status">Loading Foundry agents…</p>
           ) : !agents.value.length ? (
-            <p>
-              No agents are available in the connected project. Release an agent
-              in Foundry, or configure a Lab agent.
-            </p>
+            <div className="benchmark-empty-note">
+              <p>{noAgentsDetail('')}</p>
+              <div className="benchmark-controls">
+                <button className="eval-secondary" onClick={agents.retry}>
+                  Reload Foundry agents
+                </button>
+                {foundryPortal && (
+                  <a
+                    className="inline-link"
+                    href={foundryPortal}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open Foundry
+                  </a>
+                )}
+              </div>
+            </div>
           ) : (
             <>
               <label className="benchmark-field">
@@ -115,16 +144,19 @@ export function ConnectStep({
                             ? ' (latest)'
                             : ''}
                           {item.model ? ` · ${item.model}` : ''} · {item.kind}
+                          {item.runnable ? '' : ' · can’t run'}
                         </option>
                       ))}
                     </select>
                   </label>
                 ))}
-              {version && version.kind !== 'prompt' && (
+              {version && !version.runnable && (
                 <p role="status">
-                  Quick Check currently supports deployed Prompt versions only.
-                  Choose a Prompt version; this hosted version will not be
-                  simulated.
+                  {version.blocker
+                    ? [version.blocker.reason, version.blocker.next]
+                        .filter(Boolean)
+                        .join(' ')
+                    : 'Quick Check can’t run this version. Choose another version.'}
                 </p>
               )}
             </>
@@ -137,7 +169,7 @@ export function ConnectStep({
           <div className="benchmark-controls">
             <button
               className="eval-primary"
-              disabled={!selected || version?.kind !== 'prompt'}
+              disabled={!selected || !version?.runnable}
               onClick={onContinue}
             >
               Continue to Configure
