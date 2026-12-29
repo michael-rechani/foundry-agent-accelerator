@@ -30,8 +30,8 @@ variable "deployment_principal_id" {
   description = "Required Entra object ID of the deployment operator who gets Foundry User on the project (and the opt-in Key Vault Secrets Officer grant). Pin the existing grantee when changing Terraform callers."
 
   validation {
-    condition     = var.deployment_principal_id == null || can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.deployment_principal_id))
-    error_message = "deployment_principal_id must be an Entra object ID (GUID) when set."
+    condition     = var.deployment_principal_id == null || (can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.deployment_principal_id)) && var.deployment_principal_id != "00000000-0000-0000-0000-000000000000")
+    error_message = "deployment_principal_id must be an Entra object ID (GUID), not the all-zero placeholder, when set."
   }
 }
 

@@ -77,8 +77,9 @@ default_agent        = "customer-support-escalation"
 # front_door_allowed_cidrs may also be left empty ([]) to replace the IP-only block rule with an
 # edge rate-limit rule (RateLimitEntraClients) so users behind rotating proxies can sign in.
 # When enabled, the shared operator key is retired automatically unless break-glass is explicitly set.
-entra_auth_tenant_id = "00000000-0000-0000-0000-000000000000"
-entra_auth_client_id = "00000000-0000-0000-0000-000000000000"
+# Terraform rejects the all-zero GUID, so uncomment these and put in your real IDs.
+# entra_auth_tenant_id = "<tenant-id>"  # az account show --query tenantId -o tsv
+# entra_auth_client_id = "<client-id>"  # the app registration's Application (client) ID
 # entra_auth_enabled                    = false # A Lab without sign-in: everyone who can reach it shares saved chats.
 # entra_auth_client_secret_id           = null # Optional: "https://existing-vault.vault.azure.net/secrets/entra-client-secret"
 # entra_auth_client_secret_resource_id  = null # Optional: "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/existing-rg/providers/Microsoft.KeyVault/vaults/existing-vault/secrets/entra-client-secret"

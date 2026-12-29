@@ -22,8 +22,9 @@ platform_state = {
 # Microsoft Entra sign-in is on by default. Create the app registration first
 # (docs/lab-deployment.md#create-the-sign-in-app-registration) and put its IDs here. To run the Lab without sign-in,
 # where everyone who can reach it shares saved chats, set entra_auth_enabled = false instead.
-entra_auth_tenant_id = "00000000-0000-0000-0000-000000000001"
-entra_auth_client_id = "00000000-0000-0000-0000-000000000002"
+# These two are stand-ins so CI can plan this file; replace both with your registration's real IDs.
+entra_auth_tenant_id = "00000000-0000-0000-0000-000000000001" # az account show --query tenantId -o tsv
+entra_auth_client_id = "00000000-0000-0000-0000-000000000002" # the app registration's Application (client) ID
 
 # Agent creation from the Lab stays off. Turning it on needs a creator group: allowed_creator_group_ids.
 agent_creation_enabled = false

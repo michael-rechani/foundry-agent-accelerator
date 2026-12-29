@@ -113,6 +113,12 @@ function Test-AppRegistrationRights([string[]]$DirectoryRoles, $AllowedToCreateA
     if ($AllowedToCreateApps -eq $true) {
         return New-Result PASS $check 'Users in this tenant may register applications.' 'Granting admin consent still needs Cloud Application Administrator or Application Administrator.'
     }
+    if ($AllowedToCreateApps -isnot [bool]) {
+        return New-Result WARN $check ("Could not read the tenant's app registration policy, and you hold no directory role that can " +
+            'register apps, so this was not decided.') ('Check by hand: in the Microsoft Entra admin center, open Users > User settings and look at ' +
+            '"Users can register applications". If it is No, ask an Entra administrator for Application Developer, or to create the app ' +
+            'registration for you (docs/lab-deployment.md#create-the-sign-in-app-registration).')
+    }
     New-Result FAIL $check 'You cannot register applications in this tenant, and the Lab needs one for Microsoft Entra sign-in.' ('Ask an Entra administrator for Application Developer, or to create the app registration ' +
         'for you (docs/lab-deployment.md#create-the-sign-in-app-registration).')
 }
@@ -184,21 +190,10 @@ function Get-DeployDefaults([string]$Root = $repositoryRoot) {
     } (Join-Path $Root 'deploy.ps1') $Subscription $Location
 }
 
-function Invoke-SubscriptionCheck {
-    if (-not $Subscription) { throw 'Pass -Subscription with the ID of the subscription you will deploy to.' }
+function Get-IdentityResults($Account, [bool]$servicePrincipal) {
+    # Only call this when the CLI's current tenant is the subscription's tenant.
     $results = [Collections.Generic.List[object]]::new()
-    foreach ($result in Test-Tools ${function:Get-ToolVersion}) { $results.Add($result) }
-    if (@($results | Where-Object { $_.Check -eq 'Azure CLI' -and $_.Status -eq 'FAIL' })) { return $results }
-
-    $account = Get-AzJson @('account', 'show', '--subscription', $Subscription)
-    if ($null -eq $account -or $account.id -ne $Subscription) {
-        $results.Add((New-Result FAIL 'Sign-in' "Not signed in to subscription $Subscription." "Run az login, then az account set --subscription $Subscription."))
-        return $results
-    }
-    $servicePrincipal = $account.user.type -eq 'servicePrincipal'
-    $results.Add((New-Result PASS 'Sign-in' "Signed in as $($account.user.name) to '$($account.name)' (tenant $($account.tenantId))."))
-
-    $principalId = if ($servicePrincipal) { (Get-AzJson @('ad', 'sp', 'show', '--id', $account.user.name)).id } else { (Get-AzJson @('ad', 'signed-in-user', 'show')).id }
+    $principalId = if ($servicePrincipal) { (Get-AzJson @('ad', 'sp', 'show', '--id', $Account.user.name)).id } else { (Get-AzJson @('ad', 'signed-in-user', 'show')).id }
     $assignments = if ($principalId) {
         Get-AzJson @('role', 'assignment', 'list', '--assignee', $principalId, '--include-inherited', '--include-groups', '--scope', "/subscriptions/$Subscription")
     }
@@ -217,6 +212,32 @@ function Invoke-SubscriptionCheck {
         $allowedToCreateApps = $policy.defaultUserRolePermissions.allowedToCreateApps
     }
     $results.Add((Test-AppRegistrationRights $directoryRoles $allowedToCreateApps $servicePrincipal $NoSignIn.IsPresent))
+    $results
+}
+
+function Invoke-SubscriptionCheck {
+    if (-not $Subscription) { throw 'Pass -Subscription with the ID of the subscription you will deploy to.' }
+    $results = [Collections.Generic.List[object]]::new()
+    foreach ($result in Test-Tools ${function:Get-ToolVersion}) { $results.Add($result) }
+    if (@($results | Where-Object { $_.Check -eq 'Azure CLI' -and $_.Status -eq 'FAIL' })) { return $results }
+
+    $account = Get-AzJson @('account', 'show', '--subscription', $Subscription)
+    if ($null -eq $account -or $account.id -ne $Subscription) {
+        $results.Add((New-Result FAIL 'Sign-in' "Not signed in to subscription $Subscription." "Run az login, then az account set --subscription $Subscription."))
+        return $results
+    }
+    $servicePrincipal = $account.user.type -eq 'servicePrincipal'
+    $results.Add((New-Result PASS 'Sign-in' "Signed in as $($account.user.name) to '$($account.name)' (tenant $($account.tenantId))."))
+
+    # Microsoft Graph calls and the object ID lookup use the CLI's default context, which can be another tenant.
+    $current = Get-AzJson @('account', 'show')
+    if ($null -eq $current -or $current.tenantId -ne $account.tenantId) {
+        $results.Add((New-Result FAIL 'Tenant' ("The Azure CLI's current tenant ($(if ($current) { $current.tenantId } else { 'unknown' })) is not the tenant of " +
+            "subscription $Subscription ($($account.tenantId)), so your roles and app registration rights were not checked.") (
+            "Run az account set --subscription $Subscription, or az login --tenant $($account.tenantId) if that fails, then run this check again.")))
+    } else {
+        foreach ($result in Get-IdentityResults $account $servicePrincipal) { $results.Add($result) }
+    }
 
     $defaults = Get-DeployDefaults
     $regions = @(Get-AzJson @('account', 'list-locations', '--subscription', $Subscription) | ForEach-Object { $_.name })

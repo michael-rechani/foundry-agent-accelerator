@@ -30,6 +30,9 @@ Assert-Equal FAIL $blocked.Status 'no right to register apps fails'
 Assert-Match 'create-the-sign-in-app-registration' $blocked.Fix 'the fix links the app registration steps'
 Assert-Equal WARN (Test-AppRegistrationRights @() $null $true $false).Status 'a service principal cannot read directory roles'
 Assert-Equal WARN (Test-AppRegistrationRights @() $false $false $true).Status '-NoSignIn is a warning, not a pass'
+$unknown = Test-AppRegistrationRights @() $null $false $false
+Assert-Equal WARN $unknown.Status 'an unreadable app registration policy is unknown, not a denial'
+Assert-Match 'Users can register applications' $unknown.Fix 'the fix says how to check by hand'
 
 # Region: only the configured regions, and only ones the subscription can use.
 $supported = Get-SupportedRegions $root
@@ -81,21 +84,46 @@ $script:calls = [Collections.Generic.List[string]]::new()
 function Get-AzJson([string[]]$Arguments) {
     $script:calls.Add(($Arguments -join ' '))
     switch -Regex ($Arguments -join ' ') {
-        '^account show' { return [pscustomobject]@{ id = $subscription; name = 'Test'; tenantId = 'tenant'; user = @{ name = 'me@example.com'; type = 'user' } } }
+        '^account show --subscription' { return [pscustomobject]@{ id = $subscription; name = 'Test'; tenantId = 'tenant'; user = @{ name = 'me@example.com'; type = 'user' } } }
+        '^account show$' { return [pscustomobject]@{ id = 'other-subscription'; tenantId = $script:cliTenant } }
         '^ad signed-in-user show' { return [pscustomobject]@{ id = 'object-id' } }
         '^role assignment list' { return @([pscustomobject]@{ roleDefinitionName = 'Contributor' }) }
         'memberOf' { return [pscustomobject]@{ value = @() } }
-        'authorizationPolicy' { return [pscustomobject]@{ defaultUserRolePermissions = @{ allowedToCreateApps = $true } } }
+        'authorizationPolicy' { return $script:policy }
         '^account list-locations' { return @([pscustomobject]@{ name = 'westus3' }) }
         '^provider list' { return @(@($defaults.Providers) + 'Microsoft.Consumption' | ForEach-Object { New-Provider $_ }) }
         '^cognitiveservices usage list' { return @([pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 1000; currentValue = 0 }) }
         default { throw "Unexpected az call: $_" }
     }
 }
-$all = @(Invoke-SubscriptionCheck)
+function Get-Statuses {
+    $byCheck = @{}
+    foreach ($result in @(Invoke-SubscriptionCheck)) { $byCheck[$result.Check] = $result }
+    $byCheck
+}
+$script:cliTenant = 'tenant'
+$script:policy = [pscustomobject]@{ defaultUserRolePermissions = @{ allowedToCreateApps = $true } }
 $byCheck = @{}
-foreach ($result in $all) { $byCheck[$result.Check] = $result.Status }
+foreach ($entry in (Get-Statuses).GetEnumerator()) { $byCheck[$entry.Key] = $entry.Value.Status }
 Assert-Equal FAIL $byCheck['Azure roles'] 'end to end: Contributor alone fails'
+Assert-Equal PASS $byCheck['Entra app registration'] 'end to end: the tenant policy allows app registration'
+Assert-Equal $false $byCheck.ContainsKey('Tenant') 'end to end: no tenant problem when the CLI is in the subscription tenant'
+
+# The CLI's current tenant differs from the subscription's: no directory lookup runs against the wrong tenant.
+$script:cliTenant = 'some-other-tenant'
+$script:calls.Clear()
+$mismatch = Get-Statuses
+Assert-Equal FAIL $mismatch['Tenant'].Status 'a tenant mismatch fails'
+Assert-Match 'az account set --subscription 11111111-2222-3333-4444-555555555555' $mismatch['Tenant'].Fix 'the fix selects the subscription'
+Assert-Match 'az login --tenant tenant' $mismatch['Tenant'].Fix 'the fix names the right tenant'
+Assert-Equal $false ($mismatch.ContainsKey('Azure roles') -or $mismatch.ContainsKey('Entra app registration')) 'identity checks are skipped on a mismatch'
+if (@($script:calls | Where-Object { $_ -match '^(ad |rest |role )' })) { throw "A directory call ran against the wrong tenant: $($script:calls -join '; ')" }
+Assert-Equal PASS $mismatch['Model Router quota'].Status 'subscription-scoped checks still run on a mismatch'
+
+# An unreadable tenant policy is a warning end to end.
+$script:cliTenant = 'tenant'
+$script:policy = $null
+Assert-Equal WARN (Get-Statuses)['Entra app registration'].Status 'end to end: an unreadable policy warns'
 Assert-Equal PASS $byCheck['Model Router quota'] 'end to end: quota passes'
 Assert-Equal PASS $byCheck['Services in region'] 'end to end: services pass'
 foreach ($call in $script:calls) {

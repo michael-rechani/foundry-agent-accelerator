@@ -16,8 +16,8 @@ variable "entra_auth_tenant_id" {
   default     = null
   description = "Microsoft Entra tenant ID (GUID) that issues sign-in tokens for the Lab app registration. Required when entra_auth_enabled is true."
   validation {
-    condition     = var.entra_auth_tenant_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_tenant_id))
-    error_message = "Use a valid Microsoft Entra tenant GUID, or null when Entra sign-in is disabled."
+    condition     = var.entra_auth_tenant_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_tenant_id)) && var.entra_auth_tenant_id != "00000000-0000-0000-0000-000000000000"
+    error_message = "Use a valid Microsoft Entra tenant GUID (not the all-zero placeholder), or null when Entra sign-in is disabled."
   }
 }
 
@@ -26,8 +26,8 @@ variable "entra_auth_client_id" {
   default     = null
   description = "Application (client) ID (GUID) of an existing Microsoft Entra app registration for the Lab. Required when entra_auth_enabled is true."
   validation {
-    condition     = var.entra_auth_client_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_client_id))
-    error_message = "Use a valid Microsoft Entra application (client) GUID, or null when Entra sign-in is disabled."
+    condition     = var.entra_auth_client_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.entra_auth_client_id)) && var.entra_auth_client_id != "00000000-0000-0000-0000-000000000000"
+    error_message = "Use a valid Microsoft Entra application (client) GUID (not the all-zero placeholder), or null when Entra sign-in is disabled."
   }
 }
 

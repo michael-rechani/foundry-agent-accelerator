@@ -73,7 +73,7 @@ Run every step from step 4 on from the private host. The
 | --- | --- | --- | --- |
 | 1 | Bootstrap the private state backend. | Approval, billable | [Bootstrap](lab-deployment.md#bootstrap-the-private-state-backend) |
 | 2 | Create the sign-in app registration, and record its tenant and client IDs. | Microsoft Entra right to register apps | [Sign-in registration](lab-deployment.md#create-the-sign-in-app-registration) |
-| 3 | Write the inputs with `./scripts/prepare-fresh-install.ps1 -EntraTenantId <tenant> -EntraClientId <client>`, then run `./deploy.ps1 -Stage preflight`. | None; nothing changes in Azure | [Inputs](lab-deployment.md#fresh-install-reduced-size-profile), [preflight](lab-deployment.md#run-fresh-install-preflight) |
+| 3 | Write the inputs with `./scripts/prepare-fresh-install.ps1 -EntraTenantId <tenant> -EntraClientId <client> -DeploymentPrincipalId <your-object-id>`, then run `./deploy.ps1 -Stage preflight`. Terraform grants that object ID Foundry User so you can publish agents. | None; nothing changes in Azure | [Inputs](lab-deployment.md#fresh-install-reduced-size-profile), [preflight](lab-deployment.md#run-fresh-install-preflight) |
 | 4 | Apply the platform. | Plan review, billable | [Platform](lab-deployment.md#apply-the-platform) |
 | 5 | Establish and verify private access. | Path B: approval for a temporary host | [Private access](lab-deployment.md#establish-and-verify-private-access) |
 | 6 | Run `-Stage lab-foundation, image, lab`. | Plan review, image push, billable | [Deploy the Lab](lab-deployment.md#deploy-the-lab-from-the-private-host) |

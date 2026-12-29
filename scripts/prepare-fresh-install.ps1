@@ -31,7 +31,8 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,5}[a-z0-9]$')][string]$BaseName = 'aifnd',
     [ValidateSet('dev', 'test', 'stage', 'prod')][string]$Environment = 'dev',
     [ValidateRange(1, 1000000)][int]$ModelCapacity = 1,
-    # Optional: the operator's Entra object ID, pinned so a later runner-identity apply keeps the operator's Foundry User grant.
+    # Required: the deployment operator's Entra object ID (az ad signed-in-user show --query id -o tsv). Terraform
+    # grants it Foundry User on the project (terraform/agent-access.tf); pinning it keeps that grant when the caller changes.
     [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')][string]$DeploymentPrincipalId,
     [switch]$DisableModelRouter,
     # Microsoft Entra sign-in for the Lab (on unless -NoSignIn): the tenant and the existing app registration's client ID.
@@ -45,6 +46,13 @@ $ErrorActionPreference = 'Stop'
 function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Parent)) {
     if (-not $ConfirmNewInstallation) { throw 'Confirm a new installation and unused backend keys with -ConfirmNewInstallation. Never use this profile to resize or adopt an existing installation.' }
     if ($StateContainer -match '--') { throw 'StateContainer cannot contain consecutive hyphens.' }
+    if (-not $DeploymentPrincipalId) {
+        throw ('Pass -DeploymentPrincipalId with the deployment operator''s Entra object ID (az ad signed-in-user show --query id -o tsv). ' +
+            'The platform grants it Foundry User on the project, and the plan fails without it.')
+    }
+    foreach ($guid in @{ DeploymentPrincipalId = $DeploymentPrincipalId; EntraTenantId = $EntraTenantId; EntraClientId = $EntraClientId }.GetEnumerator()) {
+        if ($guid.Value -match '^0{8}-0{4}-0{4}-0{4}-0{12}$') { throw "-$($guid.Key) is the all-zero placeholder GUID. Pass the real ID." }
+    }
     if ($NoSignIn -and ($EntraTenantId -or $EntraClientId)) { throw 'Pass either -NoSignIn or the Entra app registration IDs, not both.' }
     if (-not $NoSignIn -and -not ($EntraTenantId -and $EntraClientId)) {
         throw ('The Lab uses Microsoft Entra sign-in. Pass -EntraTenantId and -EntraClientId of its app registration ' +
@@ -101,7 +109,7 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
         $platformInputs['model_router_deployment'] = $null
     }
     if ($DeploymentPrincipalId) {
-        $platformInputs['deployment_principal_id'] = $DeploymentPrincipalId
+        $platformInputs['deployment_principal_id'] = $DeploymentPrincipalId.ToLowerInvariant()
     }
     $labInputs = [ordered]@{
         subscription_id = $Subscription

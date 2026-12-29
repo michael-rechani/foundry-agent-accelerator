@@ -120,6 +120,17 @@ run "default_requires_sign_in_ids" {
   expect_failures = [azurerm_container_app.this]
 }
 
+run "zero_guid_sign_in_ids_are_rejected" {
+  command = plan
+
+  variables {
+    entra_auth_tenant_id = "00000000-0000-0000-0000-000000000000"
+    entra_auth_client_id = "00000000-0000-0000-0000-000000000000"
+  }
+
+  expect_failures = [var.entra_auth_tenant_id, var.entra_auth_client_id]
+}
+
 run "default_turns_on_sign_in_with_the_app_registration" {
   command = plan
 

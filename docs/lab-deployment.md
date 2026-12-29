@@ -110,7 +110,8 @@ needs; Owner covers all the Azure ones.
 | Application Developer, or a tenant that lets users register apps | Microsoft Entra tenant | Create the Lab's [sign-in app registration](#create-the-sign-in-app-registration). |
 | Cloud Application Administrator or Application Administrator, or someone who holds it | Microsoft Entra tenant | Grant admin consent and assign users to the sign-in app. |
 | Network Contributor | The private host's VNet (Path A only) | Peer the host VNet and link private DNS zones. |
-| Foundry User | The Foundry project, after the platform exists | Publish agents. This repository doesn't assign it; see [permissions](permissions.md#not-assigned-by-this-repository). |
+| Your Microsoft Entra object ID (`az ad signed-in-user show --query id -o tsv`) | Microsoft Entra tenant | The platform requires `deployment_principal_id`. Terraform grants that person **Foundry User** on the project (`deployer_foundry_user` in [`terraform/agent-access.tf`](../terraform/agent-access.tf)), so the deployer can publish the flagship agents. Pass it to the input writer as `-DeploymentPrincipalId`. |
+| Foundry User for anyone else who publishes | The Foundry project, after the platform exists | Other people, or a private runner, that publish agents need their own grant. This repository doesn't assign those; see [permissions](permissions.md#not-assigned-by-this-repository). |
 | Admin on the GitHub repository | Your fork | Only for the optional `identity` and `runner` stages. |
 | Model Router quota: 250 units of `GlobalStandard` | Subscription and region | The default model deployment. |
 | A supported region: `westus3` (default), `westus`, `northcentralus` or `southcentralus` | Subscription | Terraform rejects other regions. |
@@ -128,7 +129,9 @@ az login
 ./scripts/check-subscription.ps1 -Subscription '<subscription-id>' -Location westus3
 ```
 
-It reports PASS, WARN or FAIL, with a fix, for the tools, your Azure roles,
+It first checks that the Azure CLI's current tenant is the subscription's
+tenant, because the directory lookups use that tenant; if they differ, it
+fails and skips the identity checks. It reports PASS, WARN or FAIL, with a fix, for the tools, your Azure roles,
 your right to create the sign-in app registration, the region, resource
 provider registrations (including `Microsoft.Consumption` for the budget
 alert), service availability in the region and the Model Router quota. It
@@ -151,7 +154,9 @@ az role assignment list --assignee $me --include-inherited --include-groups `
 
 Activate Owner, or both Contributor and User Access Administrator. Azure
 Policy can still deny an action those roles allow. Publishing also needs
-[Foundry User on the project](permissions.md#not-assigned-by-this-repository).
+Foundry User on the project. Terraform grants it to the deployer you name in
+`deployment_principal_id`; [anyone else who publishes](permissions.md#not-assigned-by-this-repository)
+needs their own grant.
 This prints missing providers; register only those required for the approved
 deployment:
 
@@ -273,10 +278,14 @@ the private host:
   -BlobPrivateDnsZoneId '<reviewed-bootstrap-owned-zone-resource-id>' `
   -MonthlyBudget <operator-amount-in-billing-currency> `
   -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>' `
-  -EntraTenantId '<tenant-id>' -EntraClientId '<client-id>'
+  -EntraTenantId '<tenant-id>' -EntraClientId '<client-id>' `
+  -DeploymentPrincipalId (az ad signed-in-user show --query id --output tsv)
 ```
 
 The writer needs both sign-in IDs, or `-NoSignIn` for a Lab without sign-in.
+It also needs `-DeploymentPrincipalId`: the deployer's Entra object ID, which
+Terraform grants Foundry User on the project. Without it, the platform plan
+fails. It rejects the all-zero placeholder GUID for any of these IDs.
 [`workbench/infra/minimal.tfvars.example`](../workbench/infra/minimal.tfvars.example)
 shows the smallest set of Lab inputs, with a comment on each value.
 
