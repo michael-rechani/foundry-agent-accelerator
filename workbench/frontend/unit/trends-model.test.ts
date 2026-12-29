@@ -486,8 +486,10 @@ describe('deltas', () => {
       ]),
     )
     const kpis = computeKpis(data, filters, UTC)
-    assert.equal(kpis.passRate.value, 0.8)
-    assert.equal(kpis.passRate.delta?.text, '+10 pts')
+    assert.equal(kpis.passRate.value, null)
+    assert.equal(kpis.passRate.inconclusive, true)
+    assert.equal(kpis.passRate.delta, null)
+    assert.match(kpis.passRate.caption, /inconclusive/)
     assert.deepEqual(kpis.passRate.spark.values, [0.8, null])
     const { rows } = toRows(selectPoints(data, filters), UTC)
     assert.deepEqual(toSeries(rows).passRate, [0.8, null])

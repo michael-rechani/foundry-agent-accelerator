@@ -511,8 +511,11 @@ export function countDelta(latest: number, before: number): Delta {
 }
 
 export type Kpi = {
-  // The latest measured value, or null when no run in the range measured it.
+  // The latest measured value, or null when no run in the range measured it or
+  // the latest run is inconclusive.
   value: number | null
+  // True when the latest run had too many errors to read its pass rate.
+  inconclusive?: boolean
   // The run it came from.
   when: string | null
   delta: Delta | null
@@ -570,10 +573,27 @@ function kpi(
   timeZone?: string,
 ): Kpi {
   const passRate = measureName === 'passRate'
-  const taken = current.filter(
-    (point) => point[measureName] !== null && !(passRate && point.inconclusive),
-  )
+  const taken = current.filter((point) => point[measureName] !== null)
   const last = taken[taken.length - 1]
+  const spark = {
+    times: current.map((point) => point.time),
+    values: current.map((point) =>
+      passRate && point.inconclusive ? null : point[measureName],
+    ),
+  }
+  // An inconclusive latest pass rate is not shown or compared, and an older run
+  // does not stand in for it.
+  if (passRate && last?.inconclusive)
+    return {
+      value: null,
+      inconclusive: true,
+      when: whenLabel(last.time, timeZone),
+      delta: null,
+      before: 0,
+      caption:
+        'Latest run is inconclusive: too many questions were not answered (errors) to read its pass rate, so it is not compared.',
+      spark,
+    }
   const sameSet = previous.filter(
     (point) =>
       last?.testSet &&
@@ -608,12 +628,7 @@ function kpi(
     delta,
     before: earlier.length,
     caption,
-    spark: {
-      times: current.map((point) => point.time),
-      values: current.map((point) =>
-        passRate && point.inconclusive ? null : point[measureName],
-      ),
-    },
+    spark,
   }
 }
 

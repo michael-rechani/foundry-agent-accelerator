@@ -242,6 +242,8 @@ error, or is `null` when the run doesn't say. `scoring` is `legacy` for a Lab ru
 counted apart (when they counted as not passed), and `current` otherwise. `inconclusive` marks a run with too many
 errors to read its pass rate. Trends never plots an inconclusive pass rate, and never compares a pass rate with
 one scored by the other rule: the run's details say `inconclusive` or `scored before errors were counted apart`.
+When the latest run is inconclusive, the pass-rate tile reads **Inconclusive** with no change, rather than falling
+back to an older run.
 `origin` is `lab` for a saved Lab run and `reference` for a committed report. A reference report
 whose numbers were not measured (`evidence_class` `transcribed` or `illustrative`, or no class at all) gives no
 points. The numbers come from the same readers as the scorecard, so they match it. A value that a run does not have
