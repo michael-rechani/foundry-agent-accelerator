@@ -58,7 +58,7 @@ variable "benchmark_suites_enabled" {
   type        = bool
   default     = false
   nullable    = false
-  description = "Let signed-in people save imported benchmark questions as named suites. Suites are customer test data shared within this Lab: every signed-in Lab user can list, export and run them, and only a suite's creator or an allowed creator can change or delete it. They are stored in the durable evaluation container and expire after benchmark_suite_ttl_days. Requires lab_evaluation_durable_storage_enabled and Entra sign-in (entra_auth_enabled, not bootstrap_only). Turn on only with approval to store shared test data."
+  description = "Let signed-in people save imported benchmark questions as named suites. Suites are customer test data shared within this Lab: every signed-in Lab user can list, export and run them, and only a suite's creator can change or delete it. They are stored in the durable evaluation container and expire after benchmark_suite_ttl_days. Requires lab_evaluation_durable_storage_enabled and Entra sign-in (entra_auth_enabled, not bootstrap_only). Turn on only with approval to store shared test data."
   validation {
     condition     = !var.benchmark_suites_enabled || var.lab_evaluation_durable_storage_enabled
     error_message = "benchmark_suites_enabled requires lab_evaluation_durable_storage_enabled, so suites are kept in the private Cosmos DB evaluation container."

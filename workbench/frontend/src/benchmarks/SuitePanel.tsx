@@ -487,8 +487,8 @@ export function SuitePanel({
                       Saved in this Lab for {plural(list.ttlDays, 'day')}.
                       Everyone signed in to this Lab can see and run saved
                       suites. Saving the same name with changed questions adds a
-                      version; only the suite&apos;s creator or a Lab admin can
-                      do that or delete it.
+                      version; only the suite&apos;s creator can do that or
+                      delete it.
                     </p>
                   </>
                 ) : list ? (

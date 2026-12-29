@@ -395,7 +395,7 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(private, logs)
         self.assertIn("workbench_benchmark_suite_saved", logs)
 
-    async def test_suites_are_shared_in_the_lab_and_only_their_creator_or_an_admin_changes_them(self):
+    async def test_suites_are_shared_in_the_lab_and_only_their_creator_changes_them(self):
         client = self.build()
         text = f"question,expected_point\n{SECRET},{POINT}\n"
         suite = (await client.post("/api/benchmark-suites", json={"name": "Support", "text": text})).json()["suite"]
@@ -416,8 +416,15 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         own = await client.post("/api/benchmark-suites", json={"name": "Colleague", "text": "question\nMine?\n"})
         self.assertEqual(own.status_code, 201)
 
+        # Being on the Lab's agent-creator allowlist gives no extra rights over someone else's suite.
         self.sign_in(client, ADMIN, groups=(ADMIN_GROUP,))
-        self.assertTrue(all(item["canChange"] for item in (await client.get("/api/benchmark-suites")).json()["suites"]))
+        listed = (await client.get("/api/benchmark-suites")).json()["suites"]
+        self.assertFalse(any(item["canChange"] for item in listed))
+        refused = await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nNew?\n"})
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (403, "suite_not_yours"))
+        self.assertEqual((await client.delete(path)).status_code, 403)
+
+        self.sign_in(client, CREATOR)
         added = await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nNew?\n"})
         self.assertEqual((added.status_code, added.json()["suite"]["version"]), (201, 2))
 

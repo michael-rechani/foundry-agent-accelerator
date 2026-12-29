@@ -174,7 +174,7 @@ test('a small import fills the typed questions, other columns are mapped, and sa
     '/suite-0123456789ab/export?format=csv&version=2',
   ])
 
-  // A colleague's suite in this Lab can be used and exported, but only its creator or a Lab admin can delete it.
+  // A colleague's suite in this Lab can be used and exported, but only its creator can delete it.
   await expect(
     saved.getByRole('button', { name: 'Use Colleague billing' }),
   ).toBeVisible()

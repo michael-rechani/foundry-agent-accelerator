@@ -3,8 +3,7 @@
 A suite is customer-owned test data, so saving one is opt-in twice over: a Lab admin turns saving on
 (WORKBENCH_BENCHMARK_SUITES_ENABLED), and a person saves a suite only by naming it and choosing Save. Saved suites
 belong to the Lab, like its saved runs: anyone who can use the Lab can list, export and run them. Only the person who
-created a suite, or a Lab creator (WORKBENCH_ALLOWED_CREATOR_*, when Microsoft Entra sign-in is on), can add a version
-or delete it. Saving needs Microsoft Entra sign-in (the Lab refuses to start with saving on and sign-in off), and every
+created a suite can add a version or delete it; anyone else can save their own copy under another name. Saving needs Microsoft Entra sign-in (the Lab refuses to start with saving on and sign-in off), and every
 route that reads or writes stored suites refuses a request without a signed-in person, so no suite is ever stored
 or read as the shared anonymous caller. Each version expires after WORKBENCH_BENCHMARK_SUITE_TTL_DAYS. In Azure suites live in the Lab's existing private Cosmos DB
 evaluation container, in one Lab partition; otherwise in files beside the Lab's saved runs. No new resource, endpoint
@@ -58,10 +57,10 @@ MESSAGES = {
     "invalid": "That request can't be used. Check the suite name, file and format.",
     "invalid_suite": "The file can't be used as a suite.",
     "not_found": "That suite was not found. It may have expired or been deleted.",
-    "too_many_suites": (f"This Lab already has {MAX_SUITES} saved suites. Delete one you created, or ask a Lab "
-                        "admin to delete one, before saving another."),
-    "suite_not_yours": ("Only the person who created this suite, or a Lab admin, can change or delete it. Save it under "
-                        "another name to keep your own copy."),
+    "too_many_suites": (f"This Lab already has {MAX_SUITES} saved suites. Delete one you created, or wait for one "
+                        "to expire, before saving another."),
+    "suite_not_yours": ("Only the person who created this suite can change or delete it. Save it under another name "
+                        "to keep your own copy."),
     "entra_signin_required": "Sign in to save or change suites.",
     "suite_changed": "The suite changed while it was being saved. Try again.",
     "suite_full": "This suite name has used every version number. Save it under another name.",
@@ -336,10 +335,9 @@ class BenchmarkSuites:
         return None if self.principal(request) is not None else self.fail(request, 403, "entra_signin_required")
 
     def can_change(self, request, document):
-        """The suite's creator or a Lab creator may add a version or delete it; everyone else may only use it."""
+        """Only the suite's creator may add a version or delete it; everyone else in the Lab may only use it."""
         principal = self.principal(request)
-        return principal is not None and (document["createdBy"] == person_key(principal.principal_id)
-                                          or self.settings.entra_auth.is_allowed_creator(principal))
+        return principal is not None and document["createdBy"] == person_key(principal.principal_id)
 
     async def versions(self):
         return await asyncio.to_thread(self.store.versions, self.clock())

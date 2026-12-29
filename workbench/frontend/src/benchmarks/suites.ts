@@ -1,7 +1,7 @@
 import { requestJson } from '../request.ts'
 
 // A saved suite version as the Lab lists it. Suites are shared in the Lab; `canChange` says whether the signed-in
-// person (its creator or a Lab admin) may add a version or delete it. The questions stay on the server until a
+// person (its creator) may add a version or delete it. The questions stay on the server until a
 // person opens or exports it.
 export type SuiteSummary = {
   id: string

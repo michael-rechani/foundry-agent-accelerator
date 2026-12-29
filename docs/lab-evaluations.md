@@ -298,9 +298,7 @@ run more than 5 questions, name it and choose **Save as suite**:
   reads or writes saved suites refuses a request without a signed-in person, so a suite is never stored or read as
   the shared anonymous caller. Importing and previewing work without sign-in because they store nothing.
 - Saved suites belong to the Lab, like its saved runs, and use the Lab's existing access roles. Everyone signed in
-  to the Lab can list, use, open and export them. Only the person who created a suite, or an allowed creator
-  (`WORKBENCH_ALLOWED_CREATOR_GROUP_IDS` / `WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS`), can add a version or delete
-  it; others can save their own copy under another name. The store records the creator only as a hash of their
+  to the Lab can list, use, open and export them. Only the person who created a suite can add a version or delete it; others can save their own copy under another name. The store records the creator only as a hash of their
   sign-in ID.
 - In Azure, suites live in the existing private Cosmos DB evaluation container, in one Lab partition, and need
   `lab_evaluation_durable_storage_enabled`. Locally they are files under `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. No new
@@ -366,7 +364,7 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `POST /api/benchmark-suites` | Body `{name, text, format?, filename?, columns?}`. `201 {suite, created: true}` for a new version, `200 {suite, created: false}` when the newest version already has these questions, or `400 invalid_suite`, `403 suite_not_yours` (a new version of someone else's suite), `409 not_enabled`, `409 too_many_suites`, `409 suite_changed`, `503 suites_unavailable`. |
 | `GET /api/benchmark-suites/{id}?version=<n>` | The suite version with its `cases`, or `404 not_found`. |
 | `GET /api/benchmark-suites/{id}/export?format=jsonl\|csv&version=<n>` | The version as a file download, with its `X-Suite-Fingerprint` header. CSV cells that could start a formula get a leading `'`. |
-| `DELETE /api/benchmark-suites/{id}` | `204`. Deletes every version of the suite, or `403 suite_not_yours` unless the caller created it or is an allowed creator. |
+| `DELETE /api/benchmark-suites/{id}` | `204`. Deletes every version of the suite, or `403 suite_not_yours` unless the caller created it. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>&include_partial=<true\|false>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
 
 `GET /api/config` also reports `lab_evaluations: {enabled, cap_usd}`.
