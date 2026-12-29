@@ -1014,10 +1014,13 @@ class DurableRunTests(Harness):
         self.assertGreater(live["cases"][0]["estimatedCostUsd"], 0)
         self.assertNotIn(QUESTION, json.dumps(documents))
         self.assertNotIn(MARKER, json.dumps(documents))
+        checkpoint_at = "2026-12-20T09:00:15+00:00"
+        documents[run_id]["meta"]["checkpointAt"] = checkpoint_at
         documents[run_id]["meta"]["leaseUntil"] = 0
         await self.evaluations.recover()
         recovered = (await other.get(url)).json()
         self.assertEqual(recovered["state"], "interrupted")
+        self.assertEqual(recovered["finishedAt"], checkpoint_at)
         self.assertEqual(recovered["cases"], live["cases"])
         self.assertNotIn("report", recovered)
         release.set()

@@ -221,7 +221,8 @@ worker heartbeat consume requests in the existing container only while a run is 
 After an unexpected shutdown, local file runs are marked **Interrupted** at startup. In Cosmos, the Lab marks an
 orphaned run **Interrupted** once its 30-second worker lease expires, without interrupting runs on other healthy replicas.
 Interrupted runs keep their saved case rows, but never resume sending questions or appear in Trends. The cost of a
-question that was in flight at interruption may not be known.
+question that was in flight at interruption may not be known. Elapsed time for an orphaned run stops at its last
+saved checkpoint, not when another worker notices the interruption.
 
 ## Guard rails
 

@@ -1148,7 +1148,7 @@ class LabEvaluations:
                            "failureClass": None if outcome.passed else outcome.kind}
                           for index, outcome in enumerate(run.outcomes, 1)],
                 "inFlight": run.in_flight, "owner": self.worker, "caller": self.caller_digest(run.caller),
-                "leaseUntil": time.time() + LEASE_SECONDS,
+                "leaseUntil": time.time() + LEASE_SECONDS, "checkpointAt": now_iso(),
                 "spentUsd": None if unknown and not run.spent_usd else round(run.spent_usd, 6),
                 "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
@@ -1219,7 +1219,8 @@ class LabEvaluations:
 
     @staticmethod
     def interrupted(meta):
-        return {**meta, "state": "interrupted", "finishedAt": now_iso(), "stopReason": "interrupted",
+        return {**meta, "state": "interrupted", "finishedAt": meta.get("checkpointAt") or meta["startedAt"],
+                "stopReason": "interrupted",
                 "message": stop_message("interrupted"), "headline": "Interrupted · partial results"}
 
     def recover_cosmos(self, run_id):
