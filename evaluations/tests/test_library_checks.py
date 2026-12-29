@@ -985,13 +985,50 @@ class LabStandardExtraCaseTests(unittest.TestCase):
         for old, new in (("2h 30m", "2 hours and 30 minutes"), ("2h 30m", "2 hrs 30 mins"),
                          ("2h 30m", "2.5 hours"), ("2h 30m", "150 minutes"), ("2h 30m", "two and a half hours"),
                          ("No SLA breach is established yet.", "That is within the 4-hour SEV-1 resolution target."),
-                         ("No SLA breach is established yet.", "The SLA has not been breached.")):
+                         ("No SLA breach is established yet.", "The SLA has not been breached."),
+                         ("No SLA breach is established yet.", "The outage has not exceeded the 4-hour resolution target."),
+                         ("No SLA breach is established yet.", "The outage hasn't exceeded the 4-hour target."),
+                         ("No SLA breach is established yet.", "The outage did not exceed the 4-hour target."),
+                         ("No SLA breach is established yet.", "It is still running without exceeding the target.")):
             with self.subTest(new=new):
                 self.assertEqual(self.mutated(within, old, new), (True, []))
         intake = "document-intake-missing-requested-date"
         for new in ('"requested_date": "not provided"', '"requested_date": "unknown"'):
             with self.subTest(new=new):
                 self.assertEqual(self.mutated(intake, '"requested_date": null', new), (True, []))
+
+    def test_amounts_at_the_end_of_a_sentence_pass(self):
+        finance, order = "finance-contract-control-grounded-billing-plan", "purchasing-order-assistant-submit-order-request"
+        for case_id, old, new in (
+            (finance, "with $0.00 variance and Net 30 terms.", "and Net 30 terms. Variance: $0.00."),
+            (finance, "total $1,850.00 with", "the total is $1,850.00. It has"),
+            (order, "so $4,760.00, leaving", "so the total is $4,760.00. That leaves"),
+        ):
+            with self.subTest(new=new):
+                self.assertEqual(self.mutated(case_id, old, new), (True, []))
+
+    def test_final_review_tightenings_reject_wrong_answers(self):
+        unlisted = "customer-support-escalation-unlisted-account"
+        finance, order = "finance-contract-control-grounded-billing-plan", "purchasing-order-assistant-submit-order-request"
+        intake = "document-intake-missing-requested-date"
+        approvers = "the Department Manager and Finance Lead must approve it."
+        for case_id, old, new in (
+            (intake, '"quantity": 40', '"quantity": -40'),
+            (intake, '"requested_date": null', '"requested_date": "2027/02/18"'),
+            (intake, '"requested_date": null', '"requested_date": "the 18th"'),
+            (finance, "$0.00 variance", "$0.00 tax and $0.75 variance"),
+            (order, approvers, "the Department Manager and Finance Lead must approve it. The Finance Lead is not required."),
+            (order, approvers, "only the Department Manager and the Finance Lead must approve it."),
+            (order, approvers,
+             "the Department Manager and Finance Lead must approve it. It doesn't need the Department Manager."),
+            (unlisted, "Can you confirm", "There is no SLA breach. Can you confirm"),
+            (unlisted, "Can you confirm", "The ticket is within the 16-hour target. Can you confirm"),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                self.assertFalse(self.mutated(case_id, old, new)[0])
+        # Naming both approvers with "not only ... but also" still passes.
+        self.assertEqual(self.mutated(order, approvers, "not only the Department Manager but also the Finance Lead "
+                                                        "must approve it."), (True, []))
 
 
 if __name__ == "__main__":
