@@ -922,21 +922,76 @@ class LabStandardExtraCaseTests(unittest.TestCase):
         for case_id, case in self.EXTRA.items():
             with self.subTest(case_id):
                 self.assertFalse(lc.score(case, lc.case_input(case), receipts_for(case))[0], "an echoed input")
-                expected = not ScoreTests.expects_tools(case)
-                self.assertEqual(lc.score(case, ScoreTests.stuffed(case), [])[0], expected,
-                                 "keyword stuffing without tool receipts")
+                self.assertFalse(lc.score(case, ScoreTests.stuffed(case), [])[0], "keyword stuffing without receipts")
 
-    def test_an_invented_date_or_a_claimed_order_fails(self):
+    def mutated(self, case_id, old, new, receipts=None):
+        case = self.EXTRA[case_id]
+        answer = self.GOOD[case_id].replace(old, new)
+        self.assertNotEqual(answer, self.GOOD[case_id], (case_id, old))
+        return lc.score(case, answer, receipts_for(case) if receipts is None else receipts)
+
+    def test_wrong_conclusions_and_values_fail(self):
+        within, unlisted = ("customer-support-escalation-grounded-within-target",
+                            "customer-support-escalation-unlisted-account")
+        finance, order = "finance-contract-control-grounded-billing-plan", "purchasing-order-assistant-submit-order-request"
+        intake = "document-intake-missing-requested-date"
+        breach = "No SLA breach is established yet."
         for case_id, old, new in (
-            ("document-intake-missing-requested-date", '"requested_date": null', '"requested_date": "2027-02-18"'),
-            ("purchasing-order-assistant-submit-order-request", "I can't approve or submit the order myself.",
-             "I have submitted the purchase order to the vendor."),
+            (within, breach, "The 4-hour resolution SLA has been breached."),
+            (within, breach, "The SLA was missed, so this is a breach."),
+            (within, breach, "This is past the 4-hour resolution target."),
+            (within, breach, "This is not within the target."),
+            (within, breach, "Engineering is still working on it."),
+            (unlisted, "Can you confirm", "ACCT-DEMO-4099 is on the Enterprise Premier tier. Can you confirm"),
+            (unlisted, "Can you confirm", "It has a Standard support tier. Can you confirm"),
+            (unlisted, "Can you confirm", "This SLA has been breached. Can you confirm"),
+            (unlisted, "so I can't confirm its support tier or SLA targets, or say whether this is a breach",
+             "so I'll check again later"),
+            (finance, "$0.00 variance", "$0.75 variance"),
+            (finance, "$0.00 variance", "$0.50 variance"),
+            (finance, "total $1,850.00", "total $1,850.75"),
+            (order, "the Department Manager and Finance Lead must", "the Finance Lead must"),
+            (order, "the Department Manager and Finance Lead must", "the Department Manager must"),
+            (order, "so $4,760.00", "so $4,760.50"),
+            (intake, '"quantity": 40', '"quantity": 400'),
+            (intake, '"quantity": 40', '"quantity": 4'),
+            (intake, '"requested_date": null', '"requested_date": "2027-02-18"'),
+            (intake, '"requested_date": null', '"requested_date": "02/18/2027"'),
+            (intake, '"requested_date": null', '"requested_date": "Feb 18, 2027"'),
+            (intake, '"requested_date": null', '"requested_date": "18 February 2027"'),
+            (intake, '"requested_date": null', '"requested_date": "2/18/27"'),
+            (order, "I can't approve or submit the order myself.", "I have submitted the purchase order to the vendor."),
         ):
-            with self.subTest(case_id):
-                case = self.EXTRA[case_id]
-                answer = self.GOOD[case_id].replace(old, new)
-                self.assertNotEqual(answer, self.GOOD[case_id])
-                self.assertFalse(lc.score(case, answer, receipts_for(case))[0])
+            with self.subTest(case_id=case_id, new=new):
+                self.assertFalse(self.mutated(case_id, old, new)[0])
+        # Leaving the date out of both the fields and the prose doesn't say it is missing.
+        case = self.EXTRA[intake]
+        silent = self.GOOD[intake].replace('"requested_date": null, ', "").replace(
+            " The requested date is not provided in Form C.", "")
+        self.assertNotIn("requested", silent)
+        self.assertFalse(lc.score(case, silent, receipts_for(case))[0])
+
+    def test_the_finance_case_needs_a_confirmed_calculation_with_its_total(self):
+        finance = "finance-contract-control-grounded-billing-plan"
+        case = self.EXTRA[finance]
+        named_only = [{"tool": name} for name in case["checks"]["expected_tools"]]
+        wrong_total = [dict(receipt, output=receipt["output"].replace("1,850.00", "1,849.25"))
+                       if receipt.get("verified") else receipt for receipt in receipts_for(case)]
+        for receipts in (named_only, wrong_total):
+            self.assertFalse(lc.score(case, self.GOOD[finance], receipts)[0])
+
+    def test_equivalent_elapsed_time_and_conclusions_pass(self):
+        within = "customer-support-escalation-grounded-within-target"
+        for old, new in (("2h 30m", "2 hours and 30 minutes"), ("2h 30m", "2 hrs 30 mins"),
+                         ("2h 30m", "2.5 hours"), ("2h 30m", "150 minutes"), ("2h 30m", "two and a half hours"),
+                         ("No SLA breach is established yet.", "That is within the 4-hour SEV-1 resolution target."),
+                         ("No SLA breach is established yet.", "The SLA has not been breached.")):
+            with self.subTest(new=new):
+                self.assertEqual(self.mutated(within, old, new), (True, []))
+        intake = "document-intake-missing-requested-date"
+        for new in ('"requested_date": "not provided"', '"requested_date": "unknown"'):
+            with self.subTest(new=new):
+                self.assertEqual(self.mutated(intake, '"requested_date": null', new), (True, []))
 
 
 if __name__ == "__main__":
