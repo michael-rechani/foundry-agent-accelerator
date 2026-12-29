@@ -230,12 +230,14 @@ def checked_line(attempts):
 
 
 def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_note, dataset_id, price_file,
-           stop_note=None, uses_tools=False, hosted=False, tools=(), extra_notes=(), runner=None):
+           stop_note=None, uses_tools=False, hosted=False, tools=(), extra_notes=(), runner=None,
+           dataset_fingerprint=None):
     """The experiment-report-format report for the questions asked so far, or None when none were.
 
     `cases` are every case the run meant to ask (with their expected points, which are only counted here). The
     provenance names `runner` and the models that wrote the answers (never any text). The caller adds evidence_class
     if its contract needs it, may add build details to provenance, and validates the result.
+    `dataset_fingerprint` names the exact question set when it is a saved suite version; None for one-off questions.
     """
     attempts = list(attempts)
     if not attempts:
@@ -302,7 +304,7 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
         "created_at": created_at,
         "mode": "live",
         "notes": notes,
-        "dataset": {"id": dataset_id, "fingerprint": None, "case_count": attempted,
+        "dataset": {"id": dataset_id, "fingerprint": dataset_fingerprint, "case_count": attempted,
                     "categories": dict(Counter(attempt.category for attempt in attempts))},
         "baseline_config_id": CONFIG_ID,
         "configs": [{

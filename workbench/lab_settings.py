@@ -16,6 +16,9 @@ from agent_runtime.mcp_client import (
     validate_ai_gateway_openai_base_url,
     validate_token_scope,
 )
+from benchmark_suites import DEFAULT_TTL_DAYS as DEFAULT_SUITE_TTL_DAYS
+from benchmark_suites import parse_ttl_days as parse_suite_ttl_days
+from benchmark_suites import validate_ttl_days as validate_suite_ttl_days
 from entra_auth import EntraAuthSettings
 from intent_router import (
     AUTO_AGENT_ID,
@@ -175,6 +178,8 @@ class Settings:
     lab_evaluation_run_slots: int = DEFAULT_ACTIVE_RUNS
     lab_evaluation_run_slots_per_caller: int = DEFAULT_ACTIVE_RUNS_PER_CALLER
     lab_evaluation_runs_dir: str = ""
+    benchmark_suites_enabled: bool = False
+    benchmark_suite_ttl_days: int = DEFAULT_SUITE_TTL_DAYS
 
     @classmethod
     def from_env(cls):
@@ -248,6 +253,9 @@ class Settings:
         lab_evaluations = os.getenv("WORKBENCH_LAB_EVALUATIONS_ENABLED", "false")
         if lab_evaluations not in {"true", "false"}:
             raise ValueError("WORKBENCH_LAB_EVALUATIONS_ENABLED must be true or false")
+        benchmark_suites = os.getenv("WORKBENCH_BENCHMARK_SUITES_ENABLED", "false")
+        if benchmark_suites not in {"true", "false"}:
+            raise ValueError("WORKBENCH_BENCHMARK_SUITES_ENABLED must be true or false")
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -285,7 +293,9 @@ class Settings:
                lab_evaluation_run_slots_per_caller=parse_run_slots(
                    os.getenv("WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER"),
                    "WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER", DEFAULT_ACTIVE_RUNS_PER_CALLER),
-               lab_evaluation_runs_dir=os.getenv("WORKBENCH_LAB_EVALUATION_RUNS_DIR", "").strip())
+               lab_evaluation_runs_dir=os.getenv("WORKBENCH_LAB_EVALUATION_RUNS_DIR", "").strip(),
+               benchmark_suites_enabled=benchmark_suites == "true",
+               benchmark_suite_ttl_days=parse_suite_ttl_days(os.getenv("WORKBENCH_BENCHMARK_SUITE_TTL_DAYS")))
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -322,6 +332,12 @@ class Settings:
         validate_run_slots(self.lab_evaluation_run_slots_per_caller, "WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER")
         if not isinstance(self.lab_evaluation_runs_dir, str):
             raise ValueError("WORKBENCH_LAB_EVALUATION_RUNS_DIR must be a path")
+        if type(self.benchmark_suites_enabled) is not bool:
+            raise ValueError("Benchmark suite enablement must be a boolean")
+        if self.benchmark_suites_enabled and not self.entra_auth.enabled:
+            raise ValueError("WORKBENCH_BENCHMARK_SUITES_ENABLED requires WORKBENCH_ENTRA_AUTH_ENABLED=true, so every "
+                             "saved suite is tied to a signed-in person")
+        validate_suite_ttl_days(self.benchmark_suite_ttl_days)
         validate_model_limits(self.model_limits)
         if not isinstance(self.prebuilt_agent_models, dict) or any(
                 not isinstance(agent_id, str) or not NAME.fullmatch(agent_id)

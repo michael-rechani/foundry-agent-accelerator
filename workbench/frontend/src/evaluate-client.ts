@@ -185,6 +185,7 @@ export async function startRun(
   testSetId: string,
   customQuestions: (string | { question: string; expectedPoint: string })[],
   agentSource?: { name: string; instructions: string },
+  suite?: { id: string; version: number; fingerprint: string },
 ): Promise<string> {
   const data = await evaluateRequest('runs', {
     method: 'POST',
@@ -193,6 +194,7 @@ export async function startRun(
       testSetId,
       ...(customQuestions.length ? { customQuestions } : {}),
       ...(agentSource ? { agentSource } : {}),
+      ...(suite ? { suite } : {}),
     }),
   })
   return parseRunStarted(data)

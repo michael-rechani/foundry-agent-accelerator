@@ -54,6 +54,31 @@ resource "azurerm_role_assignment" "trends_workspace_reader" {
   principal_id         = azurerm_user_assigned_identity.this.principal_id
 }
 
+variable "benchmark_suites_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Let signed-in people save imported benchmark questions as named suites. Suites are customer test data shared within this Lab: every signed-in Lab user can list, export and run them, and only a suite's creator can change or delete it. They are stored in the durable evaluation container and expire after benchmark_suite_ttl_days. Requires lab_evaluation_durable_storage_enabled and Entra sign-in (entra_auth_enabled, not bootstrap_only). Turn on only with approval to store shared test data."
+  validation {
+    condition     = !var.benchmark_suites_enabled || var.lab_evaluation_durable_storage_enabled
+    error_message = "benchmark_suites_enabled requires lab_evaluation_durable_storage_enabled, so suites are kept in the private Cosmos DB evaluation container."
+  }
+  validation {
+    condition     = !var.benchmark_suites_enabled || (var.entra_auth_enabled && !var.bootstrap_only)
+    error_message = "benchmark_suites_enabled requires entra_auth_enabled and a full (not bootstrap_only) deployment, so every saved suite is tied to a signed-in person."
+  }
+}
+
+variable "benchmark_suite_ttl_days" {
+  type        = number
+  default     = 30
+  nullable    = false
+  description = "Days a saved benchmark suite version is kept before Cosmos DB expires it. From 1 to 365."
+  validation {
+    condition     = var.benchmark_suite_ttl_days >= 1 && var.benchmark_suite_ttl_days <= 365 && floor(var.benchmark_suite_ttl_days) == var.benchmark_suite_ttl_days
+    error_message = "benchmark_suite_ttl_days must be a whole number from 1 to 365."
+  }
+}
 data "azapi_resource" "evaluation_cosmos_account" {
   count                  = var.lab_evaluation_durable_storage_enabled ? 1 : 0
   type                   = "Microsoft.DocumentDB/databaseAccounts@2024-11-15"

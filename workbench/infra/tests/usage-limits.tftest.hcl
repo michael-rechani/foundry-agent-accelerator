@@ -80,7 +80,8 @@ run "default_lab_opt_ins_add_no_rules_settings_or_storage" {
   assert {
     condition = toset([for rule in azurerm_container_app.this[0].ingress[0].ip_security_restriction : rule.name]) == toset(["jumpbox-only"]) && alltrue([
       for env in azurerm_container_app.this[0].template[0].container[0].env :
-      !startswith(env.name, "WORKBENCH_LAB_EVALUATION") && env.name != "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
+      !startswith(env.name, "WORKBENCH_LAB_EVALUATION") && !startswith(env.name, "WORKBENCH_BENCHMARK_SUITE") &&
+      env.name != "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
     ])
     error_message = "Opting out must preserve the existing ingress and omit the new app settings."
   }
@@ -148,7 +149,8 @@ run "approved_opt_ins_stay_private_and_scope_identity_roles" {
   assert {
     condition = {
       for env in azurerm_container_app.this[0].template[0].container[0].env : env.name => env.value
-      if startswith(env.name, "WORKBENCH_LAB_EVALUATION") || env.name == "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
+      if startswith(env.name, "WORKBENCH_LAB_EVALUATION") || startswith(env.name, "WORKBENCH_BENCHMARK_SUITE") ||
+      env.name == "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
       } == {
       WORKBENCH_LAB_EVALUATIONS_ENABLED              = "true"
       WORKBENCH_LAB_EVALUATION_CAP_USD               = "2.5"
@@ -169,6 +171,69 @@ run "approved_opt_ins_stay_private_and_scope_identity_roles" {
     )
     error_message = "The Lab identity must receive roles only on the selected workspace and evaluation container, with storage expiry."
   }
+}
+
+run "signed_in_lab_wires_saved_suites" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled                = true
+    lab_evaluation_durable_storage_enabled = true
+    benchmark_suites_enabled               = true
+    benchmark_suite_ttl_days               = 14
+    entra_auth_enabled                     = true
+    entra_auth_tenant_id                   = "11111111-1111-1111-1111-111111111111"
+    entra_auth_client_id                   = "22222222-2222-2222-2222-222222222222"
+    entra_auth_client_secret_id            = "https://kv-lab.vault.azure.net/secrets/entra-client-secret"
+    entra_auth_client_secret_resource_id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-lab/secrets/entra-client-secret"
+  }
+
+  override_data {
+    target = data.azapi_resource.evaluation_cosmos_account[0]
+    values = {
+      output = { properties = { publicNetworkAccess = "Disabled", disableLocalAuth = true } }
+    }
+  }
+
+  assert {
+    condition = {
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.name => env.value
+      if startswith(env.name, "WORKBENCH_BENCHMARK_SUITE")
+      } == {
+      WORKBENCH_BENCHMARK_SUITES_ENABLED = "true"
+      WORKBENCH_BENCHMARK_SUITE_TTL_DAYS = "14"
+    }
+    error_message = "Saved suites must be wired into the app only with Entra sign-in and the private Cosmos container."
+  }
+}
+
+run "reject_suites_without_durable_storage_and_out_of_bounds_ttl" {
+  command = plan
+
+  variables {
+    benchmark_suites_enabled = true
+    benchmark_suite_ttl_days = 0
+  }
+
+  expect_failures = [var.benchmark_suites_enabled, var.benchmark_suite_ttl_days]
+}
+
+run "reject_suites_without_entra_sign_in" {
+  command = plan
+
+  variables {
+    lab_evaluation_durable_storage_enabled = true
+    benchmark_suites_enabled               = true
+  }
+
+  override_data {
+    target = data.azapi_resource.evaluation_cosmos_account[0]
+    values = {
+      output = { properties = { publicNetworkAccess = "Disabled", disableLocalAuth = true } }
+    }
+  }
+
+  expect_failures = [var.benchmark_suites_enabled]
 }
 
 run "private_ingress_requires_approval" {

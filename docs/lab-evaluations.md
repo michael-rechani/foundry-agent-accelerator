@@ -201,6 +201,8 @@ tracked in [#946](https://github.com/michael-rechani/foundry-agent-accelerator/i
 | `WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER` | Maximum active runs for one caller (1–20), also bounded by the Lab-wide maximum. Default `1`. |
 | `WORKBENCH_LAB_EVALUATION_RUNS_DIR` | Local directory for progress and reports. Default: a temporary folder. Use a persistent directory for a single Lab process that needs to keep results across restarts. |
 | `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER` | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. |
+| `WORKBENCH_BENCHMARK_SUITES_ENABLED` | `true` lets signed-in people save imported questions as named suites shared in the Lab. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`. Unset or `false` keeps saving off; importing and previewing still work. See [Imported questions and saved suites](#imported-questions-and-saved-suites). |
+| `WORKBENCH_BENCHMARK_SUITE_TTL_DAYS` | Days each saved suite version is kept, from 1 to 365. Default `30`. |
 | `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
 For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
@@ -262,10 +264,79 @@ saved checkpoint, not when another worker notices the interruption.
 | --- | --- |
 | `standard` | The reviewed library cases for that kind of agent (`workbench/benchmark_core/data/library-cases.json`), without follow-up cases. Checked by the same fixed rules as the CLI runner. Offered for the four reference agents and for agents made in this Lab from those templates. |
 | `samples` | The agent's own example prompts, for agents without library cases. Checked only for an answer. |
-| `custom` | Up to 5 questions, each up to 1000 characters, with an optional expected point up to 1000 characters. An expected point is checked as a case-insensitive literal substring, not for meaning or correctness; without one, only the presence of an answer is checked. |
+| `custom` | Up to 5 typed questions, or a [saved suite](#imported-questions-and-saved-suites) of up to 50, each up to 1000 characters, with an optional expected point up to 1000 characters. An expected point is checked as a case-insensitive literal substring, not for meaning or correctness; without one, only the presence of an answer is checked. |
 
 Reports identify the checks actually used on answers. They do not include questions, expected points, or replies.
 
+## Imported questions and saved suites
+
+In **Configure**, choose **Your own questions**, then **Import CSV or JSONL** to upload or paste a file. Nothing is
+stored until you save it.
+
+- **CSV**: a header row with a `question` column and, optionally, `expected_point` and `metadata.<name>` columns.
+  Any other column names can be mapped to the question and expected-point columns. Save always uses the mapping
+  that produced the preview on screen; changing a column hides the preview until you preview again. A row with more or fewer fields
+  than the header is refused, not repaired, so put a field that contains a comma in double quotes. UTF-8, with or
+  without a byte-order mark.
+- **JSONL**: one portable case per line, `{"inputs": {"question": "..."}, "outputs": {"expected_point": "..."},
+  "metadata": {"name": "text"}}`. `outputs` and `metadata` are optional.
+- **Limits**: up to 50 questions and 768 KB per file; a question or expected point up to 1000 characters; up to 8
+  metadata values of 200 characters each. Repeated questions, control characters, empty questions and metadata keys
+  that differ only by letter case, within a row or between rows, are refused. The byte limit is set above the
+  largest suite the other limits allow in either format, so any suite the Lab exports imports again.
+
+The preview shows every question with its expected point, or lists each problem by line number. Problems never
+quote the file, and no question, expected point or file text is written to the Lab's logs. Expected points stay
+case-insensitive literal text checks, not checks of meaning or correctness.
+
+Up to 5 single-line questions can go straight into the typed-question form without saving. To keep a file, or to
+run more than 5 questions, name it and choose **Save as suite**:
+
+- Saving is off until a Lab admin sets `WORKBENCH_BENCHMARK_SUITES_ENABLED=true` (Terraform:
+  `benchmark_suites_enabled`). A suite is customer test data, so turn this on only with approval to store it.
+- Saving needs Microsoft Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`; Terraform `entra_auth_enabled` on a
+  full, not `bootstrap_only`, deployment). The Lab won't start with saving on and sign-in off, and every route that
+  reads or writes saved suites refuses a request without a signed-in person, so a suite is never stored or read as
+  the shared anonymous caller. Importing and previewing work without sign-in because they store nothing.
+- Saved suites belong to the Lab, like its saved runs, and use the Lab's existing access roles. Everyone signed in
+  to the Lab can list, use, open and export them. Only the person who created a suite can add a version or delete it; others can save their own copy under another name. The store records the creator only as a hash of their
+  sign-in ID.
+- In Azure, suites live in the existing private Cosmos DB evaluation container, in one Lab partition, and need
+  `lab_evaluation_durable_storage_enabled`. Locally they are files under `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. No new
+  resource, public endpoint or outside service is used.
+- Each version expires after `benchmark_suite_ttl_days` (default 30). A Lab keeps up to 50 suites and 10 versions
+  of each.
+- A suite's ID comes from its name, ignoring letter case. Saving the same name with different questions adds a
+  version.
+- Each save checks the creator and takes the next version number in one step: a lock on the local files, and in
+  Cosmos DB a conditional write (ETag) on the suite's counter record, retried if someone else wrote it first. So when
+  two people save a new name at the same moment, one becomes its creator and the other is refused with
+  `403 suite_not_yours`, and version numbers never go back or repeat for a name, even after the suite is deleted or
+  expires. The counter record holds only the suite ID, the last version number, the creator's hash and when the
+  creator's newest version expires (no name or questions). It never expires itself and sits in its own Cosmos DB
+  partition, read by ID, so listing suites never reads it. Deleting a suite, or its last version expiring, frees the
+  name for anyone and starts a new ownership generation on the counter. A version is written only if the counter
+  still has the owner and generation it was reserved under (checked under the same lock locally, and before and after
+  the write in Cosmos DB, removing it on a mismatch), so a save delayed past a delete fails with `409 suite_changed`
+  and leaves nothing behind. The delete also removes any older-generation version that landed while it ran. Every read
+  (list, open, export and run) checks each suite's counter and serves only versions whose owner and generation match
+  it, so a version left behind by a failed removal is never shown or run. A run also sends the fingerprint of the version it chose and is refused with `409 suite_changed` if the
+  saved version has different questions. Each version has a content fingerprint, a hash
+  of its questions, expected points and metadata. Saving identical questions again keeps the existing version.
+- **Use** picks a suite for the check. The run asks the saved version by reference, which can be up to 50
+  questions, still limited by the cost cap and the daily budget. Its report names the version as
+  `dataset.id = <suite id>-v<version>` with `dataset.fingerprint`, so runs of the same suite version can be
+  compared: Trends groups runs of a saved suite by that versioned ID, while unsaved custom questions stay one run
+  each. The report and run metadata hold the suite ID, version and fingerprint, never its name or questions.
+- **Export** downloads a version as JSONL or CSV. Importing that file again gives the same fingerprint. So that a
+  spreadsheet app shows text instead of running a formula, CSV export puts a single quote (`'`) in front of any cell
+  that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (after any quotes already there). CSV import
+  removes exactly that one quote, so the round trip is lossless and the exported file stays within the import
+  limit; a hand-made CSV cell such as `'=total` imports as
+  `=total`. JSONL is written unchanged.
+
+The shared parser is `workbench/benchmark_core/suites.py`. It uses the same CSV rules as the command-line Quick
+Check's `--questions-file`, which can switch to it later.
 The Lab and the experiment CLI share one engine core, `workbench/benchmark_core/` ([#899](https://github.com/michael-rechani/foundry-agent-accelerator/issues/899)).
 It holds the only copy of the library cases and the price table (`benchmark_core/data/`), the failure
 taxonomy, pricing, the run loop and the result builder, and it ships in the Lab image. The same answers therefore
@@ -296,10 +367,16 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/agents?source=foundry` | `[{name, kind, latestVersion}]` for the connected project. |
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model, runnable, blocker, evidence}]` for the selected agent. `blocker` is `{reason, next}` or `null`; `evidence` is `[{id, label, status, detail, next}]` with `status` `available`, `estimated`, `unavailable` or `notApplicable`, and is empty when `runnable` is false. Both discovery reads can return `foundry_permission_missing`, `foundry_identity_unavailable`, `foundry_network_unreachable` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
-| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
-| `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is their worst-case estimate counted toward `capUsd`. |
+| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?, suite?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. `suite` is `{id, version, fingerprint}` of a saved suite in this Lab and replaces `customQuestions` for `custom`; a missing suite returns `404 suite_not_found`, a version whose fingerprint differs returns `409 suite_changed`, and a request without a signed-in person returns `403 entra_signin_required`. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
+| `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is their worst-case estimate counted toward `capUsd`. `suite` is `{suiteId, version, fingerprint}` when the run asked a saved suite. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the caller who started an active run can stop it. A response can still be `running` while the worker is canceling; keep polling to see its final state. The report covers the completed attempts. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
+| `GET /api/benchmark-suites` | `{enabled, ttlDays, limits: {maxCases, maxCharacters, maxBytes, maxSuites}, suites}`. `suites` lists the Lab's newest version of each suite as `{id, name, version, fingerprint, caseCount, expectedPointCount, createdAt, expiresAt, versions, canChange}`, and is empty when saving is off. `canChange` is true when the caller may add a version or delete it. With saving on, every route below except preview returns `403 entra_signin_required` without a signed-in person. |
+| `POST /api/benchmark-suites/preview` | Body `{text, format?: "csv" \| "jsonl", filename?, columns?: {question, expected_point?}}`. Stores nothing. `{format, fingerprint, caseCount, cases, columns, ignoredColumns}`, or `400 invalid_suite` with `problems: [{line, message}]`, `columns` and `needsMapping`. |
+| `POST /api/benchmark-suites` | Body `{name, text, format?, filename?, columns?}`. `201 {suite, created: true}` for a new version, `200 {suite, created: false}` when the newest version already has these questions, or `400 invalid_suite`, `403 suite_not_yours` (a new version of someone else's suite), `409 not_enabled`, `409 too_many_suites`, `409 suite_changed`, `503 suites_unavailable`. |
+| `GET /api/benchmark-suites/{id}?version=<n>` | The suite version with its `cases`, or `404 not_found`. |
+| `GET /api/benchmark-suites/{id}/export?format=jsonl\|csv&version=<n>` | The version as a file download, with its `X-Suite-Fingerprint` header. CSV cells that could start a formula get a leading `'`. |
+| `DELETE /api/benchmark-suites/{id}` | `204`. Deletes every version of the suite, or `403 suite_not_yours` unless the caller created it. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>&include_partial=<true\|false>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
 
 `GET /api/config` also reports `lab_evaluations: {enabled, cap_usd}`.
@@ -480,7 +557,7 @@ was inconclusive, outcome and finish time, and its setup: the model, the instruc
 fingerprint. It never holds
 questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
 cost and pass rate (left out for an inconclusive run), plus case, blocked and errored counters, labeled only by agent,
-test set, outcome and model. Nothing is sent
+test set (`suite` for any saved suite; the span keeps the exact version), outcome and model. Nothing is sent
 when telemetry is off, and no new setting is needed. The metric list and how to send them to an OTLP endpoint are in
 [Lab telemetry metrics](lab-telemetry.md).
 

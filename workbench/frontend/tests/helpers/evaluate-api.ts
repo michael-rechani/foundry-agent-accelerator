@@ -140,6 +140,22 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
     testSetRequests: [] as string[],
     polled: 0,
   }
+  // Saved suites are off unless a spec turns them on with mockSuites, which is routed after this.
+  await page.route('**/api/benchmark-suites', (route) =>
+    route.fulfill({
+      json: {
+        enabled: false,
+        ttlDays: 30,
+        suites: [],
+        limits: {
+          maxCases: 50,
+          maxCharacters: 1000,
+          maxBytes: 786432,
+          maxSuites: 50,
+        },
+      },
+    }),
+  )
   await page.route('**/api/evaluate/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())

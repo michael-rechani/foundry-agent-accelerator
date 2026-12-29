@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import json
 import os
 import tempfile
@@ -13,18 +14,23 @@ from azure.cosmos.exceptions import CosmosBatchOperationError, CosmosHttpRespons
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+import benchmark_suites
 import lab_evaluations as lab
 from agent_creation import CreationSettings
 from app import Settings, create_app
+from benchmark_core import suites
+from entra_auth import EntraAuthSettings
 from experiments_api import experiments_router, validate_report
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified
 from log_capture import CapturedLabLogs
 from model_budget import ModelBudgetWait
 from safety_errors import ContentFilterBlocked
 from usage_limits import UsageLimits
+from .test_entra_auth import easyauth_headers
 
 ROOT = Path(__file__).resolve().parents[2]
 ENDPOINT = "https://example.services.ai.azure.com/api/projects/test"
+SUITE = benchmark_suites.suite_id_for("Support")
 HEADERS = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
 MARKER = "REPLY-TEXT-THAT-MUST-NOT-BE-SAVED"
 QUESTION = "A question the person typed that must not be saved"
@@ -64,7 +70,7 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.calls = []
 
     def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None,
-              deployment="gpt-4.1-mini", durable_store=None, foundry_gateway=None):
+              deployment="gpt-4.1-mini", durable_store=None, foundry_gateway=None, suites=None):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
                             lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap)
 
@@ -82,7 +88,7 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             settings, list_agents=list_agents, resolve_agent=resolve_agent, turn=turn or default_turn,
             deployment_for=lambda agent: deployment, uses_tools=lambda agent: bool(agent.get("tools")),
             limits=limits or self.limits, directory=self.folder.name, sleep=sleep or (lambda seconds: asyncio.sleep(0)),
-            durable_store=durable_store, foundry_gateway=foundry_gateway)
+            durable_store=durable_store, foundry_gateway=foundry_gateway, suites=suites)
         application = FastAPI()
 
         @application.middleware("http")
@@ -154,6 +160,35 @@ class FoundryQuickCheckTests(Harness):
             for payload in (saved_text(self.folder.name), str(done), str(logs.output)):
                 self.assertNotIn(text, payload)
         self.assertEqual(self.calls, [])
+
+    async def test_a_foundry_agent_run_of_a_saved_suite_names_its_version_and_fingerprint(self):
+        settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",),
+                            entra_auth=EntraAuthSettings(enabled=True), benchmark_suites_enabled=True)
+        service = benchmark_suites.BenchmarkSuites(settings, benchmark_suites.FileSuites(self.folder.name))
+        cases = [suites.make_case("Suite question one?", MARKER), suites.make_case("Suite question two?")]
+        now = benchmark_suites.utc_now()
+        service.store.create({"id": f"{SUITE}-v3", "suiteId": SUITE, "version": 3,
+                              "createdBy": benchmark_suites.person_key("44444444-4444-4444-4444-444444444444"),
+                              "name": "Support", "fingerprint": suites.fingerprint(cases), "cases": cases,
+                              "createdAt": benchmark_suites.iso(now),
+                              "expiresAt": benchmark_suites.iso(now + datetime.timedelta(days=1))})
+        service.store.write_counter(SUITE, benchmark_suites.counter_record(SUITE, 3, benchmark_suites.person_key("44444444-4444-4444-4444-444444444444"), None))
+        gateway = self.gateway()
+        client = self.build(foundry_gateway=gateway, suites=service)
+        client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
+        started = await self.start(client, "foundry:sample@2", "custom",
+                                   suite={"id": SUITE, "version": 3, "fingerprint": suites.fingerprint(cases)})
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.finished(client, started.json()["runId"])
+        self.assertEqual(done["state"], "done")
+        self.assertEqual([call.args[2] for call in gateway.quick_check_agent.await_args_list],
+                         ["Suite question one?", "Suite question two?"])
+        report = done["report"]
+        self.assertEqual(report["baseline_config_id"], "foundry-quick-check")
+        self.assertEqual((report["dataset"]["id"], report["dataset"]["fingerprint"]),
+                         (f"{SUITE}-v3", suites.fingerprint(cases)))
+        self.assertIn(f"saved suite {SUITE} version 3", " ".join(report["notes"]))
+        self.assertEqual(done["suite"]["version"], 3)
 
     async def test_output_limits_keep_partial_evidence_and_do_not_stop_later_questions(self):
         gateway = self.gateway("gpt-5-mini")
@@ -583,6 +618,51 @@ class RunTests(Harness):
                     if not passed:
                         self.assertEqual(result["failed_cases"][0]["reason"], "the answer was empty")
                     turn.assert_awaited_once()
+
+    async def test_a_saved_suite_runs_by_reference_and_the_report_names_its_version(self):
+        settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",),
+                            entra_auth=EntraAuthSettings(enabled=True), benchmark_suites_enabled=True)
+        service = benchmark_suites.BenchmarkSuites(settings, benchmark_suites.FileSuites(self.folder.name))
+        creator = benchmark_suites.person_key("44444444-4444-4444-4444-444444444444")
+        cases = [suites.make_case(f"Suite question {number}?", "answer" if number == 1 else "")
+                 for number in range(1, 8)]
+        stamp = benchmark_suites.iso(benchmark_suites.utc_now())
+        expires = benchmark_suites.iso(benchmark_suites.utc_now() + datetime.timedelta(days=1))
+        service.store.create({"id": f"{SUITE}-v2", "createdBy": creator, "suiteId": SUITE,
+                              "name": "Support", "version": 2, "fingerprint": suites.fingerprint(cases),
+                              "cases": cases, "createdAt": stamp, "expiresAt": expires})
+        service.store.write_counter(SUITE, benchmark_suites.counter_record(SUITE, 2, creator, None))
+        client = self.build(suites=service)
+        reference = {"id": SUITE, "version": 2, "fingerprint": suites.fingerprint(cases)}
+        signed_out = await self.start(client, agent=OWN["id"], test_set="custom", suite=reference)
+        self.assertEqual((signed_out.status_code, signed_out.json()["error"]["code"]), (403, "entra_signin_required"))
+        # A suite belongs to the Lab: a signed-in colleague, not only its creator, can run it.
+        client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
+        for extra in ({"suite": reference, "customQuestions": ["Hi?"]}, {"suite": {"id": SUITE}},
+                      {"suite": {"id": SUITE, "version": 2}}, {"suite": {**reference, "fingerprint": "not-hex"}}):
+            self.assertEqual((await self.start(client, agent=OWN["id"], test_set="custom", **extra)).status_code, 400)
+        self.assertEqual((await self.start(client, suite=reference)).status_code, 400)
+        missing = await self.start(client, agent=OWN["id"], test_set="custom",
+                                   suite={**reference, "version": 1})
+        self.assertEqual((missing.status_code, missing.json()["error"]["code"]), (404, "suite_not_found"))
+        # A browser holding an older choice of this version must not silently run other questions.
+        changed = await self.start(client, agent=OWN["id"], test_set="custom",
+                                   suite={**reference, "fingerprint": "0" * 16})
+        self.assertEqual((changed.status_code, changed.json()["error"]["code"]), (409, "suite_changed"))
+        self.assertEqual(self.calls, [])
+        response = await self.start(client, agent=OWN["id"], test_set="custom", suite=reference)
+        self.assertEqual(response.status_code, 202)
+        body = await self.finished(client, response.json()["runId"])
+        self.assertEqual(body["suite"], {"suiteId": SUITE, "version": 2,
+                                         "fingerprint": suites.fingerprint(cases)})
+        self.assertEqual(self.calls, [case["inputs"]["question"] for case in cases])
+        dataset = body["report"]["dataset"]
+        self.assertEqual((dataset["id"], dataset["fingerprint"], dataset["case_count"]),
+                         (f"{SUITE}-v2", suites.fingerprint(cases), 7))
+        self.assertIn("version 2", " ".join(body["report"]["notes"]))
+        saved = saved_text(self.folder.name + "/runs") + saved_text(self.folder.name + "/reports")
+        self.assertNotIn("Suite question", saved)
+        self.assertNotIn("Support", saved)
 
     async def test_an_unusable_turn_result_fails_without_exposing_upstream_data(self):
         turn = AsyncMock(return_value={"unexpected": MARKER})

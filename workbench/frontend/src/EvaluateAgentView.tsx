@@ -16,6 +16,8 @@ import { crumbs } from './navigation'
 import type { BenchmarkDraft } from './benchmarks/benchmark-draft'
 import type { SubmittedQuestion } from './benchmarks/benchmark-evidence'
 import { RunProgress } from './benchmarks/RunProgress'
+import { SuitePanel } from './benchmarks/SuitePanel'
+import type { SuiteChoice } from './benchmarks/suites'
 import {
   EvaluateError,
   problemText,
@@ -306,6 +308,9 @@ export function EvaluateAgentView({
   const [expectedPoints, setExpectedPoints] = useState<Map<string, string>>(
     () => compatibleDraft?.expectedPoints ?? new Map(),
   )
+  const [suite, setSuite] = useState<SuiteChoice | null>(
+    compatibleDraft?.suite ?? null,
+  )
   const runId = initialRunId || null
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
@@ -361,6 +366,7 @@ export function EvaluateAgentView({
       testSet: pickedSet,
       questions: questionText,
       expectedPoints,
+      suite,
     })
   }, [
     runId,
@@ -371,6 +377,7 @@ export function EvaluateAgentView({
     pickedSet,
     questionText,
     expectedPoints,
+    suite,
     onDraftChange,
   ])
   const unknownRequested =
@@ -384,13 +391,16 @@ export function EvaluateAgentView({
   const saved = useSavedRuns(runId === null, String(savedKey))
 
   const own = set?.own ?? null
-  const questions = own ? ownQuestions(questionText) : []
-  const questionIssue = questionsProblem(questions, own)
-  const estimate = set ? estimateFor(set, questions.length) : null
+  // A saved suite replaces the typed questions; the server reads its questions by reference.
+  const chosenSuite = own ? suite : null
+  const questions = own && !chosenSuite ? ownQuestions(questionText) : []
+  const questionCount = chosenSuite ? chosenSuite.caseCount : questions.length
+  const questionIssue = chosenSuite ? '' : questionsProblem(questions, own)
+  const estimate = set ? estimateFor(set, questionCount) : null
   const blocked = blockedStart(
     status.value,
     estimate,
-    own ? questions.length : (set?.caseCount ?? 0),
+    own ? questionCount : (set?.caseCount ?? 0),
   )
   const labelFor = (id: string) =>
     id.startsWith('foundry:')
@@ -408,7 +418,7 @@ export function EvaluateAgentView({
     !!status.value &&
     !questionIssue &&
     !importedIssue &&
-    !(own && !questions.length) &&
+    !(own && !questionCount) &&
     !blocked &&
     !starting
 
@@ -421,7 +431,7 @@ export function EvaluateAgentView({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (stage === 'configure') {
-      if (target && set && !questionIssue && !(own && !questions.length))
+      if (target && set && !questionIssue && !(own && !questionCount))
         onContinue?.()
       return
     }
@@ -440,6 +450,13 @@ export function EvaluateAgentView({
         ? {
             name: importedBlueprint.spec.name,
             instructions: importedBlueprint.spec.instructions,
+          }
+        : undefined,
+      chosenSuite
+        ? {
+            id: chosenSuite.id,
+            version: chosenSuite.version,
+            fingerprint: chosenSuite.fingerprint,
           }
         : undefined,
     )
@@ -777,51 +794,80 @@ export function EvaluateAgentView({
                       internal traces.
                     </p>
                   )}
-                  <div className="eval-field">
-                    <label htmlFor={questionsId} className="visually-hidden">
-                      Your own test questions
-                    </label>
-                    <textarea
-                      id={questionsId}
-                      rows={4}
-                      value={questionText}
-                      placeholder="One question per line"
-                      aria-describedby={questionsHintId}
-                      aria-invalid={questionIssue ? true : undefined}
-                      onChange={(event) => setQuestionText(event.target.value)}
-                    />
-                    <p
-                      id={questionsHintId}
-                      className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
-                    >
-                      {questionIssue ||
-                        `Up to ${own.max} questions, one on each line. ${questions.length} added. Without an expected point, the Lab only checks for an answer.`}
-                    </p>
-                  </div>
-                  {questions.slice(0, own.max).map((question, index) => (
-                    <div className="eval-field" key={question}>
-                      <label htmlFor={`${questionsId}-point-${index}`}>
-                        Expected point for question {index + 1} (optional)
-                      </label>
-                      <input
-                        type="text"
-                        id={`${questionsId}-point-${index}`}
-                        value={expectedPoints.get(question) ?? ''}
-                        maxLength={own.maxCharacters}
-                        onChange={(event) => {
-                          const value = event.target.value
-                          setExpectedPoints((points) =>
-                            new Map(points).set(question, value),
-                          )
-                        }}
-                      />
-                    </div>
-                  ))}
-                  {questions.length > 0 && (
-                    <p className="eval-hint">
-                      Expected points are case-insensitive literal text
-                      fragments, not checks of meaning or correctness.
-                    </p>
+                  <SuitePanel
+                    own={own}
+                    suite={chosenSuite}
+                    onUseSuite={(next) => {
+                      setSuite(next)
+                      setStartError('')
+                    }}
+                    onUseQuestions={(items) => {
+                      setQuestionText(
+                        items.map((item) => item.question).join('\n'),
+                      )
+                      setExpectedPoints(
+                        new Map(
+                          items
+                            .filter((item) => item.expectedPoint)
+                            .map((item) => [item.question, item.expectedPoint]),
+                        ),
+                      )
+                    }}
+                  />
+                  {!chosenSuite && (
+                    <>
+                      <div className="eval-field">
+                        <label
+                          htmlFor={questionsId}
+                          className="visually-hidden"
+                        >
+                          Your own test questions
+                        </label>
+                        <textarea
+                          id={questionsId}
+                          rows={4}
+                          value={questionText}
+                          placeholder="One question per line"
+                          aria-describedby={questionsHintId}
+                          aria-invalid={questionIssue ? true : undefined}
+                          onChange={(event) =>
+                            setQuestionText(event.target.value)
+                          }
+                        />
+                        <p
+                          id={questionsHintId}
+                          className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
+                        >
+                          {questionIssue ||
+                            `Up to ${own.max} questions, one on each line. ${questions.length} added. Without an expected point, the Lab only checks for an answer.`}
+                        </p>
+                      </div>
+                      {questions.slice(0, own.max).map((question, index) => (
+                        <div className="eval-field" key={question}>
+                          <label htmlFor={`${questionsId}-point-${index}`}>
+                            Expected point for question {index + 1} (optional)
+                          </label>
+                          <input
+                            type="text"
+                            id={`${questionsId}-point-${index}`}
+                            value={expectedPoints.get(question) ?? ''}
+                            maxLength={own.maxCharacters}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              setExpectedPoints((points) =>
+                                new Map(points).set(question, value),
+                              )
+                            }}
+                          />
+                        </div>
+                      ))}
+                      {questions.length > 0 && (
+                        <p className="eval-hint">
+                          Expected points are case-insensitive literal text
+                          fragments, not checks of meaning or correctness.
+                        </p>
+                      )}
+                    </>
                   )}
                 </section>
               )}
@@ -916,7 +962,7 @@ export function EvaluateAgentView({
                       ? !target ||
                         !set ||
                         !!questionIssue ||
-                        !!(own && !questions.length)
+                        !!(own && !questionCount)
                       : !ready
                   }
                   aria-describedby={

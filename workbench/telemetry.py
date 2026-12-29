@@ -60,7 +60,10 @@ MCP_AGENT_NAME_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9
 TOOL_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}\Z")
 MODEL_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}\Z")
 RUN_ID_PATTERN = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
-TEST_SET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
+# The Lab's test sets, plus one saved-suite version (benchmark_suites.DOCUMENT_ID). Anything else is "unknown".
+KNOWN_TEST_SETS = frozenset({"standard", "samples", "custom"})
+SUITE_TEST_SET_PATTERN = re.compile(r"suite-[0-9a-f]{32}-v[0-9]{1,6}\Z")
+SUITE_METRIC_TEST_SET = "suite"
 INSTRUCTIONS_VERSION = re.compile(r"sha256:[0-9a-f]{12}\Z")
 DATASET_FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
 ALLOWED_RUN_OUTCOMES = frozenset({"done", "stopped", "failed"})
@@ -138,7 +141,15 @@ def sanitize_run_id(value: Any) -> str | None:
 
 
 def sanitize_test_set_id(value: Any) -> str:
-    return value if isinstance(value, str) and TEST_SET_PATTERN.fullmatch(value) else "unknown"
+    """The test set for a span: a known Lab test set or the exact saved-suite version, which Trends compares by."""
+    if isinstance(value, str) and (value in KNOWN_TEST_SETS or SUITE_TEST_SET_PATTERN.fullmatch(value)):
+        return value
+    return "unknown"
+
+
+def metric_test_set_id(safe_test_set: str) -> str:
+    """The test set as a metric label: saved-suite versions share one value, so labels stay a small fixed set."""
+    return SUITE_METRIC_TEST_SET if SUITE_TEST_SET_PATTERN.fullmatch(safe_test_set) else safe_test_set
 
 
 def sanitize_run_outcome(value: Any) -> str:
@@ -768,7 +779,7 @@ class LabTelemetry:
                 pass
             labels = {
                 "gen_ai.agent.name": safe_agent,
-                "evaluate.test_set.id": safe_test_set,
+                "evaluate.test_set.id": metric_test_set_id(safe_test_set),
                 "evaluate.run.outcome": safe_outcome,
             }
             safe_model = sanitize_model_name(model)

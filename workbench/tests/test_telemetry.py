@@ -838,6 +838,23 @@ class ChatMetricTests(unittest.TestCase):
                 self.assertLessEqual(set(point.attributes), ALLOWED_EVALUATE_METRIC_ATTRIBUTES)
         self.assertNotIn("Jane", self.reader.get_metrics_data().to_json())
 
+    def test_a_suite_version_names_the_span_but_metrics_use_one_fixed_suite_label(self):
+        exporter, reader = InMemorySpanExporter(), InMemoryMetricReader()
+        telemetry = LabTelemetry.from_span_processor(SimpleSpanProcessor(exporter), metric_reader=reader)
+        self.addCleanup(telemetry.shutdown)
+        suites = [f"suite-{'ab' * 16}-v3", f"suite-{'cd' * 16}-v123456"]
+        for index, test_set in enumerate([*suites, "standard", "custom-20260101000000-abcdef", "suite-short-v1",
+                                          f"suite-{'ab' * 16}-v1234567"]):
+            telemetry.record_evaluation_run(
+                run_id=f"lab-run-2026010100000{index}-abcdef", agent="support-agent", test_set=test_set, cases=1,
+                pass_rate=1.0, typical_reply_ms=1.0, slow_reply_ms=1.0, cost_per_100=1.0, blocked=0,
+                finished_at=None, outcome="done")
+        spans = [span.attributes["evaluate.test_set.id"] for span in exporter.get_finished_spans()]
+        self.assertEqual(spans, [*suites, "standard", "unknown", "unknown", "unknown"])
+        labels = {point.attributes["evaluate.test_set.id"] for point in _metric_points(reader)["evaluate.cases"]}
+        self.assertEqual(labels, {"suite", "standard", "unknown"})
+        self.assertNotIn("abab", reader.get_metrics_data().to_json())
+
 
 class DisabledTelemetryTests(unittest.TestCase):
     def test_nothing_is_built_or_emitted_when_no_destination_is_configured(self):

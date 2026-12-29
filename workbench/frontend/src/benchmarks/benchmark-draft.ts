@@ -1,9 +1,12 @@
+import type { SuiteChoice } from './suites.ts'
+
 export type BenchmarkDraft = {
   agent: string
   version: string
   testSet: string
   questions: string
   expectedPoints: Map<string, string>
+  suite: SuiteChoice | null
 }
 
 export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
@@ -12,6 +15,7 @@ export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
   testSet: '',
   questions: '',
   expectedPoints: new Map(),
+  suite: null,
 })
 
 export function draftForRun(

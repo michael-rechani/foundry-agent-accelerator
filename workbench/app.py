@@ -12,6 +12,7 @@ from agent_availability import AgentAvailability
 from agent_bundle import AgentBundles
 from agent_creation import AgentCreations
 from agent_scorecards import SCORECARDS
+from benchmark_suites import BenchmarkSuites, CosmosSuites, FileSuites
 from chat_reviews import ChatReviews, effective_tool_bindings, retry_after_seconds
 from customer_endpoints import CustomerEndpoints
 from design_loop import DesignLoop
@@ -25,6 +26,7 @@ from lab_evaluations import (
     RUNS_COSMOS_ENV,
     CosmosEvaluationRuns,
     LabEvaluations,
+    runs_directory,
 )
 from lab_settings import LOGGER, ROOT, Settings, load_agents
 from mcp_tools import default_mcp_tool_plane, mcp_router
@@ -134,12 +136,15 @@ def create_app(
         ]
 
     customer_endpoints = CustomerEndpoints.from_env(settings)
+    suite_store = (CosmosSuites(evaluation_store) if evaluation_store is not None
+                   else FileSuites(runs_directory(settings)))
+    benchmark_suites = BenchmarkSuites(settings, suite_store)
     lab_evaluations = LabEvaluations(
         settings, list_agents=evaluable_agents, **customer_endpoints.wrap(
             resolve_agent=chat.evaluation_agent, turn=chat.evaluation_turn, deployment_for=chat.deployment_for,
             uses_tools=lambda agent: bool(effective_tool_bindings(agent))),
         limits=usage_limits, telemetry=telemetry, durable_store=evaluation_store, foundry_gateway=gateway,
-        foundry_budgets=model_budgets)
+        foundry_budgets=model_budgets, suites=benchmark_suites)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store, mcp_plane)
 
     @asynccontextmanager
@@ -224,6 +229,7 @@ def create_app(
     application.include_router(recorded_answers_router(settings))
     application.include_router(customer_endpoints.router)
     application.include_router(lab_evaluations.router)
+    application.include_router(benchmark_suites.router)
     application.include_router(experiments_router(settings, lab_reports=lab_evaluations.reports))
     application.mount("/", StaticFiles(directory=ROOT / "static", html=True, check_dir=False), name="static")
     return application

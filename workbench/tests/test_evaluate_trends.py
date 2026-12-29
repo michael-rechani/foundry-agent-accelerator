@@ -283,6 +283,22 @@ class CommittedReportTests(unittest.TestCase):
         counted = trends.logged_point({**row, "Errored": 3, "Inconclusive": True})
         self.assertEqual((counted.errored, counted.scoring, counted.inconclusive), (3, "current", True))
 
+    def test_runs_of_one_saved_suite_version_share_a_test_set_in_both_paths(self):
+        suite = "suite-" + "ab" * 16 + "-v3"
+        row = {"Agent": "document-intake", "Cases": 5, "FinishedAt": "2030-06-14T09:30:00Z", "Outcome": "done"}
+        logged = [trends.logged_point({**row, "RunId": run_id(day), "TestSet": test_set})
+                  for day, test_set in (("0613", suite), ("0614", suite), ("0615", "custom"))]
+        self.assertEqual([point.test_set for point in logged], [suite, suite, "custom-20300615120000-abcdef"])
+        source = trends.ReportTrendSource(None, "lab", entries=lambda: [
+            (dict(report(run_id(day), "2030-06-14T12:00:00+00:00"), dataset=dataset),
+             {"agent": "document-intake", "test_set": "custom", "outcome": "done"})
+            for day, dataset in (("0613", {"id": suite, "fingerprint": "a" * 16, "case_count": 5, "categories": {}}),
+                                 ("0614", {"id": suite, "fingerprint": "a" * 16, "case_count": 5, "categories": {}}),
+                                 ("0615", {"id": f"lab-custom-{run_id('0615')}", "fingerprint": None,
+                                           "case_count": 5, "categories": {}}))])
+        self.assertEqual([point.test_set for point in source.points(30)],
+                         [suite, suite, "custom-20300615120000-abcdef"])
+
     def test_the_committed_sample_and_transcribed_reports_give_no_trend_points(self):
         folder = Path(__file__).resolve().parents[1] / "experiment_reports"
         plotted = {}
