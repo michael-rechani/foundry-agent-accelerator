@@ -79,7 +79,7 @@ test.describe('no sideways scroll', () => {
 
       await page.goto('/#voice')
       await expect(
-        page.getByRole('heading', { name: 'Voice Live' }),
+        page.getByRole('heading', { name: 'Voice Call Practice' }),
       ).toBeVisible()
       await expectNoSidewaysScroll(page)
     })
