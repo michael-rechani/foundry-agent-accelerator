@@ -145,6 +145,14 @@ class EvaluationTurnFailed(Exception):
     """The agent's call finished without a usable answer. The message is a fixed code, never reply text."""
 
 
+class HostedModelMismatch(Exception):
+    """A hosted reply reported a different model than the one priced at start. Carries its list-price cost, if any."""
+
+    def __init__(self, cost):
+        super().__init__("model_mismatch")
+        self.cost = cost
+
+
 # Prices and cases ------------------------------------------------------------------------------------------------
 
 def load_json(path):
@@ -418,6 +426,8 @@ def stop_message(reason):
         "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
         "version_unverified": ("The Lab couldn't confirm that the pinned hosted version answered, so that answer was "
                                "not scored and no further questions were sent."),
+        "model_mismatch": ("The hosted agent answered with a different model than the one its cost was checked "
+                           "against, so that answer was not scored and no further questions were sent."),
     }.get(reason)
 
 
@@ -931,6 +941,8 @@ class LabEvaluations:
                     else self.project_gateway().quick_check_agent)
             status, text, usage, incomplete_reason = await call(
                 agent["agent"], agent["version"], prompt, max_output_tokens=FOUNDRY_OUTPUT_TOKENS)
+        if agent.get("hosted"):
+            self.check_hosted_model(agent, usage)
         if status not in ("completed", "incomplete"):
             raise EvaluationTurnFailed("incomplete")
         output_limited = status == "incomplete" and incomplete_reason == "max_output_tokens"
@@ -941,6 +953,15 @@ class LabEvaluations:
             no_answer = OUTPUT_LIMIT_REASON if output_limited else EMPTY_ANSWER_REASON
         return {"text": text, "receipts": [], "elapsed_s": time.monotonic() - started,
                 "usage": [usage], "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited}
+
+    def check_hosted_model(self, agent, usage):
+        """A hosted container may call a model other than the one the start check priced; never score that reply."""
+        reported = usage.get("reported_model")
+        if not isinstance(reported, str) or not reported:
+            return  # No reported model: the reply's cost is unknown and the existing unpriced_usage stop applies.
+        normalized = [DATE_SUFFIX.sub("", name.lower()) for name in (reported, agent["model"])]
+        if normalized[0] != normalized[1]:
+            raise HostedModelMismatch(run_cost(self.prices, None, [usage], require_reported_model=True))
 
     def judge(self, run, case, reply):
         text = reply["text"]
@@ -987,6 +1008,12 @@ class LabEvaluations:
                     break
                 except asyncio.CancelledError:
                     raise
+                except HostedModelMismatch as mismatch:
+                    # The call was billed at the reported model's price; count it (or its worst case) without scoring.
+                    asking = False
+                    run.add_cost(mismatch.cost, worst_case)
+                    run.stop_reason, charge = "model_mismatch", None
+                    break
                 except HostedVersionUnverified:
                     # The reply, if any, can't be attributed to this version; `asking` keeps its worst case counted.
                     run.stop_reason = "version_unverified"

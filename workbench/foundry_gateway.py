@@ -407,7 +407,7 @@ class FoundryGateway:
     async def quick_check_hosted(self, name, version, prompt, *, max_output_tokens):
         """Call one hosted version through a new session pinned to it, then delete the session.
 
-        Raises HostedVersionUnverified when the session isn't pinned to `version` or the reply came from another
+        Raises HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this
         session, so an answer is never attributed to a version that may not have produced it.
         """
         from azure.ai.projects.models import VersionRefIndicator
@@ -416,6 +416,7 @@ class FoundryGateway:
         session = await project.agents.create_session(
             name, version_indicator=VersionRefIndicator(agent_version=version))
         session_id = _field(session, "agent_session_id")
+        foreign = None
         try:
             if not isinstance(session_id, str) or not session_id:
                 raise HostedVersionUnverified()
@@ -434,15 +435,18 @@ class FoundryGateway:
                 extra_body={"agent_session_id": session_id},
             )
             answered_in = (getattr(response, "model_extra", None) or {}).get("agent_session_id")
-            if answered_in and answered_in != session_id:
+            if answered_in != session_id:
+                if isinstance(answered_in, str) and answered_in:
+                    foreign = answered_in
                 raise HostedVersionUnverified()
             if response_content_filtered(response):
                 raise ContentFilterBlocked()
             return (response.status, _response_text(response, response.output),
                     usage_record(response, agent_name=name), _field(response.incomplete_details, "reason"))
         finally:
-            if isinstance(session_id, str) and session_id:
-                await asyncio.shield(self._delete_session(name, session_id))
+            # Best effort: also remove a session the reply was routed to instead, so nothing is left allocated.
+            for stale in dict.fromkeys(item for item in (session_id, foreign) if isinstance(item, str) and item):
+                await asyncio.shield(self._delete_session(name, stale))
 
     async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution."""

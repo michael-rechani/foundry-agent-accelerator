@@ -294,6 +294,23 @@ class FoundryQuickCheckTests(Harness):
                 self.assertEqual((done["state"], done["stopReason"]), ("stopped", reason))
                 gateway.quick_check_hosted.assert_awaited_once()
 
+    async def test_hosted_reply_from_another_model_is_counted_but_not_scored(self):
+        for reported, cost_known in (("gpt-4.1", True), ("unlisted-model", False)):
+            with self.subTest(reported=reported):
+                gateway = self.hosted(reported_model=reported)
+                client = self.build(foundry_gateway=gateway)
+                started = await self.start(client, "foundry:sample@5", "custom", customQuestions=["First?", "Second?"])
+                done = await self.finished(client, started.json()["runId"])
+                self.assertEqual((done["state"], done["stopReason"]), ("stopped", "model_mismatch"))
+                self.assertIsNone(done.get("report"))
+                self.assertEqual(done["spentUsd"] is not None, cost_known)
+                self.assertEqual(done["unknownCostQuestions"], 0 if cost_known else 1)
+                gateway.quick_check_hosted.assert_awaited_once()
+        dated = self.hosted(reported_model="gpt-4.1-mini-2025-04-14")
+        client = self.build(foundry_gateway=dated)
+        started = await self.start(client, "foundry:sample@5", "custom", customQuestions=["First?"])
+        self.assertEqual((await self.finished(client, started.json()["runId"]))["state"], "done")
+
     async def test_discovery_permission_error_keeps_the_library_list_available(self):
         gateway = self.gateway()
         gateway.list_project_agents = AsyncMock(side_effect=FoundryDiscoveryError("foundry_permission_missing"))
