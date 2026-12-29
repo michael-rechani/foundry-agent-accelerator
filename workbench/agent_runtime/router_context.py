@@ -104,13 +104,39 @@ def _count(value):
     return value if type(value) is int and value >= 0 else None
 
 
+def _succeeded(status):
+    if isinstance(status, str) and status.isdigit():
+        status = int(status)
+    return type(status) is int and 200 <= status < 300
+
+
+def routed_pick(response):
+    """The one model the router's trace says answered this call, or None when the trace names none, or more than
+    one, with a successful result. Only the model's name is read."""
+    details = _field(_field(response, "model_selection_details"), "model_router_details")
+    if not isinstance(details, dict):
+        return None
+    picks = set()
+    for entry in details.get("routing_trace") or []:
+        for attempt in (entry.get("attempts") or []) if isinstance(entry, dict) else []:
+            result = attempt.get("result") if isinstance(attempt, dict) else None
+            model = attempt.get("model") if isinstance(attempt, dict) else None
+            if isinstance(result, dict) and _succeeded(result.get("status")) and isinstance(model, str):
+                picks.add(model.strip())
+    pick = picks.pop() if len(picks) == 1 else None
+    return pick if pick and len(pick) <= MAX_TEXT and "router" not in pick.lower() else None
+
+
 def model_call(response):
     """(reported model, input, cached, output tokens) for one model call, or None when any of them is missing.
 
-    The service leaves out the cached-token count when nothing was cached, so an omitted count is 0. Nothing else
-    is filled in.
+    The service leaves out the cached-token count when nothing was cached, so an omitted count is 0. A call that
+    reports only the router's name (a hosted tool-call round can) is named by the router's own trace of the model
+    that answered it, when that trace names exactly one; otherwise the router's name stays. Nothing else is filled in.
     """
     model = _field(response, "model")
+    if isinstance(model, str) and "router" in model.lower():
+        model = routed_pick(response) or model
     usage = _field(response, "usage")
     input_tokens, output_tokens = _count(_field(usage, "input_tokens")), _count(_field(usage, "output_tokens"))
     if not isinstance(model, str) or not model.strip() or len(model) > MAX_TEXT or None in (input_tokens, output_tokens):

@@ -21,6 +21,7 @@ import contextlib
 import csv
 import datetime
 import functools
+import json
 import math
 import secrets
 import time
@@ -44,6 +45,8 @@ DEFAULT_TIMEOUT_SECONDS = 120.0
 SESSION_DELETE_TIMEOUT_SECONDS = 30.0
 PRICES_PATH = datasets.PRICES_PATH
 EXAMPLE_FILE = "evaluations/experiments/samples/quick-check-questions.csv"
+# The Lab's own agents (the names its review() calls), for quick_check.runs_lab_runtime.
+LAB_AGENTS_PATH = library_runs.HERE.parent / "workbench" / "agents.json"
 
 STOP_NOTES = {
     "user": "You stopped the run. The report covers the questions answered so far.",
@@ -230,8 +233,9 @@ class FoundryClient:
         """The version a hosted agent's endpoint sends new sessions to, or None when it splits traffic. Never cached."""
         return quick_check.routed_agent_version(await asyncio.to_thread(self.project.agents.get, name))
 
-    async def ask_hosted(self, name, version, prompt):
-        """Like `ask`, through a new session pinned to the hosted version (see quick_check.pinned_session_reply)."""
+    async def ask_hosted(self, name, version, prompt, *, lab_runtime=False):
+        """Like `ask`, through a new session pinned to the hosted version (see quick_check.pinned_session_reply).
+        `lab_runtime` (quick_check.runs_lab_runtime) lets the reply's per-call model list be read."""
         from azure.ai.projects.models import VersionRefIndicator
 
         agents = self.project.agents
@@ -272,7 +276,7 @@ class FoundryClient:
             else lambda session_id: asyncio.to_thread(respond, session_id),
             delete=delete)
         response, first_token_seconds = response
-        return (*self._read(response, name), first_token_seconds)
+        return (*self._read(response, name, lab_runtime=lab_runtime), first_token_seconds)
 
     async def _async_responses(self):
         """The async OpenAI client for streamed asks, opened inside the running loop on first use; `aclose` closes it.
@@ -318,12 +322,12 @@ class FoundryClient:
         return (*self._read(response, name), first_token_seconds)
 
     @staticmethod
-    def _read(response, name):
+    def _read(response, name, *, lab_runtime=False):
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         details = getattr(response, "incomplete_details", None)
-        return (response.status, response_text(response, response.output), usage_records(response, agent_name=name),
-                getattr(details, "reason", None))
+        return (response.status, response_text(response, response.output),
+                usage_records(response, agent_name=name, lab_runtime=lab_runtime), getattr(details, "reason", None))
 
 
 class Tally:
@@ -354,8 +358,10 @@ class QuickCheckPolicy(runner.Policy):
 
     busy_retries = quick_check.BUSY_RETRIES
 
-    def __init__(self, client, args, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted):
-        self.ask_target = client.ask_hosted if hosted else client.ask
+    def __init__(self, client, args, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted,
+                 lab_runtime=False):
+        self.ask_target = (functools.partial(client.ask_hosted, lab_runtime=True) if hosted and lab_runtime
+                           else client.ask_hosted if hosted else client.ask)
         self.args, self.model, self.prices, self.cap = args, model, prices, cap
         self.clock, self.seconds_allowed, self.hosted = clock, seconds_allowed, hosted
         self.blocked = is_content_filter_error
@@ -443,11 +449,12 @@ class QuickCheckPolicy(runner.Policy):
         await super().sleep(seconds)
 
 
-async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted=False):
+async def ask_all(client, args, cases, model, uses_tools, prices, cap, *, clock, seconds_allowed, hosted=False,
+                  lab_runtime=False):
     """Ask each case once on the shared loop with the Lab's stop rules. Returns the Tally; Ctrl+C stops it with
     stop reason 'user'."""
     policy = QuickCheckPolicy(client, args, model, uses_tools, prices, cap, clock=clock,
-                              seconds_allowed=seconds_allowed, hosted=hosted)
+                              seconds_allowed=seconds_allowed, hosted=hosted, lab_runtime=lab_runtime)
     try:
         ended = await runner.run_cases(cases, policy.ask, policy.score, policy=policy, repeats=policy.repeats)
         policy.tally.stop_reason = ended.stop_reason
@@ -537,6 +544,15 @@ def command_quick(args, *, open_client=None, environ, clock=time.perf_counter, n
     return 0 if len(tally.attempts) == len(cases) * repeats_of(args) else 1
 
 
+def lab_agents():
+    """The Foundry names of the Lab's own agents in this checkout, or none when the catalog can't be read."""
+    try:
+        return {entry["agent"] for entry in json.loads(LAB_AGENTS_PATH.read_text(encoding="utf-8"))
+                if isinstance(entry, dict) and isinstance(entry.get("agent"), str)}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
 async def _live(client, args, cases, prices, *, clock):
     try:
         version = await client.version(args.agent, args.version)
@@ -577,9 +593,11 @@ async def _live(client, args, cases, prices, *, clock):
                      f"{', hosted, a new pinned session per question' if hosted else ''}), {len(cases)} questions"
                      f"{f' x {repeats} repeats' if repeats > 1 else ''}, at most {money(estimate['usdAtMost'])}. "
                      "Press Ctrl+C to stop.")
+    lab_runtime = hosted and quick_check.runs_lab_runtime(args.agent, version, lab_agents(),
+                                                          quick_check.lab_runtime_digest())
     try:
         tally = await ask_all(client, args, cases, model, uses_tools, prices, args.max_cost_usd,
-                              clock=clock, seconds_allowed=args.timeout, hosted=hosted)
+                              clock=clock, seconds_allowed=args.timeout, hosted=hosted, lab_runtime=lab_runtime)
     finally:
         aclose = getattr(client, "aclose", None)
         if aclose is not None:

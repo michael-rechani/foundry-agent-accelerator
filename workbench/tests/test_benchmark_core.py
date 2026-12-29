@@ -386,6 +386,24 @@ class HostedModelCheckTests(unittest.TestCase):
     def usage(self, model):
         return {"input_tokens": 1000, "cached_tokens": 0, "output_tokens": 100, "reported_model": model}
 
+    def test_only_a_lab_agent_on_the_labs_runtime_build_has_its_model_call_list_trusted(self):
+        # #985: the same agents review() trusts, and only on a version the Lab's own runtime build published.
+        build = "a" * 64
+        hosted = {"kind": "hosted", "runtime_digest": build}
+        self.assertTrue(quick_check.runs_lab_runtime("support", hosted, {"support"}, build))
+        for name, version, digest in (("support", {**hosted, "kind": "prompt"}, build), ("stranger", hosted, build),
+                                      ("support", {**hosted, "runtime_digest": "b" * 64}, build),
+                                      ("support", {**hosted, "runtime_digest": None}, None),
+                                      ("support", hosted, None)):
+            with self.subTest(name=name, version=version, digest=digest):
+                self.assertFalse(quick_check.runs_lab_runtime(name, version, {"support"}, digest))
+        # The digest is read from either key the Lab's publishers write, and only when it looks like one.
+        for metadata, read in (({"source_sha256": build}, build), ({"workbench_runtime_hash": build}, build),
+                               ({"source_sha256": "not-a-digest"}, None), ({}, None)):
+            with self.subTest(metadata=metadata):
+                version = quick_check.describe_version({"definition": {"kind": "hosted"}, "metadata": metadata})
+                self.assertEqual(version.get("runtime_digest"), read)
+
     def test_a_router_pick_is_the_answering_model_and_is_priced_with_the_router_fee(self):
         for picked in (pricing.router_candidates(self.PRICES)[0], "gpt-5-mini-2025-08-07", "model-router"):
             with self.subTest(picked=picked):

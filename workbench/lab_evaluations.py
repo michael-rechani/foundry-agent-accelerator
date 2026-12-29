@@ -12,6 +12,7 @@ list of phrases, never from the reply.
 """
 import asyncio
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -925,8 +926,11 @@ class LabEvaluations:
         elif selected["kind"] != "prompt":
             raise FoundryDiscoveryError("foundry_version_unsupported")
         hosted = selected["kind"] == "hosted"
+        lab_runtime = hosted and quick_check.runs_lab_runtime(
+            name, selected, {agent.get("agent") for agent in await self.list_agents()}, quick_check.lab_runtime_digest())
         return {"id": identifier, "agent": name, "label": f"{name}@{version}", "foundry": True, "hosted": hosted,
-                "version": version, "model": selected["model"], "uses_tools": hosted or selected["uses_tools"]}
+                "version": version, "model": selected["model"], "uses_tools": hosted or selected["uses_tools"],
+                "lab_runtime": lab_runtime}
 
     def priced(self, version):
         """The same price rule that refuses a Quick Check start with no_list_price."""
@@ -1165,8 +1169,9 @@ class LabEvaluations:
                 raise ModelBudgetWait(wait)
         started = time.perf_counter()
         async with asyncio.timeout(self.settings.timeout):
-            call = (self.project_gateway().quick_check_hosted if agent.get("hosted")
-                    else self.project_gateway().quick_check_agent)
+            gateway = self.project_gateway()
+            call = (functools.partial(gateway.quick_check_hosted, lab_runtime=True) if agent.get("lab_runtime")
+                    else gateway.quick_check_hosted if agent.get("hosted") else gateway.quick_check_agent)
             status, text, usage, incomplete_reason, *timing = await call(
                 agent["agent"], agent["version"], prompt, max_output_tokens=FOUNDRY_OUTPUT_TOKENS)
         if agent.get("hosted"):

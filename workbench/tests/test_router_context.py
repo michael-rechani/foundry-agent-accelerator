@@ -201,6 +201,33 @@ class ReplyModelCallsTests(unittest.TestCase):
             with self.subTest(odd=odd):
                 self.assertIsNone(router_context.model_call(odd))
 
+    def test_a_call_named_only_by_the_router_takes_the_one_model_its_trace_says_answered(self):
+        # #985: a hosted tool-call round reported `model-router`, so it couldn't be priced; the router's own trace
+        # names the model that answered it.
+        def traced(*attempts, model="model-router"):
+            trace = {"model_router_details": {"mode": "balanced", "routing_trace": [{"attempts": [
+                {"model": name, "result": {"status": status}} for name, status in attempts]}]}}
+            # As the OpenAI SDK keeps it: an unknown response field lands in model_extra.
+            return SimpleNamespace(model=model, usage={"input_tokens": 1354, "output_tokens": 161,
+                                                       "input_tokens_details": {"cached_tokens": 1351}},
+                                   model_extra={"model_selection_details": trace})
+
+        for response, named in (
+                (traced(("gpt-5.6-luna", 200)), "gpt-5.6-luna"),
+                (traced(("gpt-5.4", 429), ("gpt-5.6-luna", "200")), "gpt-5.6-luna"),  # a failed attempt, then a pick
+                (traced(("gpt-5.6-luna", 200), ("gpt-5.6-luna", 200)), "gpt-5.6-luna"),
+                # Two different successful picks, no success, a router as the pick, or no trace: never guessed.
+                (traced(("gpt-5.6-luna", 200), ("gpt-5.4", 200)), "model-router"),
+                (traced(("gpt-5.6-luna", 500)), "model-router"),
+                (traced(("model-router", 200)), "model-router"),
+                (traced(("gpt-5.6-luna", True)), "model-router"),
+                (self.call(model="model-router"), "model-router"),
+                # A call that names its model keeps it, whatever the trace says.
+                (traced(("gpt-5.4", 200), model="gpt-5.6-luna-2026-07-09"), "gpt-5.6-luna-2026-07-09")):
+            with self.subTest(response=response):
+                self.assertEqual(router_context.model_call(response)[0], named)
+        self.assertEqual(router_context.model_call(traced(("gpt-5.6-luna", 200))), ["gpt-5.6-luna", 1354, 1351, 161])
+
     def test_the_value_lists_calls_in_order_or_totals_per_model_and_is_never_partial(self):
         calls = [["model-a", 10, 0, 1], ["model-b", 20, 5, 2], ["model-a", 30, 0, 3]]
         self.assertEqual(json.loads(router_context.model_calls_value(calls)), {"v": 1, "calls": calls})
