@@ -27,7 +27,9 @@ from dataclasses import dataclass, field
 
 MAX_SUITE_CASES = 50
 MAX_TEXT_CHARACTERS = 1000
-MAX_SUITE_BYTES = 256 * 1024
+# Large enough for the biggest suite the other limits allow, in either format (about 742 KB as JSONL when every
+# character takes 4 bytes in UTF-8), so a file this Lab exports always imports again.
+MAX_SUITE_BYTES = 768 * 1024
 MAX_METADATA_KEYS = 8
 MAX_METADATA_VALUE_CHARACTERS = 200
 MAX_NAME_CHARACTERS = 80

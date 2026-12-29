@@ -280,9 +280,10 @@ stored until you save it.
   without a byte-order mark.
 - **JSONL**: one portable case per line, `{"inputs": {"question": "..."}, "outputs": {"expected_point": "..."},
   "metadata": {"name": "text"}}`. `outputs` and `metadata` are optional.
-- **Limits**: up to 50 questions and 256 KB per file; a question or expected point up to 1000 characters; up to 8
+- **Limits**: up to 50 questions and 768 KB per file; a question or expected point up to 1000 characters; up to 8
   metadata values of 200 characters each. Repeated questions, control characters, empty questions and metadata keys
-  that differ only by letter case, within a row or between rows, are refused.
+  that differ only by letter case, within a row or between rows, are refused. The byte limit is set above the
+  largest suite the other limits allow in either format, so any suite the Lab exports imports again.
 
 The preview shows every question with its expected point, or lists each problem by line number. Problems never
 quote the file, and no question, expected point or file text is written to the Lab's logs. Expected points stay
@@ -305,11 +306,16 @@ run more than 5 questions, name it and choose **Save as suite**:
   resource, public endpoint or outside service is used.
 - Each version expires after `benchmark_suite_ttl_days` (default 30). A Lab keeps up to 50 suites and 10 versions
   of each.
-- A suite's ID comes from its name, ignoring letter case, so two people saving a new name at the same moment get
-  one suite rather than two. Saving the same name with different questions adds a version.
-- Version numbers never repeat for a name, even after the suite is deleted or expires. The store keeps a small
-  counter record per suite ID, holding only the ID and the last version number (no name or questions), without
-  expiry. A run also sends the fingerprint of the version it chose and is refused with `409 suite_changed` if the
+- A suite's ID comes from its name, ignoring letter case. Saving the same name with different questions adds a
+  version.
+- Each save checks the creator and takes the next version number in one step: a lock on the local files, and in
+  Cosmos DB a conditional write (ETag) on the suite's counter record, retried if someone else wrote it first. So when
+  two people save a new name at the same moment, one becomes its creator and the other is refused with
+  `403 suite_not_yours`, and version numbers never go back or repeat for a name, even after the suite is deleted or
+  expires. The counter record holds only the suite ID, the last version number, the creator's hash and when the
+  creator's newest version expires (no name or questions). It never expires itself and sits in its own Cosmos DB
+  partition, read by ID, so listing suites never reads it. Deleting a suite, or its last version expiring, frees the
+  name for anyone. A run also sends the fingerprint of the version it chose and is refused with `409 suite_changed` if the
   saved version has different questions. Each version has a content fingerprint, a hash
   of its questions, expected points and metadata. Saving identical questions again keeps the existing version.
 - **Use** picks a suite for the check. The run asks the saved version by reference, which can be up to 50
@@ -320,7 +326,8 @@ run more than 5 questions, name it and choose **Save as suite**:
 - **Export** downloads a version as JSONL or CSV. Importing that file again gives the same fingerprint. So that a
   spreadsheet app shows text instead of running a formula, CSV export puts a single quote (`'`) in front of any cell
   that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (after any quotes already there). CSV import
-  removes exactly that one quote, so the round trip is lossless; a hand-made CSV cell such as `'=total` imports as
+  removes exactly that one quote, so the round trip is lossless and the exported file stays within the import
+  limit; a hand-made CSV cell such as `'=total` imports as
   `=total`. JSONL is written unchanged.
 
 The shared parser is `workbench/benchmark_core/suites.py`. It uses the same CSV rules as the command-line Quick
@@ -545,7 +552,7 @@ was inconclusive, outcome and finish time, and its setup: the model, the instruc
 fingerprint. It never holds
 questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
 cost and pass rate (left out for an inconclusive run), plus case, blocked and errored counters, labeled only by agent,
-test set, outcome and model. Nothing is sent
+test set (`suite` for any saved suite; the span keeps the exact version), outcome and model. Nothing is sent
 when telemetry is off, and no new setting is needed. The metric list and how to send them to an OTLP endpoint are in
 [Lab telemetry metrics](lab-telemetry.md).
 

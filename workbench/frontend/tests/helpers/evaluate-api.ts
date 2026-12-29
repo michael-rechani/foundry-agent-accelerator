@@ -150,7 +150,7 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
         limits: {
           maxCases: 50,
           maxCharacters: 1000,
-          maxBytes: 262144,
+          maxBytes: 786432,
           maxSuites: 50,
         },
       },

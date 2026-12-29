@@ -90,7 +90,7 @@ Each attribute is checked against a fixed shape or list before it is used. A val
 | `gen_ai.response.model`, `gen_ai.request.model` | Model name that matches a strict pattern. Left out when unknown. |
 | `obs.outcome` | `ok` or `error`. |
 | `obs.error.code` | `timeout`, `busy`, `content_filtered`, `backend_unavailable`, `incomplete_response`, `response_too_large`, `tool_failed`, or `error`. |
-| `evaluate.test_set.id` | Test set id such as `samples`, or `unknown`. |
+| `evaluate.test_set.id` | `standard`, `samples`, `custom`, `suite` (any saved suite), or `unknown`. The `evaluate.run.completed` span keeps the exact saved-suite version, such as `suite-<id>-v3`, so Trends can compare runs of one version. |
 | `evaluate.run.outcome` | `done`, `stopped`, `failed`, or `unknown`. |
 | `evaluate.reply.kind` | `typical` or `slow`. |
 

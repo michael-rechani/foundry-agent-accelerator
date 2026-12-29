@@ -11,9 +11,12 @@ or outside service is involved.
 
 Saving the same name again with different questions adds a version; the same questions keep the existing version.
 Every version carries a content fingerprint, so a run names exactly which version it asked. A suite's ID comes from
-its name, so a small counter record per suite (its ID and last version number, never its name or questions, kept
-without expiry) makes version numbers keep rising after a suite is deleted or expires: `{id, version}` never names
-two different sets of questions. A run also sends the fingerprint it expects and is refused if it differs.
+its name, so a small counter record per suite (its ID, last version number and current creator, never its name or
+questions, kept without expiry) makes version numbers keep rising after a suite is deleted or expires: `{id, version}`
+never names two different sets of questions. A save checks the creator and reserves the next number in one atomic
+step on that record (a lock for files, an ETag-conditional write in Cosmos DB), so two people saving the same new
+name at once can't both write versions, and the number never goes backwards. Deleting a suite, or every version
+expiring, frees the name for anyone. A run also sends the fingerprint it expects and is refused if it differs.
 
 Previewing a file stores nothing. Questions, expected points, suite names and file text are never logged: log
 events carry IDs, versions and counts only, and problems are reported by line number without quoting the row.
@@ -28,6 +31,7 @@ import secrets
 import threading
 from pathlib import Path
 
+from azure.core import MatchConditions
 from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFoundError
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
@@ -45,6 +49,9 @@ MAX_SUITES = 50
 MAX_VERSIONS_PER_SUITE = 10
 MAX_BODY_BYTES = suites.MAX_SUITE_BYTES * 2 + 4096
 PARTITION = "benchmark-suites"
+# Counters live in their own partition and are only ever point-read, so listing suites never reads them.
+COUNTER_PARTITION = "benchmark-suite-counters"
+COUNTER_ATTEMPTS = 5
 SUITE_ID = re.compile(r"suite-[0-9a-f]{32}\Z")
 DOCUMENT_ID = re.compile(r"suite-[0-9a-f]{32}-v[0-9]{1,6}\Z")
 FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
@@ -80,6 +87,14 @@ class SignInRequired(Exception):
 
 class SuiteConflict(Exception):
     """A version with this number was saved at the same time."""
+
+
+class SuiteNotYours(Exception):
+    """Someone else created this suite, and it still has versions."""
+
+
+class SuiteFull(Exception):
+    """This suite ID has used every version number."""
 
 
 def parse_ttl_days(raw):
@@ -121,6 +136,25 @@ def expired(document, now):
         return datetime.datetime.fromisoformat(document["expiresAt"]) <= now
     except (KeyError, TypeError, ValueError):
         return True
+
+
+def claim(counter, person, floor, now):
+    """The next version number for `person` from a suite's counter record, never lower than the last one used.
+
+    Raises SuiteNotYours while another person's versions can still be live, and SuiteFull past MAX_VERSION."""
+    owner = counter.get("createdBy")
+    if owner is not None and owner != person and not expired({"expiresAt": counter.get("ownerUntil")}, now):
+        raise SuiteNotYours
+    last = counter.get("lastVersion")
+    version = max(last if type(last) is int and last >= 0 else 0, floor) + 1
+    if version > MAX_VERSION:
+        raise SuiteFull
+    return version
+
+
+def counter_record(suite_id, version, person, until):
+    return {"suiteId": suite_id, "lastVersion": version, "createdBy": person,
+            "ownerUntil": None if until is None else iso(until)}
 
 
 def valid_document(document):
@@ -181,31 +215,49 @@ class FileSuites:
         except OSError as problem:
             raise SuitesUnavailable from problem
 
-    def counter(self, suite_id):
+    def counter_path(self, suite_id):
         if not SUITE_ID.fullmatch(suite_id):
             raise SuitesUnavailable("bad suite id")
         return self.root / "counters" / f"{suite_id}.json"
 
-    def last_version(self, suite_id):
-        """The highest version number this suite ID has ever used, or 0. Survives delete and expiry."""
+    def read_counter(self, suite_id):
+        """A suite's counter record (`{}` if it has none). Survives delete and expiry."""
         try:
-            value = json.loads(self.counter(suite_id).read_text(encoding="utf-8")).get("lastVersion")
+            counter = json.loads(self.counter_path(suite_id).read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return 0
-        except (OSError, ValueError, AttributeError) as problem:
+            return {}
+        except (OSError, ValueError) as problem:
             raise SuitesUnavailable from problem
-        return value if type(value) is int and value >= 0 else 0
+        if not isinstance(counter, dict):
+            raise SuitesUnavailable("bad counter")
+        return counter
 
-    def record_version(self, suite_id, version):
-        path = self.counter(suite_id)
+    def write_counter(self, suite_id, record):
+        path = self.counter_path(suite_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.parent / f".{suite_id}.{secrets.token_hex(4)}.tmp"
+        temporary.write_text(json.dumps(record), encoding="utf-8")
+        temporary.replace(path)
+
+    def reserve(self, suite_id, person, floor, now, until):
+        """Check the creator and take the next version number, in one critical section."""
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
             with self.lock:
-                if self.last_version(suite_id) >= version:
-                    return
-                temporary = path.parent / f".{suite_id}.{secrets.token_hex(4)}.tmp"
-                temporary.write_text(json.dumps({"suiteId": suite_id, "lastVersion": version}), encoding="utf-8")
-                temporary.replace(path)
+                version = claim(self.read_counter(suite_id), person, floor, now)
+                self.write_counter(suite_id, counter_record(suite_id, version, person, until))
+        except OSError as problem:
+            raise SuitesUnavailable from problem
+        return version
+
+    def release(self, suite_id, person, version):
+        """After a delete: frees the name for anyone, keeping the last version number.
+
+        Only while the counter still ends at the deleted `version`, so a save that reserved a newer one keeps it."""
+        try:
+            with self.lock:
+                counter = self.read_counter(suite_id)
+                if counter.get("createdBy") == person and counter.get("lastVersion") == version:
+                    self.write_counter(suite_id, counter_record(suite_id, counter.get("lastVersion"), None, None))
         except OSError as problem:
             raise SuitesUnavailable from problem
 
@@ -239,25 +291,52 @@ class CosmosSuites:
         except AzureError as problem:
             raise SuitesUnavailable from problem
 
-    def last_version(self, suite_id):
-        """The highest version number this suite ID has ever used, or 0. The counter never expires (`ttl: -1`)."""
+    def read_counter(self, suite_id):
+        """The counter item, or None. A point read in the counter partition; it never expires (`ttl: -1`)."""
         try:
-            item = self.runs_store.container.read_item(f"{suite_id}-counter", partition_key=PARTITION)
+            return self.runs_store.container.read_item(f"{suite_id}-counter", partition_key=COUNTER_PARTITION)
         except ResourceNotFoundError:
-            return 0
+            return None
         except AzureError as problem:
             raise SuitesUnavailable from problem
-        value = item.get("lastVersion")
-        return value if type(value) is int and value >= 0 else 0
 
-    def record_version(self, suite_id, version):
-        if version <= self.last_version(suite_id):
-            return
+    def write_counter(self, suite_id, current, record):
+        """Create the counter, or replace it only if nobody wrote it since `current` was read. False on a race."""
+        body = {"id": f"{suite_id}-counter", "partition": COUNTER_PARTITION, "ttl": -1, **record}
+        container = self.runs_store.container
         try:
-            self.runs_store.container.upsert_item({"id": f"{suite_id}-counter", "partition": PARTITION,
-                                                   "suiteId": suite_id, "lastVersion": version, "ttl": -1})
+            if current is None:
+                container.create_item(body)
+            else:
+                container.replace_item(body["id"], body, etag=current["_etag"],
+                                       match_condition=MatchConditions.IfNotModified)
+        except ResourceExistsError:
+            return False
         except AzureError as problem:
+            if getattr(problem, "status_code", None) in (409, 412):
+                return False
             raise SuitesUnavailable from problem
+        return True
+
+    def reserve(self, suite_id, person, floor, now, until):
+        """Check the creator and take the next version number with an ETag-conditional write, retried on a race."""
+        for _ in range(COUNTER_ATTEMPTS):
+            current = self.read_counter(suite_id)
+            version = claim(current or {}, person, floor, now)
+            if self.write_counter(suite_id, current, counter_record(suite_id, version, person, until)):
+                return version
+        raise SuiteConflict
+
+    def release(self, suite_id, person, version):
+        """After a delete: frees the name for anyone, keeping the last version number (see FileSuites.release)."""
+        for _ in range(COUNTER_ATTEMPTS):
+            current = self.read_counter(suite_id)
+            if current is None or current.get("createdBy") != person or current.get("lastVersion") != version:
+                return
+            if self.write_counter(suite_id, current, counter_record(
+                    suite_id, current.get("lastVersion"), None, None)):
+                return
+        raise SuiteConflict
 
 
 def latest_versions(documents):
@@ -425,7 +504,7 @@ class BenchmarkSuites:
             parsed = self.parse_request(data, {"name", "text", "format", "filename", "columns"})
         except suites.SuiteError as error:
             return self.invalid_suite(request, error)
-        now = self.clock()
+        now, person = self.clock(), person_key(self.principal(request).principal_id)
         try:
             grouped = latest_versions(await self.versions())
             same = next((items for items in grouped.values() if items[0]["name"].casefold() == name.casefold()), None)
@@ -436,20 +515,22 @@ class BenchmarkSuites:
                 return self.fail(request, 403, "suite_not_yours")
             if same is None and len(grouped) >= MAX_SUITES:
                 return self.fail(request, 409, "too_many_suites")
-            suite_id = same[0]["suiteId"] if same else suite_id_for(name)
-            used = await asyncio.to_thread(self.store.last_version, suite_id)
-            version = max(same[0]["version"] if same else 0, used) + 1
-            if version > MAX_VERSION:
-                return self.fail(request, 409, "suite_full")
-            await asyncio.to_thread(self.store.record_version, suite_id, version)
-            created_by = same[0]["createdBy"] if same else person_key(self.principal(request).principal_id)
-            document = {"id": f"{suite_id}-v{version}", "createdBy": created_by, "suiteId": suite_id, "name": name,
+            suite_id = suite_id_for(name)
+            expires = now + datetime.timedelta(days=self.ttl_days)
+            # The listing above is only a fast path: the creator check that counts is this atomic reservation.
+            version = await asyncio.to_thread(self.store.reserve, suite_id, person,
+                                              same[0]["version"] if same else 0, now, expires)
+            document = {"id": f"{suite_id}-v{version}", "createdBy": person, "suiteId": suite_id, "name": name,
                         "version": version, "fingerprint": parsed.fingerprint, "cases": parsed.cases,
-                        "createdAt": iso(now), "expiresAt": iso(now + datetime.timedelta(days=self.ttl_days)),
+                        "createdAt": iso(now), "expiresAt": iso(expires),
                         "ttl": self.ttl_days * 86400}
             await asyncio.to_thread(self.store.create, document)
             for old in (same or [])[MAX_VERSIONS_PER_SUITE - 1:]:
                 await asyncio.to_thread(self.store.delete, old["id"])
+        except SuiteNotYours:
+            return self.fail(request, 403, "suite_not_yours")
+        except SuiteFull:
+            return self.fail(request, 409, "suite_full")
         except SuiteConflict:
             return self.fail(request, 409, "suite_changed")
         except SuitesUnavailable as problem:
@@ -467,7 +548,7 @@ class BenchmarkSuites:
             return None, self.fail(request, 404, "not_found")
         number = None
         if version:
-            if not version.isdigit() or len(version) > 4:
+            if not version.isdigit() or len(version) > len(str(MAX_VERSION)) or not 1 <= int(version) <= MAX_VERSION:
                 return None, self.fail(request, 400, "invalid")
             number = int(version)
         try:
@@ -517,6 +598,12 @@ class BenchmarkSuites:
                 await asyncio.to_thread(self.store.delete, document["id"])
         except SuitesUnavailable:
             return self.fail(request, 503, "suites_unavailable")
+        try:
+            await asyncio.to_thread(self.store.release, suite_id, found[0]["createdBy"], found[0]["version"])
+        except (SuitesUnavailable, SuiteConflict) as problem:
+            # The versions are gone; the name stays reserved for its creator until the newest version would expire.
+            LOGGER.warning(json.dumps({"event": "workbench_benchmark_suite_release_failed", "suite_id": suite_id,
+                                       "error_type": type(problem).__name__}))
         LOGGER.info(json.dumps({"event": "workbench_benchmark_suite_deleted", "suite_id": suite_id,
                                 "versions": len(found)}))
         return Response(status_code=204)

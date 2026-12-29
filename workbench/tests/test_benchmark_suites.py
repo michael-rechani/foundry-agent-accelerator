@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import json
 import logging
@@ -6,7 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from azure.core import MatchConditions
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError, ServiceRequestError
+from azure.cosmos.exceptions import CosmosHttpResponseError
 from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 
@@ -40,6 +43,63 @@ def saved_versions(folder):
 
 def jsonl(*rows):
     return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+
+
+class FakeContainer:
+    """A Cosmos container with ETags: `replace_item` with a stale ETag fails with 412, `create_item` with 409.
+
+    `before_write` runs once just before the next counter write, to let another writer get in first."""
+
+    def __init__(self):
+        self.items, self.tag, self.before_write, self.history = {}, 0, None, []
+
+    def stamp(self, body):
+        self.tag += 1
+        stored = {**body, "_etag": f"etag-{self.tag}"}
+        self.items[(body["partition"], body["id"])] = stored
+        if body["partition"] == bs.COUNTER_PARTITION:
+            self.history.append(body["lastVersion"])
+
+    def interleave(self):
+        hook, self.before_write = self.before_write, None
+        if hook is not None:
+            hook()
+
+    def create_item(self, body):
+        self.interleave()
+        if (body["partition"], body["id"]) in self.items:
+            raise ResourceExistsError("exists")
+        self.stamp(body)
+
+    def replace_item(self, item, body, *, etag, match_condition):
+        assert match_condition == MatchConditions.IfNotModified
+        self.interleave()
+        if self.items[(body["partition"], item)]["_etag"] != etag:
+            raise CosmosHttpResponseError(status_code=412, message="stale")
+        self.stamp(body)
+
+    def read_item(self, item, partition_key):
+        if (partition_key, item) not in self.items:
+            raise ResourceNotFoundError("none")
+        return dict(self.items[(partition_key, item)])
+
+    def query_items(self, query, partition_key):
+        self.queried = partition_key
+        return [dict(item) for (partition, _), item in self.items.items() if partition == partition_key]
+
+    def delete_item(self, item, partition_key):
+        if self.items.pop((partition_key, item), None) is None:
+            raise ResourceNotFoundError("none")
+
+
+def worst_case_suite():
+    """The largest suite the row and field limits allow: 4-byte characters everywhere, formula-guarded cells and
+    different metadata keys on every row, so CSV has the most columns."""
+    return [suites.make_case(f"={number:02d}" + "\U0001F600" * (suites.MAX_TEXT_CHARACTERS - 3),
+                             "@" + "\U0001F600" * (suites.MAX_TEXT_CHARACTERS - 1),
+                             {f"k{number:02d}{key}" + "x" * 36: "\U0001F600" * suites.MAX_METADATA_VALUE_CHARACTERS
+                              for key in range(suites.MAX_METADATA_KEYS)})
+            for number in range(suites.MAX_SUITE_CASES)]
 
 
 class ParserTests(unittest.TestCase):
@@ -169,26 +229,24 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(suites.parse(suites.export(suites.parse(same).cases, "csv"), "csv").cases,
                          suites.parse(same).cases)
 
-    def test_stored_cases_are_not_held_to_the_upload_byte_limit(self):
-        keys = [f"k{index}" + "x" * 38 for index in range(suites.MAX_METADATA_KEYS)]
-        cases = []
-        while len(suites.to_csv(cases).encode()) < suites.MAX_SUITE_BYTES - 12000:
-            number = len(cases)
-            cases.append(suites.make_case(f"{number} " + "問" * 990, "答" * 1000,
-                                          {key: "値" * 200 for key in keys}))
-        csv_text, jsonl_text = suites.to_csv(cases), suites.to_jsonl(cases)
-        self.assertLessEqual(len(csv_text.encode()), suites.MAX_SUITE_BYTES)
-        self.assertGreater(len(jsonl_text.encode()), suites.MAX_SUITE_BYTES)
-        uploaded = suites.parse(csv_text, "csv")
-        self.assertEqual(suites.check_cases(uploaded.cases), uploaded.cases)
+    def test_any_suite_within_the_row_and_field_limits_exports_and_imports_again_in_both_formats(self):
+        cases = worst_case_suite()
+        self.assertEqual(suites.check_cases(cases), cases)
+        for fmt in suites.FORMATS:
+            with self.subTest(fmt=fmt):
+                exported = suites.export(cases, fmt)
+                self.assertGreater(len(exported.encode()), 512 * 1024)
+                self.assertLessEqual(len(exported.encode()), suites.MAX_SUITE_BYTES)
+                again = suites.parse(exported, fmt)
+                self.assertEqual((again.cases, again.fingerprint), (cases, suites.fingerprint(cases)))
         document = {"id": f"{SUITE}-v1", "createdBy": bs.person_key(CREATOR), "suiteId": SUITE, "name": "Support",
-                    "version": 1, "fingerprint": uploaded.fingerprint, "cases": uploaded.cases}
+                    "version": 1, "fingerprint": suites.fingerprint(cases), "cases": cases}
         self.assertTrue(bs.valid_document(document))
-        with self.assertRaises(suites.SuiteError):
-            suites.parse(jsonl_text, "jsonl")
         too_long = [suites.make_case("x" * (suites.MAX_TEXT_CHARACTERS + 1))]
         with self.assertRaises(suites.SuiteError):
             suites.check_cases(too_long)
+        with self.assertRaises(suites.SuiteError):
+            suites.parse("question\n" + "x" * suites.MAX_SUITE_BYTES + "\n")
 
     def test_suite_ids_are_128_bits_and_bound_to_the_name(self):
         self.assertRegex(SUITE, r"\Asuite-[0-9a-f]{32}\Z")
@@ -235,33 +293,80 @@ class FileStoreTests(unittest.TestCase):
             self.assertEqual([item["version"] for item in store.versions(now)], [2])
             self.assertNotIn(CREATOR, "".join(path.read_text(encoding="utf-8") for path in stored_files(folder)))
 
-    def test_cosmos_store_uses_one_lab_partition(self):
-        container = Mock()
-        runs = Mock(container=container)
-        store = bs.CosmosSuites(runs)
-        container.query_items.return_value = []
-        store.versions(bs.utc_now())
-        self.assertEqual(container.query_items.call_args.kwargs["partition_key"], "benchmark-suites")
-        store.delete(f"{SUITE}-v1")
-        self.assertEqual(container.delete_item.call_args.kwargs["partition_key"], "benchmark-suites")
-        container.create_item.side_effect = ResourceExistsError("exists")
+    def test_cosmos_store_keeps_suites_in_one_lab_partition_and_counters_out_of_its_queries(self):
+        container = FakeContainer()
+        store = bs.CosmosSuites(Mock(container=container))
+        now = bs.utc_now()
+        until = now + datetime.timedelta(days=1)
+        cases = [suites.make_case("Hi?")]
+        self.assertEqual(store.reserve(SUITE, bs.person_key(CREATOR), 0, now, until), 1)
+        document = {"id": f"{SUITE}-v1", "createdBy": bs.person_key(CREATOR), "suiteId": SUITE, "name": "Support",
+                    "version": 1, "fingerprint": suites.fingerprint(cases), "cases": cases, "expiresAt": bs.iso(until)}
+        store.create(document)
+        self.assertEqual(set(container.items), {(bs.PARTITION, f"{SUITE}-v1"),
+                                                (bs.COUNTER_PARTITION, f"{SUITE}-counter")})
+        self.assertEqual([item["id"] for item in store.versions(now)], [f"{SUITE}-v1"])
+        self.assertEqual(container.queried, bs.PARTITION)
+        self.assertEqual(container.items[(bs.COUNTER_PARTITION, f"{SUITE}-counter")]["ttl"], -1)
         with self.assertRaises(bs.SuiteConflict):
-            store.create({"createdBy": bs.person_key(CREATOR), "id": f"{SUITE}-v1"})
-        self.assertEqual(container.create_item.call_args.args[0]["partition"], "benchmark-suites")
-        container.read_item.side_effect = ResourceNotFoundError("none")
-        self.assertEqual(store.last_version(SUITE), 0)
-        store.record_version(SUITE, 3)
-        self.assertEqual(container.upsert_item.call_args.args[0], {
-            "id": f"{SUITE}-counter", "partition": "benchmark-suites", "suiteId": SUITE, "lastVersion": 3, "ttl": -1})
-        container.read_item.side_effect = None
-        container.read_item.return_value = {"lastVersion": 5}
-        self.assertEqual(store.last_version(SUITE), 5)
-        container.upsert_item.reset_mock()
-        store.record_version(SUITE, 4)
-        container.upsert_item.assert_not_called()
-        container.query_items.side_effect = ServiceRequestError("down")
+            store.create(document)
+        store.delete(f"{SUITE}-v1")
+        store.delete(f"{SUITE}-v1")
+        self.assertEqual(store.versions(now), [])
+        failing = Mock()
+        failing.query_items.side_effect = ServiceRequestError("down")
+        failing.read_item.side_effect = ServiceRequestError("down")
         with self.assertRaises(bs.SuitesUnavailable):
-            store.versions(bs.utc_now())
+            bs.CosmosSuites(Mock(container=failing)).versions(now)
+        with self.assertRaises(bs.SuitesUnavailable):
+            bs.CosmosSuites(Mock(container=failing)).reserve(SUITE, bs.person_key(CREATOR), 0, now, until)
+
+    def test_cosmos_counter_never_moves_backwards_when_a_stale_writer_is_interleaved(self):
+        container = FakeContainer()
+        store = bs.CosmosSuites(Mock(container=container))
+        creator, now = bs.person_key(CREATOR), bs.utc_now()
+        until = now + datetime.timedelta(days=1)
+        self.assertEqual(store.reserve(SUITE, creator, 0, now, until), 1)
+        taken = []
+        # This reserve reads lastVersion 1; before it writes, another save takes 2 and 3. Its stale write must fail
+        # and retry, taking 4, never writing 2 over the newer 3.
+        container.before_write = lambda: taken.extend([store.reserve(SUITE, creator, 0, now, until),
+                                                       store.reserve(SUITE, creator, 0, now, until)])
+        taken.append(store.reserve(SUITE, creator, 0, now, until))
+        self.assertEqual(taken, [2, 3, 4])
+        self.assertEqual(container.history, [1, 2, 3, 4])
+        # A floor from versions still stored wins over a lower counter.
+        self.assertEqual(store.reserve(SUITE, creator, 9, now, until), 10)
+        self.assertEqual(container.history, sorted(container.history))
+        always_stale = FakeContainer()
+        stale_store = bs.CosmosSuites(Mock(container=always_stale))
+        stale_store.reserve(SUITE, creator, 0, now, until)
+        always_stale.replace_item = Mock(side_effect=CosmosHttpResponseError(status_code=412, message="stale"))
+        with self.assertRaises(bs.SuiteConflict):
+            stale_store.reserve(SUITE, creator, 0, now, until)
+        self.assertEqual(always_stale.replace_item.call_count, bs.COUNTER_ATTEMPTS)
+
+    def test_cosmos_first_saves_by_two_people_at_once_leave_one_owner(self):
+        container = FakeContainer()
+        store = bs.CosmosSuites(Mock(container=container))
+        creator, colleague, now = bs.person_key(CREATOR), bs.person_key(COLLEAGUE), bs.utc_now()
+        until = now + datetime.timedelta(days=1)
+        # The colleague read "no counter" too, but the creator's create lands first: the retry sees the owner.
+        container.before_write = lambda: store.reserve(SUITE, creator, 0, now, until)
+        with self.assertRaises(bs.SuiteNotYours):
+            store.reserve(SUITE, colleague, 0, now, until)
+        counter = container.items[(bs.COUNTER_PARTITION, f"{SUITE}-counter")]
+        self.assertEqual((counter["createdBy"], counter["lastVersion"]), (creator, 1))
+        with self.assertRaises(bs.SuiteNotYours):
+            store.reserve(SUITE, colleague, 0, now, until)
+        store.release(SUITE, colleague, 1)
+        # A delete that removed only up to an older version leaves a newer reservation owned.
+        store.release(SUITE, creator, 0)
+        self.assertEqual(container.items[(bs.COUNTER_PARTITION, f"{SUITE}-counter")]["createdBy"], creator)
+        store.release(SUITE, creator, 1)
+        self.assertEqual(store.reserve(SUITE, colleague, 0, now, until), 2)
+        later = until + datetime.timedelta(seconds=1)
+        self.assertEqual(store.reserve(SUITE, creator, 0, later, later + datetime.timedelta(days=1)), 3)
 
 
 class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
@@ -464,11 +569,23 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "name": "Support", "text": "question\nOld question?\n"})).json()["suite"]
         self.assertEqual((first["id"], first["version"]), (SUITE, 1))
         self.assertEqual((await client.delete(f"/api/benchmark-suites/{SUITE}")).status_code, 204)
+        # Deleting frees the name, so a colleague can now save it, and gets the next version number.
+        self.sign_in(client, COLLEAGUE)
         again = (await client.post("/api/benchmark-suites", json={
             "name": "support", "text": "question\nNew question?\n"})).json()["suite"]
         self.assertEqual((again["id"], again["version"], again["versions"]), (SUITE, 2, [2]))
         self.assertIsNone(await self.service.find(self.request(CREATOR), SUITE, 1))
+        self.sign_in(client, CREATOR)
+        refused = await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nMine?\n"})
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (403, "suite_not_yours"))
 
+        # A save that lands while its creator's delete is running keeps its name: release sees a newer version.
+        suite_folder = Path(self.folder.name)
+        self.service.store.release(SUITE, bs.person_key(COLLEAGUE), 1)
+        self.assertEqual(json.loads((suite_folder / "suites" / "counters" / f"{SUITE}.json").read_text(
+            encoding="utf-8"))["createdBy"], bs.person_key(COLLEAGUE))
+
+        # Expiry frees it too.
         later = bs.utc_now() + datetime.timedelta(days=2)
         self.service.clock = lambda: later
         self.assertEqual((await client.get("/api/benchmark-suites")).json()["suites"], [])
@@ -477,19 +594,55 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(third["version"], 3)
         counters = [path for path in stored_files(self.folder.name) if path.parent.name == "counters"]
         self.assertEqual(len(counters), 1)
-        self.assertEqual(json.loads(counters[0].read_text(encoding="utf-8")), {"suiteId": SUITE, "lastVersion": 3})
+        self.assertEqual(json.loads(counters[0].read_text(encoding="utf-8")), {
+            "suiteId": SUITE, "lastVersion": 3, "createdBy": bs.person_key(CREATOR), "ownerUntil": third["expiresAt"]})
 
-    async def test_two_first_saves_of_one_name_at_once_make_one_suite(self):
+    async def test_two_first_saves_of_one_name_at_once_take_different_versions(self):
         client = self.build()
         self.assertEqual(bs.suite_id_for("Support"), bs.suite_id_for("SUPPORT"))
         first = await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nOne?\n"})
         self.assertEqual(first.json()["suite"]["id"], bs.suite_id_for("Support"))
         # The second save read the store before the first one wrote, so it also thinks the name is new.
-        with patch.object(bs.FileSuites, "versions", return_value=[]), \
-                patch.object(bs.FileSuites, "last_version", return_value=0):
+        with patch.object(bs.FileSuites, "versions", return_value=[]):
             second = await client.post("/api/benchmark-suites", json={"name": "support", "text": "question\nTwo?\n"})
-        self.assertEqual((second.status_code, second.json()["error"]["code"]), (409, "suite_changed"))
-        self.assertEqual(len(saved_versions(self.folder.name)), 1)
+        self.assertEqual((second.status_code, second.json()["suite"]["version"]), (201, 2))
+        self.assertEqual(len(saved_versions(self.folder.name)), 2)
+
+    async def test_first_saves_by_two_people_at_once_give_one_suite_one_owner(self):
+        client = self.build(person=None)
+        # Both saves see an empty store, so only the atomic reservation can tell them apart.
+        with patch.object(bs.FileSuites, "versions", return_value=[]):
+            responses = await asyncio.gather(*(
+                client.post("/api/benchmark-suites", headers=easyauth_headers(oid),
+                            json={"name": "Support", "text": f"question\n{oid}?\n"})
+                for oid in (CREATOR, COLLEAGUE, CREATOR, COLLEAGUE)))
+        codes = sorted(response.status_code for response in responses)
+        self.assertEqual(codes, [201, 201, 403, 403])
+        winners = {response.json()["suite"]["version"] for response in responses if response.status_code == 201}
+        self.assertEqual(winners, {1, 2})
+        self.assertTrue(all(response.json()["error"]["code"] == "suite_not_yours"
+                            for response in responses if response.status_code == 403))
+        owners = {json.loads(path.read_text(encoding="utf-8"))["createdBy"] for path in saved_versions(self.folder.name)}
+        self.assertEqual(len(owners), 1)
+
+    async def test_large_version_numbers_open_and_export(self):
+        client = self.build()
+        self.service.store.write_counter(SUITE, bs.counter_record(SUITE, 12344, None, None))
+        saved = (await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nHi?\n"}))
+        self.assertEqual(saved.json()["suite"]["version"], 12345)
+        path = f"/api/benchmark-suites/{SUITE}"
+        self.assertEqual((await client.get(path, params={"version": "12345"})).json()["version"], 12345)
+        exported = await client.get(path + "/export", params={"version": "12345"})
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn('filename="support-v12345.jsonl"', exported.headers["content-disposition"])
+        for version in ("0", "1234567", str(bs.MAX_VERSION + 1), "1e3", "-1"):
+            with self.subTest(version=version):
+                self.assertEqual((await client.get(path, params={"version": version})).status_code, 400)
+        self.assertEqual((await client.get(path, params={"version": str(bs.MAX_VERSION)})).status_code, 404)
+        self.service.store.write_counter(SUITE, bs.counter_record(SUITE, bs.MAX_VERSION, bs.person_key(CREATOR),
+                                                                  None))
+        full = await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nNew?\n"})
+        self.assertEqual((full.status_code, full.json()["error"]["code"]), (409, "suite_full"))
 
     async def test_bad_requests_and_limits(self):
         client = self.build()
