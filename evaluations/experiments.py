@@ -211,7 +211,8 @@ def finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, ch
                 judge = None
                 if judge_config:
                     send, eval_client = connection
-                    judge = judge_scoring.FoundryJudge(eval_client, experiment["experiment_id"], judge_config["deployment"])
+                    judge = judge_scoring.FoundryJudge(eval_client, experiment["experiment_id"], judge_config["deployment"],
+                                                       judge_scoring.runnable(judge_config))
                 else:
                     send = connection
                 client = library_runs.PacedClient(send, pacer, clock=clock, sleep=sleep, log=say)

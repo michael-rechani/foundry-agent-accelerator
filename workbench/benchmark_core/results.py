@@ -36,6 +36,7 @@ class Attempt:
     output_tokens: int | None = None
     routed_model: str | None = None
     judge_score: float | None = None
+    evaluator_scores: dict | None = None  # Foundry evaluator key -> score; advisory, never sets pass/fail
     cost_usd: float | None = None
     blocked: bool = False
     agent: str | None = None

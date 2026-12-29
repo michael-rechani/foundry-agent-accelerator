@@ -300,7 +300,9 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
 - **`results`** (one per config) hold `pass_rate` (mean, min, max),
   `category_pass_rates`, `judge_score`, `latency_s` (p50, p95, optional first reply),
   `cold_start_s`, `tokens`, `cost_per_100_conversations_usd`, `failed_cases`
-  and `router_picks`. An optional `outcome_counts` object counts every attempt
+  and `router_picks`. An optional `evaluator_scores` object holds the advisory
+  Foundry evaluator columns (see [Foundry evaluator columns](#foundry-evaluator-columns)).
+  An optional `outcome_counts` object counts every attempt
   by outcome (`passed`, `failed_check`, `blocked_content_filter`, `unanswered`
   and the infrastructure errors `error_timeout`, `error_incomplete` and
   `error_unreachable`); when it is present, the counts must add up to the
@@ -593,6 +595,33 @@ checks still set pass/fail. Judge cost is included in total spend, not in the
 per-config runtime cost, tokens or latency. An optional `max_judge_score_drop`
 threshold (or `compare --max-judge-score-drop`) sets a verdict limit in score
 points for comparable scores; it is off by default.
+
+#### Foundry evaluator columns
+
+To add more of Foundry's built-in evaluators, list them:
+`"judge": {"deployment": "gpt-5-mini", "evaluators": ["intent_resolution",
+"task_adherence", "relevance", "coherence"]}`. The default is
+`["intent_resolution"]`. Each evaluator becomes its own column in the report's
+`evaluator_scores` and in the Markdown table, labeled with its source (for
+example `Foundry builtin.relevance on gpt-5-mini`). These columns are advisory:
+pass rates, `max_judge_score_drop` (Intent Resolution only) and verdicts don't
+read them.
+
+- **Scales.** Relevance, Coherence and Intent Resolution are 1–5, higher is
+  better. Task Adherence is pass/fail, so its column shows the share that
+  passed.
+- **Status.** A column is `measured` only when Foundry scored every submitted
+  answer. If Foundry errors on some answers, that column alone is `incomplete`
+  and shows no mean.
+- **Missing evidence.** `groundedness` needs the retrieved context and
+  `tool_call_accuracy` needs the agent's tool calls. Experiments capture
+  neither yet, so those columns are `unavailable` and nothing is sent for them.
+- **Spend.** All evaluators share one evaluation per batch. The plan and the
+  cap reserve the worst case for every evaluator on every answer. Evaluator
+  spend is a separate note and counts toward `--max-cost-usd`.
+- **Self-judging.** The plan warns, and the report records a limit, when the
+  judge deployment is also a config's model, because a judge may favor answers
+  from its own model.
 
 The judge must be a priced, regular model deployment; built-in evaluators
 reject `model-router`. The caller needs **Foundry User at account scope**.

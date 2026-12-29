@@ -57,6 +57,40 @@ def _judge_score(judge):
     return f"{judge['mean']:g} ({judge['scale']})"
 
 
+def _evaluator_keys(results):
+    keys = []
+    for result in results.values():
+        keys += [key for key in result.get("evaluator_scores") or {} if key not in keys]
+    return keys
+
+
+def _evaluator_header(results, key):
+    entry = next(r["evaluator_scores"][key] for r in results.values() if key in (r.get("evaluator_scores") or {}))
+    return f"{entry['label']} ({'share passed' if entry['scale'] == 'pass/fail' else entry['scale']})"
+
+
+def _evaluator_cell(entry):
+    if entry is None:
+        return "-"
+    if entry["status"] != "measured":
+        return entry["status"]
+    return _percent(entry["mean"]) if entry["scale"] == "pass/fail" else f"{entry['mean']:g}"
+
+
+def _evaluator_notes(results, keys):
+    sources = {}
+    for result in results.values():
+        for key in keys:
+            if entry := (result.get("evaluator_scores") or {}).get(key):
+                sources.setdefault(f"{entry['label']}: {entry['source']} on {entry['judge_deployment']}",
+                                   entry.get("reason") if entry["status"] == "unavailable" else None)
+    lines = ["Evaluator columns are advisory scores from Foundry's built-in evaluators, each judged by a model. "
+             "They don't change pass rates or verdicts. \"incomplete\" means Foundry didn't score every submitted "
+             "answer; \"unavailable\" means the run didn't capture the evidence the evaluator needs."]
+    lines += [f"- {source}" + (f" ({reason})" if reason else "") for source, reason in sources.items()]
+    return lines
+
+
 def _table(header, rows):
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join(" --- " for _ in header) + "|"]
     lines += ["| " + " | ".join(_cell(value) for value in row) + " |" for row in rows]
@@ -102,8 +136,10 @@ def render(report):
              if commit else "")
     lines[-1:-1] = [f"Evidence: {evidence}{built}"]
     rows = []
-    judged = any(result["judge_score"] is not None for result in results.values())
+    evaluator_keys = _evaluator_keys(results)
+    judged = not evaluator_keys and any(result["judge_score"] is not None for result in results.values())
     header = ["Config", "Repeats x cases", "Pass rate", *(["Judge mean (scale)"] if judged else []),
+              *[_evaluator_header(results, key) for key in evaluator_keys],
               "p50 s", "p95 s", "Cold start s", "Est. cost per 100 chats", "Verdict"]
     for config_id, config in configs.items():
         result = results[config_id]
@@ -111,10 +147,13 @@ def render(report):
         rows.append([config["label"] + (" (baseline)" if config_id == baseline else ""),
                      f"{result['repeats']} x {result['case_count']}", _pass_rate(result["pass_rate"]),
                      *([_judge_score(result["judge_score"])] if judged else []),
+                     *[_evaluator_cell((result.get("evaluator_scores") or {}).get(key)) for key in evaluator_keys],
                      _seconds(result["latency_s"]["p50"]), _seconds(result["latency_s"]["p95"]),
                      _seconds(result["cold_start_s"]), _dollars(result["cost_per_100_conversations_usd"]),
                      (NOT_ASSESSED if unmeasured else _verdict_cell(comparison)) if comparison else "baseline"])
     lines += _table(header, rows)
+    if evaluator_keys:
+        lines += ["", *_evaluator_notes(results, evaluator_keys)]
     lines += ["", cost_note(report.get("price_table"))]
     names = sorted({name for result in results.values() for name in result["category_pass_rates"]}
                    | set(dataset["categories"]))

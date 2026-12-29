@@ -259,6 +259,23 @@ def semantic_errors(report):
     return problems
 
 
+def _evaluator_problems(where, score):
+    """An evaluator column shows a mean only when every sent answer was scored, and the mean fits its scale."""
+    measured, mean = score["status"] == "measured", score["mean"]
+    if measured != (mean is not None):
+        return [f"{where}: a mean is shown only when the status is measured"]
+    if score["scored"] > score["sent"]:
+        return [f"{where}: scored is more than sent"]
+    if measured and score["scored"] != score["sent"]:
+        return [f"{where}: measured needs a score for every sent answer"]
+    if score["status"] == "unavailable" and score["sent"]:
+        return [f"{where}: an unavailable evaluator was sent answers"]
+    low, high = (1, 5) if score["scale"] == "1-5" else (0, 1)
+    if measured and not low - EPSILON <= mean <= high + EPSILON:
+        return [f"{where}: mean {mean} is outside the {score['scale']} scale"]
+    return []
+
+
 def _result_problems(where, result, categories):
     problems = []
     rate = result["pass_rate"]
@@ -268,6 +285,8 @@ def _result_problems(where, result, categories):
     per_repeat = rate.get("per_repeat")
     if per_repeat is not None and len(per_repeat) != result["repeats"]:
         problems.append(f"{where}.pass_rate.per_repeat: has {len(per_repeat)} values for {result['repeats']} repeats")
+    for key, score in (result.get("evaluator_scores") or {}).items():
+        problems += _evaluator_problems(f"{where}.evaluator_scores.{key}", score)
     latency = result["latency_s"]
     if None not in (latency["p50"], latency["p95"]) and latency["p50"] > latency["p95"] + EPSILON:
         problems.append(f"{where}.latency_s: p50 is above p95")
