@@ -9,6 +9,7 @@ import {
   type Segment,
 } from './charts/geometry.ts'
 import { MIN_SCORED_ANSWERS, wilson } from './wilson.ts'
+import { formatPercent } from '../format-percent.ts'
 import {
   categoryDelta,
   categoryNames,
@@ -162,8 +163,6 @@ export function agentName(
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
 
-const wholePercent = (fraction: number) => `${Math.round(fraction * 100)}%`
-
 export type Confidence = {
   runs: number
   cases: number
@@ -213,7 +212,7 @@ export function confidenceFor(
   ]
   if (interval && passes !== null)
     lines.push(
-      `${passes} of ${plural(runs, 'run')} passed. The pass rate's 95% interval is ${wholePercent(interval.low)}\u2013${wholePercent(interval.high)}: with this many runs, the true rate could be anywhere in it.`,
+      `${passes} of ${plural(runs, 'run')} passed. The pass rate's 95% interval is ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}: with this many runs, the true rate could be anywhere in it.`,
     )
   if (inconclusive)
     lines.push(

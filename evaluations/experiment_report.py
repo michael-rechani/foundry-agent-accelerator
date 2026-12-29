@@ -32,6 +32,7 @@ if str(WORKBENCH_DIR) not in sys.path:
 
 # The outcome names and pass-rate denominators live with the Lab, which writes reports with them too.
 import scoring_contract  # noqa: E402
+import verdict_rules  # noqa: E402
 
 SCHEMA_PATH = HERE / "experiment-report.schema.json"
 REPORTS_DIR = HERE / "experiments" / "reports"
@@ -42,6 +43,8 @@ EPSILON = 1e-9
 EVIDENCE_CLASSES = ("live_measured", "recorded_from_live", "transcribed", "illustrative")
 # Evidence that was not measured by this tool can't back a verdict gate.
 UNMEASURED_EVIDENCE = frozenset({"transcribed", "illustrative"})
+# Evidence this tool measured. Its limits must be ones the verdict rules can apply as written.
+MEASURED_EVIDENCE = frozenset(EVIDENCE_CLASSES) - UNMEASURED_EVIDENCE
 # How a verdict is labeled when the numbers behind it were not measured.
 NOT_ASSESSED = "not assessed"
 LIMITS_READING = "What the limits would say (not a measured result)"
@@ -221,6 +224,8 @@ def semantic_errors(report):
         problems.append(f"evidence_class live_measured needs mode live, not {report['mode']}")
     if evidence is not None and evidence != "live_measured" and report["mode"] == "live":
         problems.append(f"a live report's evidence_class must be live_measured, not {evidence}")
+    if evidence in MEASURED_EVIDENCE:
+        problems += verdict_rules.floor_problems(report.get("thresholds"))
     dataset = report["dataset"]
     categories = dataset["categories"]
     if categories and sum(categories.values()) != dataset["case_count"]:

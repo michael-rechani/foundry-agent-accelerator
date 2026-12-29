@@ -318,12 +318,14 @@ def from_summary(path, *, experiment_id=None, title=None, baseline=None, thresho
         "results": results,
         "comparisons": [],
         "limits": limits,
-        "thresholds": thresholds_from(data.get("thresholds"), thresholds),
+        "thresholds": thresholds_from(data.get("thresholds")),
         "sources": list(data.get("sources") or []),
     }
     if "price_table" in data:
         report["price_table"] = data["price_table"]
-    return recompute(report, report["baseline_config_id"], None)
+    # Overrides go through recompute, which rejects limits below the rules' floors; the source's own (historical)
+    # thresholds are kept as they were when no override is given.
+    return recompute(report, report["baseline_config_id"], thresholds)
 
 
 # --- live reports pooled ---------------------------------------------------------------------------------------
@@ -437,12 +439,14 @@ def from_reports(paths, *, experiment_id, title=None, baseline=None, thresholds=
         "results": results,
         "comparisons": [],
         "limits": limits,
-        "thresholds": thresholds_from(first.get("thresholds"), thresholds),
+        "thresholds": thresholds_from(first.get("thresholds")),
         "sources": [{"kind": "report", "ref": _relative(path)} for path, _ in reports],
     }
     if "price_table" in first:
         report["price_table"] = first["price_table"]
-    return recompute(report, report["baseline_config_id"], None)
+    # Overrides go through recompute, which rejects limits below the rules' floors; the source's own (historical)
+    # thresholds are kept as they were when no override is given.
+    return recompute(report, report["baseline_config_id"], thresholds)
 
 
 def is_report(path):

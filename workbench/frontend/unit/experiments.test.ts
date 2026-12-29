@@ -167,6 +167,8 @@ describe('experiment formatting', () => {
     assert.equal(percent(0.825), '82.5%')
     assert.equal(percent(null), NOT_MEASURED)
     assert.equal(range(0.825, 0.875), '82.5\u201387.5%')
+    // Both ends use the shared half-up rule: 14.55 rounds up, as formatPercent does.
+    assert.equal(range(0.1455, 1), '14.6\u2013100%')
     assert.equal(range(null, 0.9), null)
   })
 

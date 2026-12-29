@@ -12,6 +12,7 @@ Quick Check, which checks only answers that came back, also leaves out blocked a
 from __future__ import annotations
 
 from collections import Counter
+from decimal import ROUND_HALF_UP, Decimal
 
 PASSED = "passed"
 FAILED_CHECK = "failed_check"
@@ -44,6 +45,18 @@ LABELS = {
     ERROR_INCOMPLETE: "incomplete reply",
     ERROR_UNREACHABLE: "agent unreachable",
 }
+
+
+def format_percent(fraction):
+    """A rate as a percentage with one decimal, rounded half up, and a trailing .0 dropped: 0.875 -> '87.5%',
+    1.0 -> '100%'. The one rounding rule for pass rates; the Lab UI's formatPercent (format-percent.ts) matches it.
+
+    It rounds the shortest decimal form of the number (its repr) directly, with no rounding in between, so a value
+    just below a tie (0.874499999) rounds down and one on a tie (0.8745) rounds up.
+    """
+    value = (Decimal(repr(fraction)) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    shown = f"{value.copy_abs() if value.is_zero() else value:f}"  # -0.0 and -0.0004 show as 0%, as in the UI
+    return (shown[:-2] if shown.endswith(".0") else shown) + "%"
 
 
 def outcome_counts(outcomes):

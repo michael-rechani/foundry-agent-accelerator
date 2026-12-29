@@ -39,7 +39,7 @@ import library_runs
 import scorecards
 from experiments_import import ROUTER_FEE_NOTE, is_router, slug
 from experiments_stats import BLOCKED_REASON, REASON_LIMIT, Run, build_result, is_priced, run_cost
-from experiments_verdict import recompute, thresholds_from
+from experiments_verdict import floor_problems, recompute, thresholds_from
 from library_checks import CASES_PATH, case_input, case_turns, load_cases, score_record
 # library_checks puts workbench/ on sys.path, which these imports need.
 import intent_router
@@ -344,6 +344,7 @@ def load_experiment(source):
     elif order == INTERLEAVED and judge is not None:
         problems.append("run_order interleaved can't be used with a judge yet: judge batches are per config, and "
                         "their cost is checked before the next config starts. Use sequential.")
+    problems += floor_problems(data.get("thresholds"))
     try:
         limits = thresholds_from(data.get("thresholds"))
     except ValueError as error:

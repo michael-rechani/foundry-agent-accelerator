@@ -22,6 +22,7 @@ export const ALL_SETUPS = ''
 export const MIN_COMPARABLE_RUNS = 3
 export { MIN_SCORED_ANSWERS }
 
+import { formatPercent } from '../../format-percent.ts'
 import {
   MIN_SCORED_ANSWERS,
   overlaps,
@@ -812,7 +813,7 @@ export function computeKpis(
   }
 }
 
-export const formatPercent = (fraction: number) => `${trim(fraction * 100, 1)}%`
+export { formatPercent }
 
 export const formatReply = (ms: number) =>
   ms >= 1000 ? `${trim(ms / 1000, 1)} s` : `${Math.round(ms)} ms`
