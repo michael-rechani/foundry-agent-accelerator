@@ -11,6 +11,7 @@ Quick Check, which checks only answers that came back, also leaves out blocked a
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 
 PASSED = "passed"
@@ -44,6 +45,15 @@ LABELS = {
     ERROR_INCOMPLETE: "incomplete reply",
     ERROR_UNREACHABLE: "agent unreachable",
 }
+
+
+def format_percent(fraction):
+    """A rate as a percentage with one decimal, rounded half up, and a trailing .0 dropped: 0.875 -> '87.5%',
+    1.0 -> '100%'. The one rounding rule for pass rates; the Lab UI's formatPercent (format-percent.ts) matches it.
+    """
+    value = round(fraction * 100, 6)
+    shown = math.floor(value * 10 + 0.5 + 1e-9) / 10
+    return f"{shown:g}%"
 
 
 def outcome_counts(outcomes):

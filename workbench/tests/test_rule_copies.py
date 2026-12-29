@@ -254,6 +254,28 @@ class SessionIdleTimeoutCopiesTests(unittest.TestCase):
                              lab_settings.DEFAULT_SESSION_REUSE_SECONDS)
 
 
+class OnePercentRuleTests(unittest.TestCase):
+    """Pass rates round the same way everywhere: these cases are shared with the frontend's formatPercent test."""
+
+    def test_format_percent_matches_the_shared_cases(self):
+        import json
+
+        import scoring_contract
+
+        cases = json.loads((Path(__file__).parent / "percent_cases.json").read_text(encoding="utf-8"))
+        self.assertGreater(len(cases), 5)
+        for fraction, shown in cases:
+            self.assertEqual(scoring_contract.format_percent(fraction), shown, fraction)
+
+    def test_verdict_reasons_and_markdown_use_it(self):
+        import scoring_contract
+        import verdict_rules
+
+        self.assertEqual(verdict_rules._percent(0.875), scoring_contract.format_percent(0.875))
+        render = load("rule_copies_experiments_render", "evaluations/experiments_render.py", "evaluations")
+        self.assertEqual(render._percent(0.875), "87.5%")
+
+
 class OneRunLoopTests(unittest.TestCase):
     def test_lab_runs_go_through_the_shared_run_loop(self):
         from benchmark_core import runner

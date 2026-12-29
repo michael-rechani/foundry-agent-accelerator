@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react'
 import { viewHashes, type View } from '../navigation'
 import { useEvaluateRun, useSavedRuns } from '../evaluate-client'
 import { stateWords, usdApprox, type SavedRun } from '../evaluate'
+import { formatPercent } from '../format-percent.ts'
 import './benchmarks.css'
 
 const steps = [
@@ -92,7 +93,7 @@ function OverviewRun({
         <small>{stateWords[run?.state ?? item.state]}</small>
       </td>
       <td>
-        {rate == null ? 'Not measured' : `${Math.round(rate * 100)}%`}
+        {rate == null ? 'Not measured' : formatPercent(rate)}
         <small>
           {result
             ? `${result.case_count} cases · ${result.repeats} repeats`

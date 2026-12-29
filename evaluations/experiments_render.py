@@ -7,6 +7,8 @@ from __future__ import annotations
 from experiment_report import LIMITS_READING, NOT_ASSESSED, is_unmeasured
 from experiments_verdict import VERDICT_RULES_VERSION, served_comparisons
 
+import scoring_contract
+
 SAFETY_NOTE = "Safety and adversarial categories are judged on their own: a drop there is a regression even when the overall pass rate holds."
 EVIDENCE_WORDS = {
     "live_measured": "Measured in a live run.",
@@ -32,7 +34,7 @@ def _cell(text):
 
 
 def _percent(value):
-    return "-" if value is None else f"{value * 100:.0f}%"
+    return "-" if value is None else scoring_contract.format_percent(value)
 
 
 def _seconds(value):

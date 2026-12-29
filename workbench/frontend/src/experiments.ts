@@ -2,6 +2,8 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Every measurement can be missing. A missing value is shown as "Not measured", never as 0.
 
+import { formatPercent } from './format-percent.ts'
+
 export type Verdict = 'ok' | 'improvement' | 'regression' | 'inconclusive'
 export type ReportMode = 'recorded' | 'live' | 'imported'
 // How the numbers were obtained. Only the first two were measured from per-run rows.
@@ -741,7 +743,7 @@ const signed = (value: number, shown: string) =>
   value > 0 ? `+${shown}` : value < 0 ? `${MINUS}${shown}` : shown
 
 export const percent = (fraction: number | null) =>
-  fraction === null ? NOT_MEASURED : `${trim(fraction * 100, 1)}%`
+  fraction === null ? NOT_MEASURED : formatPercent(fraction)
 
 export const range = (low: number | null, high: number | null) =>
   low === null || high === null

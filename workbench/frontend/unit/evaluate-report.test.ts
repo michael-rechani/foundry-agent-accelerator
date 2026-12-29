@@ -528,7 +528,7 @@ describe('confidence', () => {
     assert.equal(confidence.badge, '3 runs, small sample')
     assert.ok(
       confidence.lines.includes(
-        "3 of 3 runs passed. The pass rate's 95% interval is 44%\u2013100%: with this many runs, the true rate could be anywhere in it.",
+        "3 of 3 runs passed. The pass rate's 95% interval is 43.9%\u2013100%: with this many runs, the true rate could be anywhere in it.",
       ),
     )
     assert.ok(confidence.lines.some((line) => line.startsWith('Fewer than 20')))

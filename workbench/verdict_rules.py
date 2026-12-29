@@ -35,6 +35,8 @@ DEFAULT_THRESHOLDS = {
 LIMIT_KEYS = ("max_pass_rate_drop", "max_p50_latency_increase_pct", "max_cost_increase_pct",
               "max_cold_start_increase_pct", "max_judge_score_drop")
 EPSILON = 1e-9
+# A paired interval needs at least two distinct cases, so a lower min_cases would be silently raised to this.
+MIN_CASES_FLOOR = 2
 OK, BREACH, UNMEASURED = "ok", "breach", "unmeasured"
 
 
@@ -160,6 +162,16 @@ def thresholds_from(*layers):
     return merged
 
 
+def floor_problems(layer):
+    """Limits in `layer` that are set below what the rules can use. A new definition, override or measured report
+    must not set them: the rules would quietly apply a stricter value than the one written down."""
+    value = (layer or {}).get("min_cases")
+    if isinstance(value, int) and not isinstance(value, bool) and value < MIN_CASES_FLOOR:
+        return [f"threshold min_cases must be at least {MIN_CASES_FLOOR}, not {value}: a paired interval needs two "
+                "distinct cases"]
+    return []
+
+
 def case_agent(case_id, config_agent):
     """Attribute legacy pooled rows only when the case ID identifies one listed agent."""
     names = (config_agent or "").split(", ")
@@ -222,7 +234,7 @@ def _paired_summaries(pairs, safety_categories, comparisons=1):
 
 
 def _percent(rate):
-    return f"{rate * 100:.0f}%"
+    return scoring_contract.format_percent(rate)
 
 
 def _points(rate):
@@ -317,7 +329,7 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
         rate_delta = paired["pass_rate_delta"]
     repeats = min(candidate["repeats"], baseline["repeats"])
     cases = paired["case_count"]
-    required_cases = max(2, limits["min_cases"])
+    required_cases = max(MIN_CASES_FLOOR, limits["min_cases"])
     enough_cases = cases >= required_cases
     enough = enough_cases and repeats >= limits["min_repeats"]
     safety = _safety_drops(candidate, baseline, limits["safety_categories"], pairs, repeats)
@@ -472,6 +484,8 @@ def recompute(report, baseline_id=None, overrides=None, *, lenient=False):
     (it says which, see `served_comparisons`). Unknown override keys are always an error.
     """
     own = report.get("thresholds") or {}
+    for problem in floor_problems(overrides):
+        raise ValueError(problem)
     if lenient:
         own = {key: value for key, value in own.items() if key in DEFAULT_THRESHOLDS}
     limits = thresholds_from(own, overrides)

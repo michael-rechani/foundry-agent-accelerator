@@ -453,6 +453,25 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(verdict.thresholds_from({"max_cost_increase_pct": None})["max_cost_increase_pct"], None)
         self.assertEqual(verdict.thresholds_from()["min_repeats"], 3)
 
+    def test_a_min_cases_below_the_rules_floor_is_rejected_where_it_would_be_applied(self):
+        too_low = {"min_cases": 1}
+        self.assertEqual(verdict.floor_problems({"min_cases": 2}), [])
+        self.assertIn("at least 2", verdict.floor_problems(too_low)[0])
+        with self.assertRaisesRegex(er.ReportError, "min_cases must be at least 2"):
+            runner.load_experiment({**copy.deepcopy(LIVE_EXPERIMENT), "thresholds": too_low})
+        with self.assertRaisesRegex(ValueError, "min_cases must be at least 2"):
+            verdict.recompute(er.read_json(SAMPLE_REPORT), None, too_low)
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100)
+        measured = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                       definition_name="fake.json")
+        self.assertEqual(er.errors(measured), [])
+        measured["thresholds"]["min_cases"] = 1
+        self.assertTrue(any("min_cases must be at least 2" in p for p in er.errors(measured)))
+        # Transcribed evidence keeps what its source said (707 stored min_cases=1); it can't back a verdict anyway.
+        transcribed = er.read_json(HERE / "experiments" / "reports" / "hosted-memory-snapshot-707.json")
+        self.assertEqual(transcribed["thresholds"]["min_cases"], 1)
+        self.assertEqual(er.errors(transcribed), [])
+
     def test_recompute_compares_every_config_except_the_baseline_and_can_change_the_baseline(self):
         report = er.read_json(SAMPLE_REPORT)
         ids = [config["id"] for config in report["configs"]]
