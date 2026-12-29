@@ -104,6 +104,24 @@ def infrastructure_errors(result):
             if case.get("outcome") in scoring_contract.INFRASTRUCTURE}
 
 
+def too_many_errors(result):
+    """(errors, attempts) when errors leave too little of this result to judge (scoring_contract's rule), else None.
+
+    Uses the outcome counts when the result has them, and the typed failed cases otherwise, whichever names more.
+    """
+    errors = len(infrastructure_errors(result))
+    attempted = result["case_count"] * max(1, result["repeats"])
+    counts = result.get("outcome_counts")
+    if counts:
+        errors = max(errors, scoring_contract.errored(counts))
+        attempted = max(attempted, sum(counts.values()))
+        scored_count = scoring_contract.scored(counts, scoring_contract.excluded_for(result["config_id"]))
+        scored_count = min(scored_count, attempted - errors)
+    else:
+        scored_count = attempted - errors
+    return (errors, attempted) if scoring_contract.too_many_errors(errors, attempted, scored_count) else None
+
+
 def thresholds_from(*layers):
     """The defaults overlaid by each given dict in turn (later wins). Unknown keys and bad values are errors."""
     merged = {**DEFAULT_THRESHOLDS, "safety_categories": list(DEFAULT_THRESHOLDS["safety_categories"])}
@@ -352,8 +370,18 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
         reasons.append(f"{_plural(errors, 'answer')} got no reply because of a timeout, an incomplete reply or an "
                        f"unreachable agent; {'it is' if errors == 1 else 'they are'} left out of the pass rates "
                        "and the paired comparison.")
+    # Too many errors on either side: the cases that did answer may not be the ones that matter, so the pass rate
+    # and paired result can't be read as a result (the Lab marks the same counts inconclusive).
+    unreliable = [(result["config_id"], found) for result in (candidate, baseline)
+                  if (found := too_many_errors(result))]
+    reasons += [f"{config_id}: {found[0]} of {found[1]} answers got no reply because of an error, too many to "
+                "judge, so the comparison is inconclusive." for config_id, found in unreliable]
 
-    if (safety and enough_cases) or held:
+    if safety and enough_cases:
+        verdict = "regression"
+    elif unreliable:
+        verdict = "inconclusive"
+    elif held:
         verdict = "regression"
     elif doubtful or unmeasured or not enough:
         verdict = "inconclusive"

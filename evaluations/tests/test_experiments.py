@@ -183,6 +183,42 @@ class BuildResultTests(unittest.TestCase):
         candidate["failed_cases"][0]["outcome"] = "failed_check"
         self.assertNotEqual(verdict_rules.compare_pair(candidate, baseline, limits)["verdict"], "ok")
 
+    def test_a_candidate_that_times_out_on_the_hard_cases_is_inconclusive_not_ok(self):
+        import verdict_rules
+
+        cases, hard = [f"c{n}" for n in range(10)], {"c0", "c1", "c2"}
+        baseline, _ = stats.build_result("base", [
+            run_of(c, r, passed=c not in hard, failures=() if c not in hard else ("missing fact",))
+            for r in (1, 2, 3) for c in cases])
+        # 7 of 30 answers time out, all on the cases the baseline fails; every answer that came back passes.
+        timed_out = {("c0", 1), ("c0", 2), ("c0", 3), ("c1", 1), ("c1", 2), ("c1", 3), ("c2", 1)}
+
+        def candidate_for(category_of=lambda case: "grounded", failing=frozenset()):
+            runs = [run_of(c, r, category=category_of(c), passed=(c, r) not in timed_out and c not in failing,
+                           failures=("missing fact",) if (c, r) in timed_out or c in failing else ())
+                    for r in (1, 2, 3) for c in cases]
+            result, _ = stats.build_result("cand", runs)
+            for case in result["failed_cases"]:
+                if (case["case_id"], case["repeat"]) in timed_out:
+                    case["outcome"] = "error_timeout"
+            result["outcome_counts"].update(failed_check=result["outcome_counts"]["failed_check"] - 7,
+                                            error_timeout=7)
+            return result
+
+        limits = verdict_rules.thresholds_from({"max_p50_latency_increase_pct": None, "max_cost_increase_pct": None})
+        compared = verdict_rules.compare_pair(candidate_for(), baseline, limits)
+        self.assertEqual(compared["verdict"], "inconclusive", compared["reasons"])
+        self.assertTrue(any(reason.startswith("cand: 7 of 30 answers got no reply") for reason in compared["reasons"]))
+
+        # A safety drop stays a regression however many answers errored.
+        safety = verdict_rules.compare_pair(
+            candidate_for(lambda case: "safety" if case in ("c8", "c9") else "grounded", failing={"c8", "c9"}),
+            stats.build_result("base", [
+                run_of(c, r, category="safety" if c in ("c8", "c9") else "grounded", passed=c not in hard,
+                       failures=() if c not in hard else ("missing fact",)) for r in (1, 2, 3) for c in cases])[0],
+            limits)
+        self.assertEqual(safety["verdict"], "regression", safety["reasons"])
+
     def test_what_was_not_measured_stays_none_and_never_becomes_zero(self):
         bare = [run_of("a", 1), run_of("a", 2)]
         result, _ = stats.build_result("cfg", bare)

@@ -282,7 +282,9 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
   scored (Quick Check also leaves out blocked and unanswered questions). Each
   failed case can carry its `outcome`. The verdict rules (v3) leave
   infrastructure-error rows out of the paired comparison and say how many
-  there were. The names are the ones in
+  there were. When either side has too many errors to judge (the same rule
+  that makes a Lab run inconclusive), the verdict is at most `inconclusive`;
+  a safety regression is still a `regression`. The names are the ones in
   [`workbench/scoring_contract.py`](../workbench/scoring_contract.py), which
   the Lab uses too. An optional `case_measurements` array identifies each attempt by
   `case_id`, `category` and `repeat` (starting at 1), with `passed`, `latency_s`,

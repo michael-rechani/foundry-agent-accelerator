@@ -78,10 +78,14 @@ def errored(counts):
 
 def inconclusive(counts, excluded=INFRASTRUCTURE):
     """Whether errors leave too little to read the pass rate as a result. A run with no errors never is."""
-    errors = errored(counts)
+    return too_many_errors(errored(counts), sum(counts.values()), scored(counts, excluded))
+
+
+def too_many_errors(errors, attempted, scored_count):
+    """The one threshold: any error with fewer than MIN_SCORED scored, or errors over MAX_ERROR_SHARE of attempts."""
     if not errors:
         return False
-    return scored(counts, excluded) < MIN_SCORED or errors > MAX_ERROR_SHARE * sum(counts.values())
+    return scored_count < MIN_SCORED or errors > MAX_ERROR_SHARE * attempted
 
 
 def rate_problem(counts, mean, config_id):
