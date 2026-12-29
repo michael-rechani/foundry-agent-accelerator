@@ -433,21 +433,33 @@ def report_path(experiment_id, directory=REPORTS_DIR):
     return Path(directory) / f"{experiment_id}.json"
 
 
-def write_report(report, path, *, overwrite=False):
-    """Validate and write a report. An existing file is only replaced with overwrite=True."""
-    validate(report, str(path))
-    path = Path(path)
-    if path.exists() and not overwrite:
-        raise ReportError(["the file already exists; pass overwrite to replace it"], str(path))
+def write_artifact(path, text, *, overwrite=False):
+    """Publish a complete file without replacing an existing entry unless explicitly allowed."""
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp")
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(dumps(report))
-        os.replace(temporary, path)
-    except BaseException:
+            stream.write(text)
+        if overwrite:
+            os.replace(temporary, path)
+        elif os.name == "nt":
+            os.rename(temporary, path)
+        else:
+            os.link(temporary, path)
+    finally:
         Path(temporary).unlink(missing_ok=True)
-        raise
+
+
+def write_report(report, path, *, overwrite=False):
+    """Validate and write a report. An existing file is only replaced with overwrite=True."""
+    validate(report, str(path))
+    path = Path(path)
+    try:
+        write_artifact(path, dumps(report), overwrite=overwrite)
+    except FileExistsError:
+        raise ReportError(["the file already exists; pass overwrite to replace it"], str(path)) from None
+    except OSError as error:
+        raise ReportError([f"cannot write the report: {error}"], str(path)) from error
     return path
 
 

@@ -125,12 +125,49 @@ def shutdown_preflight(args, calls, judge_batches, pacer, *, now):
         say(f"Warning: {message}", error=True)
 
 
+def resolve_run_path(path):
+    if os.name != "nt":
+        return Path(path).resolve()
+    # Normalize Win32 trailing dots and spaces even for paths that do not exist yet.
+    resolved = str(Path(os.path.abspath(path)).resolve())
+    if resolved.upper().startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + resolved[8:])
+    if resolved.startswith("\\\\?\\") and Path(resolved[4:]).drive:
+        return Path(resolved[4:])
+    return Path(resolved)
+
+
+def check_distinct_paths(paths):
+    """Refuse aliases before the checkpoint or any result file is written."""
+    seen = []
+    for label, path in paths.items():
+        if path is None:
+            continue
+        try:
+            resolved = resolve_run_path(path)
+            try:
+                info = resolved.stat()
+            except FileNotFoundError:
+                info = None
+        except (OSError, RuntimeError) as error:
+            raise library_runs.Stop(f"Cannot check the {label} path {path}: {error}", 2) from error
+        for other_label, other, other_info in seen:
+            same_file = info is not None and other_info is not None and os.path.samestat(info, other_info)
+            if same_file or resolved.is_relative_to(other) or other.is_relative_to(resolved):
+                raise library_runs.Stop(f"The {label} and {other_label} paths must be distinct: {resolved} and {other}.", 2)
+        seen.append((label, resolved, info))
+
+
 def save_transcripts(path, tally):
     """Each finished run's answer and tool receipts, one JSON line each, for triaging failures by hand."""
     if path is None:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in tally.transcripts), encoding="utf-8")
+    try:
+        er.write_artifact(path, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in tally.transcripts))
+    except FileExistsError:
+        raise library_runs.Stop(f"Transcript {path} already exists; use a new --transcripts path.", 2) from None
+    except OSError as error:
+        raise library_runs.Stop(f"Cannot save transcript {path}: {error}", 2) from error
     say(f"Saved {len(tally.transcripts)} transcripts to {path}.")
 
 
@@ -164,16 +201,19 @@ def command_run(args, *, open_client, clock, sleep, environ):
             say(f"Not running: {reason}")
         return 2
     endpoint = library_runs.validate_endpoint(args.endpoint or environ.get(library_runs.ENV_ENDPOINT))
-    output = Path(args.output) if args.output else er.report_path(experiment["experiment_id"])
-    if output.exists() and not args.overwrite:
+    experiment_id = experiment["experiment_id"]
+    output = args.output or er.report_path(experiment_id)
+    checkpoint_base = output if args.output else runner.PARTIAL_DIR / experiment_id
+    checkpoint_path = args.checkpoint or checkpoint_base.with_suffix(".checkpoint.sqlite3")
+    check_distinct_paths({
+        "definition": args.experiment, "dataset": experiment["dataset"].get("path") or runner.CASES_PATH,
+        "report": output, "transcript": args.transcripts, "checkpoint": checkpoint_path,
+        "partial report": runner.partial_path(experiment_id),
+    })
+    if (output.exists() or output.is_symlink()) and not args.overwrite:
         raise library_runs.Stop(f"{output} already exists; pass --overwrite to replace it, or --output to write elsewhere.", 2)
-    if args.resume and args.transcripts and args.transcripts.exists():
-        raise library_runs.Stop("Use a new --transcripts path for the resumed segment; its earlier answers are not "
-                                "in the checkpoint.", 2)
-    checkpoint_path = args.checkpoint or ((output if args.output else runner.PARTIAL_DIR / experiment["experiment_id"])
-                                          .with_suffix(".checkpoint.sqlite3"))
-    if checkpoint_path.resolve() in {path.resolve() for path in (output, args.experiment, args.transcripts) if path}:
-        raise library_runs.Stop("Use a checkpoint path distinct from the report, definition and transcript paths.", 2)
+    if args.transcripts and (args.transcripts.exists() or args.transcripts.is_symlink()):
+        raise library_runs.Stop(f"Transcript {args.transcripts} already exists; use a new --transcripts path.", 2)
     pacer = library_runs.Pacer(library_runs.parse_limits(args.limits), clock, sleep)
     prices = load_prices()
     identity = runner.checkpoint_identity(experiment, dataset_id, cases, prices, endpoint, args.model_revision)
@@ -224,18 +264,18 @@ def finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, ch
                 raise er.ReportError(problems)
             tally = checkpoint.tally(args.max_cost_usd, instructions)
     except runner.Aborted as stop:
-        save_transcripts(args.transcripts, stop.tally)
         saved = runner.save_partial(experiment["experiment_id"], stop.tally)
         say(f"Finished runs were saved to {saved}.", error=True)
+        save_transcripts(args.transcripts, stop.tally)
         raise
-    save_transcripts(args.transcripts, tally)
     try:
+        save_transcripts(args.transcripts, tally)
         report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
                                      definition_name=Path(args.experiment).name, model_revision=args.model_revision)
         er.write_report(report, output, overwrite=args.overwrite)
     except Exception:
         saved = runner.save_partial(experiment["experiment_id"], tally)
-        say(f"The report could not be written; the finished runs (about ${tally.spent:,.2f} spent at list prices) "
+        say(f"The run output could not be written; the finished runs (about ${tally.spent:,.2f} spent at list prices) "
             f"were saved to {saved}.", error=True)
         raise
     spent = f"about ${tally.spent:,.2f} spent at list prices"
@@ -343,7 +383,7 @@ def build_parser():
                                       'like {"gpt-5.4": {"tokens": 30000, "requests": 30}}')
     run.add_argument("--output", type=Path, help="where to write the report (default: evaluations/experiments/reports/<id>.json)")
     run.add_argument("--transcripts", type=Path, metavar="JSONL",
-                     help="also save each finished run's answer text and tool receipts here, for triage; "
+                     help="save each finished run's answer text and tool receipts to a new file, for triage; "
                           "keep it out of Git")
     run.add_argument("--overwrite", action="store_true", help="replace the report file if it exists")
     run.add_argument("--checkpoint", type=Path, help="override the path of the private, durable SQLite checkpoint")

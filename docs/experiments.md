@@ -120,6 +120,13 @@ An experiment is a small JSON file. This is `evaluations/experiments/samples/sam
 Keep the file of a live run in `evaluations/experiments/definitions/`. The
 report's `sources` names it, so anyone can see what was run.
 
+Use separate paths for the definition, dataset, report, checkpoint, and any
+optional `--transcripts` file. The runner rejects aliases before making any
+model calls. Transcripts contain answer text and tool receipts, so keep them
+private and choose a new file for every invocation, including a resume.
+`--overwrite` lets you replace a report at a separate path; it never allows a
+collision or replaces a transcript.
+
 ## Read a verdict
 
 Each config except the baseline gets one verdict and the reasons behind it.

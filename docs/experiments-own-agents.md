@@ -50,6 +50,10 @@ To run that same Quick Check on one pinned agent version from a terminal, use
 Name the agent in the definition. `run` calls it by reference through the project endpoint, so it answers with
 the instructions, tools and model it was published with. Nothing is created or exposed.
 
+Every benchmark turn, including follow-ups, sets `store=False` to ask Foundry not to store the response.
+That setting does not turn off independent tracing. If you enable a Foundry judge, the runner still sends it
+the conversations to score. Local transcript files are separate and only written when you use `--transcripts`.
+
 ```json
 {
   "experiment_id": "my-agent-v1-vs-v2",
