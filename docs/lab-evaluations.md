@@ -97,7 +97,7 @@ container and its saved reports.
   - A model with no list price is refused with `no_list_price`, because the cap can't be enforced. No model call is
     made and no daily turn is used.
   - A question's cost is unknown when its reply has no token counts, reports an unlisted model, fails, or is cut off.
-    Its worst-case estimate counts towards the cap separately from list-price estimates based on reported token
+    Its worst-case estimate counts toward the cap separately from list-price estimates based on reported token
     usage. Neither figure is a billing total.
   - The worst-case estimate assumes a typical call size, not the largest possible one, so a very long question or
     reply can cost more than its estimate.
@@ -132,7 +132,7 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model}]` for the selected agent. Both discovery reads can return `foundry_permission_missing` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
 | `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. |
-| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable` or `unpriced_usage`. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if cost is unknown and no such estimate is available. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted towards the cap for them. |
+| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable` or `unpriced_usage`. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if cost is unknown and no such estimate is available. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted toward the cap for them. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
@@ -150,7 +150,7 @@ the `agent` identifier is `foundry:<name>@<version>` and only `custom` is accept
 A finished run opens as the same agent scorecard the Evaluate page uses: a header with a plain verdict statement,
 three tiles (automated-check pass rate, reply time and estimated cost), the cases that did not pass, results by kind
 of test, and a closed **Method and limits** panel. The pass rate describes only the checks on this run's cases, not
-overall answer quality or suitability for production. A case the platform content filter blocked is labelled
+overall answer quality or suitability for production. A case the platform content filter blocked is labeled
 **Blocked**, not failed.
 
 Above the cases that did not pass, a stacked bar shows passed, did not pass and blocked, and a strip shows the typical
@@ -184,7 +184,7 @@ When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_
 sends one `evaluate.run.completed` event. It holds only the run id, agent id, test set id, case count, pass rate,
 typical and slow reply times, cost per 100 conversations, blocked count, outcome and finish time. It never holds
 questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
-cost and pass rate, plus case and blocked counters, labelled only by agent, test set, outcome and model. Nothing is sent
+cost and pass rate, plus case and blocked counters, labeled only by agent, test set, outcome and model. Nothing is sent
 when telemetry is off, and no new setting is needed. The metric list and how to send them to an OTLP endpoint are in
 [Lab telemetry metrics](lab-telemetry.md).
 
