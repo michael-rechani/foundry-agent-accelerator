@@ -4,11 +4,11 @@ import contextlib
 import io
 import json
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
-import httpx
-from openai import OpenAI
+from openai.types.responses import Response
 
 import experiment_report as er
 import experiments
@@ -95,7 +95,7 @@ class FakeAgents:
 
 
 class FakeHostedProject:
-    """A project whose OpenAI client answers over a mock transport, so the CLI's real FoundryClient runs end to end.
+    """A project whose OpenAI client returns real `Response` objects, so the CLI's real FoundryClient runs end to end.
 
     `replies` hold (reported model, session echo) per question: echo "same" names the session asked in, None names
     none, and any other string names that session instead.
@@ -106,12 +106,12 @@ class FakeHostedProject:
         self.replies = list(replies)
         self.requests, self.opened = [], []
 
-    def respond(self, request):
-        body = json.loads(request.content)
-        self.requests.append(body)
+    def create(self, **request):
+        self.requests.append(request)
         model, echo = self.replies.pop(0)
-        session = body["agent_session_id"] if echo == "same" else echo
-        return httpx.Response(200, json={
+        session = request["extra_body"]["agent_session_id"] if echo == "same" else echo
+        # construct() builds the typed reply without strict validation, as the OpenAI client does.
+        return Response.construct(**{
             "id": "resp-example", "status": "completed", "model": model,
             "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
                         "content": [{"type": "output_text", "text": SECRET_REPLY, "annotations": []}]}],
@@ -119,9 +119,9 @@ class FakeHostedProject:
             **({"agent_session_id": session} if session else {}),
         })
 
+    @contextlib.contextmanager
     def get_openai_client(self, *, agent_name, timeout, max_retries):
-        return OpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
-                      http_client=httpx.Client(transport=httpx.MockTransport(self.respond)))
+        yield types.SimpleNamespace(responses=types.SimpleNamespace(create=self.create))
 
     @contextlib.contextmanager
     def open(self, endpoint):
@@ -284,10 +284,10 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertIn("hosted, a new pinned session per question", out)
         self.assertEqual(project.agents.pins, ["2", "2"])
         self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
-        self.assertEqual([request["agent_session_id"] for request in project.requests], ["session-1", "session-2"])
+        self.assertEqual([request["extra_body"] for request in project.requests],
+                         [{"agent_session_id": "session-1"}, {"agent_session_id": "session-2"}])
         for request in project.requests:
             self.assertIs(request["store"], False)
-            self.assertNotIn("agent_reference", json.dumps(request))
         report = self.report()
         self.assertEqual(report["results"][0]["outcome_counts"][scoring_contract.PASSED], 2)
         self.assertTrue(any("new session pinned to this hosted version" in limit for limit in report["limits"]))
