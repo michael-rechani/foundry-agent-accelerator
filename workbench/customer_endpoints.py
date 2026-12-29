@@ -20,9 +20,11 @@ import logging
 import os
 import re
 import time
+import zlib
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlsplit
 
+import httpcore
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -106,6 +108,97 @@ class EndpointFailure(EvaluationTurnFailed):
 class EndpointTimeout(TimeoutError):
     code = "timeout"
     plain_reason = REASONS["timeout"]
+
+
+class PinnedBackend(httpcore.AsyncNetworkBackend):
+    """Dials only the address `check_destination` validated, so the host name is never resolved a second time.
+
+    TLS still runs against the host name: httpcore passes the URL's host as the SNI name and checks the certificate
+    for it, and the Host header is the host name, so pinning the address changes where the socket goes and nothing
+    else.
+    """
+
+    def __init__(self, host, address, backend=None):
+        self.host, self.address = host, address
+        self.backend = backend or httpcore.AnyIOBackend()
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):  # noqa: ASYNC109
+        if host != self.host:
+            raise httpcore.ConnectError("not the configured endpoint host")
+        return await self.backend.connect_tcp(self.address, port, timeout=timeout, local_address=local_address,
+                                              socket_options=socket_options)
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):  # noqa: ASYNC109
+        raise httpcore.ConnectError("unix sockets are not used")
+
+    async def sleep(self, seconds):
+        await self.backend.sleep(seconds)
+
+
+class PinnedTransport(httpx.AsyncHTTPTransport):
+    """An httpx transport whose connections go to one validated address. No proxy, no retries."""
+
+    def __init__(self, host, address, backend=None):
+        super().__init__(trust_env=False)
+        # httpx has no public option for the network backend, so swap in a pool that uses the pinned one.
+        self._pool = httpcore.AsyncConnectionPool(ssl_context=httpx.create_ssl_context(trust_env=False),
+                                                  network_backend=PinnedBackend(host, address, backend))
+
+
+class BoundedBody:
+    """Collects a reply body, decoding gzip or deflate here so decoded bytes are counted as they are produced.
+
+    Decompression is asked for at most one byte past the cap at a time, so a small compressed reply that expands
+    to gigabytes stops at the cap instead of being expanded in memory first.
+    """
+
+    def __init__(self, content_encoding, limit=MAX_RESPONSE_BYTES):
+        encoding = (content_encoding or "").strip().lower()
+        self.limit, self.raw, self.body = limit, 0, bytearray()
+        self.wbits = {"": None, "identity": None, "gzip": 31, "x-gzip": 31, "deflate": 15}.get(encoding, 0)
+        if self.wbits == 0:
+            raise EndpointFailure("bad_response")
+        self.inflater = zlib.decompressobj(self.wbits) if self.wbits else None
+        self.started = False
+
+    def add(self, data):
+        if len(self.body) + len(data) > self.limit:
+            raise EndpointFailure("too_large")
+        self.body += data
+
+    def feed(self, chunk):
+        self.raw += len(chunk)
+        if self.raw > self.limit:
+            raise EndpointFailure("too_large")
+        if self.inflater is None:
+            self.add(chunk)
+            return
+        data = chunk
+        while data:
+            try:
+                out = self.inflater.decompress(data, self.limit - len(self.body) + 1)
+            except zlib.error:
+                if self.wbits != 15 or self.started:
+                    raise EndpointFailure("bad_response") from None
+                # Some servers send raw deflate without the zlib header, as httpx also allows.
+                self.wbits, self.inflater = -15, zlib.decompressobj(-15)
+                continue
+            self.started = True
+            self.add(out)
+            if self.inflater.unconsumed_tail:
+                data = self.inflater.unconsumed_tail
+            elif self.inflater.eof and self.inflater.unused_data and self.wbits == 31:
+                data, self.inflater = self.inflater.unused_data, zlib.decompressobj(31)
+            else:
+                data = b""
+
+    def finish(self):
+        if self.inflater is not None:
+            try:
+                self.add(self.inflater.flush())
+            except zlib.error:
+                raise EndpointFailure("bad_response") from None
+        return bytes(self.body)
 
 
 @dataclass(frozen=True)
@@ -433,12 +526,13 @@ def retry_after(headers):
 class CustomerEndpoints:
     """The configured customer endpoints, the GET /api/evaluate/endpoints route and the `turn` that calls one."""
 
-    def __init__(self, settings, endpoints=(), *, credentials=None, transport=None, resolver=None,
-                 clock=time.monotonic, day=None):
+    def __init__(self, settings, endpoints=(), *, credentials=None, transport=None, network_backend=None,
+                 resolver=None, clock=time.monotonic, day=None):
         self.settings = settings
         self.endpoints = {endpoint.id: endpoint for endpoint in endpoints}
         self.credentials = credentials or EndpointCredentials()
-        self.transport, self.clock = transport, clock
+        # `transport` replaces the pinned transport in tests only; `network_backend` is what the pinned one dials with.
+        self.transport, self.network_backend, self.clock = transport, network_backend, clock
         self.resolver = resolver or self.resolve_addresses
         self.day = day or (lambda: time.strftime("%Y-%m-%d", time.gmtime()))
         self.calls = {}
@@ -494,11 +588,16 @@ class CustomerEndpoints:
         return [info[4][0] for info in infos]
 
     async def check_destination(self, endpoint):
-        """Refuse a host that now resolves to a local or platform address (a DNS change after configuration)."""
+        """The address to dial, after refusing a host that now resolves to a local or platform address.
+
+        Every resolved address must be allowed, and the call then connects to the first one, so a DNS answer that
+        changes between this check and the connection can't move the call somewhere else.
+        """
         try:
             addresses = await self.resolver(endpoint.host, endpoint.port)
         except OSError:
             raise EndpointFailure("unreachable") from None
+        checked = []
         for address in addresses:
             try:
                 parsed = ipaddress.ip_address(address.split("%", 1)[0])
@@ -506,8 +605,10 @@ class CustomerEndpoints:
                 raise EndpointFailure("destination") from None
             if blocked_address(parsed):
                 raise EndpointFailure("destination")
-        if not addresses:
+            checked.append(str(parsed))
+        if not checked:
             raise EndpointFailure("unreachable")
+        return checked[0]
 
     def admit(self, endpoint):
         key = (endpoint.id, self.day())
@@ -526,7 +627,7 @@ class CustomerEndpoints:
         endpoint = self.endpoints.get(agent.get("customer_endpoint"))
         if endpoint is None:
             raise EndpointFailure("destination")
-        await self.check_destination(endpoint)
+        address = await self.check_destination(endpoint)
         try:
             headers = await self.credentials.headers(endpoint)
         except Exception as problem:
@@ -535,11 +636,13 @@ class CustomerEndpoints:
                                        "endpoint": endpoint.id, "error_type": type(problem).__name__}))
             raise EndpointFailure("credential") from None
         self.admit(endpoint)
-        headers.update({"Content-Type": "application/json", "Accept": "application/json"})
+        headers.update({"Content-Type": "application/json", "Accept": "application/json",
+                        "Accept-Encoding": "gzip, deflate"})
         started = self.clock()
         try:
             async with asyncio.timeout(endpoint.timeout_s):
-                status, response_headers, body = await self.post(endpoint, headers, request_body(endpoint, prompt))
+                status, response_headers, body = await self.post(endpoint, address, headers,
+                                                                  request_body(endpoint, prompt))
         except (TimeoutError, httpx.TimeoutException):
             self.log(endpoint, "timeout")
             raise EndpointTimeout() from None
@@ -559,18 +662,19 @@ class CustomerEndpoints:
                 "no_answer": no_answer, "output_limited": limited, "tool_calls_seen": tools,
                 "usage_reported": bool(usage)}
 
-    async def post(self, endpoint, headers, body):
-        async with httpx.AsyncClient(transport=self.transport, follow_redirects=False, trust_env=False,
+    async def post(self, endpoint, address, headers, body):
+        transport = self.transport or PinnedTransport(endpoint.host, address, self.network_backend)
+        async with httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False,
                                      timeout=httpx.Timeout(endpoint.timeout_s)) as client:
             async with client.stream("POST", endpoint.url, headers=headers, json=body) as response:
-                chunks, size = [], 0
-                async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > MAX_RESPONSE_BYTES:
-                        self.log(endpoint, "too_large", response.status_code)
-                        raise EndpointFailure("too_large")
-                    chunks.append(chunk)
-                return response.status_code, response.headers, b"".join(chunks)
+                try:
+                    reply = BoundedBody(response.headers.get("content-encoding"))
+                    async for chunk in response.aiter_raw():
+                        reply.feed(chunk)
+                    return response.status_code, response.headers, reply.finish()
+                except EndpointFailure as failure:
+                    self.log(endpoint, failure.code, response.status_code)
+                    raise
 
     def classify(self, endpoint, status, headers, body):
         try:

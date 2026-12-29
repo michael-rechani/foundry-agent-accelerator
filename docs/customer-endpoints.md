@@ -116,8 +116,9 @@ It reads `output_text`, or the `output_text` parts of `message` items in `output
 It reads `choices[0].message.content`, `choices[0].finish_reason` and `usage.prompt_tokens` /
 `usage.completion_tokens`.
 
-Each question is one fresh single-turn call. A reply larger than 1 MiB is refused. Redirects are
-not followed.
+Each question is one fresh single-turn call. A reply larger than 1 MiB is refused; the limit counts
+the decoded bytes as they arrive, so a small compressed reply that expands past 1 MiB stops at the
+limit. Only gzip and deflate encodings are accepted. Redirects are not followed.
 
 ## Run a check
 
@@ -158,7 +159,7 @@ and daily turn budget apply.
 | Threat | Control |
 | --- | --- |
 | A Lab user points the Lab at an arbitrary URL (SSRF). | Users send only `endpoint:<id>`. URLs come from admin configuration, must be HTTPS and must match a separate host allow-list. |
-| The configured name later resolves to the metadata service, the wire server or loopback. | Before each call the host is resolved and refused if any address is loopback, link-local (including `169.254.169.254`), `168.63.129.16`, multicast, unspecified or reserved. A small DNS time-of-check gap remains; keep endpoint DNS in a zone you control. |
+| The configured name later resolves to the metadata service, the wire server or loopback. | Before each call the host is resolved and refused if any address is loopback, link-local (including `169.254.169.254`), `168.63.129.16`, multicast, unspecified or reserved. The call then connects to the address that was checked, so the name isn't resolved a second time; TLS still checks the certificate for the host name, and the Host header is the host name. |
 | A redirect sends the call, and its credential, elsewhere. | Redirects are never followed. |
 | The Lab's Foundry or Azure token leaks to the customer. | The adapter uses its own HTTP client, never the Foundry client. Managed-identity scopes must be the endpoint's own (`api://…` or its host). Proxy environment variables are ignored. |
 | A key ends up in the repository, logs or reports. | Keys live only in Key Vault and are read at run time. Logs record endpoint id, outcome and HTTP status only. Reports never hold the URL, prompt, reply or credential. |

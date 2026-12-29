@@ -1,9 +1,13 @@
 import asyncio
+import gzip
 import json
+import ssl
 import tempfile
 import unittest
+import zlib
 from types import SimpleNamespace
 
+import httpcore
 import httpx
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -62,6 +66,50 @@ class FakeCredential:
         return SimpleNamespace(token=TOKEN)
 
 
+class RecordingStream(httpcore.AsyncMockStream):
+    def __init__(self, record, buffer):
+        super().__init__(buffer)
+        self.record = record
+
+    async def write(self, buffer, timeout=None):  # noqa: ASYNC109
+        self.record["sent"] += buffer
+
+    async def start_tls(self, ssl_context, server_hostname=None, timeout=None):  # noqa: ASYNC109
+        self.record["tls"] = (server_hostname, ssl_context.check_hostname, ssl_context.verify_mode)
+        return self
+
+
+class RecordingBackend(httpcore.AsyncNetworkBackend):
+    """A fake socket layer: records where the call dials and what TLS name it uses, then plays back a reply."""
+
+    def __init__(self, reply):
+        self.reply, self.record = reply, {"connects": [], "sent": b"", "tls": None}
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):  # noqa: ASYNC109
+        self.record["connects"].append((host, port))
+        return RecordingStream(self.record, [self.reply])
+
+    async def sleep(self, seconds):
+        await asyncio.sleep(seconds)
+
+
+class Chunks(httpx.AsyncByteStream):
+    """A reply body that arrives over the wire in pieces, as a real response does."""
+
+    def __init__(self, data):
+        self.data = data
+
+    async def __aiter__(self):
+        for start in range(0, len(self.data), 65536):
+            yield self.data[start:start + 65536]
+
+
+def http_reply(body, **headers):
+    lines = [b"HTTP/1.1 200 OK", b"Content-Type: application/json", f"Content-Length: {len(body)}".encode()]
+    lines += [f"{name}: {value}".encode() for name, value in headers.items()]
+    return b"\r\n".join(lines) + b"\r\n\r\n" + body
+
+
 class Fixture(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.requests = []
@@ -71,7 +119,11 @@ class Fixture(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     def endpoints(self, handler, *items, mode="private"):
         def route(request):
             self.requests.append(request)
-            return handler(request)
+            response = handler(request)
+            if isinstance(response.stream, httpx.ByteStream):
+                response = httpx.Response(response.status_code, headers=response.headers,
+                                          stream=Chunks(b"".join(response.stream)))
+            return response
 
         transport = httpx.MockTransport(route)
 
@@ -209,6 +261,53 @@ class TurnTests(Fixture):
                 self.assertEqual(raised.exception.code, code)
                 self.assertEqual(raised.exception.plain_reason, ce.REASONS[code])
         self.assertEqual(len([r for r in self.requests if r.url.host == "169.254.169.254"]), 0)
+
+    async def test_call_dials_the_validated_address_and_keeps_the_host_name_for_tls(self):
+        backend = RecordingBackend(http_reply(json.dumps(responses_body()).encode()))
+        resolved = []
+
+        async def resolver(host, port):
+            resolved.append(host)
+            return ["10.20.0.4", "10.20.0.5"]
+
+        endpoints = ce.CustomerEndpoints(settings(), parse(config()), network_backend=backend, resolver=resolver,
+                                         credentials=ce.EndpointCredentials(credential=self.credential))
+        reply = await endpoints.turn(self.agent(endpoints), QUESTION)
+        self.assertEqual(reply["text"], MARKER)
+        self.assertEqual(resolved, [HOST])
+        self.assertEqual(backend.record["connects"], [("10.20.0.4", 443)])
+        self.assertEqual(backend.record["tls"], (HOST, True, ssl.CERT_REQUIRED))
+        self.assertIn(f"Host: {HOST}".encode(), backend.record["sent"])
+        with self.assertRaises(httpcore.ConnectError):
+            await ce.PinnedBackend(HOST, "10.20.0.4", backend).connect_tcp("169.254.169.254", 443)
+        self.assertEqual(len(backend.record["connects"]), 1)
+
+    async def test_compressed_replies_are_capped_while_they_are_decoded(self):
+        bomb = gzip.compress(b"0" * (64 * ce.MAX_RESPONSE_BYTES))
+        self.assertLess(len(bomb), ce.MAX_RESPONSE_BYTES)
+        raw_deflate = zlib.compressobj(wbits=-15)
+        cases = (
+            ({"Content-Encoding": "gzip"}, gzip.compress(json.dumps(responses_body()).encode()), None),
+            ({"Content-Encoding": "deflate"},
+             raw_deflate.compress(json.dumps(responses_body()).encode()) + raw_deflate.flush(), None),
+            ({"Content-Encoding": "gzip"}, bomb, "too_large"),
+            ({"Content-Encoding": "br"}, b"anything", "bad_response"),
+        )
+        for headers, content, code in cases:
+            with self.subTest(code=code, encoding=headers["Content-Encoding"]):
+                endpoints = self.endpoints(lambda request, headers=headers, content=content: httpx.Response(
+                    200, headers=headers, stream=Chunks(content)))
+                if code is None:
+                    self.assertEqual((await endpoints.turn(self.agent(endpoints), QUESTION))["text"], MARKER)
+                    continue
+                with self.assertRaises(ce.EndpointFailure) as raised:
+                    await endpoints.turn(self.agent(endpoints), QUESTION)
+                self.assertEqual(raised.exception.code, code)
+        self.assertEqual(self.requests[0].headers["accept-encoding"], "gzip, deflate")
+        body = ce.BoundedBody("gzip")
+        with self.assertRaises(ce.EndpointFailure):
+            body.feed(bomb)
+        self.assertLessEqual(len(body.body), ce.MAX_RESPONSE_BYTES)
 
     async def test_timeouts_throttling_and_content_filter(self):
         def slow(request):
