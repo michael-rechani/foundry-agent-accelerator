@@ -72,8 +72,8 @@ export function ExportMenu({
         <h3 id={`${hintId}-title`}>Share this report</h3>
         <p id={hintId} className="ev-quiet">
           {includeNames
-            ? 'Names are included. Question and answer text is never included.'
-            : 'Redacted: agent, model, test set and people’s names, links and IDs are hidden. Question and answer text is never included.'}
+            ? 'Names, notes and limits are included as written. Question and answer text is never included.'
+            : 'Redacted: names, links and IDs are hidden, and the report’s own notes and limits are left out. Question and answer text is never included.'}
         </p>
         <label htmlFor={namesId} className="ev-export-names">
           <input

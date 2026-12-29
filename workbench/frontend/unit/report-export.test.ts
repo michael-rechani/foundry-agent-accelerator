@@ -42,6 +42,10 @@ const SECRETS = {
   tool: 'claims-db-lookup',
   reason: 'Expected the reply to mention policy number 88-1234',
   caseId: 'refund-for-jane-doe',
+  customer: 'Northwind Health',
+  principal: 'Priya Raman',
+  kind: 'Northwind refunds',
+  priceFile: 'C:\\Users\\alice\\prices.json',
 }
 
 // A Quick Check report carrying names, identifiers and a free-text reason that must not leak.
@@ -64,6 +68,7 @@ function quickCheck(): ExperimentReport {
     notes: [
       `Asked ${SECRETS.agent} at ${SECRETS.endpoint} for ${SECRETS.person}.`,
       `Resource ${SECRETS.resource} in subscription ${SECRETS.subscription}.`,
+      `Run for ${SECRETS.customer}; reviewed by ${SECRETS.principal}.`,
     ],
     dataset: {
       id: `lab-custom-${SECRETS.agent}`,
@@ -136,7 +141,10 @@ function quickCheck(): ExperimentReport {
       },
     ],
     comparisons: [],
-    limits: [`Cost covers ${SECRETS.model} tokens only.`],
+    limits: [
+      `Cost covers ${SECRETS.model} tokens only.`,
+      `Only ${SECRETS.customer} weekday traffic, per ${SECRETS.principal}.`,
+    ],
     price_table: null,
   })
 }
@@ -168,12 +176,50 @@ describe('report export redaction', () => {
         SECRETS.tool,
         SECRETS.caseId,
         'Contoso Claims',
+        SECRETS.customer,
+        SECRETS.principal,
       ])
         assert.ok(!text.includes(secret), `leaked ${secret}`)
       assert.ok(!text.includes(SECRETS.reason), 'leaked a reason')
     }
     assert.equal(doc.target.agent, 'Target agent')
     assert.equal(doc.target.version, '4')
+    assert.deepEqual(doc.notes, [
+      "The report's own 3 notes are left out of this redacted copy, because free text can name people, customers or resources. Turn on Include names and identifiers to include them.",
+    ])
+    assert.ok(doc.limits.some((line) => line.includes("report's own 2 limits")))
+    assert.ok(doc.limits.some((line) => line.includes('contract rates')))
+  })
+
+  it('numbers custom kinds of test and hides a price file path by default', () => {
+    const value = report()
+    value.evidence_class = 'recorded_from_live'
+    value.price_table = { ...value.price_table!, file: SECRETS.priceFile }
+    const rename = (record: Record<string, unknown>) => {
+      record[SECRETS.kind] = record.conflict
+      delete record.conflict
+    }
+    rename(value.dataset.categories)
+    for (const result of value.results) {
+      rename(result.category_pass_rates)
+      for (const item of result.failed_cases)
+        if (item.category === 'conflict') item.category = SECRETS.kind
+    }
+    const doc = buildExport(value, 'large-fixed', { generatedAt: when })
+    for (const text of everyFormat(doc)) {
+      assert.ok(!text.includes(SECRETS.kind), 'leaked a custom kind')
+      assert.ok(!text.includes('alice'), 'leaked a price file path')
+    }
+    assert.ok(doc.kinds.some((row) => row.title === 'Kind 1'))
+    assert.ok(doc.cases.some((row) => row.kind === 'Kind 1'))
+    assert.ok(doc.kinds.some((row) => row.title === 'Sticks to the facts'))
+
+    const named = buildExport(value, 'large-fixed', {
+      includeNames: true,
+      generatedAt: when,
+    })
+    assert.ok(named.kinds.some((row) => row.title === SECRETS.kind))
+    assert.match(toMarkdown(named), /alice/)
   })
 
   it('includes names only when asked, and still never the reason text', () => {
@@ -185,14 +231,55 @@ describe('report export redaction', () => {
     assert.equal(doc.redacted, false)
     assert.match(markdown, new RegExp(SECRETS.agent))
     assert.match(markdown, new RegExp(SECRETS.model))
+    assert.match(markdown, new RegExp(SECRETS.customer))
+    assert.match(markdown, new RegExp(SECRETS.principal))
     assert.ok(!markdown.includes(SECRETS.reason))
     assert.ok(!toJson(doc).includes(SECRETS.reason))
+  })
+
+  it('hides a name only where it stands as a whole word', () => {
+    const value = quickCheck()
+    value.configs[0].model = 'act'
+    value.notes = []
+    const doc = buildExport(value, '', { generatedAt: when })
+    assert.ok(
+      doc.method.some((line) => line.includes('checks for a reply')),
+      'ordinary words stay readable',
+    )
+    assert.ok(doc.limits.some((line) => line.includes('contract rates')))
+  })
+
+  it('hides a setup ID quoted in notes and reasons', () => {
+    const id = 'pin-contoso-gpt-4-1'
+    const value = parseReport(
+      JSON.parse(JSON.stringify(raw).replaceAll('large-fixed', id)),
+    )
+    value.evidence_class = 'recorded_from_live'
+    value.notes.push(`${id}: 3 of 120 runs have no timing.`)
+    const comparison = value.comparisons.find((item) => item.config_id === id)!
+    comparison.reasons.push(
+      `${id}: 2 of 120 answers got no reply because of an error.`,
+    )
+    const doc = buildExport(value, id, { generatedAt: when })
+    assert.notEqual(value.configs.find((item) => item.id === id)?.label, id)
+    for (const text of [toJson(doc), toMarkdown(doc), toHtml(doc, '')]) {
+      assert.ok(!text.includes(id), 'leaked a setup ID')
+      assert.ok(!text.includes('contoso'), 'leaked part of a setup ID')
+    }
+    assert.ok(
+      doc.verdict.notes.includes(
+        'Compared setup: 2 of 120 answers got no reply because of an error.',
+      ),
+    )
   })
 
   it('escapes report text in the HTML', () => {
     const value = quickCheck()
     value.limits = ['<script>alert(1)</script>']
-    const html = toHtml(buildExport(value, '', { generatedAt: when }), '')
+    const html = toHtml(
+      buildExport(value, '', { includeNames: true, generatedAt: when }),
+      '',
+    )
     assert.ok(!html.includes('<script>alert'))
     assert.match(html, /&lt;script&gt;/)
   })

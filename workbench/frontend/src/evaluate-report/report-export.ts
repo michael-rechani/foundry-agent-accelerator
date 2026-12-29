@@ -1,7 +1,8 @@
 // A shareable copy of the scorecard: print-ready HTML, Markdown and JSON.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Every number comes from the same report-model functions the scorecard uses, so the export
-// and the page always agree. Redaction is on unless the caller turns names on. Question and
+// and the page always agree. Redaction is on unless the caller turns names on: names become
+// placeholders, and the report's own free-text notes and limits are left out. Question and
 // answer text, and the free-text reason a case failed, are never exported.
 import {
   OUTCOMES,
@@ -194,10 +195,38 @@ function scrubber(names: Map<string, string>): Scrub {
     let out = text
     for (const [pattern, placeholder] of PATTERNS)
       out = out.replace(pattern, placeholder)
+    // Whole names only, so a short name never rewrites part of an ordinary word.
     for (const [term, placeholder] of terms)
-      out = out.replace(new RegExp(escapeRegExp(term), 'gi'), placeholder)
+      out = out.replace(
+        new RegExp(`(?<![\\w-])${escapeRegExp(term)}(?![\\w-])`, 'gi'),
+        placeholder,
+      )
     return out
   }
+}
+
+// Kinds of test the Lab names itself. Any other kind was named by whoever wrote the test set.
+const LAB_CATEGORIES = new Set([
+  ...Object.keys(categoryTitles),
+  'Answer contains',
+  'Answer present',
+  'your questions',
+])
+
+// Custom kinds of test, numbered in the order the report lists them.
+function customKinds(report: ExperimentReport): Map<string, string> {
+  const kinds = new Map<string, string>()
+  const add = (name: string) => {
+    if (!LAB_CATEGORIES.has(name) && !kinds.has(name))
+      kinds.set(name, `Kind ${kinds.size + 1}`)
+  }
+  Object.keys(report.dataset.categories).forEach(add)
+  for (const result of report.results) {
+    Object.keys(result.category_pass_rates).forEach(add)
+    for (const item of result.failed_cases) add(item.category)
+    for (const item of result.case_measurements ?? []) add(item.category)
+  }
+  return kinds
 }
 
 const splitVersion = (label: string) => {
@@ -211,6 +240,7 @@ function sensitiveNames(
   report: ExperimentReport,
   agentLabels: Record<string, string>,
   setupId: string,
+  kinds: Map<string, string>,
 ): Map<string, string> {
   const names = new Map<string, string>()
   const add = (term: string | null | undefined, placeholder: string) => {
@@ -218,17 +248,17 @@ function sensitiveNames(
   }
   const single = report.configs.length === 1
   report.configs.forEach((config, index) => {
-    add(
-      config.label,
-      single
-        ? HIDDEN.agent
-        : config.id === report.baseline_config_id
-          ? 'Reference setup'
-          : config.id === setupId
-            ? 'Compared setup'
-            : `Setup ${index + 1}`,
-    )
+    const placeholder = single
+      ? HIDDEN.agent
+      : config.id === report.baseline_config_id
+        ? 'Reference setup'
+        : config.id === setupId
+          ? 'Compared setup'
+          : `Setup ${index + 1}`
+    add(config.label, placeholder)
+    if (config.id !== QUICK_CHECK) add(config.id, placeholder)
   })
+  for (const [name, placeholder] of kinds) add(name, placeholder)
   for (const config of report.configs) {
     add(splitVersion(config.label).name, HIDDEN.agent)
     add(config.agent, HIDDEN.agent)
@@ -261,9 +291,14 @@ export function buildExport(
   const includeNames = options.includeNames ?? false
   const agentLabels = options.agentLabels ?? {}
   const subject = subjectOf(report, setupId)
+  const kindNames = includeNames
+    ? new Map<string, string>()
+    : customKinds(report)
+  const kindTitle = (name: string) =>
+    kindNames.get(name) ?? categoryTitles[name] ?? name
   const scrub: Scrub = includeNames
     ? (text) => text
-    : scrubber(sensitiveNames(report, agentLabels, subject.setup.id))
+    : scrubber(sensitiveNames(report, agentLabels, subject.setup.id, kindNames))
   const { setup, reference, result, comparison } = subject
   const quickCheck = report.baseline_config_id === QUICK_CHECK
   const evidence = report.evidence_class
@@ -476,7 +511,7 @@ export function buildExport(
     subject.referenceResult,
     comparison,
   ).map((row) => ({
-    title: scrub(row.title),
+    title: scrub(includeNames ? row.title : kindTitle(row.name)),
     cases: row.cases,
     pass_rate: percent(row.rate),
     rate: row.rate,
@@ -487,12 +522,16 @@ export function buildExport(
   const cases = quickCheck
     ? qcOutcomes.map((outcome, index) => ({
         id: `Question ${index + 1}`,
-        kind: scrub(outcome.item.category),
+        kind: scrub(
+          includeNames
+            ? outcome.item.category
+            : kindTitle(outcome.item.category),
+        ),
         status: outcome.status,
       }))
     : caseOutcomes(result?.failed_cases ?? []).map((row, index) => ({
         id: includeNames ? row.caseId : `Case ${index + 1}`,
-        kind: scrub(categoryTitles[row.category] ?? row.category),
+        kind: scrub(kindTitle(row.category)),
         status: statusLabels[row.status],
       }))
 
@@ -517,18 +556,53 @@ export function buildExport(
   const provenance = provenanceRows(report.provenance)
     .filter((row) => includeNames || row.label !== 'Run by')
     .map((row) => ({ label: row.label, value: scrub(row.value) }))
-  const prices = priceSummary(report.price_table).map(scrub)
+  const prices = priceSummary(report.price_table)
+    // A price file is often a local path, which can carry a person's name.
+    .filter((part) => includeNames || !part.startsWith('File '))
+    .map(scrub)
   if (prices.length)
     provenance.push({ label: 'Price list', value: prices.join('; ') })
 
+  // The report's own notes and limits are free text, which can name a customer, a person or a
+  // resource that no pattern can catch. A redacted copy leaves them out and gives the Lab's
+  // standard limits instead.
+  const leftOut = (count: number, what: string) =>
+    `The report's own ${plural(count, what)} ${count === 1 ? 'is' : 'are'} left out of this redacted copy, because free text can name people, customers or resources. Turn on Include names and identifiers to include ${count === 1 ? 'it' : 'them'}.`
+  const limits = includeNames
+    ? report.limits
+    : [
+        ...(quickCheck
+          ? [
+              'A Quick Check asks a few questions once each. Treat it as a first look, not a release decision.',
+            ]
+          : []),
+        'A small test set can hide or exaggerate a gap of a few points.',
+        'Cost uses list prices, not your contract rates.',
+        'Reply times depend on where and when they were measured.',
+        ...(unmeasured
+          ? [
+              'These numbers were not measured live here, so they are not assessed.',
+            ]
+          : []),
+        ...(report.limits.length
+          ? [leftOut(report.limits.length, 'limit')]
+          : []),
+      ]
+  const notes = includeNames
+    ? report.notes
+    : report.notes.length
+      ? [leftOut(report.notes.length, 'note')]
+      : []
+
   const redaction = includeNames
     ? [
-        'Names are included: agent, model, test set and tool names, and who ran the report.',
+        'Names are included: agent, model, test set and tool names, and who ran the report. The report\u2019s own notes and limits are included as written.',
         'Question and answer text, and the reason text of each case, are never included.',
       ]
     : [
-        'Redacted: agent, model, test set, tool and person names are hidden. Links, email addresses, IDs and Azure resource names in notes are hidden.',
-        'Case IDs are replaced with numbers.',
+        'Redacted: agent, model, setup, test set, tool and person names are hidden. Custom kinds of test and case IDs are replaced with numbers.',
+        'The report\u2019s own notes and limits are left out, because free text can name people or customers. The limits shown are the Lab\u2019s standard ones.',
+        'Links, email addresses, IDs, Azure resource names and price file paths are hidden.',
         'Question and answer text, and the reason text of each case, are never included.',
       ]
 
@@ -562,8 +636,8 @@ export function buildExport(
     cases,
     confidence: confidence.lines,
     method,
-    limits: report.limits.map(scrub),
-    notes: report.notes.map(scrub),
+    limits,
+    notes,
     provenance,
     evidence_legend: (
       [

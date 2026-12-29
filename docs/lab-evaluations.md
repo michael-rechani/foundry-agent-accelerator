@@ -279,10 +279,12 @@ numbers come from the same functions the scorecard uses
 ([`report-export.ts`](../workbench/frontend/src/evaluate-report/report-export.ts)), so the export and the page agree.
 A Quick Check export says **Quick Check — indicative** and is never a release decision.
 
-Exports are redacted by default. Agent, model, test set, tool and person names are hidden, case IDs are replaced with
-numbers, and links, email addresses, GUIDs and Azure resource names or endpoints in notes and limits are hidden.
-**Include names and identifiers** turns names back on. Question and answer text, and the reason text written for each
-case, are never exported, because a reason can quote an expected answer.
+Exports are redacted by default. Agent, model, setup, test set, tool and person names are hidden. Custom kinds of test
+and case IDs are replaced with numbers. Links, email addresses, GUIDs, Azure resource names or endpoints, and price
+file paths are hidden. The report's own notes and limits are free text that can name a customer or a person, so a
+redacted copy leaves them out, says how many it left out, and lists the Lab's standard limits instead.
+**Include names and identifiers** turns names, notes and limits back on. Question and answer text, and the reason text
+written for each case, are never exported, because a reason can quote an expected answer.
 
 ## Trends
 
