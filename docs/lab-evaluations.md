@@ -66,6 +66,7 @@ billed. Do not create an agent, change permissions or open a public route for th
 | `WORKBENCH_LAB_EVALUATION_CAP_USD` | Hard cost cap per run in US dollars, above 0 and at most 100. Default `1.00`. |
 | `WORKBENCH_LAB_EVALUATION_RUNS_DIR` | Where finished runs are saved. Default: a temporary folder. |
 | `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER` | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. |
+| `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
 For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
 options. To opt in from the Lab Terraform root (`workbench/infra`), add these to the ignored Lab tfvars:
