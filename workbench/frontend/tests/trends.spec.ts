@@ -431,7 +431,9 @@ test.describe('Trends', () => {
       /Open the report/,
     )
     await quality.last().click()
-    await expect(page).toHaveURL(/#benchmarks\/run$/)
+    await expect(page).toHaveURL(
+      /#benchmarks\/run\?run=lab-run-20250606120000-000005$/,
+    )
     await expect
       .poll(() =>
         state.paths.some((path) =>
