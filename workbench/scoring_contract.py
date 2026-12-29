@@ -54,7 +54,8 @@ def format_percent(fraction):
     It rounds the shortest decimal form of the number (its repr) directly, with no rounding in between, so a value
     just below a tie (0.874499999) rounds down and one on a tie (0.8745) rounds up.
     """
-    shown = f"{(Decimal(repr(fraction)) * 100).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):f}"
+    value = (Decimal(repr(fraction)) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    shown = f"{value.copy_abs() if value.is_zero() else value:f}"  # -0.0 and -0.0004 show as 0%, as in the UI
     return (shown[:-2] if shown.endswith(".0") else shown) + "%"
 
 
