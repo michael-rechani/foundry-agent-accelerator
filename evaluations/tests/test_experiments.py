@@ -689,6 +689,15 @@ class ImportTests(unittest.TestCase):
             self.assertTrue(importer.is_summary(path))
             return importer.from_summary(path)
 
+    def test_a_summary_import_rejects_an_override_below_the_floor_and_keeps_historical_limits(self):
+        path = SUMMARIES / "hosted-router-pin-706.json"
+        with self.assertRaisesRegex(ValueError, "min_cases must be at least 2"):
+            importer.from_summary(path, thresholds={"min_cases": 1})
+        stored = er.read_json(path).get("thresholds") or {}
+        imported = importer.from_summary(path)
+        self.assertEqual(imported["thresholds"]["min_cases"], stored.get("min_cases", 5))
+        self.assertEqual(importer.from_summary(path, thresholds={"min_cases": 8})["thresholds"]["min_cases"], 8)
+
     def test_a_summary_file_becomes_a_valid_imported_report(self):
         report = self.import_summary(self.summary())
         self.assertEqual(er.errors(report), [])
