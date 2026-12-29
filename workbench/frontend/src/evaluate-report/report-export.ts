@@ -11,7 +11,9 @@ import {
   evidenceMeanings,
   evidenceWords,
   errorSummary,
+  bootstrapRows,
   excludedOutcomes,
+  isQuickCheck,
   isUnmeasured,
   modeMeanings,
   modeWords,
@@ -144,8 +146,6 @@ export type ReportExport = {
   redaction: string[]
 }
 
-const QUICK_CHECK = 'foundry-quick-check'
-
 // Placeholders for hidden names. Kept short so a sentence still reads.
 const HIDDEN = {
   agent: 'Target agent',
@@ -256,7 +256,7 @@ function sensitiveNames(
           ? 'Compared setup'
           : `Setup ${index + 1}`
     add(config.label, placeholder)
-    if (config.id !== QUICK_CHECK) add(config.id, placeholder)
+    if (!isQuickCheck(report)) add(config.id, placeholder)
   })
   for (const [name, placeholder] of kinds) add(name, placeholder)
   for (const config of report.configs) {
@@ -300,7 +300,7 @@ export function buildExport(
     ? (text) => text
     : scrubber(sensitiveNames(report, agentLabels, subject.setup.id, kindNames))
   const { setup, reference, result, comparison } = subject
-  const quickCheck = report.baseline_config_id === QUICK_CHECK
+  const quickCheck = isQuickCheck(report)
   const evidence = report.evidence_class
   const unmeasured = isUnmeasured(evidence)
   const compared = setup.id !== reference.id
@@ -349,7 +349,7 @@ export function buildExport(
       }
 
   // Pass rate with its denominator, from the same tiles and tallies as the page.
-  const tileList = tiles(result, comparison)
+  const tileList = tiles(result, comparison, subject.referenceResult)
   const quality = tileList.find((tile) => tile.key === 'quality')!
   const speed = tileList.find((tile) => tile.key === 'speed')!
   const cost = tileList.find((tile) => tile.key === 'cost')!
@@ -403,10 +403,13 @@ export function buildExport(
     denominator_label: denominatorLabel,
     summary,
     note: quickCheck ? tally.uncheckedNote || quality.note : quality.note,
-    inconclusive: errors?.inconclusive ?? false,
+    inconclusive:
+      (errors?.inconclusive ||
+        (compared && errorSummary(subject.referenceResult)?.inconclusive)) ??
+      false,
   }
 
-  const excluded = excludedOutcomes(setup.id)
+  const excluded = excludedOutcomes(result?.scoring_mode)
   const outcomes = counts
     ? OUTCOMES.map((key) => ({
         key,
@@ -553,8 +556,13 @@ export function buildExport(
       : []),
   ]
 
-  const provenance = provenanceRows(report.provenance)
-    .filter((row) => includeNames || row.label !== 'Run by')
+  const provenance = [
+    ...provenanceRows(report.provenance),
+    ...bootstrapRows(comparison),
+  ]
+    .filter(
+      (row) => includeNames || !['Run by', 'Run order'].includes(row.label),
+    )
     .map((row) => ({ label: row.label, value: scrub(row.value) }))
   const prices = priceSummary(report.price_table)
     // A price file is often a local path, which can carry a person's name.

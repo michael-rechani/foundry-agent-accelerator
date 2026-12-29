@@ -221,6 +221,23 @@ class FoundryQuickCheckTests(Harness):
         self.assertEqual((response.status_code, response.json()["error"]["code"]), (429, "over_budget"))
         gateway.quick_check_agent.assert_not_awaited()
 
+    async def test_quick_check_admits_exact_unrounded_cap_only(self):
+        for count, below, exact in ((1, 0.0019, 0.0019384), (3, 0.0058, 0.0058152)):
+            with self.subTest(count=count):
+                gateway = self.gateway("gpt-4.1-nano")
+                gateway.quick_check_agent.return_value[2]["reported_model"] = "gpt-4.1-nano"
+                questions = [f"Question {index}?" for index in range(count)]
+                client = self.build(foundry_gateway=gateway, cap=below)
+                refused = await self.start(client, "foundry:sample@2", "custom", customQuestions=questions)
+                self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (429, "over_budget"))
+                gateway.quick_check_agent.assert_not_awaited()
+
+                client = self.build(foundry_gateway=gateway, cap=exact)
+                started = await self.start(client, "foundry:sample@2", "custom", customQuestions=questions)
+                self.assertEqual(started.status_code, 202, started.text)
+                await self.finished(client, started.json()["runId"])
+                self.assertEqual(gateway.quick_check_agent.await_count, count)
+
     async def test_check_rates_exclude_unanswered_attempts_and_are_unmeasured_without_answers(self):
         gateway = self.gateway()
         client = self.build(foundry_gateway=gateway)

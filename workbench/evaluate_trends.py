@@ -280,7 +280,7 @@ def answer_counts(result, origin):
     legacy and gives none."""
     counts = result.get("outcome_counts")
     if counts is not None:
-        scored = scoring_contract.scored(counts, scoring_contract.excluded_for(result["config_id"]))
+        scored = scoring_contract.scored(counts, scoring_contract.excluded_for(result.get("scoring_mode")))
         return {"scored": scored, "passed": counts[scoring_contract.PASSED]}
     spread = result.get("pass_rate")
     runs = (result.get("case_count") or 0) * (result.get("repeats") or 0)
@@ -299,8 +299,9 @@ def error_fields(result, origin):
     counts = result.get("outcome_counts")
     if counts is None:
         return {"errored": 0} if origin == "reference" else {"errored": None, "scoring": "legacy"}
+    excluded = scoring_contract.excluded_for(result.get("scoring_mode"))
     return {"errored": scoring_contract.errored(counts),
-            "inconclusive": scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result["config_id"]))}
+            "inconclusive": scoring_contract.inconclusive(counts, excluded)}
 
 
 def blocked_count(result):

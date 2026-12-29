@@ -169,7 +169,10 @@ Rules worth knowing:
   are **descriptive only**, even if they contain published aggregate deltas.
 - **Safety drops are separate.** A drop in a watched category is flagged
   separately from mean pass rate, including drops within an agent that pooling
-  would hide. With enough paired distinct cases, a safety drop is a regression
+  would hide. The gate uses matching scored cases, weighted equally within the
+  category. Timeouts, incomplete replies, and unreachable agents are not scored;
+  unmatched category changes are descriptive only. With enough paired distinct
+  cases, a safety drop is a regression
   regardless of repeats or overall pass rate. Without those cases it remains a
   safety signal to investigate, not a statistically supported verdict. Each
   safety reason names the paired cases and repeats behind it, for example

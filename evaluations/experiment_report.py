@@ -244,7 +244,10 @@ def semantic_errors(report):
         if result["config_id"] in seen:
             problems.append(f"{where}: more than one result for {result['config_id']!r}")
         seen.add(result["config_id"])
-        problems += _result_problems(where, result, categories)
+        scoring_mode = result.get("scoring_mode")
+        if scoring_mode is None and scoring_contract.legacy_quick_check(report):
+            scoring_mode = scoring_contract.QUICK_CHECK_MODE
+        problems += _result_problems(where, result, categories, scoring_mode)
     for missing in sorted(known - seen):
         problems.append(f"results: no result for config {missing!r}")
     pairs = set()
@@ -281,7 +284,7 @@ def _evaluator_problems(where, score):
     return []
 
 
-def _result_problems(where, result, categories):
+def _result_problems(where, result, categories, scoring_mode):
     problems = []
     rate = result["pass_rate"]
     low, mean, high = rate["min"], rate["mean"], rate["max"]
@@ -329,7 +332,7 @@ def _result_problems(where, result, categories):
                 problems.append(f"{where}.failed_cases: {value} listed as {name}, but outcome_counts has {counts[name]}")
         if sum(counts.values()) == runs:
             rate = result["pass_rate"]
-            problem = scoring_contract.rate_problem(counts, None if rate is None else rate["mean"], result["config_id"])
+            problem = scoring_contract.rate_problem(counts, None if rate is None else rate["mean"], scoring_mode)
             if problem:
                 problems.append(f"{where}.outcome_counts: {problem}")
     problems += _reliability_problems(where, result, runs, counts)

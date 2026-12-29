@@ -269,6 +269,20 @@ class CommittedReportTests(unittest.TestCase):
         steady = trends.points_from_report(self.timed_out("steady", 10, 1), "lab")[0]
         self.assertEqual((steady.errored, steady.inconclusive), (1, False))
 
+    def test_quick_check_trend_matches_the_report_denominator_and_reliability(self):
+        document = report("quick", "2030-06-12T08:00:00+00:00", cases=10, rate=1.0,
+                          failed=["blocked by the filter"] * 5 + ["timed out"])
+        result = document["results"][0]
+        result["scoring_mode"] = "quick_check"
+        result["outcome_counts"] = {"passed": 4, "failed_check": 0, "blocked_content_filter": 5, "unanswered": 0,
+                                    "error_timeout": 1, "error_incomplete": 0, "error_unreachable": 0}
+        for failure, outcome in zip(result["failed_cases"], ["blocked_content_filter"] * 5 + ["error_timeout"],
+                                    strict=True):
+            failure["outcome"] = outcome
+        point, = trends.points_from_report(lab.validate_report(document), "lab")
+        self.assertEqual((point.passed, point.scored, point.pass_rate), (4, 4, 1.0))
+        self.assertEqual((point.blocked, point.errored, point.inconclusive), (5, 1, True))
+
     def test_a_lab_report_without_outcome_counts_uses_the_legacy_definition(self):
         old = lab.validate_report(report("old", "2030-06-12T08:00:00+00:00", failed=["broke a rule"]))
         self.assertEqual([(p.errored, p.scoring) for p in trends.points_from_report(old, "lab")], [(None, "legacy")])

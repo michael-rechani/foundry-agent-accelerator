@@ -78,6 +78,27 @@ class ValidationTests(unittest.TestCase):
         self.assertNotIn("secret", checked)
         self.assertNotIn("token", checked["configs"][0])
 
+    def test_run_order_and_stored_and_current_bootstraps_survive_lab_validation(self):
+        data = json.loads((GENERATED_REPORTS / "router-pin-706-customer-support-escalation.json").read_text(
+            encoding="utf-8"))
+        data["provenance"] = {"run_order": {"method": "interleaved", "seed": 0}}
+        current = experiments_api.verdict_rules.recompute(data)["comparisons"][0]
+        stored = {**current, "paired_pass_rate": {**current["paired_pass_rate"],
+                  "bootstrap": {"seed": 0, "resamples": 2000, "comparisons": 2, "adjustment": "bonferroni"}}}
+        data["comparisons"] = [stored]
+        validated = validate_report(data)
+        self.assertEqual(validated["provenance"]["run_order"], data["provenance"]["run_order"])
+        self.assertEqual(validated["comparisons"][0]["paired_pass_rate"], stored["paired_pass_rate"])
+        served = experiments_api.with_current_verdicts(data, validated)
+        self.assertEqual(served["comparisons"][0]["paired_pass_rate"], current["paired_pass_rate"])
+        self.assertEqual(served["comparisons"][0]["stored_bootstrap"], stored["paired_pass_rate"]["bootstrap"])
+        self.assertNotIn("paired_pass_rate", validate_report(sample())["comparisons"][0])
+        for field, invalid in (("comparisons", 0), ("seed", True), ("resamples", -1), ("adjustment", "other")):
+            with self.subTest(field=field), self.assertRaises(ReportError):
+                bad = copy.deepcopy(data)
+                bad["comparisons"][0]["paired_pass_rate"]["bootstrap"][field] = invalid
+                validate_report(bad)
+
     def test_case_measurements_are_optional_checked_and_allowlisted(self):
         data = sample()
         self.assertNotIn("case_measurements", validate_report(data)["results"][0])

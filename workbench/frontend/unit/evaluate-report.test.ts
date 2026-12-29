@@ -107,7 +107,7 @@ describe('failure heatmap', () => {
     const quickCheck = [
       {
         ...columns[0],
-        config: { ...columns[0].config, id: 'foundry-quick-check' },
+        scoringMode: 'quick_check' as const,
       },
     ]
     assert.equal(heatmapRollup(quickCheck, rows).scored, 2)
@@ -473,6 +473,8 @@ describe('confidence', () => {
     const result = structuredClone(subjectOf(open, 'large-fixed').result!)
     // Every other question timed out; the five that came back all passed.
     result.config_id = 'this-agent'
+    result.case_count = 10
+    result.repeats = 1
     result.outcome_counts = {
       passed: 5,
       failed_check: 0,
@@ -497,6 +499,7 @@ describe('confidence', () => {
       passed: 19,
       error_timeout: 1,
     }
+    result.case_count = 20
     assert.equal(
       tiles(result, null)[0].note,
       '1 not answered (errors), not in this rate',
@@ -505,6 +508,47 @@ describe('confidence', () => {
     const nineteen = confidenceFor(open, result)
     assert.equal(nineteen.small, true)
     assert.equal(nineteen.badge, '19 scored runs, small sample')
+  })
+
+  it('suppresses a favorable quality badge when either compared setup is unreliable', () => {
+    const { result, referenceResult, comparison } = subjectOf(
+      report(),
+      'large-fixed',
+    )
+    assert.ok(result && referenceResult && comparison)
+    const candidate = { ...result, case_count: 5, repeats: 3, failed_cases: [] }
+    const reference = {
+      ...referenceResult,
+      case_count: 5,
+      repeats: 3,
+      failed_cases: [],
+    }
+    const compared = { ...comparison, pass_rate_delta: 0.25 }
+    const unreliable = {
+      passed: 9,
+      failed_check: 3,
+      error_timeout: 3,
+      blocked_content_filter: 0,
+      unanswered: 0,
+      error_unreachable: 0,
+      error_incomplete: 0,
+    }
+
+    assert.equal(tiles(candidate, compared, reference)[0].pill?.tone, 'good')
+    const [badReference] = tiles(candidate, compared, {
+      ...reference,
+      outcome_counts: unreliable,
+    })
+    assert.equal(badReference.pill, null)
+    assert.equal(badReference.delta, null)
+    assert.match(badReference.note ?? '', /3 of 15 reference questions/)
+    const [badCandidate] = tiles(
+      { ...candidate, outcome_counts: unreliable },
+      compared,
+      reference,
+    )
+    assert.equal(badCandidate.pill, null)
+    assert.match(badCandidate.note ?? '', /Inconclusive: 3 of 15/)
   })
 
   it('calls a 3-case Lab run a small sample even when the report sets no minimum', () => {

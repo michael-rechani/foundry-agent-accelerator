@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { ExperimentChart } from '../ExperimentChart'
 import {
   NOT_MEASURED,
+  bootstrapRows,
   chartPoints,
   change,
   comparisonFor,
@@ -21,6 +22,7 @@ import {
   seconds,
   whole,
   type ExperimentConfig,
+  type Comparison,
   type ExperimentReport,
   type ExperimentResult,
 } from '../experiments'
@@ -372,10 +374,19 @@ function MoreMeasurements({ subject }: { subject: Subject }) {
   )
 }
 
-function MethodAndLimits({ report }: { report: ExperimentReport }) {
+function MethodAndLimits({
+  report,
+  comparison,
+}: {
+  report: ExperimentReport
+  comparison: Comparison | null
+}) {
   const rules = limitRows(report.thresholds)
   const prices = priceSummary(report.price_table)
-  const provenance = provenanceRows(report.provenance)
+  const provenance = [
+    ...provenanceRows(report.provenance),
+    ...bootstrapRows(comparison),
+  ]
   return (
     <Panel
       title="Method and limits"
@@ -468,7 +479,7 @@ export function ReportPanels({
         <CompareWithReference report={report} subject={subject} kinds={kinds} />
       )}
       <MoreMeasurements subject={subject} />
-      <MethodAndLimits report={report} />
+      <MethodAndLimits report={report} comparison={subject.comparison} />
     </div>
   )
 }

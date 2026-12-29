@@ -50,6 +50,7 @@ const quickCheckResult = run({
     results: [
       {
         config_id: quickCheckId,
+        scoring_mode: 'quick_check',
         repeats: 1,
         case_count: 2,
         pass_rate: { mean: 0.5, min: 0.5, max: 0.5, per_repeat: [0.5] },
