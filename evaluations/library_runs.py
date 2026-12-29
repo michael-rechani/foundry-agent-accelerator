@@ -58,6 +58,7 @@ from library_rules import (
     is_number, is_profile_map, valid_date,
 )
 from safety_errors import is_content_filter_error
+import scoring_contract
 from tool_receipts import execution_receipts
 
 HERE = Path(__file__).resolve().parent
@@ -80,11 +81,16 @@ TRANSIENT_ERRORS = {"APIConnectionError", "APITimeoutError", "ServiceRequestErro
 
 
 class Stop(Exception):
-    """A plain reason to stop. Code 2 means nothing was run; code 1 means a run was cut short."""
+    """A plain reason to stop. Code 2 means nothing was run; code 1 means a run was cut short.
 
-    def __init__(self, message, code=1):
+    A Stop for one run that got no usable answer names its scoring_contract `outcome`, so an experiment counts it the
+    way the Lab does (benchmark_core.targets.classify_failure).
+    """
+
+    def __init__(self, message, code=1, *, outcome=None):
         super().__init__(message)
         self.code = code
+        self.outcome = outcome
 
 
 class FilterRejected(Stop):
@@ -366,7 +372,9 @@ class PacedClient:
                 delay = retry_delay(error, attempt)
                 if delay is None or attempt >= MAX_ATTEMPTS:
                     raise Stop(f"Foundry request failed after {attempt} "
-                               f"{'try' if attempt == 1 else 'tries'}: {describe(error)}") from None
+                               f"{'try' if attempt == 1 else 'tries'}: {describe(error)}",
+                               outcome=scoring_contract.ERROR_TIMEOUT if isinstance(error, TimeoutError)
+                               else scoring_contract.ERROR_UNREACHABLE) from None
                 self.log(f"  {describe(error)}; waiting {delay:.0f} s, then trying again (try {attempt} of {MAX_ATTEMPTS})")
                 await self.sleep(delay)
                 continue
@@ -655,18 +663,27 @@ async def record_run(item, case, run, client, today):
     return row
 
 
+def reply_outcome(status):
+    """What a reply with no usable answer counts as: a completed but empty reply is unanswered (the agent's answer);
+    one that did not complete is an infrastructure error."""
+    return scoring_contract.UNANSWERED if status == "completed" else scoring_contract.ERROR_INCOMPLETE
+
+
 def finish_run(item, case, run, outcome, usage, seconds, today):
     status, text, transcript = outcome
     where = f"{case['id']} run {run}"
     if status != "completed" or not isinstance(text, str) or not text.strip():
-        raise Stop(f"{where}: the model's reply was {status!r}, so it wasn't saved. Run the same command again to retry.")
+        raise Stop(f"{where}: the model's reply was {status!r}, so it wasn't saved. Run the same command again to retry.",
+                   outcome=reply_outcome(status))
     total = summarize_usage(usage)
     if total is None or total["input_tokens"] is None or total["output_tokens"] is None:
-        raise Stop(f"{where}: Foundry didn't report token counts, so its cost can't be recorded.")
+        raise Stop(f"{where}: Foundry didn't report token counts, so its cost can't be recorded.",
+                   outcome=scoring_contract.ERROR_INCOMPLETE)
     # A cached count the service left out is taken as 0, which can only overstate the cost.
     cached = total["cached_tokens"] or 0
     if cached > total["input_tokens"]:
-        raise Stop(f"{where}: Foundry reported more cached tokens than input tokens.")
+        raise Stop(f"{where}: Foundry reported more cached tokens than input tokens.",
+                   outcome=scoring_contract.ERROR_INCOMPLETE)
     receipts = []
     calculations = {"calculate_sla_elapsed", "calculate_control_math", "calculate_order_quote"}
     for receipt in execution_receipts(transcript, dict.fromkeys(calculations, PREVIEW_AGENT)):

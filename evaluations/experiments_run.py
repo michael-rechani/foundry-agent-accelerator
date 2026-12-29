@@ -47,17 +47,19 @@ from agent_templates import TEMPLATES
 from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, summarize_usage, tool_specs, usage_record
 from library_rules import DEPLOYMENT_NAME
 from safety_errors import ContentFilterBlocked, response_content_filtered
+from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS
+from benchmark_core.targets import classify_failure
+import scoring_contract
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
+PRICE_FILE = scorecards.PRICES.relative_to(REPO_ROOT).as_posix()
 PARTIAL_DIR = HERE / "results" / "experiments"
 MAX_REPEATS = 10
 MAX_CONFIGS = 10
 MAX_RUNS = 600
-# Rough sizes for the estimate only. The recorded Lab answers average about 2,500 input and 300 output tokens
-# per model call, so these err high on purpose. The run counts the tokens it really uses.
-CALL_INPUT_TOKENS = 3_000
-CALL_OUTPUT_TOKENS = 500
+# The estimate's call size (benchmark_core.pricing) errs high on purpose: the recorded Lab answers average about
+# 2,500 input and 300 output tokens per model call. The run counts the tokens it really uses.
 MAX_CALLS_PER_TURN = MAX_TOOL_ROUNDS + 1
 EFFORTS = (None, "minimal", "low", "medium", "high")
 CONFIG_FIELDS = ("id", "label", "agent", "model", "router", "reasoning_effort", "instructions_version", "tools",
@@ -893,17 +895,20 @@ async def chat_run(client, case, repeat):
         where = f"{case['id']} run {repeat}"
         if getattr(response, "status", None) != "completed" or not isinstance(text, str) or not text.strip():
             raise library_runs.Stop(f"{where}: the model's reply was {getattr(response, 'status', None)!r}, so it "
-                                    "wasn't saved. Run the same command again to retry.")
+                                    "wasn't saved. Run the same command again to retry.",
+                                    outcome=library_runs.reply_outcome(getattr(response, "status", None)))
         usage.extend(client.calls[before:])
         total = summarize_usage(client.calls[before:])
         if total is None or total["input_tokens"] is None or total["output_tokens"] is None:
-            raise library_runs.Stop(f"{where}: Foundry didn't report token counts, so its cost can't be recorded.")
+            raise library_runs.Stop(f"{where}: Foundry didn't report token counts, so its cost can't be recorded.",
+                                    outcome=scoring_contract.ERROR_INCOMPLETE)
         turns.append({"input": prompt, "text": text, "receipts": []})
         messages.append({"role": "assistant", "content": text})
     total = summarize_usage(usage)
     cached = total["cached_tokens"] or 0
     if cached > total["input_tokens"]:
-        raise library_runs.Stop(f"{case['id']} run {repeat}: Foundry reported more cached tokens than input tokens.")
+        raise library_runs.Stop(f"{case['id']} run {repeat}: Foundry reported more cached tokens than input tokens.",
+                                outcome=scoring_contract.ERROR_INCOMPLETE)
     row = {"text": turns[0]["text"], "receipts": [], "input_tokens": total["input_tokens"], "cached_tokens": cached,
            "output_tokens": total["output_tokens"], "seconds": round(client.seconds, 1)}
     if case.get("follow_ups"):
@@ -979,7 +984,9 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                 abort = error
             except (library_runs.Stop, ContentFilterBlocked) as error:
                 abort = None
-                run.blocked = isinstance(error, ContentFilterBlocked)
+                failure = classify_failure(error)
+                run.outcome = failure.outcome
+                run.blocked = failure.outcome == scoring_contract.BLOCKED
                 run.failures = (BLOCKED_REASON,) if run.blocked else (_reason(error),)
             else:
                 abort = None
@@ -1169,7 +1176,7 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "configs": configs, "results": results, "comparisons": [], "limits": limits,
         "thresholds": experiment["thresholds"],
         "sources": sources,
-        "price_table": {"file": "evaluations/evidence/model-prices-2026-12.json",
+        "price_table": {"file": PRICE_FILE,
                         **{key: prices[key] for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")
                            if isinstance(prices.get(key), str)}},
     }

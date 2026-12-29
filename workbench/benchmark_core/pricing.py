@@ -1,0 +1,128 @@
+"""List-price cost of model calls, from the one price file (datasets.PRICES_PATH).
+
+`token_cost` is strict: it raises for a model with no price or cached tokens above the input. `call_cost` and
+`conversation_cost` are for measurements: anything that can't be priced is None, never 0.
+"""
+from __future__ import annotations
+
+import re
+import statistics
+
+# A model name's date or version suffix, which the price list leaves out: -2026-09-29 or -0613.
+DATE_SUFFIX = re.compile(r"-(?:20\d{2}-\d{2}-\d{2}|\d{4})$")
+# The size of one model call in an estimate.
+CALL_INPUT_TOKENS = 3_000
+CALL_OUTPUT_TOKENS = 500
+
+
+def is_router(name):
+    return isinstance(name, str) and name.lower().startswith("model-router")
+
+
+def find_rate(models, name):
+    """The price entry for a model name, ignoring case and a date suffix, or None when it isn't priced."""
+    if not isinstance(name, str):
+        return None
+    if name in models:
+        return models[name]
+    lowered = {key.lower(): value for key, value in models.items()}
+    candidate = name.strip().lower()
+    return lowered.get(candidate) or lowered.get(DATE_SUFFIX.sub("", candidate))
+
+
+def rate_for(prices, model):
+    """The price entry for a model, or KeyError."""
+    rate = find_rate(prices["models"], model)
+    if rate is None:
+        raise KeyError(model)
+    return rate
+
+
+def rate_cost(rate, input_tokens, cached_tokens, output_tokens, *, model=None):
+    uncached = input_tokens - cached_tokens
+    if uncached < 0:
+        raise ValueError(f"{model or 'model'}: cached tokens exceed input tokens")
+    cached_rate = rate["input"] if rate.get("cached_input") is None else rate["cached_input"]
+    return (uncached * rate["input"] + cached_tokens * cached_rate + output_tokens * rate["output"]) / 1_000_000
+
+
+def token_cost(prices, model, input_tokens, cached_tokens, output_tokens):
+    """US dollars at list price. KeyError when the model has no price, ValueError when cached > input."""
+    return rate_cost(rate_for(prices, model), input_tokens, cached_tokens, output_tokens, model=model)
+
+
+def routing_fee_per_million(prices):
+    fee = (prices.get("routing_fee") or {}).get("per_million_input_tokens_usd")
+    return fee if isinstance(fee, (int, float)) and not isinstance(fee, bool) else None
+
+
+def is_priced(prices, model):
+    return find_rate(prices["models"], model) is not None
+
+
+def call_cost(prices, model, input_tokens, cached_tokens, output_tokens, *, routed=False):
+    """US dollars for one model call at list prices, or None when it can't be priced.
+
+    `model` is the model that answered. A call through model-router also pays the router's fee on its input tokens,
+    so the cost is unknown when the price list has no fee.
+    """
+    if model is None or input_tokens is None or output_tokens is None:
+        return None
+    rate = find_rate(prices["models"], model)
+    if rate is None:
+        return None
+    try:
+        cost = rate_cost(rate, input_tokens, cached_tokens or 0, output_tokens, model=model)
+    except ValueError:
+        return None
+    if routed:
+        fee = routing_fee_per_million(prices)
+        if fee is None:
+            return None
+        cost += input_tokens * fee / 1_000_000
+    return cost
+
+
+def conversation_cost(prices, deployment, records, *, require_reported_model=False):
+    """The list-price cost of one conversation's calls, or None when any call can't be priced.
+
+    Each record is a usage record ({input_tokens, cached_tokens, output_tokens, reported_model}). A call is priced at
+    the model it reported, or at the deployment when it reported none, unless the deployment is a router or the
+    caller requires the reported model.
+    """
+    if not records:
+        return None
+    routed = is_router(deployment)
+    fallback = None if require_reported_model or routed else deployment
+    total = 0.0
+    for record in records:
+        input_tokens, output_tokens = record.get("input_tokens"), record.get("output_tokens")
+        if not isinstance(input_tokens, int) or not isinstance(output_tokens, int):
+            return None
+        cached = record.get("cached_tokens") if isinstance(record.get("cached_tokens"), int) else 0
+        cost = call_cost(prices, record.get("reported_model") or fallback, input_tokens, cached, output_tokens,
+                         routed=routed)
+        if cost is None:
+            return None
+        total += cost
+    return total
+
+
+def router_candidates(prices):
+    """The models model-router picks from by default, for an estimate."""
+    return sorted(name for name, entry in prices["models"].items() if entry.get("routed_by_default"))
+
+
+def estimate(prices, deployment, turns, *, likely_calls_per_turn=1, max_calls_per_turn=1,
+             output_tokens=CALL_OUTPUT_TOKENS):
+    """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price."""
+    likely_calls, most_calls = turns * likely_calls_per_turn, turns * max_calls_per_turn
+    models = router_candidates(prices) if is_router(deployment) else [deployment]
+    costs = [call_cost(prices, model, CALL_INPUT_TOKENS, 0, output_tokens, routed=is_router(deployment))
+             for model in models]
+    result = {"calls": likely_calls, "callsAtMost": most_calls, "usdLikely": None, "usdAtMost": None}
+    costs = [cost for cost in costs if cost is not None]
+    if costs:
+        result["usdLikely"] = round(statistics.mean(costs) * likely_calls, 4)
+        result["usdAtMost"] = round(max(costs) * most_calls, 4)
+    return result

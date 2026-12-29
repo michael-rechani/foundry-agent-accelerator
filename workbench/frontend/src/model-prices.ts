@@ -1,5 +1,5 @@
 // Reference Azure Retail Prices snapshot (westus3, Global Standard, 2026-12-08).
-// Kept in lockstep with evaluations/evidence/model-prices-2026-12.json via unit/model-prices.test.ts.
+// Kept in lockstep with workbench/benchmark_core/data/model-prices-2026-12.json via unit/model-prices.test.ts.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 
 import type { Measurement } from './performance-stats.ts'

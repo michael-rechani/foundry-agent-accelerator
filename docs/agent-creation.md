@@ -381,7 +381,7 @@ templates carry `"focus"`); omitted marks **Preview**.
 2. From `workbench/`, run `python -m agent_templates.runtime_ids` to update
    `TEMPLATE_IDS` in `agent_runtime/demo_tools.py` (CI runs `--check`). Add any
    sample lookup fixtures/functions in `demo_tools.py`.
-3. Add acceptance cases to `evaluations/library-cases.json`
+3. Add acceptance cases to `workbench/benchmark_core/data/library-cases.json`
    ([library scorecards](reference/library-scorecards.md)).
 4. Regenerate the frontend catalog snapshot per
    [workbench/frontend/README.md](../workbench/frontend/README.md#library-performance-and-log-coverage).

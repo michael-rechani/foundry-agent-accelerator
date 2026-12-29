@@ -21,25 +21,9 @@ from case_scoring import (  # noqa: E402,F401
     _valid_quote_expected, _valid_reconciliation_expected, false_claims as _false_claims,
     normalize as _normalize, score,
 )
+from benchmark_core.datasets import CASES_PATH, case_input, case_turns, load_cases  # noqa: E402,F401
 from demo_tools import create_demo_tools  # noqa: E402
 from library_rules import CATEGORIES  # noqa: E402
-
-CASES_PATH = Path(__file__).with_name("library-cases.json")
-
-
-def load_cases(path=CASES_PATH):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
-def case_input(case):
-    if case.get("use_sample_input"):
-        return TEMPLATES[case["template_id"]]["sample_input"]
-    return case["input"]
-
-
-def case_turns(case):
-    return [case, *[{"template_id": case["template_id"], **turn} for turn in case.get("follow_ups", [])]]
-
 
 def score_record(case, record):
     if not case.get("follow_ups"):

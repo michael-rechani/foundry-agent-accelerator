@@ -541,6 +541,16 @@ class ReceiptRecordingTests(unittest.TestCase):
             with self.subTest(transcript=transcript):
                 self.assertFalse(any(receipt.get("verified") for receipt in finish(transcript)))
 
+    def test_an_empty_completed_reply_is_unanswered_and_an_incomplete_one_is_an_error(self):
+        item = lr.Item("finance-contract-control", "reasoning", [], "digest", "model", "test")
+        case = lr.load_cases()["cases"][0]
+        usage = [lr.usage_record(SimpleNamespace(usage=USAGE))]
+        for status, text, expected in (("completed", "  ", "unanswered"), ("incomplete", "partial", "error_incomplete"),
+                                       ("failed", None, "error_incomplete")):
+            with self.subTest(status=status), self.assertRaises(lr.Stop) as stopped:
+                lr.finish_run(item, case, 1, (status, text, []), usage, 1.0, TODAY)
+            self.assertEqual(stopped.exception.outcome, expected)
+
 
 class ConversationRecordingTests(unittest.TestCase):
     def setUp(self):

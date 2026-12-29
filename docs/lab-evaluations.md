@@ -177,14 +177,17 @@ container and its saved reports.
 
 | Id | What it is |
 | --- | --- |
-| `standard` | The reviewed library cases for that kind of agent (`evaluations/library-cases.json`), without follow-up cases. Checked by the same fixed rules as the CLI runner. Offered for the four reference agents and for agents made in this Lab from those templates. |
+| `standard` | The reviewed library cases for that kind of agent (`workbench/benchmark_core/data/library-cases.json`), without follow-up cases. Checked by the same fixed rules as the CLI runner. Offered for the four reference agents and for agents made in this Lab from those templates. |
 | `samples` | The agent's own example prompts, for agents without library cases. Checked only for an answer. |
 | `custom` | Up to 5 questions, each up to 1000 characters, with an optional expected point up to 1000 characters. An expected point is checked as a case-insensitive literal substring, not for meaning or correctness; without one, only the presence of an answer is checked. |
 
 Reports identify the checks actually used on answers. They do not include questions, expected points, or replies.
 
-The Lab image does not include `evaluations/`, so `workbench/lab_evaluation_cases.json` and
-`workbench/lab_model_prices.json` are copies; a unit test keeps them identical to their sources.
+The Lab and the experiment CLI share one engine core, `workbench/benchmark_core/` ([#899](https://github.com/michael-rechani/foundry-agent-accelerator/issues/899)).
+It holds the only copy of the library cases and the price table (`benchmark_core/data/`), the failure
+taxonomy, pricing and the result builder, and it ships in the Lab image. The same answers therefore give the
+same pass rate, counts, timing, tokens and cost in a Lab report and in a CLI report; a golden test checks this.
+Each engine still has its own run loop (the Lab's caps and live progress; the CLI's repeats, checkpoints and judge).
 
 ## API
 

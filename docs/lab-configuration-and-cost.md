@@ -455,7 +455,7 @@ How the Lab counts a model request:
   adds a `$0.14 / 1M` input-token routing fee (`Model Routers GL 1M Tokens` in
   Azure Retail Prices) on top of the underlying routed model's token rates.
   Saved Global Standard list rates for `westus3` (retrieved `2026-12-08`) live
-  in [`evaluations/evidence/model-prices-2026-12.json`](../evaluations/evidence/model-prices-2026-12.json)
+  in [`workbench/benchmark_core/data/model-prices-2026-12.json`](../workbench/benchmark_core/data/model-prices-2026-12.json)
   and are surfaced opt-in under **Performance -> Token usage and cost -> Azure
   reference list prices**. Manual rates still never auto-apply; the collapsible
   reference panel provides one-click preset fill, per-model routed reference

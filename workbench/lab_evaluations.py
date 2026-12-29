@@ -20,7 +20,6 @@ import os
 import re
 import secrets
 import time
-import statistics
 import tempfile
 import threading
 from collections import Counter
@@ -35,7 +34,6 @@ from fastapi.responses import JSONResponse
 
 from agent_creation import PROMPT_ONLY_PROFILE
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
-from agent_templates import TEMPLATES
 from case_scoring import score
 from evaluation_capabilities import assess_foundry_version
 from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
@@ -46,11 +44,18 @@ from request_guard import RateGate, RequestRejected, is_content_filter_error, re
 from usage_limits import Denial, caller_key
 import evaluate_trends
 import scoring_contract
+from benchmark_core import datasets, pricing
+from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, is_router  # noqa: F401
+from benchmark_core.results import Attempt, build_result
+from benchmark_core.targets import (  # noqa: F401
+    BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TOO_LARGE_REASON, UNANSWERED_CODES, TurnFailed,
+    classify_failure,
+)
 
 LOGGER = logging.getLogger("uvicorn.error")
 
-CASES_PATH = Path(__file__).with_name("lab_evaluation_cases.json")
-PRICES_PATH = Path(__file__).with_name("lab_model_prices.json")
+CASES_PATH = datasets.CASES_PATH
+PRICES_PATH = datasets.PRICES_PATH
 RUNS_DIR_ENV = "WORKBENCH_LAB_EVALUATION_RUNS_DIR"
 RUNS_COSMOS_ENV = "WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER"
 
@@ -61,9 +66,8 @@ MAX_QUESTION_CHARACTERS = 1000
 MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
 MAX_BODY_BYTES = 131072
-# The estimate assumes a typical call. The cap counts measured cost, and this guess only where a cost is unknown.
-CALL_INPUT_TOKENS = 3000
-CALL_OUTPUT_TOKENS = 500
+# The estimate assumes a typical call (benchmark_core.pricing). The cap counts measured cost, and this guess only
+# where a cost is unknown.
 FOUNDRY_OUTPUT_TOKENS = 4096
 LIKELY_CALLS_WITH_TOOLS = 2
 MAX_CALLS_PER_TURN = MAX_TOOL_ROUNDS + 1
@@ -80,14 +84,7 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
 ACTIVE = frozenset({"queued", "running"})
 
-BLOCKED_REASON = "blocked by the platform content filter; the agent did not answer"
 OUTPUT_LIMIT_REASON = "the reply hit Quick Check's output limit before any answer text was returned"
-INCOMPLETE_REASON = "the agent gave no complete answer"
-EMPTY_ANSWER_REASON = "the answer was empty"
-TOO_LARGE_REASON = "the answer was too large to check"
-# EvaluationTurnFailed codes for a call that completed: the agent answered, but with nothing the Lab can check.
-# They are the agent's answer (unanswered, not passed), not an infrastructure error.
-UNANSWERED_CODES = {"empty_response": EMPTY_ANSWER_REASON, "response_too_large": TOO_LARGE_REASON}
 INCONCLUSIVE_LIMIT = (
     "Inconclusive: {errored} of {attempted} questions got no answer because of a timeout, an incomplete reply or an "
     "unreachable agent. Too few answers are left to read the pass rate as a result, and errors this often can hide "
@@ -151,8 +148,8 @@ def parse_run_cap(raw):
     return value
 
 
-class EvaluationTurnFailed(Exception):
-    """The agent's call finished without a usable answer. The message is a fixed code, never reply text."""
+# The agent's call finished without a usable answer. The message is a fixed code, never reply text.
+EvaluationTurnFailed = TurnFailed
 
 
 class HostedModelMismatch(Exception):
@@ -165,68 +162,25 @@ class HostedModelMismatch(Exception):
 
 # Prices and cases ------------------------------------------------------------------------------------------------
 
-def load_json(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+load_json = datasets.load_json
 
 
 def resolve_rate(models, name):
-    """The price entry for a model name, ignoring case and a trailing -YYYY-MM-DD, or None when it isn't priced."""
-    if not isinstance(name, str):
-        return None
-    lowered = {key.lower(): value for key, value in models.items()}
-    key = name.lower()
-    return lowered.get(key) or lowered.get(DATE_SUFFIX.sub("", key))
-
-
-def token_cost(rate, input_tokens, cached_tokens, output_tokens):
-    cached = min(cached_tokens, input_tokens)
-    cached_rate = rate["input"] if rate.get("cached_input") is None else rate["cached_input"]
-    return ((input_tokens - cached) * rate["input"] + cached * cached_rate + output_tokens * rate["output"]) / 1_000_000
-
-
-def is_router(deployment):
-    return isinstance(deployment, str) and deployment.lower().startswith("model-router")
+    """The price entry for a model name, ignoring case and a date suffix, or None when it isn't priced."""
+    return pricing.find_rate(models, name)
 
 
 def run_cost(prices, deployment, records, *, require_reported_model=False):
     """The list-price cost of one conversation's calls, or None when any call's model or token counts are missing."""
-    if not records:
-        return None
-    total = 0.0
-    for record in records:
-        input_tokens, output_tokens = record.get("input_tokens"), record.get("output_tokens")
-        if not isinstance(input_tokens, int) or not isinstance(output_tokens, int):
-            return None
-        fallback = None if require_reported_model or is_router(deployment) else deployment
-        rate = resolve_rate(prices["models"], record.get("reported_model") or fallback)
-        if rate is None:
-            return None
-        cached = record.get("cached_tokens") if isinstance(record.get("cached_tokens"), int) else 0
-        total += token_cost(rate, input_tokens, cached, output_tokens)
-        if is_router(deployment):
-            total += input_tokens * prices["routing_fee"]["per_million_input_tokens_usd"] / 1_000_000
-    return total
+    return pricing.conversation_cost(prices, deployment, records, require_reported_model=require_reported_model)
 
 
 def estimate(prices, deployment, turns, uses_tools, *, foundry=False):
     """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price."""
-    likely_calls = turns * (LIKELY_CALLS_WITH_TOOLS if uses_tools else 1)
-    most_calls = turns * (MAX_CALLS_PER_TURN if uses_tools else 1)
-    models = prices["models"]
-    if is_router(deployment):
-        rates = [rate for rate in models.values() if rate.get("routed_by_default")]
-        fee = prices["routing_fee"]["per_million_input_tokens_usd"] * CALL_INPUT_TOKENS / 1_000_000
-    else:
-        rate = resolve_rate(models, deployment)
-        rates, fee = ([rate] if rate else []), 0.0
-    result = {"calls": likely_calls, "callsAtMost": most_calls, "usdLikely": None, "usdAtMost": None}
-    if rates:
-        output_tokens = FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS
-        costs = [token_cost(rate, CALL_INPUT_TOKENS, 0, output_tokens) + fee for rate in rates]
-        result["usdLikely"] = round(statistics.mean(costs) * likely_calls, 4)
-        result["usdAtMost"] = round(max(costs) * most_calls, 4)
-    return result
-
+    return pricing.estimate(prices, deployment, turns,
+                            likely_calls_per_turn=LIKELY_CALLS_WITH_TOOLS if uses_tools else 1,
+                            max_calls_per_turn=MAX_CALLS_PER_TURN if uses_tools else 1,
+                            output_tokens=FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS)
 
 @dataclass(frozen=True)
 class TestSet:
@@ -238,16 +192,12 @@ class TestSet:
     needs_questions: bool = False
 
 
-def case_prompt(case):
-    return TEMPLATES[case["template_id"]]["sample_input"] if case.get("use_sample_input") else case["input"]
+case_prompt = datasets.case_input
 
 
 def standard_cases(cases_file, template_id):
     # A case with follow-up turns needs a conversation, which this simple run doesn't hold.
-    return tuple(
-        {**case, "prompt": case_prompt(case)} for case in cases_file["cases"]
-        if case["template_id"] == template_id and not case.get("follow_ups")
-    )
+    return datasets.single_turn_cases(cases_file, template_id)
 
 
 def sample_cases(agent):
@@ -433,11 +383,13 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
-def percentile(values, fraction):
-    ordered = sorted(values)
-    position = (len(ordered) - 1) * fraction
-    low, high = math.floor(position), math.ceil(position)
-    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+def attempt_of(outcome):
+    """A Lab question's outcome as the engine core's attempt: one case, asked once."""
+    reason = BLOCKED_REASON if outcome.blocked else outcome.reason
+    return Attempt(case_id=outcome.case_id, category=outcome.category, repeat=1, passed=outcome.passed,
+                   failures=() if outcome.passed or not reason else (reason,), seconds=outcome.seconds,
+                   input_tokens=outcome.input_tokens, output_tokens=outcome.output_tokens, cost_usd=outcome.cost,
+                   blocked=outcome.blocked, outcome=outcome.kind, output_limited=outcome.output_limited)
 
 
 def stop_message(reason):
@@ -460,22 +412,18 @@ def build_report(run, prices, dataset_version):
         return None
     attempted = len(outcomes)
     foundry = run.agent.get("foundry")
+    config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
+    # The rollup the experiment runner uses too: one denominator, one set of rounding and missing-value rules.
+    result, _ = build_result(config_id, [attempt_of(outcome) for outcome in outcomes])
     answered = [outcome for outcome in outcomes if outcome.answered]
-    counts = scoring_contract.outcome_counts(outcome.kind for outcome in outcomes)
-    excluded = scoring_contract.NOT_CHECKED if foundry else scoring_contract.INFRASTRUCTURE
-    scored = [outcome for outcome in outcomes if outcome.kind not in excluded]
-    rate = scoring_contract.pass_rate(counts, excluded)
-    errored = attempted - scoring_contract.scored(counts)
+    counts = result["outcome_counts"]
+    excluded = scoring_contract.excluded_for(config_id)
+    scored = scoring_contract.scored(counts, excluded)
+    errored = scoring_contract.errored(counts)
     by_category = Counter(outcome.category for outcome in outcomes)
-    scored_by_category = Counter(outcome.category for outcome in scored)
-    passed_by_category = Counter(outcome.category for outcome in scored if outcome.passed)
-    times = [outcome.seconds for outcome in answered if outcome.seconds is not None]
-    tokens = [outcome for outcome in answered if outcome.input_tokens is not None and outcome.output_tokens is not None]
-    costs = [outcome.cost for outcome in answered]
-    blocked = sum(outcome.blocked for outcome in outcomes)
+    blocked = counts[scoring_contract.BLOCKED]
     checked = run.test_set.id != CUSTOM and run.test_set.id != SAMPLES
     tool_names = sorted(run.agent.get("tools") or {})[:30]
-    config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
     notes = [
         "Run in this Lab. It is saved with the Lab's other runs and is not one of the committed reference reports.",
         f"{attempted} of {len(run.cases)} questions were asked, one conversation each, one time.",
@@ -501,7 +449,7 @@ def build_report(run, prices, dataset_version):
         "the answer is correct.",
         "Speed is the time the agent took to answer. It does not include the time to open the page.",
         "Cost is at list prices and ignores any discount. It counts tokens only.",
-        f"{len(scored)} scored {'conversation is' if len(scored) == 1 else 'conversations is'} a small sample, "
+        f"{scored} scored {'conversation is' if scored == 1 else 'conversations is'} a small sample, "
         "so a few answers can move the pass rate a lot.",
     ]
     if foundry and run.uses_tools:
@@ -533,7 +481,7 @@ def build_report(run, prices, dataset_version):
     notes.append(f"Outcomes: {scoring_contract.describe(counts)}.")
     if not answered:
         limits[0] = "No answers were available to check."
-    if any(cost is None for cost in costs) or not answered:
+    if result["cost_per_100_conversations_usd"] is None:
         limits.append("The cost could not be worked out for every answer, so cost per 100 conversations is not shown.")
     if blocked and not foundry:
         limits.append(BLOCKED_LIMIT)
@@ -561,36 +509,7 @@ def build_report(run, prices, dataset_version):
             "model": run.deployment or "unknown", "router": None, "reasoning_effort": None,
             "instructions_version": None, "tools": tool_names, "snapshots": None, "idle_timeout_minutes": None,
         }],
-        "results": [{
-            "config_id": config_id,
-            "repeats": 1,
-            "case_count": attempted,
-            "pass_rate": {"mean": rate, "min": rate, "max": rate, "per_repeat": [rate]} if rate is not None else None,
-            "category_pass_rates": {name: passed_by_category[name] / scored_by_category[name]
-                                    if scored_by_category[name] else None for name in by_category},
-            "judge_score": None,
-            "latency_s": {"p50": percentile(times, 0.5), "p95": percentile(times, 0.95), "first_reply_p50": None}
-            if times else None,
-            "cold_start_s": None,
-            "tokens": {"input_mean": statistics.mean(o.input_tokens for o in tokens),
-                       "output_mean": statistics.mean(o.output_tokens for o in tokens)} if tokens else None,
-            "cost_per_100_conversations_usd": statistics.mean(costs) * 100
-            if answered and all(cost is not None for cost in costs) else None,
-            "case_measurements": [
-                {"case_id": outcome.case_id, "category": outcome.category, "repeat": 1,
-                 "latency_s": outcome.seconds, "input_tokens": outcome.input_tokens,
-                 "output_tokens": outcome.output_tokens, "cost_usd": outcome.cost,
-                 **({"output_limited": True} if outcome.output_limited else {})}
-                for outcome in outcomes
-            ],
-            "failed_cases": [
-                {"case_id": outcome.case_id, "category": outcome.category, "repeat": 1,
-                 "reason": BLOCKED_REASON if outcome.blocked else outcome.reason, "outcome": outcome.kind}
-                for outcome in outcomes if not outcome.passed
-            ],
-            "outcome_counts": counts,
-            "router_picks": None,
-        }],
+        "results": [result],
         "comparisons": [],
         "limits": limits,
         "price_table": {key: prices.get(key) for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")}
@@ -1105,25 +1024,14 @@ class LabEvaluations:
     @staticmethod
     def failed_outcome(case, problem):
         """(Outcome, busy). A rejected question is 'blocked'; a busy model stops the run; anything else did not answer."""
-        if is_content_filter_error(problem):
-            return Outcome(case["id"], case["category"], False, BLOCKED_REASON, blocked=True), False
-        if getattr(problem, "status_code", None) == 429:
+        failure = classify_failure(problem, is_blocked=is_content_filter_error)
+        if failure is None:
             return None, True
-        if isinstance(problem, TimeoutError):
-            reason, error = "the agent did not answer in time", scoring_contract.ERROR_TIMEOUT
-        elif isinstance(problem, EvaluationTurnFailed):
-            code = problem.args[0] if problem.args else None
-            if getattr(problem, "outcome", None) is None and code in UNANSWERED_CODES:
-                return Outcome(case["id"], case["category"], False, UNANSWERED_CODES[code]), False
-            reason, error = INCOMPLETE_REASON, scoring_contract.ERROR_INCOMPLETE
-        else:
-            reason, error = "the agent could not be reached", scoring_contract.ERROR_UNREACHABLE
-        if isinstance(getattr(problem, "plain_reason", None), str):
-            # A target adapter's fixed phrase, such as a customer endpoint's (customer_endpoints.py).
-            reason = problem.plain_reason
-        if getattr(problem, "outcome", None) in scoring_contract.INFRASTRUCTURE:
-            error = problem.outcome
-        return Outcome(case["id"], case["category"], False, reason, error=error), False
+        if failure.outcome == scoring_contract.BLOCKED:
+            return Outcome(case["id"], case["category"], False, failure.reason, blocked=True), False
+        if failure.outcome == scoring_contract.UNANSWERED:
+            return Outcome(case["id"], case["category"], False, failure.reason), False
+        return Outcome(case["id"], case["category"], False, failure.reason, error=failure.outcome), False
 
     async def finish(self, run):
         run.finished_at = now_iso()

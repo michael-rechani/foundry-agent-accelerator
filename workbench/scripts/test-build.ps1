@@ -73,7 +73,7 @@ function docker {
     switch ($operation) {
         'docker build' {
             $stage = $args[-1]
-            $expected = @(Get-ImageContextFile $workbenchDir) + @('agent_runtime', 'agent_templates', 'basic_agent_source', 'experiment_reports', 'frontend')
+            $expected = @(Get-ImageContextFile $workbenchDir) + @('agent_runtime', 'agent_templates', 'basic_agent_source', 'benchmark_core', 'experiment_reports', 'frontend')
             $actual = @(Get-ChildItem -LiteralPath $stage -Force | Select-Object -ExpandProperty Name)
             if (Compare-Object $expected $actual) { throw 'Unexpected build context contents' }
             foreach ($module in Get-LocalModuleClosure) {
@@ -89,6 +89,10 @@ function docker {
             if (Compare-Object (@(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'agent_templates') -Filter '*.py' -Name) + 'agents') $templateFiles) { throw 'Unexpected agent templates package contents' }
             $agentFiles = @(Get-ChildItem -LiteralPath (Join-Path $stage 'agent_templates/agents') -Force | Select-Object -ExpandProperty Name)
             if (Compare-Object @(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'agent_templates/agents') -Filter '*.json' -Name) $agentFiles) { throw 'Unexpected library agent files' }
+            $coreFiles = @(Get-ChildItem -LiteralPath (Join-Path $stage 'benchmark_core') -Force | Select-Object -ExpandProperty Name)
+            if (Compare-Object (@(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'benchmark_core') -Filter '*.py' -Name) + 'data') $coreFiles) { throw 'Unexpected benchmark core package contents' }
+            $coreData = @(Get-ChildItem -LiteralPath (Join-Path $stage 'benchmark_core/data') -Force | Select-Object -ExpandProperty Name)
+            if ($coreData.Count -eq 0 -or (Compare-Object @(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'benchmark_core/data') -Filter '*.json' -Name) $coreData)) { throw 'Unexpected benchmark core data files' }
             $reportFiles = @(Get-ChildItem -LiteralPath (Join-Path $stage 'experiment_reports') -Force | Select-Object -ExpandProperty Name)
             $sourceReports = @(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'experiment_reports') -Filter '*.json' -Name)
             if ($reportFiles.Count -eq 0 -or (Compare-Object $sourceReports $reportFiles)) { throw 'Unexpected experiment report files' }

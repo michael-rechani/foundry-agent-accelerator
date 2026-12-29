@@ -30,7 +30,7 @@ AGENT = {"id": "document-intake", "label": "Document intake", "tools": {}, "prom
 OWN = {"id": "created-0123456789ab", "label": "My agent", "template_id": "document-intake", "own": True, "tools": {},
        "prompts": [{"label": "Try", "text": "Hi"}]}
 OTHER = {"id": "made-up-agent", "label": "Other", "tools": {}, "prompts": [{"label": "Try", "text": "Hello there"}]}
-CASES = json.loads((ROOT / "evaluations" / "library-cases.json").read_text(encoding="utf-8"))
+CASES = lab.load_json(lab.CASES_PATH)
 
 
 def reply(text="ok", tokens=(1000, 200), deployment="gpt-4.1-mini"):
@@ -41,7 +41,7 @@ def reply(text="ok", tokens=(1000, 200), deployment="gpt-4.1-mini"):
 def answer_for(prompt):
     """A reply that satisfies the case whose input is `prompt`, so the checks pass."""
     for case in CASES["cases"]:
-        if prompt in (case.get("input"), lab.TEMPLATES[case["template_id"]]["sample_input"]):
+        if prompt in (case.get("input"), lab.case_prompt({**case, "use_sample_input": True})):
             return " ".join(case["checks"].get("must_include", [])) or "answer"
     return "answer"
 
@@ -525,7 +525,7 @@ class RunTests(Harness):
         self.assertEqual(response.status_code, 202)
         body = await self.finished(client, response.json()["runId"])
         report = body["report"]
-        self.assertAlmostEqual(report["results"][0]["pass_rate"]["mean"], 2 / 3)
+        self.assertEqual(report["results"][0]["pass_rate"]["mean"], 0.6667)
         self.assertEqual(report["results"][0]["failed_cases"][0]["reason"], "the expected point was not found")
         self.assertIn("Checks used: expected-point text matches: 2; answer-only checks: 1.", report["notes"])
         self.assertNotIn(QUESTION, json.dumps(report) + saved_text(self.folder.name))
@@ -981,10 +981,6 @@ class UnitTests(unittest.TestCase):
         self.assertEqual([item.id for item in lab.test_sets_for({"id": "x", "label": "x"}, library)], ["custom"])
         self.assertTrue(all(not case.get("follow_ups") for case in lab.standard_cases(library, "document-intake")))
 
-    def test_the_bundled_copies_match_the_evaluation_sources(self):
-        self.assertEqual(lab.load_json(lab.CASES_PATH), CASES)
-        self.assertEqual(lab.load_json(lab.PRICES_PATH),
-                         json.loads((ROOT / "evaluations" / "evidence" / "model-prices-2026-12.json").read_text("utf-8")))
 
     def test_remaining_turns_are_the_lower_of_the_callers_and_the_labs(self):
         limits = UsageLimits(5, 8)

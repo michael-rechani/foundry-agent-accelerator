@@ -18,13 +18,12 @@ const evidencePath = path.resolve(
   here,
   '..',
   '..',
-  '..',
-  'evaluations',
-  'evidence',
+  'benchmark_core',
+  'data',
   'model-prices-2026-12.json',
 )
 
-test('frontend reference catalog stays in exact parity with evaluations/evidence/model-prices-2026-12.json', () => {
+test('frontend reference catalog stays in exact parity with workbench/benchmark_core/data/model-prices-2026-12.json', () => {
   const evidence = JSON.parse(fs.readFileSync(evidencePath, 'utf8'))
   assert.equal(REFERENCE_PRICE_SNAPSHOT.currency, evidence.currency)
   assert.equal(REFERENCE_PRICE_SNAPSHOT.retrievedOn, evidence.retrieved_on)

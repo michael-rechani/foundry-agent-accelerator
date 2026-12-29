@@ -30,6 +30,9 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $stage "agent_templates/agents") -Force | Out-Null
     Copy-Item (Join-Path $workbenchDir "agent_templates/*.py") (Join-Path $stage "agent_templates")
     Copy-Item (Join-Path $workbenchDir "agent_templates/agents/*.json") (Join-Path $stage "agent_templates/agents")
+    New-Item -ItemType Directory -Path (Join-Path $stage "benchmark_core/data") -Force | Out-Null
+    Copy-Item (Join-Path $workbenchDir "benchmark_core/*.py") (Join-Path $stage "benchmark_core")
+    Copy-Item (Join-Path $workbenchDir "benchmark_core/data/*.json") (Join-Path $stage "benchmark_core/data")
     New-Item -ItemType Directory -Path (Join-Path $stage "experiment_reports") | Out-Null
     Copy-Item (Join-Path $workbenchDir "experiment_reports/*.json") (Join-Path $stage "experiment_reports")
     foreach ($pattern in @("package.json", "package-lock.json", "index.html", "tsconfig*.json", "vite.config.ts")) {

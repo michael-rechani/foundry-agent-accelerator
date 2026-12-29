@@ -14,7 +14,7 @@ Foundry and costs money.
 
 ## Agent library acceptance cases
 
-[library-cases.json](../../evaluations/library-cases.json) (dataset
+[library-cases.json](../../workbench/benchmark_core/data/library-cases.json) (dataset
 `library-flagship-v1`) holds 20 acceptance cases across the 4 flagship agents in
 the library (`customer-support-escalation`, `finance-contract-control`,
 `document-intake`, and `purchasing-order-assistant`). Every value in them is sample data.
@@ -268,7 +268,7 @@ when all five of its runs pass, and the scorecard records how many of an agent's
 passed. The answer a person reads is run 1. The repeats are screened but not
 read. An agent's median time and average cost cover all 25 of its runs. It prices
 the tokens with
-[saved Azure list prices](../../evaluations/evidence/model-prices-2026-12.json): USD, Global
+[saved Azure list prices](../../workbench/benchmark_core/data/model-prices-2026-12.json): USD, Global
 Standard, West US 3 (`westus3`), retrieved 2026-12-08 from the Azure Retail Prices
 API (replacing the earlier 2026-09-28 North Central US snapshot, which remains in
 `evaluations/evidence/model-prices-2026-09.json`; `gpt-4.1`, `gpt-5.4`, and

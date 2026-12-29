@@ -188,7 +188,7 @@
     }
   ],
   "price_table": {
-    "file": "evaluations/evidence/model-prices-2026-12.json",
+    "file": "workbench/benchmark_core/data/model-prices-2026-12.json",
     "retrieved_on": "2026-12-08",
     "currency": "USD",
     "unit": "per 1M tokens",

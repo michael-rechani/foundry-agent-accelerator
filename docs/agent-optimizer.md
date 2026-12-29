@@ -27,7 +27,7 @@ python evaluations/optimizer_dataset.py          # rewrite
 python evaluations/optimizer_dataset.py --check  # fail when stale
 ```
 
-Library acceptance cases in `evaluations/library-cases.json` cover the four
+Library acceptance cases in `workbench/benchmark_core/data/library-cases.json` cover the four
 flagship templates (`customer-support-escalation`, `finance-contract-control`,
 `document-intake`, and `purchasing-order-assistant`), 5 cases each. Read optimizer
 scores as a comparison between candidates, not as a pass mark.
