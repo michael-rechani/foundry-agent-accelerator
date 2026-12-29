@@ -485,8 +485,10 @@ The **Reliability** panel sits under the tiles, so a fast, cheap agent can't hid
   that question has no attempt, so it's in no rate or pass rate. Stopping a run while it waits to retry charges no
   worst-case cost, because nothing is in flight.
 - **First words**: typical time to first token (TTFT), measured only on streamed replies. A reply that wasn't
-  streamed is **not measured**, never 0. Prompt-agent Quick Checks stream; hosted versions and multi-call
-  `experiments.py run` conversations don't, so they show reply time only.
+  streamed is **not measured**, never 0. Prompt-agent Quick Checks stream. Hosted versions don't stream yet,
+  so they show reply time only, until a live check confirms that a streamed reply still names its pinned session
+  ([#949](https://github.com/michael-rechani/foundry-agent-accelerator/issues/949)). `experiments.py run` times
+  each conversation's first model call.
 - **Same result every repeat**: the share of questions with the same outcome on every repeat. It needs two or more
   repeats, so a one-repeat Quick Check shows not measured.
 - **Cost per passed question**: the list-price cost of every answer divided by the answers that passed. It's not

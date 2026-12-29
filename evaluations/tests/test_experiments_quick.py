@@ -105,13 +105,29 @@ class FakeHostedProject:
     none, and any other string names that session instead.
     """
 
-    def __init__(self, replies, **agents):
+    def __init__(self, replies, *, clock=None, **agents):
         self.agents = FakeAgents(**agents)
         self.replies = list(replies)
         self.requests, self.opened = [], []
+        # Streamed asks (quick_check.HOSTED_STREAMING) go through the async SDK; `clock` times their first words.
+        self.clock = clock or types.SimpleNamespace(now=0.0)
 
     def create(self, **request):
         self.requests.append(request)
+        return self.reply(request)
+
+    async def create_streamed(self, **request):
+        self.requests.append(request)
+        final, start = self.reply(request), self.clock.now
+        return AsyncStream([(start + 0.25, types.SimpleNamespace(type="response.output_text.delta", delta="Our")),
+                            (start + 0.5, types.SimpleNamespace(type="response.completed", response=final))],
+                           clock=self.clock)
+
+    @contextlib.asynccontextmanager
+    async def get_async_openai_client(self, *, agent_name, timeout, max_retries):  # noqa: ASYNC109 - the SDK's
+        yield types.SimpleNamespace(responses=types.SimpleNamespace(create=self.create_streamed))
+
+    def reply(self, request):
         model, echo = self.replies.pop(0)
         session = request["extra_body"]["agent_session_id"] if echo == "same" else echo
         # construct() builds the typed reply without strict validation, as the OpenAI client does.
@@ -131,7 +147,8 @@ class FakeHostedProject:
     @contextlib.contextmanager
     def open(self, endpoint):
         self.opened.append(endpoint)
-        yield quick.FoundryClient(self)
+        yield quick.FoundryClient(self, async_client=types.SimpleNamespace(), async_project=types.SimpleNamespace(
+            get_openai_client=self.get_async_openai_client))
 
 
 def answered(text, *, model=MODEL, tokens=200):
@@ -441,6 +458,37 @@ class QuickCheckCliTest(unittest.TestCase):
                     self.assertEqual(report["dataset"]["case_count"], 1)
                     self.assertEqual(report["provenance"]["models_reported"],
                                      {scoring_contract.QUICK_CHECK_CONFIG: [MODEL]})
+
+    def test_hosted_replies_are_streamed_and_timed_only_when_hosted_streaming_is_on(self):
+        # #949: off until a live check confirms streamed replies still name their session; then each is timed.
+        for streamed in (False, True):
+            with self.subTest(streamed=streamed):
+                self.output.unlink(missing_ok=True)
+                clock = types.SimpleNamespace(now=10.0)
+                project = FakeHostedProject([(MODEL, "same"), (MODEL, "same")], clock=clock)
+                with (patch.object(quick.quick_check, "HOSTED_STREAMING", streamed),
+                      patch.object(streaming, "CLOCK", lambda clock=clock: clock.now)):
+                    code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")),
+                                      "--live", "--max-cost-usd", "1", "--endpoint", ENDPOINT,
+                                      "--output", str(self.output)], project)
+                self.assertEqual(code, 0)
+                self.assertEqual([bool(request.get("stream")) for request in project.requests], [streamed] * 2)
+                self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+                result = self.report()["results"][0]
+                self.assertEqual([row.get("first_reply_s") for row in result["case_measurements"]],
+                                 [0.25, 0.25] if streamed else [None, None])
+                self.assertEqual(result["latency_s"]["first_reply_measured"], 2 if streamed else 0)
+
+    def test_a_streamed_hosted_reply_that_doesnt_name_its_session_is_never_scored(self):
+        project = FakeHostedProject([(MODEL, "same"), (MODEL, None)])
+        with patch.object(quick.quick_check, "HOSTED_STREAMING", True):
+            code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(3, ("", "", "")), "--live",
+                              "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
+        self.assertEqual(code, 1)
+        self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
+        report = self.report()
+        self.assertIn(quick.STOP_NOTES["version_unverified"], report["notes"])
+        self.assertEqual(report["dataset"]["case_count"], 1)
 
     def test_hosted_router_picks_are_recorded_and_priced_with_the_router_fee(self):
         # A hosted agent whose FOUNDRY_MODEL_NAME is a model router: its pick answers, it isn't a mismatch (#956).

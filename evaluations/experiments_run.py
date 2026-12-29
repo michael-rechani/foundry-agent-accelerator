@@ -117,7 +117,8 @@ SCORING_SOURCES = (
     "evaluations/library_runs.py", "evaluations/scorecards.py",
     "workbench/agent_runtime/demo_tools.py", "workbench/agent_runtime/main.py", "workbench/agent_templates/_loader.py",
     "workbench/agent_templates/catalog.py", "workbench/benchmark_core/datasets.py", "workbench/benchmark_core/pricing.py",
-    "workbench/benchmark_core/results.py", "workbench/benchmark_core/runner.py", "workbench/benchmark_core/targets.py",
+    "workbench/benchmark_core/results.py", "workbench/benchmark_core/runner.py",
+    "workbench/benchmark_core/streaming.py", "workbench/benchmark_core/targets.py",
     "workbench/case_scoring.py", "workbench/intent_router.py", "workbench/library_preview.py",
     "workbench/library_rules.py", "workbench/model_budget.py", "workbench/safety_errors.py",
     "workbench/scoring_contract.py", "workbench/tool_receipts.py", "workbench/verdict_rules.py",
@@ -757,6 +758,8 @@ class ConfiguredClient:
     def __init__(self, inner, options, agent_name=None):
         self.responses = self
         self.inner, self.options, self.calls, self.agent_name = inner, options, [], agent_name
+        # Time to first token of this conversation's first model call, when it was streamed and wrote text first.
+        self.first_reply_seconds = None
 
     @property
     def seconds(self):
@@ -781,6 +784,8 @@ class ConfiguredClient:
             raise ContentFilterBlocked("content_filter") from None
         except library_runs.Stop as stop:
             raise Aborted(str(stop), stop.code) from None
+        if not self.calls:
+            self.first_reply_seconds = getattr(self.inner, "first_token_seconds", None)
         self.calls.append(usage_record(response, agent_name=self.agent_name))
         return response
 
@@ -1093,6 +1098,7 @@ class ConfigRun(runner.Policy):
             self.tally.checkpoint.begin("case", self.config["id"], case["id"], repeat)
         self.wrapped.calls.clear()
         self.wrapped.retries = 0
+        self.wrapped.first_reply_seconds = None
         return None
 
     async def ask(self, case, repeat):
@@ -1113,6 +1119,8 @@ class ConfigRun(runner.Policy):
             passed, failures = score_route_row(case, row) if self.mode == "route" else score_record(case, row)
             run.passed, run.failures = bool(passed), tuple(failures)
             run.seconds = row["seconds"]
+            # Only the conversation's first call is timed to its first token; a tool call first leaves it unmeasured.
+            run.first_reply_seconds = self.wrapped.first_reply_seconds
             run.input_tokens, run.cached_tokens, run.output_tokens = (row["input_tokens"], row["cached_tokens"],
                                                                      row["output_tokens"])
             run.routed_model = _picked(self.wrapped.calls) if self.routed else None

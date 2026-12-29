@@ -175,8 +175,8 @@ cases you choose:
   [Foundry tracing and Application Insights](docs/observability-integration.md).
 - **Model choice:** [experiments](docs/experiments.md) compare routed and
   pinned models against a baseline using automated checks, measured reply
-  times and list-price cost estimates. Streaming time to first token (TTFT)
-  is not measured yet.
+  times and list-price cost estimates, plus streaming time to first token (TTFT)
+  for each conversation's first model call.
 
 Use [Foundry Benchmarks (preview)](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/benchmarks-in-microsoft-foundry-preview-standardized-model-and-agent-quality-che/4523711)
 for standardized checks and [model leaderboards](https://learn.microsoft.com/azure/foundry/concepts/model-benchmarks)

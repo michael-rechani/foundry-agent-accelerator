@@ -90,11 +90,31 @@ async def read_stream(stream, *, started, clock=None):
         async for event in stream:
             timer.see(event)
     except Exception as problem:
-        if is_content_filter_error(problem) or isinstance(problem, TurnFailed) or not _dropped(problem):
-            raise
-        raise TurnFailed("incomplete") from None
+        _reraise(problem)
     finally:
         close = getattr(stream, "close", None)
         if close is not None:
             await close()
     return timer.finish()
+
+
+def read_stream_sync(stream, *, started, clock=None):
+    """`read_stream` for a blocking event stream, read in a worker thread (`experiments.py run`). Stopping the run
+    doesn't stop that thread, exactly like a reply that isn't streamed: the call ends when its reply does."""
+    timer = StreamTimer(started, clock)
+    try:
+        for event in stream:
+            timer.see(event)
+    except Exception as problem:
+        _reraise(problem)
+    finally:
+        close = getattr(stream, "close", None)
+        if close is not None:
+            close()
+    return timer.finish()
+
+
+def _reraise(problem):
+    if is_content_filter_error(problem) or isinstance(problem, TurnFailed) or not _dropped(problem):
+        raise problem
+    raise TurnFailed("incomplete") from None

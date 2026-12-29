@@ -280,6 +280,38 @@ class StreamingTests(unittest.TestCase):
         response, _ = self.read(self.events(clock, final="response.incomplete"), clock=read)
         self.assertIs(response, self.FINAL)
 
+    def test_the_blocking_reader_times_and_classifies_like_the_async_one(self):
+        # experiments.py run reads its streamed replies in a worker thread (#949).
+        class Blocking:
+            def __init__(self, events, fail=None):
+                self.events, self.fail, self.closed = events, fail, False
+
+            def __iter__(self):
+                yield from self.events
+                if self.fail is not None:
+                    raise self.fail
+
+            def close(self):
+                self.closed = True
+
+        def read(events, fail=None, clock=lambda: 1.0):
+            stream = Blocking(events, fail)
+            try:
+                return streaming.read_stream_sync(stream, started=0.0, clock=clock)
+            finally:
+                self.assertTrue(stream.closed)
+
+        clock, reading = self.clock()
+        self.assertEqual(read(self.events(clock), clock=reading)[1], 0.9)
+        self.assertIsNone(read(self.events(clock, text=False), clock=reading)[1])
+        started = [Event(type="response.created"), Event(type="response.output_text.delta", delta="Open")]
+        with self.assertRaises(TurnFailed):
+            read(started, fail=httpx.RemoteProtocolError("peer closed connection"))
+        with self.assertRaises(httpx.ReadTimeout):
+            read(started, fail=httpx.ReadTimeout("slow"))
+        with self.assertRaises(ContentFilterBlocked):
+            read([*started, Event(type="error", code="content_filter")])
+
 class PricingTests(unittest.TestCase):
     PRICES = {"models": {"gpt-5.4": {"input": 2.0, "cached_input": 0.5, "output": 8.0}}}
 

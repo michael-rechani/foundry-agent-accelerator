@@ -9,6 +9,7 @@ from azure.core.async_paging import AsyncItemPaged
 from azure.core.exceptions import ClientAuthenticationError, HttpResponseError, ServiceRequestError
 from openai import AsyncOpenAI
 
+from benchmark_core import quick_check
 from evaluation_capabilities import assess_foundry_version
 from foundry_gateway import FoundryGateway
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified
@@ -152,9 +153,9 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         async with AsyncOpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
                                http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
             self.project.get_openai_client.return_value = client
-            status, text, _, _ = await self.gateway.quick_check_hosted(
+            status, text, _, _, first_token = await self.gateway.quick_check_hosted(
                 "travel", "2", "Example question?", max_output_tokens=4096)
-        self.assertEqual((status, text), ("completed", "Example answer"))
+        self.assertEqual((status, text, first_token), ("completed", "Example answer", None))
         self.assertEqual(requests, [{"input": "Example question?", "store": False, "max_output_tokens": 4096,
                                      "agent_session_id": "session-1"}])
         self.assertEqual(self.project.agents.create_session.await_args.kwargs["version_indicator"].agent_version, "2")
@@ -219,6 +220,46 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 self.project.get_openai_client.assert_not_called()
                 self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
 
+    async def test_streamed_hosted_replies_are_timed_and_still_must_name_their_session(self):
+        # #949: only with quick_check.HOSTED_STREAMING on. The final streamed Response carries the session echo.
+        def final(echo):
+            return {"id": "resp-example", "object": "response", "created_at": 0, "status": "completed",
+                    "model": "gpt-4.1-mini", "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
+                    "output": [{"id": "msg-example", "type": "message", "role": "assistant", "status": "completed",
+                                "content": [{"type": "output_text", "text": "Example answer", "annotations": []}]}],
+                    "usage": {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220},
+                    **({"agent_session_id": echo} if echo else {})}
+
+        for echo in ("session-1", None):
+            with self.subTest(echo=echo):
+                self.hosted_session()
+                requests = []
+                events = [{"type": "response.output_text.delta", "sequence_number": 0, "item_id": "msg-example",
+                           "output_index": 0, "content_index": 0, "delta": "Example", "logprobs": []},
+                          {"type": "response.completed", "sequence_number": 1, "response": final(echo)}]
+
+                def respond(request, events=events, requests=requests):
+                    requests.append(json.loads(request.content))
+                    body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+                    return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+                async with AsyncOpenAI(api_key="fake", base_url="https://example.invalid/openai/v1",
+                                       http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+                    self.project.get_openai_client.return_value = client
+                    with patch.object(quick_check, "HOSTED_STREAMING", True):
+                        asking = self.gateway.quick_check_hosted("travel", "2", "Example question?",
+                                                                 max_output_tokens=4096)
+                        if echo:
+                            status, text, _, _, first_token = await asking
+                            self.assertEqual((status, text), ("completed", "Example answer"))
+                            self.assertIsInstance(first_token, float)
+                        else:
+                            with self.assertRaises(HostedVersionUnverified):
+                                await asking
+                self.assertEqual(requests, [{"input": "Example question?", "store": False, "max_output_tokens": 4096,
+                                             "stream": True, "agent_session_id": "session-1"}])
+                self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
+
     async def test_pinned_reference_is_serialized_without_storage_or_model_override(self):
         requests = []
         final = {
@@ -257,6 +298,17 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
 
 class CapabilityProfileTests(unittest.TestCase):
+    def test_hosted_time_to_first_token_is_offered_only_when_hosted_replies_stream(self):
+        version = {"version": "2", "kind": "hosted", "model": "gpt-4.1-mini", "uses_tools": False,
+                   "endpoint_version": "2"}
+        for streamed, status in ((False, "unavailable"), (True, "available")):
+            with self.subTest(streamed=streamed), patch.object(quick_check, "HOSTED_STREAMING", streamed):
+                first = next(item for item in assess_foundry_version(version, priced=True)["evidence"]
+                             if item["id"] == "firstToken")
+                self.assertEqual(first["status"], status)
+                if streamed:
+                    self.assertIn("once the session is ready", first["detail"])
+
     def test_prompt_version_without_tools_labels_every_evidence_type(self):
         profile = assess_foundry_version({"kind": "prompt", "model": "gpt-4.1-mini", "uses_tools": False}, priced=True)
         self.assertTrue(profile["runnable"])

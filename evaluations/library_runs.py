@@ -57,8 +57,10 @@ from library_rules import (
     ANSWER_ROW, COUNT_KEYS, DEPLOYMENT_NAME, METRICS_ROW, MODEL_IDENTITY_KEY, REPORTED_MODEL_NAME, RUN_ROW, is_int,
     is_number, is_profile_map, valid_date,
 )
-from safety_errors import is_content_filter_error
+from safety_errors import ContentFilterBlocked, is_content_filter_error
 import scoring_contract
+from benchmark_core import streaming
+from benchmark_core.targets import TurnFailed
 from tool_receipts import execution_receipts
 
 HERE = Path(__file__).resolve().parent
@@ -349,7 +351,8 @@ def describe(error):
 class PacedClient:
     """Stands in for the Responses client: paces each request, retries what can be retried, and
     times what succeeds. `seconds` adds up the successful requests since it was last reset, and `retries` counts
-    the requests sent again since then.
+    the requests sent again since then. `first_token_seconds` is the last successful request's time to first token
+    when `send` streamed it (it returns (Response, seconds or None), see `responses_sender`), else None.
 
     A request that names no model (one addressed to a deployed agent) passes `pace_key` instead: the name
     its limits are tracked under. The key is not sent."""
@@ -359,6 +362,7 @@ class PacedClient:
         self.send, self.pacer, self.clock, self.sleep, self.log = send, pacer, clock, sleep, log
         self.seconds = 0.0
         self.retries = 0
+        self.first_token_seconds = None
 
     async def create(self, **options):
         model, attempt = options.pop("pace_key", None) or options["model"], 0
@@ -368,6 +372,13 @@ class PacedClient:
             started = self.clock()
             try:
                 response = await self.send(options)
+            except ContentFilterBlocked:
+                # A streamed reply the filter stopped part way: the request itself was accepted.
+                raise FilterRejected("Foundry stopped the reply with the content filter.") from None
+            except TurnFailed:
+                # A streamed reply that broke off: its tokens may be billed, so it is never sent again.
+                raise Stop("The Foundry reply stopped before it finished.",
+                           outcome=scoring_contract.ERROR_INCOMPLETE) from None
             except Exception as error:
                 if is_filter_rejection(error):
                     raise FilterRejected(f"Foundry request was rejected by the content filter: {describe(error)}") from None
@@ -382,6 +393,7 @@ class PacedClient:
                 self.retries += 1
                 continue
             self.seconds += self.clock() - started
+            response, self.first_token_seconds = response if isinstance(response, tuple) else (response, None)
             reported = usage_record(response)
             total = reported["total_tokens"]
             if total is None and reported["input_tokens"] is not None and reported["output_tokens"] is not None:
@@ -918,8 +930,27 @@ def github_token_fetcher(environ):
     return fetch
 
 
+def responses_sender(client, *, stream=False):
+    """An async function that sends one Responses API request through the blocking `client`, in a thread.
+
+    With `stream`, the reply is streamed and read to its end in that thread (benchmark_core.streaming), and the
+    function returns (the final Response, seconds to its first text or None). Without it, it returns the Response.
+    Either way the thread ends when the reply does, so stopping a run waits for it the same way.
+    """
+    def call(options):
+        if not stream:
+            return client.responses.create(**options)
+        started = streaming.CLOCK()
+        return streaming.read_stream_sync(client.responses.create(**options, stream=True), started=started)
+
+    async def send(options):
+        return await asyncio.to_thread(call, options)
+
+    return send
+
+
 @contextlib.contextmanager
-def open_live_client(endpoint):
+def open_live_client(endpoint, *, stream=False):
     """Open the Foundry project and yield an async function that sends one Responses API request.
 
     The Azure SDK is imported here so that status, the plan and the tests need no Azure packages.
@@ -941,10 +972,7 @@ def open_live_client(endpoint):
                         retry_total=0, connection_timeout=30, read_timeout=60) as project,
         project.get_openai_client(timeout=240, max_retries=0) as client,
     ):
-        async def send(options):
-            return await asyncio.to_thread(client.responses.create, **options)
-
-        yield send
+        yield responses_sender(client, stream=stream)
 
 
 def build_parser():

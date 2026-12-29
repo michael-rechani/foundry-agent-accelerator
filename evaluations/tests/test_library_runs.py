@@ -19,6 +19,9 @@ from unittest import mock
 
 import library_runs as lr
 import scorecards
+import scoring_contract
+from benchmark_core.targets import TurnFailed
+from safety_errors import ContentFilterBlocked
 # library_runs puts workbench/ on sys.path, which these imports need.
 from agent_runtime.main import DEMO_POLICY
 from agent_templates import TEMPLATE_METADATA, TEMPLATES
@@ -469,6 +472,34 @@ class PacedClientTests(unittest.TestCase):
         self.assertEqual(len(logs), 1)
         self.assertIn("HTTP 429", logs[0])
         self.assertIn("try 1 of 6", logs[0])
+
+    def test_a_streamed_reply_carries_its_first_token_time_and_stream_breaks_are_never_retried(self):
+        # #949: a streaming send returns (Response, seconds to first token or None).
+        clock, foundry, _, client, _ = self.paced()
+        plain = foundry.send
+
+        async def streamed(options):
+            return await plain(options), 0.25
+
+        client.send = streamed
+        response = self.create(client)
+        self.assertNotIsInstance(response, tuple)
+        self.assertEqual(client.first_token_seconds, 0.25)
+        client.send = plain
+        self.create(client)
+        self.assertIsNone(client.first_token_seconds)
+        for problem, stopped in ((TurnFailed("incomplete"), lr.Stop), (ContentFilterBlocked(), lr.FilterRejected)):
+            async def broken(options, problem=problem):
+                foundry.calls.append(options)
+                raise problem
+
+            with self.subTest(problem=type(problem).__name__):
+                client.send, before = broken, len(foundry.calls)
+                with self.assertRaises(stopped) as caught:
+                    self.create(client)
+                self.assertEqual(len(foundry.calls) - before, 1)
+                if stopped is lr.Stop:
+                    self.assertEqual(caught.exception.outcome, scoring_contract.ERROR_INCOMPLETE)
 
     def test_it_gives_up_after_six_tries(self):
         clock, foundry, _, client, _ = self.paced([HttpError(500) for _ in range(6)])

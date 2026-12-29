@@ -1190,11 +1190,32 @@ class ExecutorTests(unittest.TestCase):
                                                 "timeout_rate": 0.0, "retried": 1, "retry_rate": 0.25, "retries": 2})
         self.assertEqual([row["retries"] for row in first["case_measurements"] if "retries" in row], [2])
         self.assertEqual(other["reliability"]["retries"], 0)
-        # Neither config streams through the experiment runner, so time to first token is not measured, not 0.
+        # These fake sends don't stream, so time to first token is not measured, not 0.
         for result in report["results"]:
             self.assertEqual((result["latency_s"]["first_reply_p50"], result["latency_s"]["first_reply_measured"]),
                              (None, 0))
             self.assertIsNotNone(result["case_agreement"])
+
+    def test_a_streamed_run_is_timed_to_the_first_token_of_each_conversations_first_call(self):
+        # #949: only the first model call of a conversation counts. Here each conversation opens with a tool call;
+        # a streamed tool call writes no text first, so it has no time to first token and the run is not measured.
+        plain = ModelFoundry.send
+        for first_call, expected in ((0.3, 0.3), (None, None)):
+            with self.subTest(first_call=first_call):
+                async def streamed(foundry, options, first_call=first_call):
+                    opens = len(options["input"]) == 1
+                    return await plain(foundry, options), (first_call if opens else 9.0)
+
+                with mock.patch.object(ModelFoundry, "send", streamed):
+                    experiment, dataset_id, cases, _, tally = fake_live(cap=100)
+                runs = [run for rows in tally.runs.values() for run in rows]
+                self.assertEqual({run.first_reply_seconds for run in runs}, {expected})
+                report = runner.build_report(experiment, cases, dataset_id, tally, PRICES,
+                                             created_at="2026-12-19T10:00:00Z", definition_name="fake.json")
+                self.assertEqual(er.errors(report), [])
+                for result in report["results"]:
+                    self.assertEqual(result["latency_s"]["first_reply_measured"], 4 if expected else 0)
+                    self.assertEqual(result["latency_s"]["first_reply_p50"], expected)
 
     def test_a_pin_given_without_a_mode_still_builds_a_valid_report(self):
         definition = copy.deepcopy(LIVE_EXPERIMENT)
