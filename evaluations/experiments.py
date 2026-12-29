@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import experiment_report as er
+import experiment_compare
 import experiments_import as importer
 import experiments_judge as judge_scoring
 import experiments_quick
@@ -326,6 +327,26 @@ def limits_prefix(report):
     return f"{er.LIMITS_READING}: " if er.is_unmeasured(report) else ""
 
 
+def command_regression(args):
+    baseline, candidate = [er.load_report(path) for path in (args.baseline, args.candidate)]
+    baseline_id, candidate_id = baseline["experiment_id"], candidate["experiment_id"]
+    if baseline_id == candidate_id:
+        raise ValueError("Pick two different saved runs.")
+    found = experiment_compare.compare([baseline, candidate], baseline_id)
+    if found["status"] == "mismatch":
+        for reason in found["reasons"]:
+            say(reason, error=True)
+        return 2
+    for report in (baseline, candidate):
+        if er.is_unmeasured(report):
+            raise ValueError(f"{report['experiment_id']}: the report's evidence is not recorded, so it can't pass a gate.")
+    verdict = found["paired"][candidate_id]["tracking_verdict"]
+    say(f"{candidate_id} vs {baseline_id}: {verdict}")
+    for reason in found["comparisons"][0]["reasons"]:
+        say(f"  {reason}")
+    return 0 if verdict in ("ok", "improvement") else 1
+
+
 def command_compare(args):
     report = er.load_report(args.report)
     updated = recompute(report, args.baseline, threshold_overrides(args))
@@ -420,6 +441,10 @@ def build_parser():
                               help="offline CI: exit 1 unless at least one comparison exists and every verdict is ok")
     compare.add_argument("--output", type=Path)
     add_threshold_flags(compare)
+    regression = commands.add_parser("regression", allow_abbrev=False,
+                                     help="offline CI gate against a saved single-setup baseline report")
+    regression.add_argument("baseline", type=Path)
+    regression.add_argument("candidate", type=Path)
     show = commands.add_parser("render", allow_abbrev=False, help="print a markdown summary of a report")
     show.add_argument("report", type=Path)
     experiments_quick.add_parser(commands)
@@ -439,6 +464,8 @@ def main(argv=None, *, open_client=None, clock=time.monotonic, sleep=asyncio.sle
             return command_import(args)
         if args.command == "compare":
             return command_compare(args)
+        if args.command == "regression":
+            return command_regression(args)
         if args.command == "quick":
             return experiments_quick.command_quick(args, open_client=open_client, environ=environ, clock=clock)
         return command_render(args)

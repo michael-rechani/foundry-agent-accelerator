@@ -707,12 +707,13 @@ def reports_directory(environ=None):
 
 
 class Experiments:
-    def __init__(self, settings, directory=None, lab_reports=None):
+    def __init__(self, settings, directory=None, lab_reports=None, lab_comparison_reports=None):
         self.settings = settings
         self.store = ExperimentReports(reports_directory() if directory is None else directory)
         # Runs made in this Lab are written at run time by lab_evaluations.py. They are read here the same
         # checked way as the committed reports and kept apart from them: a committed id is never replaced.
         self.lab_store = lab_reports
+        self.lab_comparison_reports = lab_comparison_reports
         self.read_gate = RateGate(120, 4)
         self.router = APIRouter()
         self.router.add_api_route("/api/experiments", self.listing, methods=["GET"])
@@ -727,12 +728,14 @@ class Experiments:
             return api_error(request, 429, "experiments_busy", retry_after=1)
         return None
 
-    def all_reports(self):
+    def all_reports(self, *, for_comparison=False):
         """Every report with its origin, newest first: "reference" for a committed one, "cli" for a command-line Quick
         Check report in an operator's folder (ExperimentReports.origin_of), and "lab" for a run made in this Lab."""
         found = {key: {**report, "origin": self.store.origin_of(report)} for key, report in self.store.reports().items()}
-        if self.lab_store is not None:
-            for key, report in self.lab_store.reports().items():
+        lab_reports = (self.lab_comparison_reports if for_comparison and self.lab_comparison_reports is not None
+                       else self.lab_store.reports if self.lab_store is not None else None)
+        if lab_reports is not None:
+            for key, report in lab_reports().items():
                 # A run made in this Lab called the agent live, so its numbers were measured here.
                 evidence = report.get("evidence_class") or ("live_measured" if report["mode"] == "live" else None)
                 found.setdefault(key, {**report, "evidence_class": evidence, "origin": "lab"})
@@ -775,7 +778,7 @@ class Experiments:
         if denied is not None:
             return denied
         try:
-            reports = await asyncio.to_thread(self.all_reports)
+            reports = await asyncio.to_thread(self.all_reports, for_comparison=True)
         except EvaluationReportsUnavailable:
             return api_error(request, 503, "evaluation_store_unavailable",
                              message="Saved evaluation reports are temporarily unavailable.")
@@ -799,7 +802,7 @@ class Experiments:
         if baseline not in ids:
             return api_error(request, 400, "invalid_comparison", message="The baseline must be one of the runs.")
         try:
-            reports = await asyncio.to_thread(self.all_reports)
+            reports = await asyncio.to_thread(self.all_reports, for_comparison=True)
         except EvaluationReportsUnavailable:
             return api_error(request, 503, "evaluation_store_unavailable",
                              message="Saved evaluation reports are temporarily unavailable.")
@@ -824,6 +827,6 @@ def comparison_response(picked, baseline):
             "report": {**served, "origin": origin}}
 
 
-def experiments_router(settings, directory=None, lab_reports=None):
+def experiments_router(settings, directory=None, lab_reports=None, lab_comparison_reports=None):
     """The read-only routes. They exist in every mode."""
-    return Experiments(settings, directory, lab_reports).router
+    return Experiments(settings, directory, lab_reports, lab_comparison_reports).router

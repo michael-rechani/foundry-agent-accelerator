@@ -101,7 +101,8 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
         application.include_router(self.evaluations.router)
         application.include_router(experiments_router(settings, self.folder.name + "-none",
-                                                      lab_reports=self.evaluations.reports))
+                                                      lab_reports=self.evaluations.reports,
+                                                      lab_comparison_reports=self.evaluations.comparison_reports))
         client = AsyncClient(transport=ASGITransport(app=application), base_url="https://testserver", headers=HEADERS)
         self.addAsyncCleanup(client.aclose)
         return client
@@ -938,6 +939,8 @@ class RunTests(Harness):
         self.assertTrue(headline.startswith("No answers scored · 2 of 5 questions asked · 2 not answered (errors)"),
                         headline)
         self.assertIn("stopped early", headline)
+        runs = (await client.get("/api/comparisons/runs")).json()["runs"]
+        self.assertEqual([(run["id"], run["completion"]) for run in runs], [(body["runId"], "partial")])
 
     async def test_a_blocked_question_stays_in_the_pass_rate_as_not_passed(self):
         class Filtered(Exception):

@@ -903,6 +903,24 @@ class LabEvaluations:
         meta = self.meta(run) if run else self.saved_metas().get(report["experiment_id"])
         return evaluate_trends.describe_saved_run(meta) if meta else None
 
+    def comparison_reports(self):
+        """Reports with terminal metadata for automatic comparison, without another Cosmos read."""
+        if self.durable_store is not None:
+            entries = self.durable_store.trend_entries()
+        else:
+            metas = self.local_metas()
+            entries = ((report, evaluate_trends.describe_saved_run(meta) if meta else {})
+                       for key, report in self.reports.reports().items()
+                       for meta in (metas.get(key),))
+        return {
+            report["experiment_id"]: {
+                **report,
+                "completion": evaluate_trends.run_completion(
+                    report["dataset"]["case_count"], meta.get("planned_cases"), meta.get("outcome")),
+            }
+            for report, meta in entries
+        }
+
     async def trends(self, request: Request, agent: str = "", days: str = str(evaluate_trends.DEFAULT_DAYS),
                      include_partial: str = "false"):
         if (denied := self.allowed(request)) is not None:

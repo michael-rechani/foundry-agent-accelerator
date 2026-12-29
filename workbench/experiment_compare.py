@@ -28,6 +28,9 @@ def run_summary(report):
     single = len(report["configs"]) == 1 and len(report["results"]) == 1
     result = report["results"][0] if single else None
     config = report["configs"][0] if single else None
+    completion = report.get("completion", "unknown")
+    if report.get("origin") == "reference" and result is not None:
+        completion = ("complete" if result["case_count"] == report["dataset"]["case_count"] else "partial")
     return {
         "id": report["experiment_id"],
         "title": report["title"],
@@ -42,6 +45,7 @@ def run_summary(report):
         "fingerprint": report["dataset"].get("fingerprint"),
         "case_count": result["case_count"] if result else report["dataset"]["case_count"],
         "repeats": result["repeats"] if result else None,
+        "completion": completion,
         "pass_rate": ((result or {}).get("pass_rate") or {}).get("mean"),
         "unavailable": _own_problem(report),
     }
@@ -158,7 +162,7 @@ def merged_report(reports, baseline_id):
 
 
 def compare(reports, baseline_id):
-    """{"status": "mismatch", "reasons": [...]} or {"status": "matched", "report": ..., "paired": ...}.
+    """Return mismatch reasons, or the merged report, recomputed comparisons and paired evidence.
 
     The merged report has no comparisons: the route serves them the way Analyze does (with_current_verdicts), from
     verdict_rules with the default limits. `paired` holds, per compared run, the evidence behind its pass-rate
@@ -178,5 +182,13 @@ def compare(reports, baseline_id):
             "pass_rate_delta_ci95": summary["pass_rate_delta_ci95"] if summary else None,
             "adjusted_for": summary["bootstrap"]["comparisons"] if summary else len(comparisons),
             "safety_regressions": entry["safety_regressions"],
+            "tracking_verdict": tracking_verdict(entry["verdict"], summary and summary["pass_rate_delta_ci95"]),
         }
-    return {"status": "matched", "report": report, "paired": paired}
+    return {"status": "matched", "report": report, "paired": paired, "comparisons": comparisons}
+
+
+def tracking_verdict(verdict, interval):
+    """Keep the current gate verdict; label a pass-rate gain only when its paired interval is above zero."""
+    if verdict == "ok" and interval and interval[0] > 0:
+        return "improvement"
+    return verdict

@@ -15,6 +15,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 1,
+        "completion": "complete",
         "pass_rate": 0.6667,
         "unavailable": null
       },
@@ -32,6 +33,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.5,
         "unavailable": null
       },
@@ -49,6 +51,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       },
@@ -66,6 +69,7 @@
         "fingerprint": "9b8a7c6d5e4f3a21",
         "case_count": 6,
         "repeats": 1,
+        "completion": "complete",
         "pass_rate": 1.0,
         "unavailable": null
       },
@@ -83,6 +87,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       },
@@ -100,6 +105,7 @@
         "fingerprint": null,
         "case_count": 6,
         "repeats": 1,
+        "completion": "complete",
         "pass_rate": 1.0,
         "unavailable": "The report has no test-set fingerprint, so the Lab can't confirm which questions were asked. Custom questions are not stored, so runs of them can't be matched."
       }
@@ -123,6 +129,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       },
@@ -140,6 +147,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       }
@@ -153,7 +161,8 @@
           0.5
         ],
         "adjusted_for": 1,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "ok"
       }
     },
     "report": {
@@ -778,6 +787,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       },
@@ -795,6 +805,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 1,
+        "completion": "complete",
         "pass_rate": 0.6667,
         "unavailable": null
       }
@@ -808,7 +819,8 @@
           0.3333333333333333
         ],
         "adjusted_for": 1,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "inconclusive"
       }
     },
     "report": {
@@ -1313,6 +1325,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       },
@@ -1330,6 +1343,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       },
@@ -1347,6 +1361,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.5,
         "unavailable": null
       }
@@ -1360,7 +1375,8 @@
           0.5
         ],
         "adjusted_for": 2,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "ok"
       },
       "lab-run-support-v3": {
         "evidence": "paired",
@@ -1370,7 +1386,8 @@
           0.0
         ],
         "adjusted_for": 2,
-        "safety_regressions": []
+        "safety_regressions": [],
+        "tracking_verdict": "regression"
       }
     },
     "report": {
@@ -2332,6 +2349,7 @@
         "fingerprint": "3f9a1c2b7d4e5f60",
         "case_count": 6,
         "repeats": 3,
+        "completion": "complete",
         "pass_rate": 0.8333,
         "unavailable": null
       },
@@ -2349,6 +2367,7 @@
         "fingerprint": "9b8a7c6d5e4f3a21",
         "case_count": 6,
         "repeats": 1,
+        "completion": "complete",
         "pass_rate": 1.0,
         "unavailable": null
       }

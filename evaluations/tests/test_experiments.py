@@ -1737,6 +1737,43 @@ class CliTests(unittest.TestCase):
 
         return quiet(experiments.main, list(argv), open_client=open_client or refuse, environ=environ or {})
 
+    def test_regression_gate_checks_saved_runs_with_compare_rules(self):
+        template = self.comparison_report()
+        config = template["configs"][0]
+        with tempfile.TemporaryDirectory() as folder:
+            baseline, candidate = [Path(folder) / f"{name}.json" for name in ("before", "after")]
+
+            def save(path, rate, *, repeats=5, fingerprint="1234567890abcdef"):
+                report = {
+                    **template, "experiment_id": path.stem, "configs": [config], "baseline_config_id": config["id"],
+                    "dataset": {**template["dataset"], "fingerprint": fingerprint, "case_count": 20, "categories": {}},
+                    "results": [result_of(config["id"], rate=rate, repeats=repeats)], "comparisons": [],
+                }
+                path.write_text(json.dumps(report), encoding="utf-8")
+
+            save(baseline, 0.5)
+            for rate, repeats, fingerprint, expected, message in (
+                (1, 5, "1234567890abcdef", 0, "improvement"),
+                (0.5, 5, "1234567890abcdef", 0, "ok"),
+                (0, 5, "1234567890abcdef", 1, "regression"),
+                (1, 1, "1234567890abcdef", 1, "inconclusive"),
+                (1, 5, "fedcba0987654321", 2, "fingerprints differ"),
+            ):
+                with self.subTest(message=message):
+                    save(candidate, rate, repeats=repeats, fingerprint=fingerprint)
+                    code, text = self.main("regression", str(baseline), str(candidate))
+                    self.assertEqual(code, expected, text)
+                    self.assertIn(message, text)
+
+            save(candidate, 1)
+            for path in (baseline, candidate):
+                report = json.loads(path.read_text(encoding="utf-8"))
+                del report["evidence_class"]
+                path.write_text(json.dumps(report), encoding="utf-8")
+            code, text = self.main("regression", str(baseline), str(candidate))
+            self.assertEqual(code, 2, text)
+            self.assertIn("evidence is not recorded", text)
+
     def test_plan_prints_the_matrix_and_the_estimate_without_touching_the_network(self):
         code, text = self.main("plan", str(SAMPLE_EXPERIMENT))
         self.assertEqual(code, 0)

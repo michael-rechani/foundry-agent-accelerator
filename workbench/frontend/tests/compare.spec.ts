@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
-import { mockComparisons } from './helpers/compare-api'
+import { comparisons, mockComparisons } from './helpers/compare-api'
 import { benchmarkNav, openBenchmarks } from './helpers/navigation'
 
 test.use({
@@ -40,6 +40,50 @@ async function compare(page: Page, labels: string[]) {
   for (const label of labels) await pick(page, label).check()
   await page.getByRole('button', { name: /^Compare \d runs$/ }).click()
 }
+
+test('a pinned baseline automatically checks the latest saved run after reload', async ({
+  page,
+}) => {
+  const state = await openCompare(page)
+  await pick(page, 'Support agent v1').check()
+  await page
+    .getByRole('button', { name: 'Pin Support agent v1 as baseline' })
+    .click()
+  const tracking = page.getByRole('region', { name: 'Track regressions' })
+  await expect(tracking.getByRole('status')).toContainText('Inconclusive')
+  expect(state.requests.at(-1)?.searchParams.get('ids')).toBe(
+    'lab-run-support-v1,lab-run-support-mini',
+  )
+
+  await page.reload()
+  await expect(tracking.getByRole('status')).toContainText('Inconclusive')
+  await tracking.getByRole('button', { name: 'Unpin Support agent v1' }).click()
+  await expect(tracking.getByRole('status')).toHaveCount(0)
+  await page.reload()
+  await expect(tracking.getByRole('status')).toHaveCount(0)
+})
+
+test('a restored unavailable baseline shows the Compare refusal without checking a candidate', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'ai-foundry-lab-tracked-baselines',
+      '["lab-run-support-v1"]',
+    )
+  })
+  const reason = 'The report has no test-set fingerprint.'
+  const state = await openCompare(page, {
+    runs: {
+      runs: comparisons.runs.runs.map((run) =>
+        run.id === 'lab-run-support-v1' ? { ...run, unavailable: reason } : run,
+      ),
+    },
+  })
+  const tracking = page.getByRole('region', { name: 'Track regressions' })
+  await expect(tracking.getByRole('status')).toHaveText(reason)
+  expect(state.requests).toHaveLength(0)
+})
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`compares two runs of one test set in ${colorScheme}`, async ({

@@ -555,6 +555,26 @@ written for each case, are never exported, because a reason can quote an expecte
 
 ## Compare
 
+### Track a baseline
+
+In **Benchmarks → Compare**, pick a saved run and select **Pin … as baseline**
+under **Track regressions**. A pin replaces the previous pin for that agent,
+test-set ID, and fingerprint. Pins store only saved run IDs in this browser;
+they are not shared across browsers or devices. Use **Unpin baseline** to remove one.
+
+When you open Compare, each pin checks the newest later saved, complete run for the same
+agent and test-set fingerprint. If only a changed fingerprint is available,
+Compare explains why it cannot judge the run. Quick Checks and other
+incomparable runs follow the same restrictions as manual Compare. **Improvement**
+means the rules found no regression and the paired pass-rate interval is
+entirely above zero. **Within limits** does not imply improvement.
+
+Tracking reads existing reports. It does not start runs, schedule evaluations,
+or store prompts or responses. For offline CI, use the
+[`experiments.py regression` gate](experiments.md).
+
+### Compare selected runs
+
 **Benchmarks → Compare** puts 2 to 4 saved runs side by side so you can decide whether to switch. Pick the runs,
 choose a baseline (the oldest picked run by default), and the Lab judges every other run against it with the same
 verdict rules Analyze serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)).
@@ -589,10 +609,12 @@ A comparison shows:
 
 `GET /api/comparisons/runs` returns every saved report the picker can show:
 `{runs: [{id, title, label, agent, model, created_at, origin, mode, evidence_class, dataset_id, fingerprint,
-case_count, repeats, pass_rate, unavailable}]}`, where `unavailable` is the reason a run can't be compared, or
+case_count, repeats, completion, pass_rate, unavailable}]}`, where `completion` is `complete`, `partial`, or
+`unknown`, and `unavailable` is the reason a run can't be compared, or
 `null`. `GET /api/comparisons?ids=<a,b[,c,d]>&baseline=<id>` returns
 `{status: "matched", baseline, runs, paired, report}`, where `report` is one merged report with a setup per run (the
-baseline first) and comparisons recomputed the way Analyze serves them, or `{status: "mismatch", baseline, runs,
+baseline first) and comparisons recomputed the way Analyze serves them. The per-candidate `paired` evidence includes
+`tracking_verdict` for pinned baselines. An incompatible request returns `{status: "mismatch", baseline, runs,
 reasons}`. Both are read-only and call no model. `400 invalid_comparison` means fewer than 2 or more than 4 distinct
 runs, or a baseline that isn't one of them; `404 experiment_not_found` means a run isn't saved.
 

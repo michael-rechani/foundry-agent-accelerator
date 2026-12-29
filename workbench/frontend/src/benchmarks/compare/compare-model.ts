@@ -41,6 +41,7 @@ export type CompareRun = {
   fingerprint: string | null
   caseCount: number
   repeats: number | null
+  completion: 'complete' | 'partial' | 'unknown'
   passRate: number | null
   // Why the run can't be compared with any other, or null when it can.
   unavailable: string | null
@@ -52,6 +53,7 @@ export type PairedEvidence = {
   interval: [number, number] | null
   adjustedFor: number
   safetyRegressions: string[]
+  trackingVerdict: Verdict | null
 }
 
 export type CompareResponse =
@@ -104,6 +106,9 @@ function parseRun(value: unknown): CompareRun | null {
     fingerprint: textOrNull(value.fingerprint),
     caseCount: numberOrNull(value.case_count) ?? 0,
     repeats: numberOrNull(value.repeats),
+    completion:
+      oneOf(value.completion, ['complete', 'partial', 'unknown'] as const) ??
+      'unknown',
     passRate: numberOrNull(value.pass_rate),
     unavailable:
       value.unavailable === null || value.unavailable === undefined
@@ -139,6 +144,12 @@ function parsePaired(value: unknown): PairedEvidence | null {
         ? [interval[0], interval[1]]
         : null,
     adjustedFor: numberOrNull(value.adjusted_for) ?? 1,
+    trackingVerdict: oneOf(value.tracking_verdict, [
+      'ok',
+      'improvement',
+      'regression',
+      'inconclusive',
+    ] as const),
     safetyRegressions: Array.isArray(value.safety_regressions)
       ? value.safety_regressions.filter(
           (item): item is string => typeof item === 'string',
@@ -179,6 +190,24 @@ export type TestSetGroup = {
   datasetId: string
   fingerprint: string
   runs: CompareRun[]
+}
+
+export const baselineKey = (run: CompareRun) =>
+  JSON.stringify([run.agent, run.datasetId, run.fingerprint])
+
+export function latestTrackedRun(baseline: CompareRun, runs: CompareRun[]) {
+  const later = runs.filter(
+    (run) =>
+      run.id !== baseline.id &&
+      run.completion === 'complete' &&
+      run.agent === baseline.agent &&
+      run.datasetId === baseline.datasetId &&
+      Date.parse(run.createdAt) > Date.parse(baseline.createdAt),
+  )
+  // The API lists newest first. If the test set changed, let Compare explain why it can't be judged.
+  return (
+    later.find((run) => baselineKey(run) === baselineKey(baseline)) ?? later[0]
+  )
 }
 
 // Comparable runs grouped by what they asked: the dataset id and fingerprint together. The newest group first.

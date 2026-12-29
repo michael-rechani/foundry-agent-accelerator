@@ -69,6 +69,8 @@ def fixture():
     custom = run("lab-run-custom", label="Support agent (my questions)", dataset="lab-custom-lab-run-custom",
                  fingerprint=None, created="2025-06-01T13:20:00Z")
     every = sorted([v1, v2, v3, mini, sales, custom], key=lambda report: report["created_at"], reverse=True)
+    for report in every:
+        report["completion"] = "complete"
     return {
         "runs": {"runs": [experiment_compare.run_summary(report) for report in every]},
         "matched": experiments_api.comparison_response([v1, v2], v1["experiment_id"]),
