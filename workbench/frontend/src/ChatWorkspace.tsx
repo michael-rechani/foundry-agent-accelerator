@@ -1170,9 +1170,10 @@ export default function ChatWorkspace() {
             <RunPanel
               runId={evaluateRunId}
               agentLabel={(id) => id.replace(/^foundry:/, '')}
+              backLabel="Back to Benchmarks"
               onBack={() => {
                 setEvaluateRunId('')
-                setView('configure')
+                setView('benchmarks')
               }}
             />
             <button

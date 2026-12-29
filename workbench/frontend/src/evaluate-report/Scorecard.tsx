@@ -172,9 +172,11 @@ function Header({
 function Tiles({
   subject,
   quickCheck,
+  labRun,
 }: {
   subject: Subject
   quickCheck: boolean
+  labRun: boolean
 }) {
   const list = tiles(subject.result, subject.comparison)
   const outcomes = quickCheck ? quickCheckOutcomes(subject) : []
@@ -212,7 +214,9 @@ function Tiles({
                     speed: 'Reply time',
                     cost: 'Estimated token cost',
                   }[item.key]
-                : item.label
+                : labRun && item.key === 'quality'
+                  ? 'Checks passed'
+                  : item.label
             }
             tone={
               item.key === 'quality'
@@ -238,12 +242,14 @@ function Tiles({
                 ? checked.length
                   ? `of ${checked.length} checked`
                   : 'answers checked'
-                : item.unit
+                : labRun && item.key === 'quality'
+                  ? ''
+                  : item.unit
             }
             note={
               quickCheck
                 ? item.key === 'speed'
-                  ? 'Measured for checked answers'
+                  ? `First words: ${seconds(subject.result?.latency_s?.first_reply_p50 ?? null)}`
                   : item.key === 'quality'
                     ? uncheckedNote
                     : item.note
@@ -656,7 +662,11 @@ export function Scorecard({
         setups={setups}
         onSetup={onSetup}
       />
-      <Tiles subject={subject} quickCheck={quickCheck} />
+      <Tiles
+        subject={subject}
+        quickCheck={quickCheck}
+        labRun={origin === 'lab'}
+      />
       {quickCheck ? (
         <QuickCheckCases subject={subject} />
       ) : (

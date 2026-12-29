@@ -839,7 +839,7 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
   await page.clock.runFor(10_000)
   expect(mock.polled).toBe(polls)
 
-  await page.getByRole('button', { name: 'Back to Evaluate' }).click()
+  await page.getByRole('button', { name: 'Back to Run' }).click()
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
@@ -898,7 +898,7 @@ test('returning to setup clears the scheduled poll without stopping the run', as
   const mock = await openEvaluateView(page)
   await start(page).click()
   await expect(page.getByRole('progressbar')).toBeVisible()
-  await page.getByRole('button', { name: 'Back to Evaluate' }).click()
+  await page.getByRole('button', { name: 'Back to Run' }).click()
   await expect(start(page)).toBeVisible()
   const polls = mock.polled
   await page.clock.runFor(10_000)
@@ -1037,7 +1037,7 @@ test('a run that did not finish says so and offers a way back', async ({
   )
   await expect(page.getByText('Did not finish')).toBeVisible()
   await shot(page, testInfo, '07-failed')
-  await page.getByRole('button', { name: 'Back to Evaluate' }).first().click()
+  await page.getByRole('button', { name: 'Back to Run' }).first().click()
   await expect(start(page)).toBeVisible()
 })
 

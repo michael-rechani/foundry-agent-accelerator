@@ -107,10 +107,12 @@ export function RunPanel({
   runId,
   agentLabel,
   onBack,
+  backLabel = 'Back to Run',
 }: {
   runId: string
   agentLabel: (id: string) => string
   onBack: () => void
+  backLabel?: string
 }) {
   const { run, error, retry, settle } = useEvaluateRun(runId)
   const [stopping, setStopping] = useState(false)
@@ -148,7 +150,7 @@ export function RunPanel({
     <section className="eval-run" aria-labelledby="eval-run-title">
       <button type="button" className="eval-back" onClick={onBack}>
         <ArrowLeft size={14} aria-hidden="true" />
-        Back to Evaluate
+        {backLabel}
       </button>
       <h2 id="eval-run-title" ref={titleRef} tabIndex={-1}>
         {foundry
@@ -213,10 +215,10 @@ export function RunPanel({
         <Problem
           text={
             run.error ||
-            'The run did not finish. Nothing more is being spent. Start it again from Evaluate.'
+            'The run did not finish. Nothing more is being spent. Start again from Run.'
           }
           onRetry={onBack}
-          retryLabel="Back to Evaluate"
+          retryLabel={backLabel}
         />
       )}
       {run?.state === 'stopped' && (
