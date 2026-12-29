@@ -41,6 +41,7 @@ import { reportIdOf } from './evaluate-report/trends/trends-model'
 import { EvaluateAgentView, RunPanel } from './EvaluateAgentView'
 import { ConnectStep } from './benchmarks/ConnectStep'
 import {
+  draftForRun,
   emptyBenchmarkDraft,
   type BenchmarkDraft,
 } from './benchmarks/benchmark-draft'
@@ -103,10 +104,24 @@ export default function ChatWorkspace() {
   const [evaluateAgent, setEvaluateAgent] = useState('')
   const [evaluateRunId, setEvaluateRunId] = useState('')
   const [benchmarkDraft, setBenchmarkDraft] = useState(emptyBenchmarkDraft)
-  const updateBenchmarkDraft = useCallback((next: BenchmarkDraft) => {
+  const updateBenchmarkDraft = useCallback(
+    (next: BenchmarkDraft) => {
+      if (
+        next.agent !== benchmarkDraft.agent ||
+        next.version !== benchmarkDraft.version
+      )
+        setEvaluateRunId('')
+      setBenchmarkDraft(next)
+      setEvaluateAgent(next.agent)
+    },
+    [benchmarkDraft.agent, benchmarkDraft.version],
+  )
+  const openBenchmarkRun = (runId: string, target: string) => {
+    const next = draftForRun(benchmarkDraft, target)
     setBenchmarkDraft(next)
     setEvaluateAgent(next.agent)
-  }, [])
+    setEvaluateRunId(runId)
+  }
   const [seenBenchmarkView, setSeenBenchmarkView] = useState(view)
   if (seenBenchmarkView !== view) {
     setSeenBenchmarkView(view)
@@ -749,17 +764,20 @@ export default function ChatWorkspace() {
     }
   }
 
+  const evaluateTarget = (agentId: string) => {
+    setEvaluateReportId('')
+    setEvaluateRunId('')
+    setBenchmarkDraft(draftForRun(benchmarkDraft, agentId))
+    setEvaluateAgent(agentId)
+    setView('evaluate')
+  }
   const onEvaluateAgent =
     view === 'chat' &&
     agent &&
     !designing &&
     !isPreview &&
     agent.id !== autoRouteAgent?.id
-      ? () => {
-          setEvaluateReportId('')
-          setEvaluateAgent(agent.id)
-          setView('evaluate')
-        }
+      ? () => evaluateTarget(agent.id)
       : undefined
 
   return (
@@ -1094,11 +1112,7 @@ export default function ChatWorkspace() {
             onVoice={openVoiceFor}
             onTryExample={tryAgentExample}
             onCustomize={designer || canCreate ? customizeAgent : undefined}
-            onEvaluate={(agentId) => {
-              setEvaluateReportId('')
-              setEvaluateAgent(agentId)
-              setView('evaluate')
-            }}
+            onEvaluate={evaluateTarget}
             onNewAgent={
               designer || (config?.agent_creation && !readOnlyEntra)
                 ? () => openBuild()
@@ -1112,8 +1126,7 @@ export default function ChatWorkspace() {
               setView('experiments')
             }}
             onOpenRun={(item) => {
-              setEvaluateRunId(item.runId)
-              setEvaluateAgent(item.agent)
+              openBenchmarkRun(item.runId, item.agent)
               setView('experiments')
             }}
           />
@@ -1145,6 +1158,7 @@ export default function ChatWorkspace() {
             stage={view === 'configure' ? 'configure' : undefined}
             onContinue={() => setView('evaluate')}
             onRunOpened={setEvaluateRunId}
+            onSavedRunOpened={openBenchmarkRun}
             importedBlueprint={conversation.importedBlueprint}
             referenceReportFor={(agentId) =>
               reportForAgent(reportList.reports, agentId) || undefined
@@ -1202,13 +1216,13 @@ export default function ChatWorkspace() {
             )}
             onEvaluate={() => setView('evaluate')}
             onOpenRun={({ runId, origin, agent: runAgent }) => {
-              setEvaluateAgent(runAgent)
               if (origin === 'reference') {
                 setEvaluateRunId('')
+                setEvaluateAgent(runAgent)
                 setEvaluateReportId(reportIdOf(runId))
                 setView('experiments')
               } else {
-                setEvaluateRunId(runId)
+                openBenchmarkRun(runId, runAgent)
                 setView('evaluate')
               }
             }}

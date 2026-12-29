@@ -294,6 +294,7 @@ export function EvaluateAgentView({
   stage,
   onContinue,
   onRunOpened,
+  onSavedRunOpened,
 }: {
   initialAgent?: string
   // Opens straight onto this run's report, for example from a point on the Trends tab.
@@ -308,6 +309,7 @@ export function EvaluateAgentView({
   stage?: 'configure'
   onContinue?: () => void
   onRunOpened?: (runId: string) => void
+  onSavedRunOpened: (runId: string, target: string) => void
 }) {
   const agentId = useId()
   const versionId = useId()
@@ -377,6 +379,7 @@ export function EvaluateAgentView({
       : ''
     : (agent?.id ?? '')
   useEffect(() => {
+    if (runId) return
     onDraftChange?.({
       agent: agent?.id ?? pickedAgent,
       version: version?.version ?? pickedVersion,
@@ -385,6 +388,7 @@ export function EvaluateAgentView({
       expectedPoints,
     })
   }, [
+    runId,
     agent?.id,
     version?.version,
     pickedAgent,
@@ -999,7 +1003,7 @@ export function EvaluateAgentView({
                       aria-label={`Open the run for ${item.label || labelFor(item.agent)}`}
                       onClick={() => {
                         setRunId(item.runId)
-                        onRunOpened?.(item.runId)
+                        onSavedRunOpened(item.runId, item.agent)
                       }}
                     >
                       Open

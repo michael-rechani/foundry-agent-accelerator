@@ -1,12 +1,18 @@
 import { expect, test } from '@playwright/test'
-import { docsScreenshot } from './fixtures'
+import { docsScreenshot, guidedReview } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { mockEvaluate, run } from './helpers/evaluate-api'
-import { benchmarkNav } from './helpers/navigation'
+import { benchmarkNav, revealAgentActions } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
 const version = { version: '2', kind: 'prompt', model: 'gpt-4.1' }
+const discovered = {
+  foundryAgents: [
+    { name: 'support-agent', kind: 'prompt', latestVersion: '3' },
+  ],
+  foundryVersions: [{ ...version, version: '3' }, version],
+}
 const target = 'support-agent@2'
 const quickCheckId = 'foundry-quick-check'
 const finishedAt = '2026-12-20T09:00:05Z'
@@ -82,13 +88,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
     await openWorkspace(page)
     const evaluation = await mockEvaluate(page, {
-      foundryAgents: [
-        { name: 'support-agent', kind: 'prompt', latestVersion: '3' },
-      ],
-      foundryVersions: [
-        { version: '3', kind: 'prompt', model: 'gpt-4.1' },
-        version,
-      ],
+      ...discovered,
       polls: [quickCheckResult],
     })
     await page.goto('/')
@@ -247,7 +247,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }, testInfo) => {
     await page.emulateMedia({ colorScheme })
     await openWorkspace(page)
-    await mockEvaluate(page, {
+    const evaluation = await mockEvaluate(page, {
+      ...discovered,
       saved: [
         {
           runId: 'run-1',
@@ -276,6 +277,75 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(
       page.getByRole('heading', { name: 'Analyze your run' }),
     ).toBeVisible()
+    await page.getByRole('link', { name: 'Review configuration' }).click()
+    await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+      'foundry:support-agent',
+    )
+    await expect(page.getByLabel('Foundry version')).toHaveValue('2')
+    const questions = page.getByRole('textbox', {
+      name: 'Your own test questions',
+    })
+    await expect(questions).toHaveValue('')
+    await questions.fill('When should I escalate?')
+    const next = page.getByRole('button', { name: 'Continue to Run' })
+    await expect(next).toBeEnabled()
+    await next.click()
+    await expect(page.getByLabel('Foundry version')).toHaveValue('2')
+    expect(evaluation.starts).toEqual([])
+  })
+}
+
+for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {
+  test(`changing targets from ${entry} does not reopen a different run`, async ({
+    page,
+  }) => {
+    await openWorkspace(page)
+    await mockEvaluate(page, {
+      ...discovered,
+      saved: [
+        {
+          runId: 'run-1',
+          agent: `foundry:${target}`,
+          label: target,
+          state: 'done',
+          finishedAt,
+        },
+      ],
+      polls: [quickCheckResult],
+    })
+    await page.goto('/#benchmarks')
+    await page.getByRole('button', { name: 'Open result' }).click()
+    const oldRun = page.getByRole('heading', {
+      name: `Quick Check for ${target}`,
+    })
+    await expect(oldRun).toBeVisible()
+    if (entry === 'Connect') {
+      const nav = benchmarkNav(page)
+      await nav.getByRole('link', { name: 'Connect' }).click()
+      await page
+        .getByRole('combobox', { name: 'Pinned version' })
+        .selectOption('3')
+      await nav.getByRole('link', { name: 'Run', exact: true }).click()
+      await expect(page.getByLabel('Foundry version')).toHaveValue('3')
+    } else {
+      await page.getByRole('button', { name: entry, exact: true }).click()
+      if (entry === 'Agent library')
+        await revealAgentActions(page, guidedReview.label)
+      await page
+        .getByRole('button', {
+          name: `Evaluate ${guidedReview.label}`,
+          exact: true,
+        })
+        .click()
+      await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+        guidedReview.id,
+      )
+    }
+    await expect(page).toHaveURL(/#benchmarks\/run$/)
+    await expect(oldRun).toHaveCount(0)
+    await benchmarkNav(page).getByRole('link', { name: 'Analyze' }).click()
+    await expect(page).toHaveURL(/#benchmarks\/results$/)
+    await expect(oldRun).toHaveCount(0)
   })
 }
 
