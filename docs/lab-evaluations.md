@@ -34,12 +34,15 @@ A hosted version runs only when the Lab can tie each answer to it:
 - Each question runs in a new session created with that version pinned
   (`VersionRefIndicator`). The Lab reads the pin back before calling, sends the
   question on that session with `store: false`, and deletes the session afterward.
-  If the pin doesn't match, the session doesn't start, or the reply names another
-  session, the answer isn't scored and the run stops with `version_unverified`.
+  If the pin doesn't match, the session doesn't start, or the reply doesn't name that
+  session, the answer isn't scored and the run stops with `version_unverified`. A
+  session the reply names instead is deleted too.
 - The model comes only from the hosted agent's `FOUNDRY_MODEL_NAME` setting, which
   this repository's publishers set. No other hosted setting is read or returned.
   The cost cap budgets the version as a tool-using agent. If the agent doesn't report
-  priceable usage, the run stops with `unpriced_usage`. Container compute, tool fees
+  priceable usage, the run stops with `unpriced_usage`. If it reports a different model
+  than `FOUNDRY_MODEL_NAME`, the answer isn't scored, its cost is counted, and the run
+  stops with `model_mismatch`. Container compute, tool fees
   and model calls the agent doesn't report are not included.
 - Reply time includes starting each fresh session.
 
