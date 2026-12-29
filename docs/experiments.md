@@ -107,6 +107,15 @@ An experiment is a small JSON file. This is `evaluations/experiments/samples/sam
 - **`router_models`** (optional) limits which models the router may pick. A
   `pin:<model>` mode pins it to one model.
 - **`thresholds`** are optional. Defaults are below.
+- **`run_order`** (optional) is `interleaved` or `sequential`. Interleaved, the
+  default, has the configs take turns on each case, in an order shuffled per
+  case and repeat with a fixed seed, so a change in service load during the run
+  is spread over every config instead of landing on whichever ran at the time.
+  Sequential runs each config through everything before the next starts; it is
+  the default, and the only choice, with a judge, whose batches are scored and
+  their cost checked before the next config starts. A sequential report says
+  so in its limits. Reports record the order and seed in
+  `provenance.run_order`.
 
 Keep the file of a live run in `evaluations/experiments/definitions/`. The
 report's `sources` names it, so anyone can see what was run.
@@ -127,12 +136,21 @@ Rules worth knowing:
   for the same case IDs and categories. Average each case's repeated outcomes
   within each setup, then subtract baseline from candidate. Each distinct case
   carries equal weight. The approximate 95% interval takes the 2.5th and 97.5th
-  percentiles of 5,000 deterministic bootstrap draws of those paired case
-  differences, resampling whole cases. More repeats can stabilize a case's
-  estimate, but don't add independent coverage.
+  percentiles of 5,000 deterministic bootstrap draws (seed 0) of those paired
+  case differences, resampling whole cases. More repeats can stabilize a case's
+  estimate, but don't add independent coverage. Each comparison records how its
+  interval was made in `paired_pass_rate.bootstrap`.
+- **More candidates, wider intervals.** When several candidates share one
+  baseline, each overall interval is Bonferroni-adjusted for that many
+  comparisons (with 5 candidates, the 0.5th and 99.5th percentiles), so testing
+  more setups doesn't make a chance pass-rate regression more likely. Latency,
+  cost and safety-category checks aren't adjusted, so with more candidates a
+  chance breach of one of those is still more likely. The reason says when an
+  interval is adjusted.
 - **Read the interval in scope.** Pooled rows weight cases equally, not agents
   equally, and also show a slice for each attributed agent. Slice intervals
-  are descriptive, not independent gates or adjusted for multiple comparisons.
+  are descriptive, not independent gates, and aren't adjusted for the number of
+  slices (only for the number of candidates).
   A narrow or zero-width interval can reflect repeated agreement on a small,
   fixed suite; the bootstrap doesn't establish coverage of unseen prompts,
   independence between related cases, or performance on another model version.
@@ -144,7 +162,9 @@ Rules worth knowing:
   separately from mean pass rate, including drops within an agent that pooling
   would hide. With enough paired distinct cases, a safety drop is a regression
   regardless of repeats or overall pass rate. Without those cases it remains a
-  safety signal to investigate, not a statistically supported verdict.
+  safety signal to investigate, not a statistically supported verdict. Each
+  safety reason names the paired cases and repeats behind it, for example
+  "(separate safety signal; 2 paired cases, 1 repeat)".
 - **A dash means "not measured", never zero.** If a number the verdict needs is
   missing on either side, the verdict is `inconclusive` and the reason says so.
 - **Quality is shown as a range.** Pass rate is the mean, min and max across
@@ -286,7 +306,7 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
   `error_unreachable`); when it is present, the counts must add up to the
   attempts and the failed cases must match, and the pass rate must be passed /
   scored (Quick Check also leaves out blocked and unanswered questions). Each
-  failed case can carry its `outcome`. The verdict rules (v3) leave
+  failed case can carry its `outcome`. The verdict rules (v3 and later) leave
   infrastructure-error rows out of the paired comparison and say how many
   there were. When either side has too many errors to judge (the same rule
   that makes a Lab run inconclusive), the verdict is at most `inconclusive`;
@@ -481,14 +501,18 @@ for audit. Each difference is listed, with its reason, in
 from the current rules and isn't listed there, or when a listed difference
 has gone away. Offline
 `compare` gives the same labels for the pooled `hosted-router-pin-706-live`
-report. These are the only label changes:
+report. These are the only label changes. Under verdict rules v3,
+`router-pin-706-customer-support-escalation`'s `pin-gpt-4-1-mini` also moved
+from `inconclusive` to `regression` (−12 points, paired interval −20 to −4
+points on 5 cases). Rules v4 adjust that interval for the 5 candidates
+sharing the baseline (−20 to 0 points), so it is `inconclusive` again, as
+stored:
 
 | Report | Candidate(s) | Stored → recomputed |
 | --- | --- | --- |
 | `hosted-router-pin-706` | gpt-4.1, gpt-5.1, gpt-4.1-mini, gpt-5.4-nano pins | `regression` → `inconclusive` (descriptive) |
 | `hosted-memory-snapshot-707` | `memory-snapshot` | `ok` → `inconclusive` (descriptive) |
 | `support-router-vs-gpt-4-1` | `pin-gpt-4-1` | `regression` → `inconclusive` (descriptive) |
-| `router-pin-706-customer-support-escalation` | `pin-gpt-4-1-mini` | `inconclusive` → `regression` (−12 points, paired interval −20 to −4 points) |
 | `sample-report` | `router-cost`; `instructions-v2` | `regression`; `ok` → both `inconclusive` (descriptive) |
 
 ## Cost and approval rules

@@ -74,11 +74,15 @@ def git_state(root=None):
     return (commit or None), bool(status.strip())
 
 
-def provenance(runner, *, model_revision=None, models_reported=None):
-    """The provenance block for a report built now by `runner`."""
+def provenance(runner, *, model_revision=None, models_reported=None, run_order=None):
+    """The provenance block for a report built now by `runner`. `run_order` says how a live run ordered its
+    configs; imported evidence has none."""
     commit, dirty = git_state()
-    return {"built_with_commit": commit, "built_with_dirty_tree": dirty, "model_revision": model_revision,
-            "models_reported": models_reported or None, "runner": runner}
+    block = {"built_with_commit": commit, "built_with_dirty_tree": dirty, "model_revision": model_revision,
+             "models_reported": models_reported or None, "runner": runner}
+    if run_order is not None:
+        block["run_order"] = run_order
+    return block
 
 
 class ReportError(ValueError):

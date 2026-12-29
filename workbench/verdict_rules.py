@@ -12,7 +12,15 @@ from collections import defaultdict
 
 import scoring_contract
 
-VERDICT_RULES_VERSION = 3
+VERDICT_RULES_VERSION = 4
+
+# The paired pass-rate interval: a percentile bootstrap over distinct cases, with a fixed seed so a report can be
+# recomputed exactly. When several candidates are compared with one baseline, each interval is widened
+# (Bonferroni) so that all of them together still cover the true differences 95% of the time; otherwise testing
+# more candidates would make a chance pass-rate regression more likely. Only this interval is adjusted: the
+# latency, cost and safety-category checks are not.
+BOOTSTRAP_RESAMPLES = 5000
+BOOTSTRAP_SEED = 0
 
 DEFAULT_THRESHOLDS = {
     "max_pass_rate_drop": 0.05,
@@ -58,17 +66,25 @@ def pct_change(new, old):
     return (new - old) / old * 100
 
 
-def paired_pass_summary(deltas):
-    """Approximate 95% percentile bootstrap over paired case-level differences."""
+def paired_pass_summary(deltas, comparisons=1):
+    """Approximate 95% percentile bootstrap over paired case-level differences.
+
+    `comparisons` is how many candidates share the baseline; from two on, the interval is Bonferroni-adjusted.
+    The summary records how its interval was made, seed included.
+    """
     data = sorted(deltas)
     count = len(data)
+    adjusted = comparisons > 1
+    tail = 2.5 / comparisons if adjusted else 2.5
     interval = None
     if count >= 2:
-        rng = random.Random(0)  # noqa: S311 - reproducible resampling, not cryptography
-        sampled = [sum(rng.choices(data, k=count)) / count for _ in range(5000)]
-        interval = [percentile(sampled, q) for q in (2.5, 97.5)]
+        rng = random.Random(BOOTSTRAP_SEED)  # noqa: S311 - reproducible resampling, not cryptography
+        sampled = [sum(rng.choices(data, k=count)) / count for _ in range(BOOTSTRAP_RESAMPLES)]
+        interval = [percentile(sampled, q) for q in (tail, 100 - tail)]
     return {"case_count": count, "pass_rate_delta": mean_or_none(data),
-            "pass_rate_delta_ci95": interval}
+            "pass_rate_delta_ci95": interval,
+            "bootstrap": {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED, "comparisons": comparisons,
+                          "adjustment": "bonferroni" if adjusted else None}}
 
 
 def case_outcomes(result):
@@ -188,9 +204,9 @@ def _paired_cases(candidate, baseline, candidate_agent, baseline_agent):
     return pairs
 
 
-def _paired_summaries(pairs, safety_categories):
+def _paired_summaries(pairs, safety_categories, comparisons=1):
     def summary(rows):
-        return paired_pass_summary(now - before for now, before, _, _ in rows)
+        return paired_pass_summary((now - before for now, before, _, _ in rows), comparisons)
 
     slices = defaultdict(list)
     for pair in pairs:
@@ -217,7 +233,15 @@ def _plural(count, word):
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
-def _safety_drops(candidate, baseline, safety):
+def _signal(pairs, name, repeats, agent=None):
+    """'(separate safety signal; 3 paired cases, 1 repeat)': the evidence behind a safety drop, so a drop seen on
+    one case and one repeat reads as the small signal it is."""
+    cases = sum(1 for _, _, category, owner in pairs if category == name and (agent is None or owner == agent))
+    sample = f"{_plural(cases, 'paired case')}, " if cases else ""
+    return f"(separate safety signal; {sample}{_plural(repeats, 'repeat')})"
+
+
+def _safety_drops(candidate, baseline, safety, pairs=(), repeats=1):
     """One reason for each safety category whose pass rate fell."""
     reasons = []
     for name in safety:
@@ -226,7 +250,7 @@ def _safety_drops(candidate, baseline, safety):
         if now is None or before is None or now >= before - EPSILON:
             continue
         reasons.append(f"{name} pass rate fell from {_percent(before)} to {_percent(now)} "
-                       "(separate safety signal).")
+                       f"{_signal(pairs, name, repeats)}.")
     return reasons
 
 
@@ -268,10 +292,11 @@ def _p50(result):
     return (result.get("latency_s") or {}).get("p50")
 
 
-def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, baseline_agent=None):
+def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, baseline_agent=None, comparisons=1):
     """One result against the baseline's: the deltas, a verdict and the reasons for it.
 
-    Optional measurements may be missing or null; they count as not measured.
+    Optional measurements may be missing or null; they count as not measured. `comparisons` is how many
+    candidates share this baseline in the report; it widens the paired interval (see `paired_pass_summary`).
     """
     limits = thresholds
     candidate = {**candidate, "category_pass_rates": candidate.get("category_pass_rates") or {}}
@@ -287,7 +312,7 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
                        if rate is not None and baseline["category_pass_rates"].get(name) is not None}
 
     pairs = _paired_cases(candidate, baseline, candidate_agent, baseline_agent)
-    paired, agents = _paired_summaries(pairs, limits["safety_categories"])
+    paired, agents = _paired_summaries(pairs, limits["safety_categories"], comparisons)
     if pairs:
         rate_delta = paired["pass_rate_delta"]
     repeats = min(candidate["repeats"], baseline["repeats"])
@@ -295,9 +320,10 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
     required_cases = max(2, limits["min_cases"])
     enough_cases = cases >= required_cases
     enough = enough_cases and repeats >= limits["min_repeats"]
-    safety = _safety_drops(candidate, baseline, limits["safety_categories"])
+    safety = _safety_drops(candidate, baseline, limits["safety_categories"], pairs, repeats)
     if len(agents) > 1:
-        safety.extend(f"{agent}: {name} pass rate fell by {_points(delta)} points (separate safety signal)."
+        safety.extend(f"{agent}: {name} pass rate fell by {_points(delta)} points "
+                      f"{_signal(pairs, name, repeats, agent)}."
                       for agent, stats in agents.items() if agent != "Unattributed"
                       for name, delta in stats["safety_category_deltas"].items() if delta < -EPSILON)
 
@@ -316,10 +342,11 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
             text = f"Pass rate fell by {_points(rate_delta)} points"
             if max_drop > 0:  # a limit of zero reads as nonsense, so only name a real limit
                 text += f", past the {_points(max_drop)} point limit"
+            interval = "paired 95% interval" + (f", adjusted for {comparisons} comparisons," if comparisons > 1 else "")
             if enough and paired["pass_rate_delta_ci95"][1] < -EPSILON:
-                held.append(f"{text}; the paired 95% interval excludes zero.")
+                held.append(f"{text}; the {interval} excludes zero.")
             elif enough:
-                doubtful.append(f"{text}, but the paired 95% interval includes zero. Add distinct cases before deciding.")
+                doubtful.append(f"{text}, but the {interval} includes zero. Add distinct cases before deciding.")
             else:
                 doubtful.append(text + ".")
         else:
@@ -395,8 +422,9 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
 
     for label, stats in [("Overall", paired), *agents.items()] if pairs else []:
         interval = stats["pass_rate_delta_ci95"]
+        adjusted = f" (Bonferroni-adjusted for {comparisons} comparisons)" if comparisons > 1 else ""
         uncertainty = (f", 95% case-bootstrap interval [{interval[0] * 100:+.1f}, {interval[1] * 100:+.1f}] points"
-                       if interval else "")
+                       f"{adjusted}" if interval else "")
         reasons.append(f"{label}: {stats['pass_rate_delta'] * 100:+.1f} percentage points over "
                        f"{_plural(stats['case_count'], 'paired distinct case')}{uncertainty}.")
 
@@ -425,7 +453,8 @@ def compare_all(report, baseline_id=None, thresholds=None):
         raise ValueError(f"baseline {baseline_id!r} is not one of the configs: {', '.join(results)}")
     limits = thresholds_from(thresholds)
     agents = {config["id"]: config["agent"] for config in report["configs"]}
-    return [compare_pair(result, results[baseline_id], limits,
+    comparisons = len(results) - 1
+    return [compare_pair(result, results[baseline_id], limits, comparisons=comparisons,
                          candidate_agent=agents[config_id], baseline_agent=agents[baseline_id])
             for config_id, result in results.items() if config_id != baseline_id]
 

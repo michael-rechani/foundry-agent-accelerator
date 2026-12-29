@@ -13,8 +13,6 @@
      "reason": "Transcribed from issue #706 with no case rows; numeric verdicts now need paired case rows."},
     {"experiment_id": "support-router-vs-gpt-4-1", "config_id": "pin-gpt-4-1", "vs": "router-default", "stored": "regression", "current": "inconclusive",
      "reason": "Made before per-case rows were saved, so the current rules can only describe it."},
-    {"experiment_id": "router-pin-706-customer-support-escalation", "config_id": "pin-gpt-4-1-mini", "vs": "router-default", "stored": "inconclusive", "current": "regression",
-     "reason": "The paired case-level interval added later excludes zero (-12 points, interval -20 to -4 points)."},
     {"experiment_id": "sample-support-model-swap", "config_id": "router-cost", "vs": "gpt-4.1-pinned", "stored": "regression", "current": "inconclusive",
      "reason": "Made-up sample without case rows; it shows the report format only."},
     {"experiment_id": "sample-support-model-swap", "config_id": "instructions-v2", "vs": "gpt-4.1-pinned", "stored": "ok", "current": "inconclusive",

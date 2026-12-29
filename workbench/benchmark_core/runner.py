@@ -90,22 +90,31 @@ async def run_cases(cases, ask, score, *, policy=None, repeats=1, finished=froze
         for case in cases:
             if (case["id"], repeat) in finished:
                 continue
-            reason = policy.before(case, repeat)
-            if reason:
-                result.stop_reason = reason
-                return result
-            attempt, reason = await _ask(case, repeat, ask, policy)
-            if attempt is None:
-                result.stop_reason = reason
-                return result
-            attempt.scored = score(attempt)
-            result.attempts.append(attempt)
-            reason = policy.after(attempt)
-            await policy.checkpoint()
+            attempt, reason = await run_one(case, repeat, ask, score, policy=policy)
+            if attempt is not None:
+                result.attempts.append(attempt)
             if reason:
                 result.stop_reason = reason
                 return result
     return result
+
+
+async def run_one(case, repeat, ask, score, *, policy=None):
+    """Ask one case once, with the same retries, classification and policy hooks as `run_cases`.
+
+    Returns (the scored Attempt or None, a stop reason or None). The CLI uses it to interleave configs per case.
+    """
+    policy = policy or Policy()
+    reason = policy.before(case, repeat)
+    if reason:
+        return None, reason
+    attempt, reason = await _ask(case, repeat, ask, policy)
+    if attempt is None:
+        return None, reason
+    attempt.scored = score(attempt)
+    reason = policy.after(attempt)
+    await policy.checkpoint()
+    return attempt, reason
 
 
 async def _ask(case, repeat, ask, policy):
