@@ -138,23 +138,38 @@ def expired(document, now):
         return True
 
 
+def generation_of(record):
+    """A counter's (or version's) ownership generation: it goes up each time the name changes hands."""
+    value = record.get("generation", 0)
+    return value if type(value) is int and value >= 0 else 0
+
+
 def claim(counter, person, floor, now):
-    """The next version number for `person` from a suite's counter record, never lower than the last one used.
+    """`(version, generation)` for `person` from a suite's counter record. The version is never lower than the last one
+    used; the generation goes up when the name passes from an expired owner to someone else.
 
     Raises SuiteNotYours while another person's versions can still be live, and SuiteFull past MAX_VERSION."""
-    owner = counter.get("createdBy")
-    if owner is not None and owner != person and not expired({"expiresAt": counter.get("ownerUntil")}, now):
-        raise SuiteNotYours
+    owner, generation = counter.get("createdBy"), generation_of(counter)
+    if owner is not None and owner != person:
+        if not expired({"expiresAt": counter.get("ownerUntil")}, now):
+            raise SuiteNotYours
+        generation += 1
     last = counter.get("lastVersion")
     version = max(last if type(last) is int and last >= 0 else 0, floor) + 1
     if version > MAX_VERSION:
         raise SuiteFull
-    return version
+    return version, generation
 
 
-def counter_record(suite_id, version, person, until):
+def counter_record(suite_id, version, person, until, generation=0):
     return {"suiteId": suite_id, "lastVersion": version, "createdBy": person,
-            "ownerUntil": None if until is None else iso(until)}
+            "ownerUntil": None if until is None else iso(until), "generation": generation}
+
+
+def still_reserved(counter, document):
+    """Whether the counter still holds the owner and generation that `document` was reserved under."""
+    return (counter is not None and counter.get("createdBy") == document["createdBy"]
+            and generation_of(counter) == generation_of(document))
 
 
 def valid_document(document):
@@ -193,17 +208,30 @@ class FileSuites:
                 found.append(document)
         return found
 
-    def create(self, document):
+    def write_new(self, document):
         folder = self.root
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"{document['id']}.json"
+        if target.exists():
+            raise SuiteConflict
+        temporary = folder / f".{document['id']}.{secrets.token_hex(4)}.tmp"
+        temporary.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(target)
+
+    def create(self, document):
         try:
-            folder.mkdir(parents=True, exist_ok=True)
-            target = folder / f"{document['id']}.json"
             with self.lock:
-                if target.exists():
+                self.write_new(document)
+        except OSError as problem:
+            raise SuitesUnavailable from problem
+
+    def publish(self, document):
+        """Store a reserved version, only if its owner and generation still hold the name (same lock as reserve)."""
+        try:
+            with self.lock:
+                if not still_reserved(self.read_counter(document["suiteId"]), document):
                     raise SuiteConflict
-                temporary = folder / f".{document['id']}.{secrets.token_hex(4)}.tmp"
-                temporary.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
-                temporary.replace(target)
+                self.write_new(document)
         except OSError as problem:
             raise SuitesUnavailable from problem
 
@@ -243,23 +271,27 @@ class FileSuites:
         """Check the creator and take the next version number, in one critical section."""
         try:
             with self.lock:
-                version = claim(self.read_counter(suite_id), person, floor, now)
-                self.write_counter(suite_id, counter_record(suite_id, version, person, until))
+                version, generation = claim(self.read_counter(suite_id), person, floor, now)
+                self.write_counter(suite_id, counter_record(suite_id, version, person, until, generation))
         except OSError as problem:
             raise SuitesUnavailable from problem
-        return version
+        return version, generation
 
     def release(self, suite_id, person, version):
-        """After a delete: frees the name for anyone, keeping the last version number.
+        """After a delete: frees the name for anyone, keeping the last version number and starting a new generation.
+        Returns the new generation, or None if the name was not freed.
 
         Only while the counter still ends at the deleted `version`, so a save that reserved a newer one keeps it."""
         try:
             with self.lock:
                 counter = self.read_counter(suite_id)
-                if counter.get("createdBy") == person and counter.get("lastVersion") == version:
-                    self.write_counter(suite_id, counter_record(suite_id, counter.get("lastVersion"), None, None))
+                if counter.get("createdBy") != person or counter.get("lastVersion") != version:
+                    return None
+                generation = generation_of(counter) + 1
+                self.write_counter(suite_id, counter_record(suite_id, version, None, None, generation))
         except OSError as problem:
             raise SuitesUnavailable from problem
+        return generation
 
 
 class CosmosSuites:
@@ -322,29 +354,49 @@ class CosmosSuites:
         """Check the creator and take the next version number with an ETag-conditional write, retried on a race."""
         for _ in range(COUNTER_ATTEMPTS):
             current = self.read_counter(suite_id)
-            version = claim(current or {}, person, floor, now)
-            if self.write_counter(suite_id, current, counter_record(suite_id, version, person, until)):
-                return version
+            version, generation = claim(current or {}, person, floor, now)
+            if self.write_counter(suite_id, current, counter_record(suite_id, version, person, until, generation)):
+                return version, generation
         raise SuiteConflict
 
+    def publish(self, document):
+        """Store a reserved version only if its owner and generation still hold the name: checked before the write,
+        and again after it, removing the version if the name changed hands in between."""
+        if not still_reserved(self.read_counter(document["suiteId"]), document):
+            raise SuiteConflict
+        self.create(document)
+        try:
+            kept = still_reserved(self.read_counter(document["suiteId"]), document)
+        except SuitesUnavailable:
+            kept = False
+        if not kept:
+            # A release that started a new generation sweeps older versions too, so a failed removal here is caught.
+            self.delete(document["id"])
+            raise SuiteConflict
+
     def release(self, suite_id, person, version):
-        """After a delete: frees the name for anyone, keeping the last version number (see FileSuites.release)."""
+        """After a delete: frees the name and starts a new generation (see FileSuites.release)."""
         for _ in range(COUNTER_ATTEMPTS):
             current = self.read_counter(suite_id)
             if current is None or current.get("createdBy") != person or current.get("lastVersion") != version:
-                return
-            if self.write_counter(suite_id, current, counter_record(
-                    suite_id, current.get("lastVersion"), None, None)):
-                return
+                return None
+            generation = generation_of(current) + 1
+            if self.write_counter(suite_id, current, counter_record(suite_id, version, None, None, generation)):
+                return generation
         raise SuiteConflict
 
 
 def latest_versions(documents):
-    """`{suite_id: [versions, newest first]}`."""
+    """`{suite_id: [versions, newest first]}`, keeping only each suite's newest ownership generation."""
     grouped = {}
     for document in documents:
         grouped.setdefault(document["suiteId"], []).append(document)
-    return {suite_id: sorted(items, key=lambda item: item["version"], reverse=True) for suite_id, items in grouped.items()}
+    latest = {}
+    for suite_id, items in grouped.items():
+        newest = max(generation_of(item) for item in items)
+        latest[suite_id] = sorted((item for item in items if generation_of(item) == newest),
+                                  key=lambda item: item["version"], reverse=True)
+    return latest
 
 
 def summary(document, versions=(), *, can_change=False):
@@ -518,13 +570,14 @@ class BenchmarkSuites:
             suite_id = suite_id_for(name)
             expires = now + datetime.timedelta(days=self.ttl_days)
             # The listing above is only a fast path: the creator check that counts is this atomic reservation.
-            version = await asyncio.to_thread(self.store.reserve, suite_id, person,
-                                              same[0]["version"] if same else 0, now, expires)
+            version, generation = await asyncio.to_thread(self.store.reserve, suite_id, person,
+                                                          same[0]["version"] if same else 0, now, expires)
             document = {"id": f"{suite_id}-v{version}", "createdBy": person, "suiteId": suite_id, "name": name,
-                        "version": version, "fingerprint": parsed.fingerprint, "cases": parsed.cases,
-                        "createdAt": iso(now), "expiresAt": iso(expires),
+                        "version": version, "generation": generation, "fingerprint": parsed.fingerprint,
+                        "cases": parsed.cases, "createdAt": iso(now), "expiresAt": iso(expires),
                         "ttl": self.ttl_days * 86400}
-            await asyncio.to_thread(self.store.create, document)
+            # Fails, leaving nothing, if a delete freed the name between the reservation and this write.
+            await asyncio.to_thread(self.store.publish, document)
             for old in (same or [])[MAX_VERSIONS_PER_SUITE - 1:]:
                 await asyncio.to_thread(self.store.delete, old["id"])
         except SuiteNotYours:
@@ -599,7 +652,14 @@ class BenchmarkSuites:
         except SuitesUnavailable:
             return self.fail(request, 503, "suites_unavailable")
         try:
-            await asyncio.to_thread(self.store.release, suite_id, found[0]["createdBy"], found[0]["version"])
+            generation = await asyncio.to_thread(self.store.release, suite_id, found[0]["createdBy"],
+                                                 found[0]["version"])
+            if generation is not None:
+                # A save reserved before the release may have written its version after the listing above; it
+                # belongs to the old generation, so remove it rather than leave it under the next owner's name.
+                for document in await self.versions():
+                    if document["suiteId"] == suite_id and generation_of(document) < generation:
+                        await asyncio.to_thread(self.store.delete, document["id"])
         except (SuitesUnavailable, SuiteConflict) as problem:
             # The versions are gone; the name stays reserved for its creator until the newest version would expire.
             LOGGER.warning(json.dumps({"event": "workbench_benchmark_suite_release_failed", "suite_id": suite_id,

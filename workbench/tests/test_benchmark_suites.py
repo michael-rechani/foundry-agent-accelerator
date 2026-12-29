@@ -299,7 +299,7 @@ class FileStoreTests(unittest.TestCase):
         now = bs.utc_now()
         until = now + datetime.timedelta(days=1)
         cases = [suites.make_case("Hi?")]
-        self.assertEqual(store.reserve(SUITE, bs.person_key(CREATOR), 0, now, until), 1)
+        self.assertEqual(store.reserve(SUITE, bs.person_key(CREATOR), 0, now, until), (1, 0))
         document = {"id": f"{SUITE}-v1", "createdBy": bs.person_key(CREATOR), "suiteId": SUITE, "name": "Support",
                     "version": 1, "fingerprint": suites.fingerprint(cases), "cases": cases, "expiresAt": bs.iso(until)}
         store.create(document)
@@ -326,17 +326,17 @@ class FileStoreTests(unittest.TestCase):
         store = bs.CosmosSuites(Mock(container=container))
         creator, now = bs.person_key(CREATOR), bs.utc_now()
         until = now + datetime.timedelta(days=1)
-        self.assertEqual(store.reserve(SUITE, creator, 0, now, until), 1)
+        self.assertEqual(store.reserve(SUITE, creator, 0, now, until), (1, 0))
         taken = []
         # This reserve reads lastVersion 1; before it writes, another save takes 2 and 3. Its stale write must fail
         # and retry, taking 4, never writing 2 over the newer 3.
-        container.before_write = lambda: taken.extend([store.reserve(SUITE, creator, 0, now, until),
-                                                       store.reserve(SUITE, creator, 0, now, until)])
-        taken.append(store.reserve(SUITE, creator, 0, now, until))
+        container.before_write = lambda: taken.extend([store.reserve(SUITE, creator, 0, now, until)[0],
+                                                       store.reserve(SUITE, creator, 0, now, until)[0]])
+        taken.append(store.reserve(SUITE, creator, 0, now, until)[0])
         self.assertEqual(taken, [2, 3, 4])
         self.assertEqual(container.history, [1, 2, 3, 4])
         # A floor from versions still stored wins over a lower counter.
-        self.assertEqual(store.reserve(SUITE, creator, 9, now, until), 10)
+        self.assertEqual(store.reserve(SUITE, creator, 9, now, until), (10, 0))
         self.assertEqual(container.history, sorted(container.history))
         always_stale = FakeContainer()
         stale_store = bs.CosmosSuites(Mock(container=always_stale))
@@ -363,10 +363,31 @@ class FileStoreTests(unittest.TestCase):
         # A delete that removed only up to an older version leaves a newer reservation owned.
         store.release(SUITE, creator, 0)
         self.assertEqual(container.items[(bs.COUNTER_PARTITION, f"{SUITE}-counter")]["createdBy"], creator)
-        store.release(SUITE, creator, 1)
-        self.assertEqual(store.reserve(SUITE, colleague, 0, now, until), 2)
+        self.assertEqual(store.release(SUITE, creator, 1), 1)
+        self.assertEqual(store.reserve(SUITE, colleague, 0, now, until), (2, 1))
+        # Taking over after the owner's versions expire also starts a new generation.
         later = until + datetime.timedelta(seconds=1)
-        self.assertEqual(store.reserve(SUITE, creator, 0, later, later + datetime.timedelta(days=1)), 3)
+        self.assertEqual(store.reserve(SUITE, creator, 0, later, later + datetime.timedelta(days=1)), (3, 2))
+
+
+    def test_cosmos_publish_removes_a_version_whose_name_changed_hands_during_the_write(self):
+        container = FakeContainer()
+        store = bs.CosmosSuites(Mock(container=container))
+        creator, now = bs.person_key(CREATOR), bs.utc_now()
+        until = now + datetime.timedelta(days=1)
+        cases = [suites.make_case("Hi?")]
+        version, generation = store.reserve(SUITE, creator, 0, now, until)
+        document = {"id": f"{SUITE}-v{version}", "createdBy": creator, "suiteId": SUITE, "name": "Support",
+                    "version": version, "generation": generation, "fingerprint": suites.fingerprint(cases),
+                    "cases": cases, "expiresAt": bs.iso(until)}
+        # The check before the write passes; a delete frees the name before the write lands.
+        container.before_write = lambda: store.release(SUITE, creator, version)
+        with self.assertRaises(bs.SuiteConflict):
+            store.publish(document)
+        self.assertEqual(store.versions(now), [])
+        with self.assertRaises(bs.SuiteConflict):
+            store.publish(document)
+        self.assertEqual(store.versions(now), [])
 
 
 class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
@@ -382,10 +403,10 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     def lab_logs(self):
         return "\n".join(self.logged)
 
-    def build(self, *, enabled=True, ttl_days=7, entra_auth=SIGNED_IN, person=CREATOR):
+    def build(self, *, enabled=True, ttl_days=7, entra_auth=SIGNED_IN, person=CREATOR, store=None):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), entra_auth=entra_auth,
                             benchmark_suites_enabled=enabled, benchmark_suite_ttl_days=ttl_days)
-        self.service = bs.BenchmarkSuites(settings, bs.FileSuites(self.folder.name))
+        self.service = bs.BenchmarkSuites(settings, store or bs.FileSuites(self.folder.name))
         application = FastAPI()
 
         @application.middleware("http")
@@ -595,7 +616,8 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         counters = [path for path in stored_files(self.folder.name) if path.parent.name == "counters"]
         self.assertEqual(len(counters), 1)
         self.assertEqual(json.loads(counters[0].read_text(encoding="utf-8")), {
-            "suiteId": SUITE, "lastVersion": 3, "createdBy": bs.person_key(CREATOR), "ownerUntil": third["expiresAt"]})
+            "suiteId": SUITE, "lastVersion": 3, "createdBy": bs.person_key(CREATOR), "ownerUntil": third["expiresAt"],
+            "generation": 2})
 
     async def test_two_first_saves_of_one_name_at_once_take_different_versions(self):
         client = self.build()
@@ -624,6 +646,58 @@ class ApiTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                             for response in responses if response.status_code == 403))
         owners = {json.loads(path.read_text(encoding="utf-8"))["createdBy"] for path in saved_versions(self.folder.name)}
         self.assertEqual(len(owners), 1)
+
+    async def test_a_delayed_save_from_before_a_delete_never_lands_under_the_next_owner(self):
+        for name, make_store in (("files", lambda: bs.FileSuites(self.folder.name)),
+                                 ("cosmos", lambda: bs.CosmosSuites(Mock(container=FakeContainer())))):
+            with self.subTest(store=name):
+                client = self.build(store=make_store())
+                store, alice, now = self.service.store, bs.person_key(CREATOR), bs.utc_now()
+                until = now + datetime.timedelta(days=1)
+                # 1. Alice reserves v1, but writing it is delayed.
+                version, generation = store.reserve(SUITE, alice, 0, now, until)
+                cases = [suites.make_case("Alice's delayed question?")]
+                delayed = {"id": f"{SUITE}-v{version}", "createdBy": alice, "suiteId": SUITE, "name": "Support",
+                           "version": version, "generation": generation, "fingerprint": suites.fingerprint(cases),
+                           "cases": cases, "createdAt": bs.iso(now), "expiresAt": bs.iso(until), "ttl": 86400}
+                # 2. Alice saves v2, then deletes the suite.
+                second = await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nTwo?\n"})
+                self.assertEqual(second.json()["suite"]["version"], 2)
+                self.assertEqual((await client.delete(f"/api/benchmark-suites/{SUITE}")).status_code, 204)
+                # 3. Bob recreates it as v3.
+                self.sign_in(client, COLLEAGUE)
+                third = await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nBob?\n"})
+                self.assertEqual((third.status_code, third.json()["suite"]["version"]), (201, 3))
+                # 4. Alice's delayed v1 is refused and leaves nothing.
+                with self.assertRaises(bs.SuiteConflict):
+                    store.publish(delayed)
+                listed = (await client.get("/api/benchmark-suites")).json()["suites"]
+                self.assertEqual([(item["version"], item["versions"]) for item in listed], [(3, [3])])
+                self.assertEqual([item["version"] for item in store.versions(bs.utc_now())], [3])
+                # 5. Bob deletes his suite; only his version was there to remove.
+                self.assertEqual((await client.delete(f"/api/benchmark-suites/{SUITE}")).status_code, 204)
+                self.assertEqual(store.versions(bs.utc_now()), [])
+
+    async def test_a_version_written_after_the_delete_listed_its_suite_is_swept_by_the_release(self):
+        client = self.build()
+        store, alice, now = self.service.store, bs.person_key(CREATOR), bs.utc_now()
+        until = now + datetime.timedelta(days=1)
+        await client.post("/api/benchmark-suites", json={"name": "Support", "text": "question\nOne?\n"})
+        cases = [suites.make_case("Late?")]
+        # A save reserved before the delete, writing its version just after the delete listed the suite.
+        late = {"id": f"{SUITE}-v9", "createdBy": alice, "suiteId": SUITE, "name": "Support", "version": 9,
+                "generation": 0, "fingerprint": suites.fingerprint(cases), "cases": cases,
+                "createdAt": bs.iso(now), "expiresAt": bs.iso(until)}
+        listed = store.versions
+
+        def list_then_write_late(moment):
+            found = listed(moment)
+            if not any(item["id"] == late["id"] for item in found):
+                store.create(late)
+            return found
+        with patch.object(store, "versions", side_effect=list_then_write_late):
+            self.assertEqual((await client.delete(f"/api/benchmark-suites/{SUITE}")).status_code, 204)
+        self.assertEqual(saved_versions(self.folder.name), [])
 
     async def test_large_version_numbers_open_and_export(self):
         client = self.build()
