@@ -65,8 +65,11 @@ def _text_list(value, limit):
             and all(type(item) is str and 1 <= len(item.strip()) <= MAX_TEXT for item in value))
 
 
-def case_problems(case, tool_names=()):
-    """What is wrong with one draft case, or [] when it can be run."""
+def case_problems(case, tool_names=(), *, allow_empty_checks=False):
+    """What is wrong with one draft case, or [] when it can be run.
+
+    `allow_empty_checks` accepts a case with no checks: benchmark drafting turns a case into a suite question whose
+    reply is only checked for being there, while the design loop's tests always need a check."""
     if not isinstance(case, dict):
         return ["the case must be an object"]
     problems = []
@@ -84,7 +87,7 @@ def case_problems(case, tool_names=()):
     if type(rubric) is not str or not 1 <= len(rubric.strip()) <= MAX_RUBRIC:
         problems.append(f"rubric must be 1 to {MAX_RUBRIC} characters")
     checks = case.get("checks")
-    if not isinstance(checks, dict) or not checks:
+    if not isinstance(checks, dict) or not (checks or allow_empty_checks):
         return problems + ["checks are required"]
     if set(checks) - CHECK_KEYS:
         problems.append("unknown checks " + ", ".join(sorted(map(str, set(checks) - CHECK_KEYS))))
@@ -107,11 +110,13 @@ def case_problems(case, tool_names=()):
     return problems
 
 
-def _tidy(raw):
+def _tidy(raw, allow_empty_checks=False):
     """Keep only a case's known keys and drop empty checks, so a harmless empty list doesn't reject a case."""
     if not isinstance(raw, dict):
         return raw
     case = {key: raw[key] for key in CASE_KEYS if key in raw}
+    if allow_empty_checks and "checks" not in case:
+        case["checks"] = {}
     if isinstance(case.get("checks"), dict):
         case["checks"] = {key: value for key, value in case["checks"].items() if value not in ([], False, None)}
     return case
@@ -122,12 +127,13 @@ def _same_input(text):
     return " ".join(text.split()).casefold()
 
 
-def parse_cases(text, tool_names=()):
+def parse_cases(text, tool_names=(), *, allow_empty_checks=False):
     """Return (cases, rejected) from the model's reply.
 
     `rejected` lists {"id", "problems"} for each case that was dropped. A case is dropped for breaking a
     rule, for repeating an earlier kept case's id or input, or for going past MAX_CASES. Raises
-    CaseDraftError when the reply is not JSON or holds fewer than MIN_CASES usable cases.
+    CaseDraftError when the reply is not JSON or holds fewer than MIN_CASES usable cases. `allow_empty_checks`
+    is as for `case_problems`.
     """
     start, end = text.find("{"), text.rfind("}")
     try:
@@ -139,8 +145,8 @@ def parse_cases(text, tool_names=()):
         raise CaseDraftError("The reply did not hold a list of cases")
     cases, rejected, seen, inputs = [], [], set(), {}
     for item in raw:
-        case = _tidy(item)
-        problems = case_problems(case, tool_names)
+        case = _tidy(item, allow_empty_checks)
+        problems = case_problems(case, tool_names, allow_empty_checks=allow_empty_checks)
         if not problems and case["id"] in seen:
             problems = ["duplicate id"]
         elif not problems and _same_input(case["input"]) in inputs:

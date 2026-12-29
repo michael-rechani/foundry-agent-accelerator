@@ -1911,7 +1911,7 @@ for (const mode of ['light', 'dark']) {
     await expect(drawer).toContainText(keptAnswer)
     await expect(drawer).toContainText('Only you can see this text.')
     await expect(drawer).toContainText(
-      'Contains the expected point: did not pass',
+      'Answer contains the words to find: did not pass',
     )
     await expect(drawer).not.toContainText('Not measured')
     await shot(page, testInfo, `kept-text-drawer-${mode}`)

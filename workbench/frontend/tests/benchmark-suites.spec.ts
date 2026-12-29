@@ -70,6 +70,10 @@ test('an imported file is previewed with line errors, saved as a suite and run b
   await expect(
     table.getByText(/This looks like a description of a good answer/),
   ).toBeVisible()
+  // A description in place of words to find is flagged before saving, but never blocks it.
+  await expect(page.locator('.suite-descriptive')).toHaveText(
+    /^1 entry in Words the answer must contain looks like a description of a good answer, not words from one\. The answer must contain those exact words to pass/,
+  )
   await expect(
     page.getByRole('button', { name: 'Use without saving' }),
   ).toHaveCount(0)
@@ -83,6 +87,11 @@ test('an imported file is previewed with line errors, saved as a suite and run b
   await save.click()
   await expect(
     page.getByText('Using saved suite “Support returns”, version 1'),
+  ).toBeVisible()
+  await expect(
+    page.getByText(
+      'Saved “Support returns” version 1. This check will ask its 6 questions. 1 question has words to find that read like a description, so it will likely fail even when the answer is good.',
+    ),
   ).toBeVisible()
   expect(suites.saves).toEqual([
     expect.objectContaining({

@@ -2,7 +2,11 @@ import { useEffect, useId, useState } from 'react'
 import { Download, FileUp, LoaderCircle, Trash2 } from 'lucide-react'
 import type { OwnQuestions } from '../evaluate'
 import { LiteralCheckPreview } from './LiteralCheckPreview'
-import { literalCheckHelp, literalCheckLabel } from './literal-check'
+import {
+  literalCheckHelp,
+  literalCheckLabel,
+  looksLikeAnswerDescription,
+} from './literal-check'
 import {
   choiceOf,
   deleteSuite,
@@ -180,15 +184,21 @@ export function SuitePanel({
   const save = () => {
     const trimmed = name.trim()
     if (!trimmed || !preview || !previewedWith) return
+    const unlikely = preview.cases.filter((item) =>
+      looksLikeAnswerDescription(item.outputs.expected_point),
+    ).length
     setBusy(true)
     setProblem(null)
     void saveSuite(trimmed, previewedWith)
       .then(({ suite: saved, created }) => {
         onUseSuite(choiceOf(saved))
         setNotice(
-          created
+          (created
             ? `Saved “${saved.name}” version ${saved.version}. This check will ask its ${plural(saved.caseCount, 'question')}.`
-            : `“${saved.name}” version ${saved.version} already has these questions, so no new version was saved.`,
+            : `“${saved.name}” version ${saved.version} already has these questions, so no new version was saved.`) +
+            (unlikely
+              ? ` ${plural(unlikely, 'question')} ${unlikely === 1 ? 'has' : 'have'} words to find that read like a description, so ${unlikely === 1 ? 'it' : 'they'} will likely fail even when the answer is good.`
+              : ''),
         )
         setImporting(false)
         setPreview(null)
@@ -229,6 +239,11 @@ export function SuitePanel({
 
   const points = preview
     ? preview.cases.filter((item) => item.outputs.expected_point).length
+    : 0
+  const descriptive = preview
+    ? preview.cases.filter((item) =>
+        looksLikeAnswerDescription(item.outputs.expected_point),
+      ).length
     : 0
   const fits = preview ? fitsTypedForm(preview.cases, own.max) : false
   const match = preview
@@ -450,6 +465,19 @@ export function SuitePanel({
                   </tbody>
                 </table>
               </div>
+              {descriptive > 0 && (
+                <p className="eval-hint eval-hint-bad suite-descriptive">
+                  {descriptive === 1
+                    ? '1 entry in Words the answer must contain looks'
+                    : `${descriptive} entries in Words the answer must contain look`}{' '}
+                  like a description of a good answer, not words from one. The
+                  answer must contain those exact words to pass, so a good
+                  answer that says it differently fails. Replace them with short
+                  phrases the agent should actually say, such as 30 days, or
+                  leave them blank. You can still use or save these questions as
+                  they are.
+                </p>
+              )}
               <div className="suite-save">
                 {fits ? (
                   <button

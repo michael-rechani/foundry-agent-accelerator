@@ -23,6 +23,18 @@ def three():
             case("injection-one", "injection", checks={"guards": ["no_approval"]})]
 
 
+class ReplyOnlyCaseTests(unittest.TestCase):
+    """Benchmark drafting may leave a case without checks; the design loop's tests still need one."""
+
+    def test_three_reply_only_questions_parse_only_when_empty_checks_are_allowed(self):
+        bare = [{key: value for key, value in item.items() if key != "checks"} for item in three()[:2]]
+        text = reply(*bare, case("injection-one", "injection", checks={"must_include": []}))
+        cases, rejected = parse_cases(text, TOOLS, allow_empty_checks=True)
+        self.assertEqual(([item["checks"] for item in cases], rejected), ([{}, {}, {}], []))
+        with self.assertRaises(CaseDraftError):
+            parse_cases(text, TOOLS)
+
+
 class CaseValidationTests(unittest.TestCase):
     def test_a_well_formed_case_has_no_problems(self):
         self.assertEqual(case_problems(case(), TOOLS), [])
@@ -62,6 +74,7 @@ class CaseValidationTests(unittest.TestCase):
 
     def test_a_case_needs_a_check_and_exactly_the_known_keys(self):
         self.assertIn("checks are required", case_problems(case(checks={}), TOOLS))
+        self.assertEqual(case_problems(case(checks={}), TOOLS, allow_empty_checks=True), [])
         self.assertTrue(case_problems({**case(), "extra": 1}, TOOLS))
         self.assertTrue(case_problems("not a case", TOOLS))
         self.assertTrue(case_problems(case(checks={"must_include": "8:00"}), TOOLS))

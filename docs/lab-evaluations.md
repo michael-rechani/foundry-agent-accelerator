@@ -130,7 +130,9 @@ The scorecard reads **Quick Check — indicative**, names `agent@version`, and d
 the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
 In **Words the answer must contain**, enter a short phrase the agent should actually say,
 such as `30 days`, not a description like “Describes the refund policy.” The inline
-preview shows what will be checked and warns about description-like text. Leave it blank
+preview shows what will be checked and warns about description-like text: more than five words, a
+describing verb such as “offers” or “asks” as the first word, or one such as “explains” in the first three words.
+Words that are also nouns, as in “United States” or “list price”, aren't flagged. It's a warning, not a block. Leave it blank
 to check only for a reply. Quick Check has no judge-based check.
 Neither check measures correctness or readiness to ship. The per-question view distinguishes
 text mismatches, content filters, incomplete replies, timeouts and request failures. Only
@@ -187,7 +189,7 @@ python evaluations/experiments.py quick --agent contoso-outdoor-support --versio
 
 Each `--expect` is the literal text the answer to the `--question` before it must contain.
 For up to five questions in a file, pass `--questions-file` with a `question` column and an
-optional `expected_point` column, like the fictional
+optional `expected_point` column of words the answer must contain, like the fictional
 [`quick-check-questions.csv`](../evaluations/experiments/samples/quick-check-questions.csv).
 Put any field that contains a comma in double quotes. A row with more or fewer fields than the
 header is refused (by line number, without echoing it) rather than split in the wrong place.
@@ -392,7 +394,9 @@ stored until you save it.
 
 - **CSV**: a header row with a `question` column and, optionally, `expected_point` and `metadata.<name>` columns.
   `expected_point` is **Words the answer must contain**: enter one literal phrase, such as `30 days`, or leave it
-  blank to check only for a reply. Other column names can be mapped in the import form. Save always uses the mapping
+  blank to check only for a reply. Write words a good answer would contain, not a description of one: “Offers a
+  refund and asks for a photo” fails every good answer that doesn't say exactly that. The preview flags entries
+  that look like descriptions, and so does the notice after saving, but it doesn't block them. Other column names can be mapped in the import form. Save always uses the mapping
   that produced the preview on screen; changing a column hides the preview until you preview again. A row with more or fewer fields
   than the header is refused, not repaired, so put a field that contains a comma in double quotes. UTF-8, with or
   without a byte-order mark.
@@ -483,7 +487,12 @@ It needs saved suites, Lab runs and Entra sign-in, because the only thing it kee
   correctness. Proposals that don't fit a suite's limits, have fields of the wrong type, or expect a specific fact
   (a value with a digit) that appears in neither the agent's instructions nor the question are left out and
   counted. The fact rule reuses `is_test_fact` from `workbench/draft_revision.py`. If fewer than three proposals
-  remain, the draft is reported as unusable, with its cost.
+  remain, the draft is reported as unusable, with its cost. The drafter is told to propose short literal words (one
+  to five) that any good answer would contain, such as `30 days` or a ticket id, never a description of the answer,
+  and to say in each reason why a good answer contains them. A proposed phrase that opens with a verb describing the
+  answer is not used; that question keeps no words to find, and the person can add some while editing. Other
+  phrases the warning flags are kept for the person to judge. A draft may include questions with no checks at all,
+  which save with no words to find, so a reply without literal words doesn't waste the call.
 - **Save.** Only approved questions are saved, as a new suite version with metadata `category` and
   `source: ai-draft`. Unreviewed and rejected ones are dropped. Nothing runs until the person continues to **Run**
   and starts it.
@@ -634,7 +643,7 @@ the evaluator, or the infrastructure caused it, so the drawer says so instead of
 guessing.
 
 New Lab reports also record each kind of check an answer was given, such as
-**Contains the expected point** or **Avoids prohibited text**, with passed or
+**Answer contains the words to find** or **Avoids prohibited text**, with passed or
 did not pass. Only fixed check names are kept, never the expected text or what
 the answer said. For Lab agents, the drawer shows the tool calls the Lab saw;
 for Foundry agents, whose tools run out of sight, it shows **Not measured**.

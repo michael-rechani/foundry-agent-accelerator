@@ -211,6 +211,34 @@ class DraftTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         proposals, rejected = bd.proposals_from([{**CASES[0], "checks": {"must_include": ["777-555", "order"]}}], "")
         self.assertEqual((proposals[0]["expectedPoint"], rejected), ("order", []))
 
+    def test_expected_words_are_literal_words_never_a_description_of_the_answer(self):
+        self.assertIn("exact words the answer must contain", bd.DRAFTER_NOTE)
+        self.assertIn("Never write a description of the answer", bd.DRAFTER_NOTE)
+        described = "Offers refund or replacement and asks for a photo"
+        proposals, rejected = bd.proposals_from([
+            {**CASES[1], "id": "mixed", "checks": {"must_include": [described, "photo"]}},
+            {**CASES[1], "id": "described", "checks": {"must_include": [described]}}], "")
+        # A literal phrase is preferred; a question with only a description keeps no words to find, not a trap.
+        self.assertEqual([(item["id"], item["expectedPoint"]) for item in proposals],
+                         [("mixed", "photo"), ("described", "")])
+        self.assertEqual(rejected, [])
+        # Only a phrase that opens with a describing verb is dropped; a long or noun-like one is kept for review.
+        proposals, _ = bd.proposals_from([
+            {**CASES[1], "id": f"kept-{number}", "checks": {"must_include": [point]}}
+            for number, point in enumerate(("United States", "list price", "Refund within thirty days of purchase"))],
+            "United States list price")
+        self.assertEqual([item["expectedPoint"] for item in proposals],
+                         ["United States", "list price", "Refund within thirty days of purchase"])
+
+    async def test_three_reply_only_questions_draft_without_wasting_the_call(self):
+        client = self.build()
+        bare = [{key: value for key, value in item.items() if key != "checks"} for item in CASES[:3]]
+        bare[2] = {**bare[2], "checks": {"must_include": []}}
+        self.reply(json.dumps({"cases": bare}))
+        response = await self.draft(client)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([item["expectedPoint"] for item in response.json()["proposals"]], ["", "", ""])
+
     async def test_output_is_capped_and_the_worst_case_comes_from_the_request_actually_sent(self):
         client = self.build()
         pasted = "\U0001F600" * bd.MAX_SOURCE_CHARACTERS

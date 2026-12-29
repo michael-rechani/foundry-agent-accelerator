@@ -43,7 +43,10 @@ export const previews: Record<string, unknown> = {
       kase('Can I return a lamp, a chair, or both?', 'receipt', {
         topic: 'returns',
       }),
-      kase('How long does delivery take?', 'Explains the delivery time'),
+      kase(
+        'My lamp arrived broken. What can you do?',
+        'Offers refund or replacement and asks for a photo',
+      ),
       kase('What is the refund window?', '30 days'),
       kase('Wo ist meine Bestellung?'),
       kase('Can I change my order after it ships?'),
@@ -112,7 +115,7 @@ const needsMapping = {
       {
         line: 1,
         message:
-          'Line 1 needs a question column and, optionally, an expected_point column and metadata.<name> columns. Map your columns to use other names.',
+          'Line 1 needs a question column and, optionally, an expected_point column (words the answer must contain) and metadata.<name> columns. Map your columns to use other names.',
       },
     ],
     columns: ['Prompt', 'Answer', 'Owner'],

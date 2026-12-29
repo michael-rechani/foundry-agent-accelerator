@@ -46,6 +46,17 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\
 FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 QUOTE_HINT = ("Put a field that contains a comma in double quotes, and give every row the same columns "
               "(leave expected_point empty if it has none).")
+# An expected point is words the answer must contain, matched literally. These spot one written as a description of
+# a good answer instead ("Offers a refund and asks for a photo"), which a good answer almost never contains word for
+# word. Words are matched whole after lowercasing A-Z only, so this and looksLikeAnswerDescription in
+# workbench/frontend/src/benchmarks/literal-check.ts agree on every Unicode word. Keep the two in step.
+MAX_LITERAL_WORDS = 5
+# Verbs that only describe an answer, anywhere in its first three words.
+DESCRIBING_VERBS = re.compile(r"(?:describes?|explains?|mentions?|summari[sz]es?|identif(?:y|ies)|apologi[sz]es|acknowledges|recommends|suggests|clarifies|reassures|escalates|informs|advises|confirms|responds|provides|refuses|declines)")
+# Verbs that are also everyday nouns ("United States", "list price"): only as the first word.
+LEADING_VERBS = re.compile(r"(?:states|lists|includes|offers|asks|tells|says|gives|directs|outlines|should|must)")
+ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+WORD = re.compile(r"[^\W_]+")
 
 
 @dataclass(frozen=True)
@@ -87,6 +98,24 @@ def _guard(value):
 def _unguard(value):
     """The inverse of `_guard`: drops the one quote `_guard` adds, and leaves every other cell alone."""
     return value[1:] if value.startswith("'") and value[1:].lstrip("'").startswith(FORMULA_START) else value
+
+
+def _words(text):
+    return [word.translate(ASCII_LOWER) for word in WORD.findall(text or "")]
+
+
+def starts_by_describing(expected_point):
+    """True when an expected point opens with a verb describing the answer ("Offers a refund"): almost certainly a
+    description, never words a good answer contains. Drafting drops these; other phrases only get a warning."""
+    words = _words(expected_point)
+    return len(words) >= 2 and bool(DESCRIBING_VERBS.fullmatch(words[0]) or LEADING_VERBS.fullmatch(words[0]))
+
+
+def looks_like_description(expected_point):
+    """True when an expected point reads as a description of a good answer rather than words from one. Advisory."""
+    words = _words(expected_point)
+    return len(words) > MAX_LITERAL_WORDS or starts_by_describing(expected_point) or (
+        len(words) >= 2 and any(DESCRIBING_VERBS.fullmatch(word) for word in words[:3]))
 
 
 def make_case(question, expected_point="", metadata=None):
@@ -221,7 +250,7 @@ def parse_csv(text, columns=None):
                    and not name.startswith(METADATA_PREFIX)]
         if question_index is None or unknown:
             raise SuiteError([Problem(1, "Line 1 needs a question column and, optionally, an expected_point column "
-                                         "and metadata.<name> columns. Map your columns to use other names.")],
+                                         "(words the answer must contain) and metadata.<name> columns. Map your columns to use other names.")],
                              columns=header, needs_mapping=True)
     metadata_indexes = [(index, header[index][len(METADATA_PREFIX):]) for index, name in enumerate(lowered)
                         if name.startswith(METADATA_PREFIX) and index not in (question_index, point_index)]

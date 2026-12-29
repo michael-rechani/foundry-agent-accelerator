@@ -201,7 +201,7 @@ export type CaseMeasurement = {
 
 // The only check names a report may record (scoring_contract.CHECK_NAMES), in plain words.
 export const checkLabels = {
-  expected_point: 'Contains the expected point',
+  expected_point: 'Answer contains the words to find',
   answer_present: 'Gave an answer',
   must_include: 'Includes the required facts',
   must_include_any: 'Includes one of the accepted options',
