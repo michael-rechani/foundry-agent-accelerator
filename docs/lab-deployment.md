@@ -328,7 +328,10 @@ In the clean checkout, run preflight after writing the inputs:
 
 Fix any errors before applying. The script also checks Docker when `image`
 is selected, Python for `verify` and `agents`, and GitHub CLI authentication
-or `GITHUB_TOKEN` for `identity`.
+or `GITHUB_TOKEN` for `identity`. It warns, without failing, when
+`Microsoft.Consumption` isn't registered. Only the optional monthly budget
+alert (`lab_budget`) needs that provider, and the warning prints the
+registration command.
 
 Quota preflight evaluates effective JSON inputs (`terraform/terraform.tfvars.json`,
 including default `model-router` and any `model_router_triage_deployment`) and

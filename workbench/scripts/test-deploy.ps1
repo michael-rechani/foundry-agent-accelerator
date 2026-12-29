@@ -608,6 +608,7 @@ variable "model_router_deployment" {
         $platformDir = $preflightPlatformDir
         $TerraformCommand = 'Invoke-FakeTerraform'
         $fakeTerraformVersion = '1.16.4'
+        $fakeRegistered = $requiredProviders
         function Invoke-FakeTerraform {
             $global:LASTEXITCODE = 0
             "{`"terraform_version`":`"$fakeTerraformVersion`"}"
@@ -615,7 +616,7 @@ variable "model_router_deployment" {
         function az {
             $global:LASTEXITCODE = 0
             if ($args[0] -eq 'account') { return $subscription }
-            if ($args[0] -eq 'provider') { return $requiredProviders }
+            if ($args[0] -eq 'provider') { return $fakeRegistered }
             throw "Unexpected az invocation: $($args -join ' ')"
         }
         function Get-Native([string]$Command, [string[]]$Arguments) {
@@ -633,7 +634,10 @@ variable "model_router_deployment" {
             model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14'; sku_name = 'GlobalStandard'; capacity = 1 }
             additional_model_deployments = @{}
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $preflightPlatformDir 'terraform.tfvars.json')
-        $preflightRouterOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
+        $preflightRouterOutput = (Test-Preflight @('preflight') 3>&1 6>&1 | Out-String)
+        if ($preflightRouterOutput -notmatch 'Microsoft\.Consumption is not registered.*az provider register --subscription \S+ --namespace Microsoft\.Consumption') {
+            throw "Test-Preflight did not warn about an unregistered Microsoft.Consumption: $preflightRouterOutput"
+        }
         if ($preflightRouterOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 500 units free; configured capacity 250\.') {
             throw "Test-Preflight did not verify ModelRouter quota: $preflightRouterOutput"
         }
@@ -647,7 +651,11 @@ variable "model_router_deployment" {
             additional_model_deployments = @{}
             model_router_deployment = $null
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $preflightPlatformDir 'terraform.tfvars.json')
-        $preflightFixedOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
+        $fakeRegistered = @($requiredProviders) + 'Microsoft.Consumption'
+        $preflightFixedOutput = (Test-Preflight @('preflight') 3>&1 6>&1 | Out-String)
+        if ($preflightFixedOutput -match 'Microsoft\.Consumption') {
+            throw "Test-Preflight warned about Microsoft.Consumption although it is registered: $preflightFixedOutput"
+        }
         if ($preflightFixedOutput -notmatch 'Preflight passed for the explicit fixed-model inputs\.') {
             throw "Test-Preflight did not preserve fixed-model preflight summary: $preflightFixedOutput"
         }

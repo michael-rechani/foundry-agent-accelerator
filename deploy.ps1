@@ -977,6 +977,10 @@ function Test-Preflight([string[]]$Selected) {
         if ($missing) {
             $problems.Add("Resource providers not registered: $($missing -join ', '). Register with: az provider register --subscription $Subscription --namespace <name>")
         }
+        # A warning, not a failure: only the Lab's optional monthly budget alert (lab_budget) needs it.
+        if ($registered -notcontains 'Microsoft.Consumption') {
+            Write-Warning "Microsoft.Consumption is not registered, so the Lab's optional monthly budget alert (lab_budget) can't be created. Register with: az provider register --subscription $Subscription --namespace Microsoft.Consumption"
+        }
         $usage = Get-Native 'az' @('cognitiveservices', 'usage', 'list', '--location', $Location, '--subscription', $Subscription, '--output', 'json', '--only-show-errors') | ConvertFrom-Json
         Assert-ModelQuota $requirements @($usage)
     }

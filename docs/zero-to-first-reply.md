@@ -23,8 +23,22 @@ estimate hasn't been measured on a fresh subscription yet.
 
 ## The first 30 minutes
 
-These steps change nothing in Azure. They tell you whether this subscription
-can host the Lab before you spend time on approvals.
+A signed-in Lab doesn't fit in 30 minutes on a fresh subscription. These
+things stand in the way, and none of them can be skipped:
+
+- **Approvals.** Cost, the state backend, the private host, each Terraform
+  plan, the image push and admin consent are separate human approvals.
+- **Quota.** A quota request can take from minutes to days.
+- **Applies.** The platform and the Lab create billable services. Nobody has
+  timed these steps on a fresh subscription yet
+  ([#731](https://github.com/michael-rechani/foundry-agent-accelerator/issues/731)).
+- **Private access.** The Lab is internal only. You need a host inside its
+  network before you can open it.
+
+So spend the first 30 minutes on the checks below. They change nothing in
+Azure, and they tell you whether this subscription can host the Lab before
+you start the approvals. Then continue with
+[From a checked subscription to a signed-in Lab](#from-a-checked-subscription-to-a-signed-in-lab).
 
 1. **Install the tools** (about 10 minutes): run `./scripts/install-tools.ps1 -Check`
    and install whatever it reports missing. See [tool versions](tool-versions.md).
@@ -47,8 +61,34 @@ can host the Lab before you spend time on approvals.
    Path B needs approval for a temporary host before you start.
 7. **Get the cost estimate approved** with the [fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
 
-When every check passes and you have the approvals, continue with the stages
-below.
+When every check passes and you have the approvals, continue below.
+
+## From a checked subscription to a signed-in Lab
+
+Each step names its gate. **Billable** steps create resources that cost money.
+Run every step from step 4 on from the private host. The
+[stages](#the-stages) below are the same path as a checklist.
+
+| Step | What you do | Gate | Procedure |
+| --- | --- | --- | --- |
+| 1 | Bootstrap the private state backend. | Approval, billable | [Bootstrap](lab-deployment.md#bootstrap-the-private-state-backend) |
+| 2 | Create the sign-in app registration, and record its tenant and client IDs. | Microsoft Entra right to register apps | [Sign-in registration](lab-deployment.md#create-the-sign-in-app-registration) |
+| 3 | Write the inputs with `./scripts/prepare-fresh-install.ps1 -EntraTenantId <tenant> -EntraClientId <client>`, then run `./deploy.ps1 -Stage preflight`. | None; nothing changes in Azure | [Inputs](lab-deployment.md#fresh-install-reduced-size-profile), [preflight](lab-deployment.md#run-fresh-install-preflight) |
+| 4 | Apply the platform. | Plan review, billable | [Platform](lab-deployment.md#apply-the-platform) |
+| 5 | Establish and verify private access. | Path B: approval for a temporary host | [Private access](lab-deployment.md#establish-and-verify-private-access) |
+| 6 | Run `-Stage lab-foundation, image, lab`. | Plan review, image push, billable | [Deploy the Lab](lab-deployment.md#deploy-the-lab-from-the-private-host) |
+| 7 | Add the redirect URI, assign yourself to the app, and get admin consent. | Microsoft Entra admin, if you aren't one | [Sign-in registration](lab-deployment.md#create-the-sign-in-app-registration) |
+| 8 | Run `./deploy.ps1 -Stage verify`. With sign-in on, it checks that `/healthz` is ready and that the API sends you to sign-in. It doesn't call a model. | None | [Verify](lab-deployment.md#publish-the-agents-and-verify-a-first-reply) |
+| 9 | Open `terraform -chdir=workbench/infra output -raw private_url` in a browser on the private host, and sign in. | None | [Signed-in checks](lab-deployment.md#7-verify-the-deployed-application) |
+
+You're done when the Lab shows your account and the history page is labeled
+**Recent chats**, which means your saved chats are yours alone. If you see
+**Shared history** instead, sign-in is off, so check `entra_auth_enabled`
+in your inputs.
+
+A first agent reply is a separate gate: publishing the agents and sending a
+test message are billable, so each needs its own approval
+([stage 7](#7-publish-agents-and-get-your-first-reply)).
 
 ## Start with private access
 
@@ -70,7 +110,7 @@ below.
 
 ## In this guide
 
-[The first 30 minutes](#the-first-30-minutes) · [Choose your path](#choose-your-path) · [The stages](#the-stages) ·
+[The first 30 minutes](#the-first-30-minutes) · [To a signed-in Lab](#from-a-checked-subscription-to-a-signed-in-lab) · [Choose your path](#choose-your-path) · [The stages](#the-stages) ·
 [Common failures](#common-failures)
 
 ## Choose your path
