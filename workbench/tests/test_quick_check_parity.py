@@ -122,7 +122,14 @@ class QuickCheckParityTests(lab_tests.Harness):
             repeats=repeats)
         args.quick_questions.items = [dict(item) for item in questions]
         self.said = []
-        with patch.object(quick.library_runs, "say", lambda text, **_: self.said.append(text)):
+        ask_all, self.cli_tally = quick.ask_all, None
+
+        async def keep_tally(*given, **options):
+            self.cli_tally = await ask_all(*given, **options)
+            return self.cli_tally
+
+        with patch.object(quick.library_runs, "say", lambda text, **_: self.said.append(text)), \
+                patch.object(quick, "ask_all", keep_tally):
             code = await asyncio.to_thread(quick.command_quick, args, open_client=FakeFoundry(model, script).open,
                                            environ={})
         cli_report = json.loads(output.read_text(encoding="utf-8")) if output.exists() else None
@@ -234,6 +241,13 @@ class QuickCheckParityTests(lab_tests.Harness):
             self.assertAlmostEqual(costs[1], pricing.call_cost(prices, "gpt-5.4-nano", 1200, 0, 100, routed=True), 6)
             self.assertIsNone(costs[3])
         self.assertEqual(lab_report["results"][0]["router_picks"], cli_report["results"][0]["router_picks"])
+        # The reply that named only the router counts against the cap at the dearest default pick plus the fee, from
+        # its own tokens, the same on both, rather than at the flat estimate.
+        dearest = max(pricing.call_cost(prices, model, 1200, 0, 100, routed=True)
+                      for model in pricing.router_candidates(prices))
+        self.assertEqual((self.lab_run["unknownCostQuestions"], self.cli_tally.unknown_count), (1, 1))
+        self.assertAlmostEqual(self.lab_run["unknownCostEstimateUsd"], round(dearest, 6), 6)
+        self.assertAlmostEqual(self.cli_tally.unknown_worst, dearest, 9)
         self.assertEqual(cli_report["notes"][1:], lab_report["notes"][1:])
         saved = output.read_text(encoding="utf-8")
         for text in ("Open 9AM", "30 days", "sign-in page", "Canada"):

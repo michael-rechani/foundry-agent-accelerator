@@ -143,8 +143,9 @@ example `gpt-5-mini (2 of 3), not reported (1 of 3)`; for any other target it li
 reported names. A reply that names only the router, or no model, counts as **not reported**;
 the Lab never guesses. Only model names are recorded, in `router_picks` (router targets) and
 `provenance.models_reported`, never any text. A routed call is priced at the model that
-answered plus the router's per-input-token fee. When no model is reported, its cost is unknown,
-counts toward the cap at its worst case, and stops the run.
+answered plus the router's per-input-token fee. When no model is reported, its cost is unknown
+and the run stops. Toward the cap it counts what its reported tokens can have cost at most (see
+**Cost cap** below).
 
 For that smoke test, use the reviewed build in the private Lab with evaluations
 enabled and at least two turns available. Pick a non-latest released version of an
@@ -303,10 +304,15 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
   - A model with no list price is refused with `no_list_price`, because the cap can't be enforced. No model call is
     made and no daily turn is used.
   - A question's cost is unknown when its reply has no token counts, reports an unlisted model, fails, or is cut off.
-    Its worst-case estimate counts toward the cap separately from list-price estimates based on reported token
-    usage. Neither figure is a billing total.
-  - The worst-case estimate assumes a typical call size, not the largest possible one, so a very long question or
-    reply can cost more than its estimate.
+    It counts toward the cap separately from list-price estimates based on reported token usage. Neither figure is
+    a billing total.
+  - An unknown cost counts at the most its reported tokens can have cost, when they were reported, with all
+    input priced as uncached. A model-router reply that names no model counts at the dearest model the router
+    picks from by default, plus the router fee. That's the usual case for a library agent on `model-router`,
+    because a hosted agent's reply names the agent, not the model, and sums every model call of the question. The
+    question's cost stays unknown. Only the cap counts it.
+  - With no token counts, the question counts at the worst-case estimate. That assumes a typical call size, not
+    the largest possible one, so a very long question or reply can cost more than its estimate.
 - **Concurrency.** By default, up to three active runs per Lab and one per signed-in caller (`busy`). Without sign-in,
   everyone shares the anonymous caller's quota. Cosmos enforces admission across replicas and records Stop requests so the worker can cancel
   a running case even if another replica receives the request. A busy model is retried a few times, then the run stops.
@@ -500,7 +506,7 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model, runnable, blocker, evidence}]` for the selected agent. `blocker` is `{reason, next}` or `null`; `evidence` is `[{id, label, status, detail, next}]` with `status` `available`, `estimated`, `unavailable` or `notApplicable`, and is empty when `runnable` is false. Both discovery reads can return `foundry_permission_missing`, `foundry_identity_unavailable`, `foundry_network_unreachable` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
 | `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?, suite?, keepText?, repeats?, benchmark?}`. `repeats` (1 to 5) asks each question that many times; more than 1 needs a Foundry Quick Check or a Benchmark. `benchmark: true` runs a [Benchmark](#benchmark-runs); it needs `testSetId: "standard"` or a `suite` and `repeats` of at least 3, and returns `400 invalid` otherwise. `keepText: true` keeps the run's text for its signed-in owner; see [Keep question and answer text](#keep-question-and-answer-text). Custom questions may be strings or `{question, expectedPoint?}` objects. `suite` is `{id, version, fingerprint}` of a saved suite in this Lab and replaces `customQuestions` for `custom`; a missing suite returns `404 suite_not_found`, a version whose fingerprint differs returns `409 suite_changed`, and a request without a signed-in person returns `403 entra_signin_required`. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. Foundry targets can also return `404 foundry_agent_missing`, `409 foundry_version_unsupported` or `409 foundry_version_unrouted`. |
-| `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is their worst-case estimate counted toward `capUsd`. `suite` is `{suiteId, version, fingerprint}` when the run asked a saved suite. `repeats` is how many times each question is asked, and `benchmark: true` marks a Benchmark; `progress.total` counts every answer. |
+| `GET /api/evaluate/runs/{runId}` | Returns the run, `progress: {done, total}`, and (for new runs) `inFlight` and `cases: [{index, outcome, latencyMs, inputTokens, outputTokens, estimatedCostUsd, failureClass}]`. `state` is `queued`, `running`, `done`, `stopped`, `failed`, or `interrupted`. An interrupted run has `stopReason: "interrupted"` and no report. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if none could be priced. `unknownCostQuestions` counts questions with no known cost; `unknownCostEstimateUsd` is what they count toward `capUsd`: each one's most from its reported tokens, or the worst-case estimate when it reported none. `suite` is `{suiteId, version, fingerprint}` when the run asked a saved suite. `repeats` is how many times each question is asked, and `benchmark: true` marks a Benchmark; `progress.total` counts every answer. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the caller who started an active run can stop it. A response can still be `running` while the worker is canceling; keep polling to see its final state. The report covers the completed attempts. |
 | `GET /api/evaluate/runs/{runId}/text` | The owner's kept text, `{runId, expiresAt, cases: [{index, caseId, question, answer}]}`, with `Cache-Control: no-store`. `403 entra_signin_required` without sign-in; `404 not_found` for anyone else, after expiry, after deletion, or when no text was kept. |
 | `DELETE /api/evaluate/runs/{runId}/text` | `{deleted: true}`, or `403 entra_signin_required` / `404 not_found` as above. |

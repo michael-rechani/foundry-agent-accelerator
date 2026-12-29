@@ -1348,6 +1348,27 @@ class ExecutorTests(unittest.TestCase):
                             for limit in report["limits"]))
         self.assertNotIn(runner.TOOL_ROUND_NOTE, report["limits"])
 
+    def test_routed_calls_that_name_no_model_count_against_the_cap_at_their_dearest_but_not_as_spend(self):
+        # A hosted agent's reply names the agent, not the routed model. Its cost stays unknown, but the cap counts
+        # its reported tokens at the dearest model the router picks from, plus the fee, instead of ignoring it.
+        lines = []
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, model="model-router", log=lines.append)
+        *_, plain_only = fake_live(cap=100)
+        self.assertGreater(tally.unpriced_at_most, 0)
+        self.assertTrue(any("count against the cap at the dearest model the router picks from" in line
+                            for line in lines), lines)
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        spend = next(note for note in report["notes"] if note.startswith("Live run."))
+        self.assertIn(f"The cost cap also counted up to ${tally.unpriced_at_most:,.2f} for routed calls", spend)
+        # Not measured spend: the router config adds nothing to it.
+        self.assertAlmostEqual(tally.spent, sum(run.cost_usd or 0 for run in tally.runs["plain"]))
+        self.assertLess(tally.spent, plain_only.spent)
+        with self.assertRaises(runner.Aborted) as stopped:
+            fake_live(cap=tally.spent + tally.unpriced_at_most / 2, model="model-router")
+        self.assertIn("for routed calls that named no model", str(stopped.exception))
+
     def test_the_answering_model_is_the_last_reported_model_that_is_not_a_router_name(self):
         def calls(*names):
             return [{"reported_model": name} for name in names]

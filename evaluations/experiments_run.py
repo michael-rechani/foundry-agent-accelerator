@@ -48,7 +48,7 @@ from agent_templates import TEMPLATES
 from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, summarize_usage, tool_specs, usage_record
 from library_rules import DEPLOYMENT_NAME
 from safety_errors import ContentFilterBlocked, response_content_filtered
-from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS
+from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, call_cost_at_most
 from benchmark_core import runner
 import scoring_contract
 
@@ -833,6 +833,15 @@ def _cap_cost(prices, config, call, answering=None):
     return cost
 
 
+def _routed_at_most(prices, config, call, answering=None):
+    """The most a routed call that named no priced model can have cost: its reported tokens at the dearest model the
+    router picks from by default, plus the router fee. A hosted agent's reply names the agent, not the model. None
+    when the call isn't routed or its tokens weren't reported."""
+    if not is_router(config["model"]):
+        return None
+    return call_cost_at_most(prices, config["model"], {**call, "reported_model": answering or call["reported_model"]})
+
+
 def unpriced_reason(prices, config, call, answering=None):
     """Why a model call could not be priced, in a few words, or None when it could.
 
@@ -877,6 +886,8 @@ class Tally:
         self.priced, self.unpriced, self.substituted = {}, {}, {}
         self.judge_spent, self.judge_unconfirmed, self.judged, self.judge_receipts = 0.0, 0.0, {}, []
         self.pending_judge, self.models, self.interrupted_spent = {}, {}, 0.0
+        # Routed calls that named no model: the most they can have cost, counted against the cap but not as spend.
+        self.unpriced_at_most = 0.0
         self.checkpoint = checkpoint
         self.transcripts = []
 
@@ -886,7 +897,7 @@ class Tally:
                            for run in rows] for key, rows in self.runs.items()},
             **{name: getattr(self, name) for name in (
                 "spent", "priced", "unpriced", "substituted", "judge_spent", "judged", "judge_receipts",
-                "pending_judge", "models", "interrupted_spent")},
+                "pending_judge", "models", "interrupted_spent", "unpriced_at_most")},
         }
 
     def observe_models(self, config, calls):
@@ -930,11 +941,14 @@ class Tally:
     def check_cap(self, reserved=0.0, *, action=None):
         if self.cap is None:
             return
-        if action and self.spent + reserved > self.cap:
+        counted = self.spent + self.unpriced_at_most
+        if action and counted + reserved > self.cap:
             raise Aborted(f"The remaining cost cap cannot cover {action} (about ${reserved:,.4f}). "
                           "No judge batch was sent.")
-        if self.spent >= self.cap:
-            raise Aborted(f"The cost cap of ${self.cap:,.2f} was reached (about ${self.spent:,.2f} spent). "
+        if counted >= self.cap:
+            raise Aborted(f"The cost cap of ${self.cap:,.2f} was reached (about ${self.spent:,.2f} spent"
+                          + (f", and up to ${self.unpriced_at_most:,.2f} for routed calls that named no model"
+                             if self.unpriced_at_most else "") + "). "
                           "The runs finished so far were saved.")
 
 
@@ -1150,10 +1164,16 @@ class ConfigRun(runner.Policy):
             finished.cost_usd = None if not costs or None in costs else sum(costs)
         for call in calls:
             reason = unpriced_reason(self.prices, config, call, answering)
+            bound = (_routed_at_most(self.prices, config, call, answering)
+                     if reason and _cap_cost(self.prices, config, call, answering) is None else None)
+            if bound is not None:
+                self.tally.unpriced_at_most += bound
             if self.tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
                 self.log(f"  {config['id']}: {reason}. "
                          + ("These calls have no cost in the report, but count against the cap as if none of "
                             "their input was cached." if reason == NO_CACHED_COUNT
+                            else "These calls have no cost in the report and are not in the spend, but count against "
+                            "the cap at the dearest model the router picks from." if bound is not None
                             else "Calls like this are not counted in the spend or against the cap."))
         self.tally.spent += sum(cost for call in calls
                                 if (cost := _cap_cost(self.prices, config, call, answering)) is not None)
@@ -1241,8 +1261,12 @@ def spend_note(tally):
     priced, unpriced = tally.priced_calls(), tally.unpriced_calls()
     if not unpriced:
         return f"Live run. About ${tally.spent:,.2f} of model calls at list prices."
-    return (f"Live run. About ${tally.spent:,.2f} at list prices, counting only the {priced} model calls that could "
+    note = (f"Live run. About ${tally.spent:,.2f} at list prices, counting only the {priced} model calls that could "
             f"be priced. The other {unpriced} had no price and are not counted, so the real spend is higher.")
+    if tally.unpriced_at_most:
+        note += (f" The cost cap also counted up to ${tally.unpriced_at_most:,.2f} for routed calls that named no "
+                 "model: their reported tokens at the dearest model the router picks from, plus the router fee.")
+    return note
 
 
 def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, definition_name, mode="live",

@@ -1055,6 +1055,36 @@ class RunTests(Harness):
         body = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
         self.assertEqual((body["progress"]["done"], body["spentUsd"], body["unknownCostQuestions"]), (0, None, 1))
 
+    async def test_a_hosted_library_agent_on_a_router_counts_its_reported_tokens_at_their_dearest_not_the_estimate(self):
+        # A hosted reply names the agent, not the model the router picked, and sums every model call of the turn.
+        # Its cost stays unknown, but the cap counts what those tokens can have cost at most, not the flat estimate.
+        from types import SimpleNamespace
+
+        import library_preview
+
+        hosted_reply = SimpleNamespace(model="document-intake:3", metadata={}, model_extra={}, usage={
+            "input_tokens": 3795, "output_tokens": 1016, "total_tokens": 4811,
+            "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}})
+        usage = library_preview.usage_record(hosted_reply, agent_name="document-intake")
+        self.assertIsNone(usage["reported_model"])
+
+        async def turn(agent, prompt):
+            return {**reply(answer_for(prompt)), "usage": [dict(usage)], "deployment": "model-router"}
+
+        # Like Customer Support, the agent has tools, so the flat estimate allows several model calls a question.
+        self.agents[0] = {**AGENT, "tools": {"lookup_support_account": {}}}
+        client = self.build(turn=turn, deployment="model-router")
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        asked = body["progress"]["done"]
+        self.assertEqual((body["state"], body["spentUsd"], body["unknownCostQuestions"]), ("done", None, asked))
+        self.assertTrue(all(case["estimatedCostUsd"] is None for case in body["cases"]))
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        dearest = max(pricing.call_cost(prices, model, 3795, 0, 1016, routed=True)
+                      for model in pricing.router_candidates(prices))
+        self.assertAlmostEqual(body["unknownCostEstimateUsd"], round(asked * dearest, 6), 6)
+        flat = lab.estimate(prices, "model-router", 1, True)["usdAtMost"]
+        self.assertLess(body["unknownCostEstimateUsd"], asked * flat)
+
     async def test_a_busy_model_is_retried_then_the_turn_is_given_back(self):
         waits = []
 

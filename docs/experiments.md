@@ -721,6 +721,13 @@ stored:
   estimate. If a run has
   no call that names a model, its router calls stay unpriced, with the reason
   "only the router's name was reported".
+- **A routed call that names no model still counts toward the threshold.** A
+  deployed hosted agent's reply names the agent, not the model the router
+  picked. A router call with no priceable model but with reported token counts
+  stays unpriced and out of tracked spend. It still counts toward the stopping
+  threshold at the most those tokens can have cost: the dearest model the
+  router picks from by default, with all input uncached, plus the router fee.
+  The spend note says how much the threshold counted this way.
 - **Use a project you may spend on.** The endpoint comes from `--endpoint` or
   `FOUNDRY_PROJECT_ENDPOINT`, and must be an HTTPS Foundry project URL. Quota
   and rate limits are in [Model retirement and quota](model-retirement-and-quota.md).

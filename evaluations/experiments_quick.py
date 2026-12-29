@@ -338,10 +338,11 @@ class Tally:
         """Measured spend plus the worst case of each answer whose cost is unknown, as in the Lab."""
         return self.spent + self.unknown_worst
 
-    def add_cost(self, cost, worst):
+    def add_cost(self, cost, worst, at_most=None):
+        """As the Lab: an unknown cost counts its upper bound from the reported tokens, or else the worst case."""
         if cost is None:
             self.unknown_count += 1
-            self.unknown_worst = self.unknown_count * worst
+            self.unknown_worst += worst if at_most is None else at_most
         else:
             self.spent += cost
 
@@ -389,7 +390,7 @@ class QuickCheckPolicy(runner.Policy):
                                   retries=attempt.retries, repeat=attempt.repeat)
 
     def before(self, case, repeat):
-        if self.tally.spent + (self.tally.unknown_count + 1) * self.worst > self.cap:
+        if self.tally.counted + self.worst > self.cap:
             return "cost_cap"
         return None
 
@@ -400,7 +401,9 @@ class QuickCheckPolicy(runner.Policy):
         self.unreached = self.unreached + 1 if unreached else 0
         self.asking = False
         tally.attempts.append(scored)
-        tally.add_cost(scored.cost_usd, self.worst)
+        at_most = (pricing.cost_at_most(self.prices, self.model, [attempt.reply["usage"]], require_reported_model=True)
+                   if attempt.answered else None)
+        tally.add_cost(scored.cost_usd, self.worst, at_most)
         place = sum(item.repeat == scored.repeat for item in tally.attempts)
         where = f"repeat {scored.repeat}, question {place}" if self.repeats > 1 else f"question {place}"
         library_runs.say(f"  {where}: {scored.outcome.replace('_', ' ')}")

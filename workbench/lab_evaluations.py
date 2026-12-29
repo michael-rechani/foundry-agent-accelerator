@@ -352,6 +352,8 @@ class Outcome:
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost: float | None = None
+    # When `cost` is unknown: the most the reply can have cost from its reported tokens, counted against the cap only.
+    cost_at_most: float | None = None
     output_limited: bool = False
     error: str = ""
     checks: tuple = ()
@@ -426,10 +428,12 @@ class Run:
         """What counts towards the cap: measured spend plus the worst-case estimate for each unknown cost."""
         return self.spent_usd + self.unknown_cost_estimate_usd
 
-    def add_cost(self, cost, worst_case):
+    def add_cost(self, cost, worst_case, at_most=None):
+        """Count one question's cost. An unknown cost counts its upper bound from the reported tokens (`at_most`),
+        or else the run's estimated worst case, against the cap; it is never reported as spend."""
         if cost is None:
             self.unknown_cost_questions += 1
-            self.unknown_cost_estimate_usd = self.unknown_cost_questions * worst_case
+            self.unknown_cost_estimate_usd += worst_case if at_most is None else at_most
         else:
             self.spent_usd += cost
 
@@ -1186,6 +1190,8 @@ class LabEvaluations:
                        output_tokens=summed(reply["usage"], "output_tokens"),
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
                                      require_reported_model=bool(run.agent.get("foundry"))),
+                       cost_at_most=pricing.cost_at_most(self.prices, reply["deployment"], reply["usage"],
+                                                         require_reported_model=bool(run.agent.get("foundry"))),
                        answered_by=quick_check.answering_model(reply["usage"]),
                        checks=() if no_answer else check_results(case, text, reply["receipts"]),
                        # The Lab runs a library agent's tools itself, so its receipts count every call. A Foundry
@@ -1682,7 +1688,7 @@ class LabRunPolicy(runner.Policy):
 
     def before(self, case, repeat):
         run = self.run
-        if run.spent_usd + (run.unknown_cost_questions + 1) * self.worst_case > run.cap_usd:
+        if run.counted_usd + self.worst_case > run.cap_usd:
             return "cost_cap"
         charge = self.evaluations.limits.try_charge(run.caller)
         if isinstance(charge, Denial):
@@ -1700,7 +1706,7 @@ class LabRunPolicy(runner.Policy):
             reply = attempt.reply if attempt.answered else None
             self.evaluations.kept_text.add(run.run_id, len(run.outcomes), outcome.case_id, attempt.case["prompt"],
                                            reply["text"] if reply else None, repeat=outcome.repeat)
-        run.add_cost(outcome.cost, self.worst_case)
+        run.add_cost(outcome.cost, self.worst_case, outcome.cost_at_most)
         run.in_flight = False
         self.charge, self.asking = None, False
         if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:
