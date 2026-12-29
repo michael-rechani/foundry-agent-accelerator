@@ -238,7 +238,8 @@ def remaining_work(experiment, cases, prices, tally):
         calls[key] = calls.get(key, 0) + turns * (MAX_CALLS_PER_TURN if tools else 1)
         estimate += per_call_cost(config, prices) * turns * (2 if tools else 1)
         if experiment["judge"]:
-            estimate += len(pending) * judge_scoring.estimate(prices, experiment["judge"]["deployment"])
+            estimate += len(pending) * judge_scoring.estimate(prices, experiment["judge"]["deployment"],
+                                                              evaluators=len(judge_scoring.runnable(experiment["judge"])))
             judge_batches += (len(pending) + judge_scoring.BATCH_SIZE - 1) // judge_scoring.BATCH_SIZE
     return count, calls, judge_batches, estimate
 
@@ -336,8 +337,10 @@ def load_experiment(source):
         if not isinstance(name, str) or not DEPLOYMENT_NAME.fullmatch(name) or is_router(name):
             problems.append("judge.deployment must be a plain model deployment such as gpt-5-mini; "
                             "built-in evaluators reject model-router as the judge")
-        elif set(judge) != {"deployment"}:
-            problems.append("judge only accepts deployment")
+        elif not set(judge) <= {"deployment", "evaluators"}:
+            problems.append("judge only accepts deployment and evaluators")
+        else:
+            problems.extend(judge_scoring.problems(judge))
     order = data.get("run_order", SEQUENTIAL if judge is not None else INTERLEAVED)
     if order not in (INTERLEAVED, SEQUENTIAL):
         problems.append("run_order must be interleaved or sequential")
@@ -572,7 +575,8 @@ def build_plan(experiment, cases, prices):
     unpriced = []
     instructions, instruction_problems = resolve_instructions(experiment)
     deployment = (experiment["judge"] or {}).get("deployment")
-    judge_price = judge_scoring.estimate(prices, deployment) if deployment else None
+    scored_by = judge_scoring.runnable(experiment["judge"]) if deployment else []
+    judge_price = judge_scoring.estimate(prices, deployment, evaluators=len(scored_by)) if deployment else None
     for config in experiment["configs"]:
         runs = len(cases) * experiment["repeats"]
         turns = turns_per_repeat * experiment["repeats"]
@@ -598,9 +602,13 @@ def build_plan(experiment, cases, prices):
             total["cost_most"] += entry["cost_most_usd"]
     judge = None
     if deployment:
-        judge_calls = total["runs"]
-        judge_cost = judge_calls * judge_price if judge_price is not None else None
-        judge = {"deployment": deployment, "calls": judge_calls, "cost_usd": judge_cost}
+        judge_calls = total["runs"] * len(scored_by)
+        judge_cost = total["runs"] * judge_price if judge_price is not None else None
+        judge = {"deployment": deployment, "calls": judge_calls, "cost_usd": judge_cost,
+                 "evaluators": [e.service_name for e in scored_by],
+                 "unavailable": {e.key: e.unavailable_reason() for e in judge_scoring.chosen(experiment["judge"])
+                                 if e.unavailable_reason()},
+                 "also_a_config_model": sorted({c["id"] for c in experiment["configs"] if c["model"] == deployment})}
         if judge_cost is None:
             unpriced.append(f"judge deployment {deployment}")
         else:
@@ -642,9 +650,14 @@ def plan_lines(plan):
     total = plan["total"]
     lines += ["", f"  agent model calls: about {total['calls_likely']}, at most {total['calls_most']}"]
     if (judge := plan["judge"]) is not None:
-        lines.append(f"  judge: up to {judge['calls']} {judge_scoring.EVALUATOR.service_name} calls on "
+        lines.append(f"  judge: up to {judge['calls']} Foundry evaluator calls ({', '.join(judge['evaluators'])}) on "
                      f"{judge['deployment']}, about {_usd(judge['cost_usd'])} included below "
-                     f"({judge_scoring.INPUT_TOKENS:,} input and {judge_scoring.OUTPUT_TOKENS:,} output tokens a call)")
+                     f"({judge_scoring.INPUT_TOKENS:,} input and {judge_scoring.OUTPUT_TOKENS:,} output tokens a call). "
+                     "Evaluator scores are separate columns; they don't change pass rates or verdicts.")
+        lines += [f"  judge: {key} is unavailable: it {why}" for key, why in judge["unavailable"].items()]
+        if judge["also_a_config_model"]:
+            lines.append(f"  warning: the judge {judge['deployment']} is also the model of "
+                         f"{', '.join(judge['also_a_config_model'])}; a judge may favor answers from its own model.")
     lines += [
               f"  estimated cost: about {_usd(total['cost_likely'])}, at most {_usd(total['cost_most'])}"]
     lines.append(f"  from list prices dated {plan['prices']['retrieved_on']} ({plan['prices']['deployment_type']}, "
@@ -879,7 +892,7 @@ class Tally:
 
 def judge_batch(judge, config_id, batch, prices, tally, log):
     rows = [row for _, row in batch]
-    reserved = judge_scoring.estimate(prices, judge.deployment, rows)
+    reserved = judge_scoring.estimate(prices, judge.deployment, rows, evaluators=len(judge.evaluators))
     tally.check_cap(reserved, action=f"{config_id}'s next judge batch")
     if tally.checkpoint:
         tally.checkpoint.begin("judge", config_id)
@@ -902,10 +915,11 @@ def judge_batch(judge, config_id, batch, prices, tally, log):
                       "Its spend is unknown; no further billable calls were sent.")
     for run, row in batch:
         entry = results.get(row["item"]["case_id"], {})
-        run.judge_score = judge_scoring.score_of(entry.get(judge_scoring.EVALUATOR.key))
+        run.evaluator_scores = {e.key: judge_scoring.score_of(entry.get(e.key), e) for e in judge.evaluators}
+        run.judge_score = run.evaluator_scores.get(judge_scoring.EVALUATOR.key)
         if tally.checkpoint:
             tally.pending_judge[config_id].remove(row["item"]["case_id"])
-    scored = sum(run.judge_score is not None for run, _ in batch)
+    scored = sum(all(score is not None for score in run.evaluator_scores.values()) for run, _ in batch)
     tally.judged[config_id] = tally.judged.get(config_id, 0) + len(batch)
     if tally.checkpoint:
         tally.checkpoint.save(tally)
@@ -1204,12 +1218,16 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         notes += run_notes
         if experiment["judge"]:
             sent = tally.judged.get(config["id"], 0)
-            scored = sum(run.judge_score is not None for run in runs)
+            scored = sum(bool(run.evaluator_scores) and None not in run.evaluator_scores.values() for run in runs)
             notes.append(f"{config['id']}: the judge scored {scored} of {sent} submitted answers "
                          f"({len(runs)} case runs).")
-            if scored != sent or tally.pending_judge.get(config["id"]):
+            intent = judge_scoring.EVALUATOR in judge_scoring.runnable(experiment["judge"])
+            if intent and (sum(run.judge_score is not None for run in runs) != sent
+                           or tally.pending_judge.get(config["id"])):
                 result["judge_score"] = None
                 notes.append(f"{config['id']}: judge score is not shown because the submitted scores were incomplete.")
+            result["evaluator_scores"] = judge_scoring.rollup(
+                experiment["judge"], runs, sent, complete=not tally.pending_judge.get(config["id"]))
             if unjudged := len(tally.pending_judge.get(config["id"], [])):
                 notes.append(f"{config['id']}: {unjudged} checkpointed answers have no recoverable judge score; "
                              "the agent was not called again to regenerate them.")
@@ -1236,11 +1254,17 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
           else []),
     ]
     if experiment["judge"]:
-        notes.append(f"Judge cost: about ${tally.judge_spent:,.4f} at list prices, included in total spend only.")
-        limits.insert(0, f"Foundry {judge_scoring.EVALUATOR.service_name} on {experiment['judge']['deployment']} "
-                      "scores the final text answer with earlier turns as context (1-5, higher is better). "
-                      "It does not score tool calls or unanswered cases. The deterministic checks still set pass/fail. "
+        notes.append(f"Evaluator cost: about ${tally.judge_spent:,.4f} at list prices, a separate line that counts "
+                     "toward the cost cap and is included in total spend only.")
+        names = ", ".join(e.service_name for e in judge_scoring.runnable(experiment["judge"]))
+        limits.insert(0, f"Foundry evaluators ({names}) on {experiment['judge']['deployment']} score the final text "
+                      "answer with earlier turns as context; 1-5 scales are higher-is-better and pass/fail scales show "
+                      "the share that passed. They are advisory columns: the deterministic checks still set pass/fail "
+                      "and the verdicts. They do not score tool calls or unanswered cases. "
                       "Per-config latency, tokens and cost measure the agent, not the judge.")
+        if same := sorted(c["id"] for c in experiment["configs"] if c["model"] == experiment["judge"]["deployment"]):
+            limits.insert(1, f"The judge {experiment['judge']['deployment']} is also the model of {', '.join(same)}; "
+                          "a judge may favor answers from its own model.")
     else:
         limits.insert(0, "Offline checks only: each answer passed or failed the Lab's deterministic checks. "
                       "No judge scored these answers, so there is no judge score.")

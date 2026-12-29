@@ -138,6 +138,27 @@
             "scale": {"type": ["string", "number"]}
           }
         },
+        "evaluator_scores": {
+          "description": "Optional advisory Foundry evaluator columns, one per evaluator. They never set pass/fail or verdicts.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["label", "source", "judge_deployment", "scale", "status", "mean", "stdev", "scored", "sent"],
+            "additionalProperties": false,
+            "properties": {
+              "label": {"type": "string", "minLength": 1},
+              "source": {"type": "string", "minLength": 1},
+              "judge_deployment": {"type": "string", "minLength": 1},
+              "scale": {"enum": ["1-5", "pass/fail"]},
+              "status": {"enum": ["measured", "incomplete", "unavailable"]},
+              "mean": {"type": ["number", "null"]},
+              "stdev": {"$ref": "#/$defs/nonneg_or_null"},
+              "scored": {"type": "integer", "minimum": 0},
+              "sent": {"type": "integer", "minimum": 0},
+              "reason": {"type": "string"}
+            }
+          }
+        },
         "latency_s": {
           "type": "object",
           "required": ["p50", "p95", "first_reply_p50"],

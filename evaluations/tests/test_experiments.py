@@ -896,7 +896,9 @@ class PlanTests(unittest.TestCase):
         _, _, judged = self.plan({**LIVE_EXPERIMENT, "judge": {"deployment": "gpt-5-mini"}})
         calls = plain["total"]["runs"]
         price = judge_scoring.estimate(PRICES, "gpt-5-mini") * calls
-        self.assertEqual(judged["judge"], {"deployment": "gpt-5-mini", "calls": calls, "cost_usd": price})
+        self.assertEqual(judged["judge"], {"deployment": "gpt-5-mini", "calls": calls, "cost_usd": price,
+                                           "evaluators": ["builtin.intent_resolution"], "unavailable": {},
+                                           "also_a_config_model": []})
         for key in ("cost_likely", "cost_most"):
             self.assertAlmostEqual(judged["total"][key] - plain["total"][key], price)
         self.assertTrue(experiments.refusals(judged, plain["total"]["cost_likely"], {}))
@@ -962,6 +964,20 @@ class ExperimentEvals(FakeEvals):
             repeat = int(row.datasource_item["case_id"].split(":", 1)[0])
             row.results = [Result("intent_resolution", repeat == 2, 2 if repeat == 1 else 4)]
         return reversed(rows)
+
+class MultiEvals(ExperimentEvals):
+    """Scores every criterion the evaluation was created with; `verdicts` maps a key to (passed, score[, status])."""
+
+    def __init__(self, verdicts):
+        super().__init__(verdicts=verdicts, statuses=("completed",))
+
+    def output_items(self, **options):
+        rows = FakeEvals.output_items(self, **options)
+        for row in rows:
+            row.results = [Result(r.fields["name"], *(self.verdicts.get(r.fields["name"]) or (True, 3)))
+                           for r in row.results]
+        return rows
+
 
 
 def fake_live(cap=None, script=(), model=None, log=lambda *_: None, tool_round_model=None, definition=None):
@@ -1745,16 +1761,17 @@ class CliTests(unittest.TestCase):
         self.assertGreater(saved["spent_usd"], 0)
         self.assertTrue(saved["runs"])
 
-    def judged_run(self, directory, evals, cap, **changes):
+    def judged_run(self, directory, evals, cap, output_name="report.json", **changes):
         clock = FakeClock()
         foundry = ModelFoundry(clock)
+        changes.setdefault("judge", {"deployment": "gpt-5-mini"})
 
         @contextlib.contextmanager
         def open_client(endpoint):
-            yield foundry.send, evals
+            yield (foundry.send, evals) if changes["judge"] else foundry.send
 
-        path = self.write_experiment(directory, judge={"deployment": "gpt-5-mini"}, **changes)
-        output = Path(directory) / "report.json"
+        path = self.write_experiment(directory, **changes)
+        output = Path(directory) / output_name
         arguments = ["run", str(path), "--live", "--max-cost-usd", str(cap), "--output", str(output)]
         with mock.patch.object(runner, "PARTIAL_DIR", Path(directory)):
             code, text = quiet(experiments.main, arguments, open_client=open_client, clock=clock, sleep=clock.sleep,
@@ -1781,10 +1798,10 @@ class CliTests(unittest.TestCase):
         for result in report["results"]:
             self.assertEqual(result["judge_score"], {"mean": 3, "stdev": 1.15, "scale": "1-5"})
         charge = stats.run_cost(PRICES, "gpt-5-mini", 4_000, 500, 1_000) * 2
-        self.assertIn(f"Judge cost: about ${charge:,.4f}", "\n".join(report["notes"]))
+        self.assertIn(f"Evaluator cost: about ${charge:,.4f}", "\n".join(report["notes"]))
         rendered = "\n".join(experiments_render.render(report))
-        self.assertIn("Judge mean (scale)", rendered)
-        self.assertIn("3 (1-5)", rendered)
+        self.assertIn("| Intent Resolution (1-5) |", rendered)
+        self.assertIn("| 2 x 2 | 0% | 3 |", rendered)
 
     def test_judge_usage_is_counted_before_the_next_config_sends_anything(self):
         evals = ExperimentEvals(statuses=("completed",))
@@ -1800,7 +1817,7 @@ class CliTests(unittest.TestCase):
         self.assertGreater(partial["judge_spent_usd"], 0.5)
 
     def test_a_judge_batch_is_not_submitted_when_the_remaining_cap_cannot_cover_it(self):
-        judge = mock.Mock(deployment="gpt-5-mini")
+        judge = mock.Mock(deployment="gpt-5-mini", evaluators=[judge_scoring.EVALUATOR])
         tally = runner.Tally(0.01)
         tally.spent = 0.009
         row = judge_scoring.evaluation_row("a", 1, "Question", {"text": "Answer"})
@@ -1820,6 +1837,103 @@ class CliTests(unittest.TestCase):
         self.assertEqual(set(partial["runs"]), {"plain"})
         self.assertEqual(partial["judge_runs"][0]["run_id"], "run-1")
         self.assertGreater(partial["judge_unconfirmed_estimate_usd"], 0)
+
+    ALL_EVALUATORS = ["intent_resolution", "task_adherence", "relevance", "coherence", "groundedness",
+                      "tool_call_accuracy"]
+
+    def test_each_evaluator_is_its_own_labeled_column_and_never_moves_pass_rate_or_verdicts(self):
+        evals = MultiEvals({"relevance": (True, 4), "coherence": (True, 5), "task_adherence": (False, None)})
+        with tempfile.TemporaryDirectory() as directory:
+            code, text, output, _ = self.judged_run(
+                directory, evals, 1, judge={"deployment": "gpt-5-mini", "evaluators": self.ALL_EVALUATORS})
+            self.assertEqual(code, 0, text)
+            report = er.load_report(output)
+            code, text, plain_output, _ = self.judged_run(directory, ExperimentEvals(), 1, judge=None,
+                                                          output_name="plain.json")
+            self.assertEqual(code, 0, text)
+            unjudged = er.load_report(plain_output)
+        sent = {c["evaluator_name"] for c in evals.created[0]["testing_criteria"]}
+        self.assertEqual(sent, {"builtin.intent_resolution", "builtin.task_adherence", "builtin.relevance",
+                                "builtin.coherence"})
+        for result in report["results"]:
+            scores = result["evaluator_scores"]
+            self.assertEqual(list(scores), self.ALL_EVALUATORS)
+            self.assertEqual((scores["relevance"]["status"], scores["relevance"]["mean"]), ("measured", 4))
+            self.assertEqual(scores["relevance"]["source"], "Foundry builtin.relevance")
+            self.assertEqual(scores["relevance"]["judge_deployment"], "gpt-5-mini")
+            self.assertEqual((scores["task_adherence"]["scale"], scores["task_adherence"]["mean"]), ("pass/fail", 0))
+            for missing in ("groundedness", "tool_call_accuracy"):
+                self.assertEqual((scores[missing]["status"], scores[missing]["mean"], scores[missing]["sent"]),
+                                 ("unavailable", None, 0))
+                self.assertIn("don't capture", scores[missing]["reason"])
+        self.assertEqual([r["pass_rate"] for r in report["results"]], [r["pass_rate"] for r in unjudged["results"]])
+        self.assertEqual([(c["vs"], c["verdict"]) for c in report["comparisons"]],
+                         [(c["vs"], c["verdict"]) for c in unjudged["comparisons"]])
+        rendered = "\n".join(experiments_render.render(report))
+        self.assertIn("| Relevance (1-5) |", rendered)
+        self.assertIn("Task Adherence (share passed)", rendered)
+        self.assertIn("unavailable", rendered)
+        self.assertIn("- Groundedness: Foundry builtin.groundedness on gpt-5-mini (Groundedness needs the retrieved "
+                      "context", rendered)
+        self.assertIn("They don't change pass rates or verdicts", rendered)
+        self.assertIn("Evaluator cost: about $", "\n".join(report["notes"]))
+
+    def test_an_evaluator_error_leaves_only_that_column_incomplete(self):
+        evals = MultiEvals({"relevance": (None, None, "error")})
+        with tempfile.TemporaryDirectory() as directory:
+            code, text, output, _ = self.judged_run(
+                directory, evals, 1, judge={"deployment": "gpt-5-mini", "evaluators": ["relevance", "coherence"]})
+            self.assertEqual(code, 0, text)
+            report = er.load_report(output)
+        for result in report["results"]:
+            relevance, coherence = result["evaluator_scores"]["relevance"], result["evaluator_scores"]["coherence"]
+            self.assertEqual((relevance["status"], relevance["mean"], relevance["scored"], relevance["sent"]),
+                             ("incomplete", None, 0, 4))
+            self.assertEqual(coherence["status"], "measured")
+            self.assertIsNone(result["judge_score"])
+        self.assertNotIn("judge score is not shown", "\n".join(report["notes"]))
+        self.assertIn("| incomplete |", "\n".join(experiments_render.render(report)))
+
+    def test_the_cap_reserves_every_evaluator_before_a_batch_is_sent(self):
+        three = [judge_scoring.CATALOG[key] for key in ("intent_resolution", "relevance", "coherence")]
+        judge = mock.Mock(deployment="gpt-5-mini", evaluators=three)
+        row = judge_scoring.evaluation_row("a", 1, "Question", {"text": "Answer"})
+        one = judge_scoring.estimate(PRICES, "gpt-5-mini", [row["item"]])
+        self.assertAlmostEqual(judge_scoring.estimate(PRICES, "gpt-5-mini", [row["item"]], evaluators=3), one * 3)
+        tally = runner.Tally(one * 2)
+        with self.assertRaisesRegex(runner.Aborted, "No judge batch was sent"):
+            runner.judge_batch(judge, "plain", [(run_of("a", 1), row)], PRICES, tally, lambda *_: None)
+        judge.score.assert_not_called()
+
+    def test_the_plan_lists_evaluators_unavailable_evidence_and_a_judge_that_is_also_a_config_model(self):
+        experiment = runner.load_experiment({**copy.deepcopy(LIVE_EXPERIMENT), "judge": {
+            "deployment": "gpt-4.1-mini", "evaluators": ["relevance", "groundedness"]}})
+        _, cases = runner.select_cases(experiment)
+        plan = runner.build_plan(experiment, cases, PRICES)
+        one = runner.build_plan({**experiment, "judge": {"deployment": "gpt-4.1-mini"}}, cases, PRICES)
+        self.assertEqual(plan["judge"]["calls"], one["judge"]["calls"])
+        self.assertEqual(plan["judge"]["evaluators"], ["builtin.relevance"])
+        text = "\n".join(runner.plan_lines(plan))
+        self.assertIn("groundedness is unavailable", text)
+        self.assertIn("warning: the judge gpt-4.1-mini is also the model of plain", text)
+
+    def test_judge_evaluators_are_validated(self):
+        for evaluators, message in ((["nope"], "unknown nope"), ([], "non-empty list"),
+                                    (["relevance", "relevance"], "more than once"),
+                                    (["groundedness"], "none of the chosen evaluators")):
+            with self.assertRaises(er.ReportError) as raised:
+                runner.load_experiment({**copy.deepcopy(LIVE_EXPERIMENT),
+                                        "judge": {"deployment": "gpt-5-mini", "evaluators": evaluators}})
+            self.assertIn(message, str(raised.exception))
+
+    def test_the_report_rejects_an_evaluator_mean_without_every_score(self):
+        entry = {"label": "Relevance", "source": "Foundry builtin.relevance", "judge_deployment": "gpt-5-mini",
+                 "scale": "1-5", "status": "measured", "mean": 4, "stdev": None, "scored": 3, "sent": 4}
+        self.assertIn("measured needs a score for every sent answer", er._evaluator_problems("x", entry)[0])
+        self.assertIn("only when the status is measured",
+                      er._evaluator_problems("x", {**entry, "status": "incomplete"})[0])
+        self.assertIn("outside the 1-5 scale", er._evaluator_problems("x", {**entry, "scored": 4, "mean": 7})[0])
+        self.assertEqual(er._evaluator_problems("x", {**entry, "scored": 4}), [])
 
     def test_import_compare_and_render_work_on_existing_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
