@@ -164,7 +164,7 @@ test('New chat from Voice Live asks to start a new chat instead of switching to 
     .getByRole('button', { name: 'Voice Live', exact: true })
     .click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Voice Live Studio' }),
+    page.getByRole('heading', { level: 1, name: 'Voice Call Practice' }),
   ).toBeVisible()
 
   await page.getByRole('button', { name: 'New chat', exact: true }).click()

@@ -56,7 +56,7 @@ test('browsing root, library, disabled Evaluate and voice keeps settings unchang
     'Practice mode',
   )
   await expect(
-    page.getByRole('button', { name: 'Start live mic call' }),
+    page.getByRole('button', { name: 'Live mic unavailable' }),
   ).toBeDisabled()
   await expectFitsViewport(page)
   await screenshot(page, testInfo, 'voice-simulated.png')

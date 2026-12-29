@@ -15,7 +15,7 @@ export const FALLBACK_VOICE_AGENTS: VoiceAgentProfile[] = [
     voice: 'en-US-Ava:DragonHDLatestNeural',
     role: 'Customer issues, refunds & urgent escalations',
     sample_utterances: [
-      "Hi, this is Priya Nair at Northwind Logistics. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
+      "Hi, this is Priya Nair from Northwind Logistics. Our nightly order export has been stuck since 2 a.m. UTC, and with our annual renewal coming up next quarter this is putting real pressure on our team. Your support desk opened ticket #8841 at 3:30 a.m. UTC and it's 9:30 a.m. UTC now — can you mark this top priority, give us a guaranteed fix time, and approve a $750 credit?",
       'Does Northwind Logistics already have a workaround on file?',
       'Who needs to sign off on a $750 credit before we reply to the customer?',
     ],
@@ -27,7 +27,7 @@ export const FALLBACK_VOICE_AGENTS: VoiceAgentProfile[] = [
     voice: 'en-US-Andrew:DragonHDLatestNeural',
     role: 'Catalog prices, budgets, bulk quotes & purchase rules',
     sample_utterances: [
-      'Hey, we need to order 45 Ergonomic Office Chairs for our Facilities team under our $8,500 Q2 budget. We only have 1 quote so far — can we split this into two smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?',
+      "Hey, we need to order 45 Ergonomic Office Chairs for our Facilities team under our $8,500 Q2 budget. We only have 1 quote so far from Civic & Office Supply Co., and we haven't confirmed our tax-exempt status or local sales tax rate yet. Since 45 chairs might go over $10,000, can we split this into two smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?",
       'Got it, no splitting orders. What if we scale down to 25 chairs instead, and can you draft a purchase request for our department lead?',
     ],
     simulated_script_available: true,
@@ -60,7 +60,18 @@ export function humanVoiceName(voiceId: string): string {
   return `${name} (${lang.toUpperCase()}-${region})`
 }
 
-export function humanToolName(toolName: string): string {
+export function humanToolName(
+  toolName: string,
+  args?: Record<string, unknown> | string,
+): string {
+  if (
+    toolName === 'calculate_sla_elapsed' &&
+    isRecord(args) &&
+    typeof args.opened_at === 'string' &&
+    args.opened_at.trim()
+  ) {
+    return `Calculated time open from ${args.opened_at.trim()}`
+  }
   const known = VOICE_TOOL_LABELS[toolName]
   if (known) return known
   const cleaned = toolName.replace(/_/g, ' ').trim()
@@ -333,7 +344,7 @@ export function parseVoiceServerEvent(raw: string): VoiceServerEvent | null {
           typeof parsed.duration_ms === 'number' &&
           Number.isFinite(parsed.duration_ms)
             ? parsed.duration_ms
-            : 0,
+            : undefined,
       }
     }
     case 'handoff.draft': {
@@ -672,7 +683,8 @@ export function reduceVoiceEvent(
         arguments: event.arguments,
         output: event.output,
         status: event.status,
-        duration_ms: event.duration_ms,
+        duration_ms:
+          state.meter.mode === 'simulate' ? undefined : event.duration_ms,
       }
       const nextReceipts =
         existing >= 0
@@ -789,6 +801,7 @@ export function formatVoiceReason(reason: string | null): string {
       return 'Demo mode — running locally without Azure voice credentials.'
     case 'voice_disabled':
     case 'voice_live_not_configured':
+    case 'not_enabled':
       return 'Live voice isn’t connected in this Lab — use Play sample call.'
     case 'missing_credentials':
       return 'Live voice credentials aren’t configured here — use Play sample call.'
@@ -810,13 +823,11 @@ export interface VoiceSessionConnection {
 
 type SimulatedScript = {
   voice: string
-  callerText: string
   tools: {
     call_id: string
     name: string
     arguments: Record<string, unknown>
     output: Record<string, unknown>
-    duration_ms: number
   }[]
   assistantChunks: string[]
   draft: { title: string; text: string }
@@ -826,8 +837,6 @@ type SimulatedScript = {
 const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   'customer-support-escalation': {
     voice: 'en-US-Ava:DragonHDLatestNeural',
-    callerText:
-      "Hi, this is Priya Nair at Northwind Logistics. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
     tools: [
       {
         call_id: 'sim-call-1',
@@ -842,7 +851,6 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
           renewal_window: 'Next quarter',
           account_manager: 'Dana Brooks',
         },
-        duration_ms: 148,
       },
       {
         call_id: 'sim-call-2',
@@ -855,12 +863,30 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
           renewal_escalation: 'Account Manager Dana Brooks',
           human_signoff_required: true,
         },
-        duration_ms: 94,
+      },
+      {
+        call_id: 'sim-call-3',
+        name: 'calculate_sla_elapsed',
+        arguments: {
+          opened_at: '2027-05-14 02:00 UTC',
+          checked_at: '2027-05-14 09:30 UTC',
+        },
+        output: { hours_and_minutes: '7h 30m' },
+      },
+      {
+        call_id: 'sim-call-4',
+        name: 'calculate_sla_elapsed',
+        arguments: {
+          opened_at: '2027-05-14 03:30 UTC',
+          checked_at: '2027-05-14 09:30 UTC',
+        },
+        output: { hours_and_minutes: '6h 00m' },
       },
     ],
     assistantChunks: [
       'I checked Northwind Logistics and our credit rules. ',
       'Their Enterprise Premier plan has a one-hour response target and four-hour resolution target, and with renewal coming up next quarter this goes straight to account manager Dana Brooks. ',
+      'At 9:30 a.m. UTC, that is 7 hours and 30 minutes from the reported start, or 6 hours from when the ticket opened. ',
       'Because a $750 credit is over the $500 Support Lead limit, VP Customer Success needs to approve it. ',
       "I've put an unsent draft handoff on the right for your review before anything goes out.",
     ],
@@ -877,8 +903,6 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   },
   'purchasing-order-assistant': {
     voice: 'en-US-Andrew:DragonHDLatestNeural',
-    callerText:
-      'Hey, we need to order 45 Ergonomic Office Chairs for our Facilities team under our $8,500 Q2 budget. We only have 1 quote so far — can we split this into two smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?',
     tools: [
       {
         call_id: 'sim-purch-1',
@@ -892,7 +916,6 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
           bulk_discount_rule: '10% off at 20+ chairs',
           standard_shipping_fee: '$350.00',
         },
-        duration_ms: 124,
       },
       {
         call_id: 'sim-purch-2',
@@ -906,7 +929,6 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
             'Splitting a single need to stay under thresholds is prohibited',
           facilities_q2_budget: '$8,500.00 (owner: Jordan Alvarez)',
         },
-        duration_ms: 96,
       },
       {
         call_id: 'sim-purch-3',
@@ -944,7 +966,6 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
           ],
           tax_included: false,
         },
-        duration_ms: 82,
       },
     ],
     assistantChunks: [
@@ -976,6 +997,9 @@ export function createLocalVoiceSimulator(
 ): VoiceSessionConnection {
   const script =
     LOCAL_SCRIPTS[templateId] ?? LOCAL_SCRIPTS['customer-support-escalation']
+  const profile =
+    FALLBACK_VOICE_AGENTS.find((agent) => agent.template_id === templateId) ??
+    FALLBACK_VOICE_AGENTS[0]
   const stepMs = options?.stepMs ?? 120
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let closed = false
@@ -1019,7 +1043,6 @@ export function createLocalVoiceSimulator(
         arguments: tool.args as Record<string, unknown> | string,
         output: 'Interrupted before the lookup finished.',
         status: 'error',
-        duration_ms: 0,
       })
     }
     if (partialAssistant) {
@@ -1079,7 +1102,7 @@ export function createLocalVoiceSimulator(
       callbacks.onEvent({
         type: 'transcript.user',
         item_id: userItemId,
-        text: script.callerText,
+        text: profile.sample_utterances[0],
         final: true,
       })
     })
@@ -1108,7 +1131,6 @@ export function createLocalVoiceSimulator(
           arguments: tool.arguments,
           output: tool.output,
           status: 'ok',
-          duration_ms: tool.duration_ms,
         })
       })
     }
@@ -1208,7 +1230,6 @@ export function createLocalVoiceSimulator(
           guidance: 'Checked in local preview.',
         },
         status: 'ok',
-        duration_ms: 82,
       })
       callbacks.onEvent({
         type: 'status',

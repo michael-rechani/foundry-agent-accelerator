@@ -12,9 +12,9 @@ from uuid import uuid4
 
 from fastapi import WebSocket
 
+from voice_live_agents import VOICE_AGENT_MAP, resolve_voice_runtime
 from voice_live_config import INTERRUPTED_DETAIL, LOGGER, MAX_TEXT_CHARS
 from voice_live_drafts import _strip_duplicate_title_from_body
-from voice_live_agents import resolve_voice_runtime
 from voice_live_protocol import _decode_audio_chunk
 
 if TYPE_CHECKING:
@@ -288,13 +288,7 @@ class VoiceLiveSimulationMixin:
     ):
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Caller speaking..."})
-        utterance = (
-            "Hi, this is Priya Nair from Northwind Logistics. "
-            "Our nightly order export has been stuck since 2 a.m. UTC, and with our annual renewal coming up "
-            "next quarter this is putting real pressure on our team. Your support desk opened ticket #8841 "
-            "at 3:30 a.m. UTC and it's 9:30 a.m. UTC now — can you mark this top priority, give us a guaranteed "
-            "fix time, and approve a $750 credit?"
-        )
+        utterance = VOICE_AGENT_MAP["customer-support-escalation"]["sample_utterances"][0]
         await self._safe_send(websocket, {
             "type": "transcript.user",
             "item_id": f"sim-user-{uuid4().hex[:8]}",
@@ -380,12 +374,7 @@ class VoiceLiveSimulationMixin:
     ):
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Requester speaking..."})
-        utterance = (
-            "Hey, we need to order 45 Ergonomic Office Chairs for our Facilities team under our $8,500 Q2 budget. "
-            "We only have 1 quote so far from Civic & Office Supply Co., and we haven't confirmed our tax-exempt "
-            "status or local sales tax rate yet. Since 45 chairs might go over $10,000, can we split this into two "
-            "smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?"
-        )
+        utterance = VOICE_AGENT_MAP["purchasing-order-assistant"]["sample_utterances"][0]
         await self._safe_send(websocket, {
             "type": "transcript.user",
             "item_id": f"sim-user-{uuid4().hex[:8]}",

@@ -502,7 +502,6 @@ class VoiceLiveRelayMixin:
                             "arguments": parsed_args,
                             "output": "Tool call limit reached for this turn.",
                             "status": "error",
-                            "duration_ms": 0,
                         })
                     else:
                         raw_output, receipt_status, _ = await self._execute_local_tool(

@@ -86,7 +86,7 @@ export type VoiceServerEvent =
       arguments: Record<string, unknown> | string
       output: unknown
       status: 'ok' | 'error'
-      duration_ms: number
+      duration_ms?: number
     }
   | {
       type: 'handoff.draft'
