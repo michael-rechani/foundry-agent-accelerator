@@ -28,6 +28,43 @@ Local preview and the recorded tour have no connected project. Hosted versions a
 listed for discovery but are not runnable here: the Lab cannot demonstrate the same
 pinned execution and model-price guarantees for hosted runtimes.
 
+### Before you start: connection and evidence
+
+Selecting a version shows whether the Lab reached it and what this Quick Check can and
+can't produce, before anything runs or is charged. The profile comes from the version's
+own settings (kind, model, tools) and the Lab's price list. It makes no extra Foundry
+calls. Each kind of evidence is marked:
+
+| Evidence | Prompt version | Why |
+| --- | --- | --- |
+| Answer checks | Available | Literal "answer contains" text match, not a judgment of correctness. |
+| Reply time | Available | Measured from the Lab for the whole reply, including network time. |
+| Time to first token | Not available | Quick Check waits for the whole reply. |
+| Token usage | Available | Reported by Foundry for each reply. |
+| Cost | Estimated | List price times reported tokens. Tool fees are not included. |
+| Tool calls | Not available, or not applicable without tools | Only the final answer is recorded. |
+| Content filter blocks | Available | Counted separately, never as failed checks. |
+| Traces | Not available | The Lab doesn't store Quick Check replies or send them to tracing. |
+| Evaluator scores | Not available | No groundedness or relevance scores yet ([#905](https://github.com/michael-rechani/foundry-agent-accelerator/issues/905)). |
+
+A version that can't run shows one reason and one next step instead, and Start stays
+disabled. That covers hosted versions ([#918](https://github.com/michael-rechani/foundry-agent-accelerator/issues/918)), versions
+that don't name a model, and models with no list price, using the same rule that
+refuses a start with `no_list_price`.
+
+When discovery fails, the message names the cause and who can fix it:
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `foundry_permission_missing` (403) | Foundry returned 403 to the Lab's managed identity. | Lab admin or project owner grants **Foundry User** on the project. |
+| `foundry_identity_unavailable` (503) | The managed identity couldn't get a token, or Foundry returned 401. | Lab admin checks the identity is still assigned to the Lab. |
+| `foundry_network_unreachable` (503) | Connection, DNS or timeout failure. | Lab admin checks the project's private endpoint and `privatelink.services.ai.azure.com` resolution from the Lab's network. |
+| `foundry_discovery_unavailable` (503) | Any other Foundry error. | Retry; ask the Lab admin if it persists. |
+
+Model deployments ([#907](https://github.com/michael-rechani/foundry-agent-accelerator/issues/907)) and customer endpoints
+([#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896)) will reuse the same evidence vocabulary
+from `workbench/evaluation_capabilities.py`.
+
 Review the token-cost estimate before starting. The Lab uses the model deployment
 reported by the selected version and refuses a start with `no_list_price` when that
 deployment cannot be priced from the built-in list. A returned response without priceable
@@ -126,10 +163,10 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 
 | Route | Result |
 | --- | --- |
-| `GET /api/evaluate/status` | `{enabled, paused, perRunCapUsd, budget: {remainingTurns?}, reason?}` |
+| `GET /api/evaluate/status` | `{enabled, paused, perRunCapUsd, budget: {remainingTurns?}, reason?, foundryProject?}`. `foundryProject` is the connected project's name in the private Lab. |
 | `GET /api/evaluate/agents` | `[{id, label, kind: "library" \| "own", testSetIds}]` |
 | `GET /api/evaluate/agents?source=foundry` | `[{name, kind, latestVersion}]` for the connected project. |
-| `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model}]` for the selected agent. Both discovery reads can return `foundry_permission_missing` or `foundry_discovery_unavailable`. |
+| `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model, runnable, blocker, evidence}]` for the selected agent. `blocker` is `{reason, next}` or `null`; `evidence` is `[{id, label, status, detail, next}]` with `status` `available`, `estimated`, `unavailable` or `notApplicable`, and is empty when `runnable` is false. Both discovery reads can return `foundry_permission_missing`, `foundry_identity_unavailable`, `foundry_network_unreachable` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
 | `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. |
 | `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable` or `unpriced_usage`. `spentUsd` is measured spend only, and `null` when some cost is unknown and none was measured. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted towards the cap for them. |

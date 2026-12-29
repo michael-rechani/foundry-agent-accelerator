@@ -106,7 +106,7 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
 class FoundryQuickCheckTests(Harness):
     def gateway(self, model="gpt-4.1-mini"):
-        gateway = Mock()
+        gateway = Mock(project_name="sample-project")
         gateway.list_agent_versions = AsyncMock(return_value=[
             {"version": "3", "kind": "prompt", "model": "gpt-4.1", "uses_tools": False},
             {"version": "2", "kind": "prompt", "model": model, "uses_tools": False},
@@ -121,7 +121,9 @@ class FoundryQuickCheckTests(Harness):
         gateway = self.gateway()
         client = self.build(foundry_gateway=gateway, deployment="unpriced-default")
         versions = await client.get("/api/evaluate/agents", params={"source": "foundry", "agent": "sample"})
-        self.assertEqual(versions.json()[1], {"version": "2", "kind": "prompt", "model": "gpt-4.1-mini"})
+        listed = versions.json()[1]
+        self.assertEqual({key: listed[key] for key in ("version", "kind", "model", "runnable")},
+                         {"version": "2", "kind": "prompt", "model": "gpt-4.1-mini", "runnable": True})
         target = "foundry:sample@2"
         offered = await client.get("/api/evaluate/test-sets", params={"agent": target})
         self.assertEqual([item["id"] for item in offered.json()], ["custom"])
@@ -219,13 +221,36 @@ class FoundryQuickCheckTests(Harness):
         self.assertEqual(done["unknownCostQuestions"], 1)
         gateway.quick_check_agent.assert_awaited_once()
 
+    async def test_versions_carry_a_capability_profile_that_matches_the_start_rules(self):
+        gateway = self.gateway()
+        gateway.list_agent_versions.return_value = [
+            {"version": "4", "kind": "prompt", "model": "gpt-4.1-mini", "uses_tools": True},
+            {"version": "3", "kind": "prompt", "model": "unlisted-model", "uses_tools": False},
+            {"version": "1", "kind": "hosted", "model": None, "uses_tools": False},
+        ]
+        client = self.build(foundry_gateway=gateway)
+        status = (await client.get("/api/evaluate/status")).json()
+        self.assertEqual(status["foundryProject"], "sample-project")
+        tools, unpriced, hosted = (await client.get(
+            "/api/evaluate/agents", params={"source": "foundry", "agent": "sample"})).json()
+        evidence = {item["id"]: item["status"] for item in tools["evidence"]}
+        self.assertEqual((tools["runnable"], evidence["cost"], evidence["toolCalls"], evidence["firstToken"]),
+                         (True, "estimated", "unavailable", "unavailable"))
+        self.assertIn("Tool fees aren't included", next(i for i in tools["evidence"] if i["id"] == "cost")["detail"])
+        self.assertEqual((unpriced["runnable"], unpriced["evidence"]), (False, []))
+        self.assertIn("no list price for unlisted-model", unpriced["blocker"]["reason"])
+        self.assertFalse(hosted["runnable"])
+        refused = await self.start(client, "foundry:sample@3", "custom", customQuestions=["First?"])
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (409, "no_list_price"))
+        gateway.quick_check_agent.assert_not_awaited()
+
     async def test_discovery_permission_error_keeps_the_library_list_available(self):
         gateway = self.gateway()
         gateway.list_project_agents = AsyncMock(side_effect=FoundryDiscoveryError("foundry_permission_missing"))
         client = self.build(foundry_gateway=gateway)
         refused = await client.get("/api/evaluate/agents", params={"source": "foundry"})
         self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (403, "foundry_permission_missing"))
-        self.assertIn("Foundry User access", refused.json()["error"]["message"])
+        self.assertIn("Foundry User role", refused.json()["error"]["message"])
         self.assertEqual((await client.get("/api/evaluate/agents")).json()[0]["id"], AGENT["id"])
 
     async def test_stop_cancels_pinned_invocation_and_keeps_completed_checks(self):

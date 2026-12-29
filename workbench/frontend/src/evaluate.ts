@@ -15,10 +15,23 @@ export type FoundryAgent = {
   kind: FoundryKind
   latestVersion: string
 }
+export type EvidenceStatus =
+  'available' | 'estimated' | 'unavailable' | 'notApplicable'
+export type EvidenceItem = {
+  id: string
+  label: string
+  status: EvidenceStatus
+  detail: string
+  next: string
+}
 export type FoundryVersion = {
   version: string
   kind: FoundryKind
   model: string | null
+  // Whether Quick Check can run it; when not, `blocker` says why and what to do instead.
+  runnable: boolean
+  blocker: { reason: string; next: string } | null
+  evidence: EvidenceItem[]
 }
 
 export const foundryTarget = (name: string, version: string) =>
@@ -82,6 +95,8 @@ export type EvaluateStatus = {
   reason: string
   perRunCapUsd: number | null
   remainingTurns: number | null
+  // The connected Foundry project's name, when the Lab has one.
+  foundryProject: string
 }
 
 export type StartProblem =
@@ -155,13 +170,49 @@ export function parseFoundryAgents(value: unknown): FoundryAgent[] {
   })
 }
 
+const evidenceStatuses: EvidenceStatus[] = [
+  'available',
+  'estimated',
+  'unavailable',
+  'notApplicable',
+]
+
+function parseEvidence(value: unknown): EvidenceItem[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!isObject(item) || typeof item.label !== 'string' || !item.label)
+      return []
+    const status = evidenceStatuses.find((known) => known === item.status)
+    return [
+      {
+        id: optionalText(item.id) || item.label,
+        label: item.label,
+        status: status ?? 'unavailable',
+        detail: optionalText(item.detail),
+        next: optionalText(item.next),
+      },
+    ]
+  })
+}
+
 export function parseFoundryVersions(value: unknown): FoundryVersion[] {
   return list(value, 'The Foundry version list').map((item) => {
     if (!isObject(item)) fail('A Foundry version')
+    const kind = foundryKind(item.kind)
+    const blocker = isObject(item.blocker)
+      ? {
+          reason: optionalText(item.blocker.reason),
+          next: optionalText(item.blocker.next),
+        }
+      : null
     return {
       version: text(item.version, 'A Foundry version'),
-      kind: foundryKind(item.kind),
+      kind,
       model: optionalText(item.model) || null,
+      runnable:
+        typeof item.runnable === 'boolean' ? item.runnable : kind === 'prompt',
+      blocker: blocker?.reason ? blocker : null,
+      evidence: parseEvidence(item.evidence),
     }
   })
 }
@@ -258,6 +309,7 @@ export function parseStatus(value: unknown): EvaluateStatus {
     reason: optionalText(value.reason),
     perRunCapUsd: optionalAmount(value.perRunCapUsd),
     remainingTurns: optionalAmount(budget.remainingTurns),
+    foundryProject: optionalText(value.foundryProject),
   }
 }
 
