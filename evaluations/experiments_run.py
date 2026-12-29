@@ -48,7 +48,7 @@ from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, summarize_usage, too
 from library_rules import DEPLOYMENT_NAME
 from safety_errors import ContentFilterBlocked, response_content_filtered
 from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS
-from benchmark_core.targets import classify_failure
+from benchmark_core import runner
 import scoring_contract
 
 HERE = Path(__file__).resolve().parent
@@ -973,82 +973,108 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
         deployed = experiment["deployed_agent"]
         wrapped = ConfiguredClient(client, config_options(experiment, config, text),
                                    deployed["name"] if deployed else None)
-    routed = is_router(config["model"])
-    runs = tally.runs.setdefault(config["id"], [])
-    done = {(run.case_id, run.repeat) for run in runs}
-    batch = []
-    for repeat in range(1, experiment["repeats"] + 1):
-        for case in cases:
-            if (case["id"], repeat) in done:
-                continue
-            if tally.checkpoint:
-                tally.checkpoint.begin("case", config["id"], case["id"], repeat)
-            wrapped.calls.clear()
-            run = Run(case_id=case["id"], category=case.get("category"), repeat=repeat, passed=False)
-            finished = False
-            try:
-                if mode == "template":
-                    row = await library_runs.record_run(item, case, repeat, wrapped, today)
-                elif mode == "route":
-                    row = await chat_run(wrapped, route_prompt(case), repeat)
-                else:
-                    row = await chat_run(wrapped, case, repeat)
-            except Aborted as error:
-                abort = error
-            except (library_runs.Stop, ContentFilterBlocked) as error:
-                abort = None
-                failure = classify_failure(error)
-                run.outcome = failure.outcome
-                run.blocked = failure.outcome == scoring_contract.BLOCKED
-                run.failures = (BLOCKED_REASON,) if run.blocked else (_reason(error),)
-            else:
-                abort = None
-                passed, failures = score_route_row(case, row) if mode == "route" else score_record(case, row)
-                run.passed, run.failures = bool(passed), tuple(failures)
-                run.seconds = row["seconds"]
-                run.input_tokens, run.cached_tokens, run.output_tokens = (row["input_tokens"], row["cached_tokens"],
-                                                                         row["output_tokens"])
-                run.routed_model = _picked(wrapped.calls) if routed else None
-                tally.transcripts.append({"config_id": config["id"], "case_id": case["id"], "repeat": repeat,
-                                          "passed": run.passed, "failures": list(run.failures),
-                                          "routed_model": run.routed_model,
-                                          "turns": row.get("turns") or [{"text": row.get("text"),
-                                                                         "receipts": row.get("receipts")}]})
-                finished = True
-            answering = answering_model(wrapped.calls) if routed else None
-            costs = [_call_cost(prices, config, call, answering) for call in wrapped.calls]
-            if finished:
-                run.cost_usd = None if not costs or None in costs else sum(costs)
-            for call in wrapped.calls:
-                reason = unpriced_reason(prices, config, call, answering)
-                if tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
-                    log(f"  {config['id']}: {reason}. "
-                        + ("These calls have no cost in the report, but count against the cap as if none of "
-                           "their input was cached." if reason == NO_CACHED_COUNT
-                           else "Calls like this are not counted in the spend or against the cap."))
-            tally.spent += sum(cost for call in wrapped.calls
-                               if (cost := _cap_cost(prices, config, call, answering)) is not None)
-            tally.observe_models(config, wrapped.calls)
-            if abort:
-                raise abort
-            runs.append(run)
-            if tally.checkpoint:
-                if judge is not None and finished:
-                    tally.pending_judge.setdefault(config["id"], []).append(f"{repeat}:{case['id']}")
-                tally.checkpoint.save(tally)
-            outcome = "BLOCKED by the content filter" if run.blocked else "pass" if run.passed else "FAIL"
-            log(f"  {config['id']}: repeat {repeat}, {case['id']}: {outcome}")
-            tally.check_cap()
-            if require_priced and tally.unpriced_calls(config["id"]):
-                raise Aborted("Agent spend is unknown; no further billable calls were sent.")
-            if judge is not None and finished:
-                prompt = case_input(route_prompt(case) if mode == "route" else case)
-                batch.append((run, judge_scoring.evaluation_row(case["id"], repeat, prompt, row)))
-                if len(batch) == judge_scoring.BATCH_SIZE:
-                    judge_batch(judge, config["id"], batch, prices, tally, log)
-                    batch.clear()
-    if batch:
-        judge_batch(judge, config["id"], batch, prices, tally, log)
+    policy = ConfigRun(config, mode, item if mode == "template" else None, wrapped, prices, tally, log=log,
+                       judge=judge, require_priced=require_priced, today=today)
+    finished = {(run.case_id, run.repeat) for run in policy.runs}
+    await runner.run_cases(cases, policy.ask, policy.score, policy=policy, repeats=experiment["repeats"],
+                           finished=finished)
+    policy.flush_judge()
+
+
+class ConfigRun(runner.Policy):
+    """One config's rules on the shared run loop (benchmark_core.runner): checkpoints, spend against the cap, the
+    transcripts and the judge batches. A run that stopped on its own (a Stop or a content-filter block) is scored as
+    its classified outcome; an Aborted stops the whole experiment."""
+
+    passes = (Aborted,)
+    classifies = (library_runs.Stop, ContentFilterBlocked)
+
+    def __init__(self, config, mode, item, wrapped, prices, tally, *, log, judge, require_priced, today):
+        self.config, self.mode, self.item, self.wrapped, self.prices = config, mode, item, wrapped, prices
+        self.tally, self.log, self.judge, self.require_priced, self.today = tally, log, judge, require_priced, today
+        self.routed = is_router(config["model"])
+        self.runs = tally.runs.setdefault(config["id"], [])
+        self.batch = []
+
+    def before(self, case, repeat):
+        if self.tally.checkpoint:
+            self.tally.checkpoint.begin("case", self.config["id"], case["id"], repeat)
+        self.wrapped.calls.clear()
+        return None
+
+    async def ask(self, case, repeat):
+        try:
+            if self.mode == "template":
+                return await library_runs.record_run(self.item, case, repeat, self.wrapped, self.today)
+            return await chat_run(self.wrapped, route_prompt(case) if self.mode == "route" else case, repeat)
+        except Aborted:
+            self.account()
+            raise
+
+    def score(self, attempt):
+        case, repeat, config = attempt.case, attempt.repeat, self.config
+        run = Run(case_id=case["id"], category=case.get("category"), repeat=repeat, passed=False)
+        if attempt.answered:
+            row = attempt.reply
+            passed, failures = score_route_row(case, row) if self.mode == "route" else score_record(case, row)
+            run.passed, run.failures = bool(passed), tuple(failures)
+            run.seconds = row["seconds"]
+            run.input_tokens, run.cached_tokens, run.output_tokens = (row["input_tokens"], row["cached_tokens"],
+                                                                     row["output_tokens"])
+            run.routed_model = _picked(self.wrapped.calls) if self.routed else None
+            self.tally.transcripts.append({"config_id": config["id"], "case_id": case["id"], "repeat": repeat,
+                                           "passed": run.passed, "failures": list(run.failures),
+                                           "routed_model": run.routed_model,
+                                           "turns": row.get("turns") or [{"text": row.get("text"),
+                                                                          "receipts": row.get("receipts")}]})
+        else:
+            run.outcome = attempt.failure.outcome
+            run.blocked = attempt.failure.outcome == scoring_contract.BLOCKED
+            run.failures = (BLOCKED_REASON,) if run.blocked else (_reason(attempt.error),)
+        self.account(run if attempt.answered else None)
+        return run
+
+    def account(self, finished=None):
+        """Price this attempt's calls, count them against the cap and check the reported models."""
+        config, calls = self.config, self.wrapped.calls
+        answering = answering_model(calls) if self.routed else None
+        costs = [_call_cost(self.prices, config, call, answering) for call in calls]
+        if finished is not None:
+            finished.cost_usd = None if not costs or None in costs else sum(costs)
+        for call in calls:
+            reason = unpriced_reason(self.prices, config, call, answering)
+            if self.tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
+                self.log(f"  {config['id']}: {reason}. "
+                         + ("These calls have no cost in the report, but count against the cap as if none of "
+                            "their input was cached." if reason == NO_CACHED_COUNT
+                            else "Calls like this are not counted in the spend or against the cap."))
+        self.tally.spent += sum(cost for call in calls
+                                if (cost := _cap_cost(self.prices, config, call, answering)) is not None)
+        self.tally.observe_models(config, calls)
+
+    def after(self, attempt):
+        run, case, repeat, tally, config_id = attempt.scored, attempt.case, attempt.repeat, self.tally, self.config["id"]
+        self.runs.append(run)
+        if tally.checkpoint:
+            if self.judge is not None and attempt.answered:
+                tally.pending_judge.setdefault(config_id, []).append(f"{repeat}:{case['id']}")
+            tally.checkpoint.save(tally)
+        outcome = "BLOCKED by the content filter" if run.blocked else "pass" if run.passed else "FAIL"
+        self.log(f"  {config_id}: repeat {repeat}, {case['id']}: {outcome}")
+        tally.check_cap()
+        if self.require_priced and tally.unpriced_calls(config_id):
+            raise Aborted("Agent spend is unknown; no further billable calls were sent.")
+        if self.judge is not None and attempt.answered:
+            prompt = case_input(route_prompt(case) if self.mode == "route" else case)
+            self.batch.append((run, judge_scoring.evaluation_row(case["id"], repeat, prompt, attempt.reply)))
+            if len(self.batch) == judge_scoring.BATCH_SIZE:
+                self.flush_judge()
+        return None
+
+    def flush_judge(self):
+        if self.batch:
+            judge_batch(self.judge, self.config["id"], self.batch, self.prices, self.tally, self.log)
+            self.batch.clear()
 
 
 async def run_experiment(experiment, cases, prices, client, *, today, max_cost_usd, log, judge=None,

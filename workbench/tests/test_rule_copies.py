@@ -254,6 +254,14 @@ class SessionIdleTimeoutCopiesTests(unittest.TestCase):
                              lab_settings.DEFAULT_SESSION_REUSE_SECONDS)
 
 
+class OneRunLoopTests(unittest.TestCase):
+    def test_lab_runs_go_through_the_shared_run_loop(self):
+        from benchmark_core import runner
+
+        self.assertIs(lab_evaluations.runner, runner)
+        self.assertTrue(issubclass(lab_evaluations.LabRunPolicy, runner.Policy))
+
+
 class OutcomeCountCopiesTests(unittest.TestCase):
     """A Lab run and an offline experiment that see the same answers report the same counts and pass rate."""
 
