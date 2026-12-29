@@ -279,9 +279,8 @@ does not run either agent or write a report.
 ### End-to-end CI example
 
 The gate only reads two recorded reports, so the CI job needs no Azure
-credentials and makes no model calls. Record the candidate with a separately
-approved run, such as `run` or the Lab's saved runs. Then give the gate both
-reports.
+credentials and makes no model calls. Recording the candidate is a separate,
+approved `run`, described below.
 
 You can try the gate locally on two committed reports. These reports are a
 rerun of the same test-set name, but the test set changed between them, so the
@@ -301,9 +300,26 @@ passing comparison. With a comparable pair, the command prints
 `<candidate> vs <baseline>: <verdict>` and the verdict reasons, then exits
 `0` or `1`.
 
-This workflow gates a candidate report against a baseline report that is kept
-in the repository. Pin actions to full commit SHAs, as
-[`validate.yml`](../.github/workflows/validate.yml) does:
+The workflow below gates two reports that are committed to the repository:
+
+1. Keep the accepted run at `benchmarks/baseline.json`.
+2. Outside CI, record the candidate with an approved, billable run, and write
+   it next to the baseline. Use the same experiment and test set as the
+   baseline, so the fingerprints match. Set `repeats` to at least 3 in both
+   runs. With fewer, the gate gives no numeric verdict, so a run that held up
+   still reads as `inconclusive`:
+
+   ```text
+   python evaluations/experiments.py run <experiment.json> --live \
+       --max-cost-usd <limit> --output benchmarks/candidate.json
+   ```
+
+3. Commit `benchmarks/candidate.json` in a pull request. The workflow runs
+   because that path changed. It reads both files, so it needs no Azure
+   credentials and makes no model calls.
+
+The action SHAs are the ones [`validate.yml`](../.github/workflows/validate.yml)
+pins. Update them together with that file.
 
 ```yaml
 name: Benchmark regression gate
@@ -316,10 +332,10 @@ jobs:
   gate:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@<full commit SHA> # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@<full commit SHA> # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Install evaluation dependencies
@@ -331,7 +347,7 @@ jobs:
           code=$?
           case $code in
             0) echo "Within limits or improved." ;;
-            1) echo "::error::Regressed or inconclusive. Read the reasons above." ;;
+            1) echo "::error::Regressed or inconclusive, or the gate itself failed. Read the output above." ;;
             *) echo "::error::Invalid or incomparable reports. Read the reasons above." ;;
           esac
           exit $code
