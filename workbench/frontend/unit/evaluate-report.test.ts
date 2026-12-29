@@ -368,7 +368,38 @@ describe('confidence', () => {
       tiles(result, null)[0].note,
       '1 not answered (errors), not in this rate',
     )
-    assert.equal(confidenceFor(open, result).small, false)
+    // 19 scored runs is no longer inconclusive, but still under the default floor of 20.
+    const nineteen = confidenceFor(open, result)
+    assert.equal(nineteen.small, true)
+    assert.equal(nineteen.badge, '19 scored runs, small sample')
+  })
+
+  it('calls a 3-case Lab run a small sample even when the report sets no minimum', () => {
+    const open = report()
+    open.thresholds = null
+    const result = structuredClone(subjectOf(open, 'large-fixed').result!)
+    result.config_id = 'this-agent'
+    result.case_count = 3
+    result.repeats = 1
+    result.outcome_counts = {
+      passed: 3,
+      failed_check: 0,
+      blocked_content_filter: 0,
+      unanswered: 0,
+      error_timeout: 0,
+      error_incomplete: 0,
+      error_unreachable: 0,
+    }
+    result.pass_rate = { mean: 1, min: 1, max: 1, per_repeat: [1] }
+    const confidence = confidenceFor(open, result)
+    assert.equal(confidence.small, true)
+    assert.equal(confidence.badge, '3 runs, small sample')
+    assert.ok(
+      confidence.lines.includes(
+        "3 of 3 runs passed. The pass rate's 95% interval is 44%\u2013100%: with this many runs, the true rate could be anywhere in it.",
+      ),
+    )
+    assert.ok(confidence.lines.some((line) => line.startsWith('Fewer than 20')))
   })
 })
 

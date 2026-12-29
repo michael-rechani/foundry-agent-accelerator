@@ -61,6 +61,8 @@ TOOL_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}\Z")
 MODEL_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}\Z")
 RUN_ID_PATTERN = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 TEST_SET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
+INSTRUCTIONS_VERSION = re.compile(r"sha256:[0-9a-f]{12}\Z")
+DATASET_FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
 ALLOWED_RUN_OUTCOMES = frozenset({"done", "stopped", "failed"})
 
 
@@ -145,6 +147,10 @@ def sanitize_run_outcome(value: Any) -> str:
 
 def _safe_count(value: Any) -> int | None:
     return value if type(value) is int and 0 <= value <= 1_000_000 else None
+
+
+def _safe_pattern(pattern: re.Pattern, value: Any) -> str | None:
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
 
 
 def _safe_number(value: Any, high: float) -> float | None:
@@ -710,6 +716,10 @@ class LabTelemetry:
         planned_cases: Any = None,
         errored: Any = None,
         inconclusive: Any = False,
+        scored: Any = None,
+        passed: Any = None,
+        instructions_version: Any = None,
+        dataset_fingerprint: Any = None,
     ) -> None:
         """Emit one metadata-only `evaluate.run.completed` span and the run's metrics.
 
@@ -731,7 +741,13 @@ class LabTelemetry:
             "evaluate.cost_per_100_usd": _safe_number(cost_per_100, 1e9),
             "evaluate.blocked": _safe_count(blocked),
             "evaluate.errored": _safe_count(errored),
+            "evaluate.scored": _safe_count(scored),
+            "evaluate.passed": _safe_count(passed),
             "evaluate.finished_at": _safe_time(finished_at),
+            # The setup, so Trends only compares runs of the same model, instructions and questions.
+            "gen_ai.request.model": sanitize_model_name(model),
+            "evaluate.instructions_version": _safe_pattern(INSTRUCTIONS_VERSION, instructions_version),
+            "evaluate.dataset.fingerprint": _safe_pattern(DATASET_FINGERPRINT, dataset_fingerprint),
         }
         attributes: dict[str, Any] = {
             "evaluate.run.id": safe_run,

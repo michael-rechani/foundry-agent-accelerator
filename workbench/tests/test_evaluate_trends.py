@@ -90,7 +90,7 @@ class Harness(unittest.IsolatedAsyncioTestCase):
         write(self.lab_dir / "runs", f"{identifier}.json", {"runId": identifier, "agent": agent, "testSetId": test_set,
               "state": state, "progress": {"done": cases, "total": cases if planned is None else planned}})
 
-    def build(self, *, trend_log=None, clock=NOW):
+    def build(self, *, trend_log=None, clock=NOW, include_partial=True):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), lab_evaluations_enabled=True)
 
         async def nothing(*args):
@@ -109,7 +109,9 @@ class Harness(unittest.IsolatedAsyncioTestCase):
             return await call_next(request)
 
         application.include_router(self.evaluations.router)
-        client = AsyncClient(transport=ASGITransport(app=application), base_url="https://testserver", headers=HEADERS)
+        # The page asks for runs that are not complete too; the API default leaves them out.
+        client = AsyncClient(transport=ASGITransport(app=application), base_url="https://testserver", headers=HEADERS,
+                             params={"include_partial": "true"} if include_partial else None)
         self.addAsyncCleanup(client.aclose)
         return client
 
@@ -151,9 +153,23 @@ class RouteTests(Harness):
             "slowReplyMs": 5500.0, "costPer100": 1.25, "blocked": 1,
             "plannedCases": 5, "completion": "complete", "hasReport": True,
             # A Lab report without outcome counts is from before errors were counted apart.
-            "errored": None, "scoring": "legacy", "inconclusive": False})
+            "errored": None, "scoring": "legacy", "inconclusive": False,
+            # A legacy Lab report has no outcome counts, so its answers can't be counted.
+            "model": "m", "instructionsVersion": None, "datasetFingerprint": None, "scored": None, "passed": None})
         self.assertEqual(body["points"][1]["testSet"], "ref-set")
+        # A reference report without counts stopped on any error, so every run was scored.
+        self.assertEqual((body["points"][1]["scored"], body["points"][1]["passed"]), (5, 4))
         self.assertEqual(body["points"][1]["finishedAt"], "2030-06-12T08:00:00+00:00")
+
+    async def test_runs_not_known_to_be_complete_are_left_out_unless_asked_for(self):
+        self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00")
+        self.add_lab_run(run_id("0614"), "2030-06-14T12:00:00+00:00", cases=2, planned=5, state="stopped")
+        client = self.build(include_partial=False)
+        self.assertEqual([p["runId"] for p in (await client.get("/api/evaluate/trends")).json()["points"]],
+                         [run_id("0613")])
+        both = (await client.get("/api/evaluate/trends", params={"include_partial": "true"})).json()["points"]
+        self.assertEqual([p["completion"] for p in both], ["complete", "partial"])
+        self.assertEqual((await client.get("/api/evaluate/trends", params={"include_partial": "yes"})).status_code, 400)
 
     async def test_missing_measurements_are_null_not_filled_in(self):
         self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00", rate=None, p50=None, cost=None)
@@ -267,6 +283,51 @@ class CommittedReportTests(unittest.TestCase):
             self.assertEqual(has_points, evidence not in trends.UNMEASURED_EVIDENCE, name)
 
 
+class SetupAndCountTests(unittest.TestCase):
+    """Slice 5: a point names the setup it measured and the answers behind its pass rate."""
+
+    def test_outcome_counts_give_the_exact_answers_behind_the_pass_rate(self):
+        document = report("r", "2030-06-13T12:00:00+00:00", rate=0.75, cases=5)
+        document["results"][0]["outcome_counts"] = {
+            "passed": 3, "failed_check": 1, "blocked_content_filter": 0, "unanswered": 0,
+            "error_timeout": 1, "error_incomplete": 0, "error_unreachable": 0}
+        point = trends.points_from_report(document, "lab")[0]
+        # The timeout is not in the pass rate, so 4 answers were scored.
+        self.assertEqual((point.scored, point.passed, point.errored), (4, 3, 1))
+
+    def test_a_reference_report_without_counts_gives_whole_passes_or_none(self):
+        point = trends.points_from_report(report("r", "2030-06-13T12:00:00+00:00", rate=0.8, cases=5), "reference")[0]
+        self.assertEqual((point.scored, point.passed), (5, 4))
+        odd = trends.points_from_report(report("r", "2030-06-13T12:00:00+00:00", rate=0.7123, cases=5), "reference")[0]
+        self.assertEqual((odd.scored, odd.passed), (None, None))
+
+    def test_each_config_of_a_report_names_its_own_model_instructions_and_questions(self):
+        document = report("r", "2030-06-13T12:00:00+00:00", configs=("router", "mini"))
+        document["dataset"]["fingerprint"] = "f" * 16
+        document["configs"][0].update(model="model-router", instructions_version="sha256:aaaaaaaaaaaa")
+        document["configs"][1]["model"] = "unknown"
+        first, second = trends.points_from_report(document, "reference")
+        self.assertEqual((first.model, first.instructions_version, first.dataset_fingerprint),
+                         ("model-router", "sha256:aaaaaaaaaaaa", "f" * 16))
+        self.assertEqual((second.model, second.instructions_version), (None, None))
+
+    def test_logged_setup_and_counts_are_read_only_when_well_formed(self):
+        row = {"RunId": run_id("0614"), "Agent": "document-intake", "TestSet": "standard", "Cases": 5,
+               "FinishedAt": "2030-06-14T09:30:00Z", "Outcome": "done", "Errored": 0, "Scored": 5, "Passed": 4,
+               "Model": "gpt-5.4", "InstructionsVersion": "sha256:0123456789ab", "DatasetFingerprint": "a" * 16}
+        point = trends.logged_point(row)
+        self.assertEqual((point.scored, point.passed, point.model, point.instructions_version, point.dataset_fingerprint),
+                         (5, 4, "gpt-5.4", "sha256:0123456789ab", "a" * 16))
+        bad = trends.logged_point({**row, "Passed": 6, "Model": "bad model!", "InstructionsVersion": "x"})
+        self.assertEqual((bad.scored, bad.passed, bad.model, bad.instructions_version), (None, None, None, None))
+
+    def test_a_lab_report_fingerprints_the_instructions_that_answered(self):
+        self.assertRegex(lab.instructions_version({"instructions": "Answer briefly."}), r"\Asha256:[0-9a-f]{12}\Z")
+        self.assertNotEqual(lab.instructions_version({"instructions": "Answer briefly."}),
+                            lab.instructions_version({"instructions": "Answer at length."}))
+        self.assertIsNone(lab.instructions_version({"foundry": True, "version": "3"}))
+
+
 class MergeTests(Harness):
     async def test_saved_and_logged_partial_runs_retain_counts_but_only_saved_runs_have_reports(self):
         stored, log_only = run_id("0613"), run_id("0614")
@@ -351,7 +412,8 @@ class ReaderTests(unittest.TestCase):
             "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.8, "typicalReplyMs": 1500.0,
             "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1,
             "plannedCases": 5, "completion": "complete", "hasReport": False,
-            "errored": None, "scoring": "legacy", "inconclusive": False})
+            "errored": None, "scoring": "legacy", "inconclusive": False,
+            "model": None, "instructionsVersion": None, "datasetFingerprint": None, "scored": None, "passed": None})
         self.assertEqual(found[1].test_set, "custom-20300613120000-000001")
         self.assertEqual((found[1].completion, found[1].planned_cases), ("partial", None))
         self.assertEqual(found[2].completion, "unknown")
@@ -473,8 +535,11 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "evaluate.run.outcome": "done", "evaluate.cases": 1, "evaluate.cases.planned": 1, "evaluate.pass_rate": 1.0,
             "evaluate.reply.typical_ms": 1500.0, "evaluate.reply.slow_ms": 1500.0,
             "evaluate.cost_per_100_usd": attributes["evaluate.cost_per_100_usd"], "evaluate.blocked": 0,
-            "evaluate.errored": 0, "evaluate.inconclusive": False,
+            "evaluate.errored": 0, "evaluate.inconclusive": False, "evaluate.scored": 1, "evaluate.passed": 1,
+            "gen_ai.request.model": "gpt-4.1-mini",
+            "evaluate.dataset.fingerprint": attributes["evaluate.dataset.fingerprint"],
             "evaluate.finished_at": attributes["evaluate.finished_at"]})
+        self.assertRegex(attributes["evaluate.dataset.fingerprint"], r"\A[0-9a-f]{16}\Z")
         self.assertNotIn(MARKER, repr(spans[0].to_json()))
 
     async def test_a_custom_question_and_the_reply_never_reach_telemetry(self):

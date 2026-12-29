@@ -24,6 +24,12 @@ export type FixturePoint = {
   errored?: number | null
   scoring?: 'current' | 'legacy'
   inconclusive?: boolean
+  // Optional, as from a server before setups and answer counts were recorded.
+  model?: string | null
+  instructionsVersion?: string | null
+  datasetFingerprint?: string | null
+  scored?: number | null
+  passed?: number | null
 }
 
 export type FixtureResponse = {

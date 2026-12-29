@@ -204,7 +204,7 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable`, `unpriced_usage` or `version_unverified`. `spentUsd` is the list-price estimate for calls with usable token counts and pricing, or `null` if cost is unknown and no such estimate is available. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted toward the cap for them. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
-| `GET /api/evaluate/trends?agent=<id>&days=<1-365>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
+| `GET /api/evaluate/trends?agent=<id>&days=<1-365>&include_partial=<true\|false>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
 
 `GET /api/config` also reports `lab_evaluations: {enabled, cap_usd}`.
 
@@ -264,11 +264,12 @@ answer measurements. The trace does not show the question or the answer.
 ## Trends
 
 `GET /api/evaluate/trends` returns one point per finished run, oldest first, so the Evaluate page can show how pass
-rate, reply time and estimated cost move over time. `agent` is optional and `days` defaults to 30 (1 to 365). Bad values return
-`400 invalid`.
+rate, reply time and estimated cost move over time. `agent` is optional and `days` defaults to 30 (1 to 365). Runs not
+known to be complete (stopped, failed, or of unknown completion) are left out unless `include_partial=true`; the
+Evaluate page asks for them so it can list them, but never compares them. Bad values return `400 invalid`.
 
 Each point is `{runId, finishedAt, agent, testSet, origin, cases, passRate, typicalReplyMs, slowReplyMs, costPer100,
-blocked, errored, scoring, inconclusive}`. `errored` counts questions with no answer because of an infrastructure
+blocked, errored, scoring, inconclusive, model, instructionsVersion, datasetFingerprint, scored, passed}`. `errored` counts questions with no answer because of an infrastructure
 error, or is `null` when the run doesn't say. `scoring` is `legacy` for a Lab run saved or logged before errors were
 counted apart (when they counted as not passed), and `current` otherwise. `inconclusive` marks a run with too many
 errors to read its pass rate. Trends never plots an inconclusive pass rate, and never compares a pass rate with
@@ -287,12 +288,35 @@ entered again are not treated as comparable: no question text or question-derive
 charts mix test sets, Trends warns that changes may reflect different questions. Pass-rate, reply-time and cost comparisons
 with the previous period use only results from the same test set.
 
+#### Small samples and like-for-like comparisons
+
+A change from the previous period is only worth reading when the runs measured the same thing and enough of them.
+Trends applies these guards:
+
+- **Same setup.** `model`, `instructionsVersion` (a short `sha256:` fingerprint of the instructions that answered)
+  and `datasetFingerprint` name what a run measured. A run is only compared with earlier runs of the same test set
+  **and** the same setup; a part that wasn't recorded counts as unknown, so it never matches a recorded one. The
+  **Setup** filter charts one setup at a time, and a note says when the charts mix setups. Each configuration of a
+  reference report is its own setup.
+- **At least 3 comparable earlier runs.** With fewer, a tile shows the latest value and says how many comparable
+  runs there were, but no change.
+- **Uncertainty.** `scored` and `passed` are the answers behind a pass rate. The pass-rate tile gives `k of n answers
+  passed` and a 95% Wilson interval. A change is colored better or worse only when that interval and the interval
+  of the earlier comparable runs together don't overlap; otherwise it stays neutral and says it is within the
+  uncertainty of these samples. Without counts, a change always stays neutral.
+- **Small sample.** Under 20 scored answers, the tile and the scorecard sample badge say **small sample**, even when
+  a report sets no minimum of its own.
+
+A reference report without outcome counts stopped on any error, so all its runs were scored and its passes follow
+from the pass rate when that gives a whole number. A legacy Lab run has no counts.
+
 ### Optional telemetry events
 
 When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_STRING`), each finished Lab run
 sends one `evaluate.run.completed` event. It holds only the run id, agent id, test set id, case count, pass rate,
-typical and slow reply times, cost per 100 conversations, blocked and errored counts, whether the run was
-inconclusive, outcome and finish time. It never holds
+typical and slow reply times, cost per 100 conversations, blocked, errored, scored and passed counts, whether the run
+was inconclusive, outcome and finish time, and its setup: the model, the instructions fingerprint and the test set
+fingerprint. It never holds
 questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
 cost and pass rate (left out for an inconclusive run), plus case, blocked and errored counters, labeled only by agent,
 test set, outcome and model. Nothing is sent

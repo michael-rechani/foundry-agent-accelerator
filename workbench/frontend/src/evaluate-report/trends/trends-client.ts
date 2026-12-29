@@ -9,7 +9,7 @@ export type TrendsResult =
 const TIMEOUT_MS = 30_000
 
 export const trendsUrl = (days = FETCH_DAYS, agent?: string) =>
-  `/api/evaluate/trends?${agent ? `agent=${encodeURIComponent(agent)}&` : ''}days=${days}`
+  `/api/evaluate/trends?${agent ? `agent=${encodeURIComponent(agent)}&` : ''}days=${days}&include_partial=true`
 
 // Asks for the runs of the last FETCH_DAYS days, so the longest range and the period before it are both covered.
 // A 404 or a network failure is "not available yet". Any other failure throws with a sentence the page can show.

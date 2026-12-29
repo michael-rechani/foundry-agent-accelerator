@@ -29,10 +29,13 @@ describe('loadTrends', () => {
     const result = await loadTrends(new AbortController().signal)
     assert.equal(result.kind, 'ok')
     assert.deepEqual(seen, { url: trendsUrl(), header: '1' })
-    assert.match(trendsUrl(), /^\/api\/evaluate\/trends\?days=\d+$/)
+    assert.match(
+      trendsUrl(),
+      /^\/api\/evaluate\/trends\?days=\d+&include_partial=true$/,
+    )
     assert.equal(
       trendsUrl(30, 'a b'),
-      '/api/evaluate/trends?agent=a%20b&days=30',
+      '/api/evaluate/trends?agent=a%20b&days=30&include_partial=true',
     )
   })
 

@@ -28,6 +28,9 @@ import {
   settle,
   testSetLabel,
   testSetsOf,
+  setupsOf,
+  setupKey,
+  ALL_SETUPS,
   toRows,
   toSeries,
   whenLabel,
@@ -168,6 +171,7 @@ function Charts({
 }) {
   const points = useMemo(() => selectPoints(data, filters), [data, filters])
   const mixedTestSets = new Set(points.map((point) => point.testSet)).size > 1
+  const mixedSetups = new Set(points.map(setupKey)).size > 1
   const { rows, grouped } = useMemo(() => toRows(points), [points])
   const series = useMemo(() => toSeries(rows), [rows])
   const kpis = useMemo(() => computeKpis(data, filters), [data, filters])
@@ -257,6 +261,13 @@ function Charts({
           These charts mix different test sets. A change may reflect different
           questions, not a change in the agent. Select one test set to compare
           like with like.
+        </p>
+      )}
+      {mixedSetups && (
+        <p className="ev-quiet" role="status">
+          These charts mix runs with different models, instructions or
+          questions. The latest results are only compared with runs of the same
+          setup. Select one setup to chart like with like.
         </p>
       )}
       <KpiRow label="Latest results">
@@ -420,6 +431,7 @@ export function TrendsView({
     days: DEFAULT_RANGE,
     testSet: ALL_TEST_SETS,
     origin: 'both',
+    setup: ALL_SETUPS,
   })
 
   const ready = trends.status === 'ready' ? trends.result : null
@@ -510,7 +522,11 @@ export function TrendsView({
               <select
                 value={filters.agent}
                 onChange={(event) =>
-                  change({ agent: event.target.value, testSet: ALL_TEST_SETS })
+                  change({
+                    agent: event.target.value,
+                    testSet: ALL_TEST_SETS,
+                    setup: ALL_SETUPS,
+                  })
                 }
               >
                 {data.agents.map((id) => (
@@ -539,6 +555,20 @@ export function TrendsView({
                 {testSetsOf(data, filters.agent, filters.origin).map((set) => (
                   <option key={set} value={set}>
                     {testSetLabel(set)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ev-field">
+              Setup
+              <select
+                value={filters.setup ?? ALL_SETUPS}
+                onChange={(event) => change({ setup: event.target.value })}
+              >
+                <option value={ALL_SETUPS}>All models and instructions</option>
+                {setupsOf(data, filters.agent, filters.origin).map((setup) => (
+                  <option key={setup.key} value={setup.key}>
+                    {setup.label}
                   </option>
                 ))}
               </select>
