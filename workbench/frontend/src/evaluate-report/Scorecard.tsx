@@ -53,6 +53,7 @@ import {
 } from './report-model'
 import { ReportPanels } from './ReportPanels'
 import { ExportMenu } from './ExportMenu'
+import { FailureHeatmap } from './FailureHeatmap'
 
 const FIRST_CASES = 6
 const isQuickCheck = (report: ExperimentReport) =>
@@ -634,6 +635,11 @@ export function Scorecard({
         subject={subject}
         quickCheck={quickCheck}
         labRun={origin === 'lab'}
+      />
+      <FailureHeatmap
+        key={report.experiment_id}
+        report={report}
+        origin={origin}
       />
       {quickCheck ? (
         <QuickCheckCases subject={subject} />

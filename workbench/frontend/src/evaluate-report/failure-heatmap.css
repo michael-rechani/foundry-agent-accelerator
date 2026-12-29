@@ -1,0 +1,233 @@
+.ev-heatmap {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--lab-card-line);
+  border-radius: var(--lab-radius);
+  background: var(--lab-card-bg);
+}
+
+.ev-heat-next,
+.ev-heat-inconclusive {
+  padding: 9px 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: 6px;
+  background: var(--accent-tint);
+}
+
+.ev-heat-inconclusive {
+  border-color: var(--warning-line);
+  background: var(--warning-bg);
+}
+
+.ev-heat-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ev-heat-filters label {
+  display: grid;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.ev-heat-filters select {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.ev-heat-legend,
+.ev-heat-rollups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  list-style: none;
+  padding: 0;
+}
+
+.ev-heat-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.875rem;
+}
+
+.ev-heat-mark {
+  display: inline-grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border-radius: 4px;
+  font: 700 0.9rem var(--mono);
+}
+
+.ev-heat-mark,
+.ev-heat-cell {
+  color: var(--heat-fg, var(--neutral-fg));
+  background: var(--heat-bg, var(--neutral-bg));
+}
+
+.ev-heat-passed {
+  --heat-fg: var(--success-fg);
+  --heat-bg: var(--success-bg);
+}
+
+.ev-heat-failed_check {
+  --heat-fg: var(--danger-fg);
+  --heat-bg: var(--danger-bg);
+}
+
+.ev-heat-blocked_content_filter {
+  --heat-fg: var(--warning-fg);
+  --heat-bg: var(--warning-bg);
+}
+
+.ev-heat-error_timeout,
+.ev-heat-error_incomplete,
+.ev-heat-error_unreachable {
+  --heat-fg: var(--accent-strong);
+  --heat-bg: var(--accent-soft);
+}
+
+.ev-heat-not_checked {
+  --heat-fg: var(--muted);
+  --heat-bg: var(--surface-sunken);
+}
+
+.ev-heat-scroll {
+  max-height: 390px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.ev-heat-scroll table {
+  width: 100%;
+  border-spacing: 0;
+  color: var(--text);
+}
+
+.ev-heat-scroll th,
+.ev-heat-scroll td {
+  padding: 5px 8px;
+  border-block-end: 1px solid var(--line);
+  text-align: center;
+}
+
+.ev-heat-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-width: 94px;
+  background: var(--surface-subtle);
+}
+
+.ev-heat-scroll tr > th:first-child {
+  width: 32%;
+  min-width: 148px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.ev-heat-scroll th span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.ev-heat-cell {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  cursor: pointer;
+  scroll-margin-top: 60px;
+}
+
+.ev-heat-cell:hover {
+  border-color: currentColor;
+}
+
+.ev-heat-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ev-heat-rollups {
+  display: grid;
+}
+
+.ev-heat-rollups > li {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.ev-heat-rollups strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.ev-heat-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(440px, 85vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 24px;
+  overflow: auto;
+  border: 0;
+  border-inline-start: 1px solid var(--line-strong);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: -8px 0 30px var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.ev-heat-drawer::backdrop {
+  background: var(--backdrop);
+}
+
+.ev-heat-drawer header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ev-heat-drawer dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: baseline;
+  gap: 8px 12px;
+  padding-block: 16px;
+}
+
+.ev-heat-drawer dt {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.ev-heat-drawer dd {
+  margin: 0;
+}
+
+.ev-heat-drawer h4 {
+  margin-block: 12px 4px;
+}
+
+.ev-heat-reason,
+.ev-heat-evidence dd {
+  white-space: pre-wrap;
+}

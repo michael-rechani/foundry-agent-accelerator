@@ -30,6 +30,7 @@ const quickCheckResult = run({
     title: `${target}: Quick Check — indicative`,
     created_at: finishedAt,
     mode: 'live',
+    evidence_class: 'live_measured',
     notes: [
       'Checks used: answer contains (literal text): 1; answer present: 1.',
     ],
@@ -82,6 +83,81 @@ const quickCheckResult = run({
 })
 
 for (const colorScheme of ['light', 'dark'] as const) {
+  test(`Analyze heatmap opens and restores keyboard focus in ${colorScheme} at 1000px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1000, height: 1000 })
+    await page.emulateMedia({ colorScheme })
+    await openWorkspace(page)
+    await mockEvaluate(page, {
+      ...discovered,
+      saved: [
+        {
+          runId: 'run-1',
+          agent: `foundry:${target}`,
+          label: target,
+          state: 'done',
+          finishedAt,
+        },
+      ],
+      polls: [quickCheckResult],
+    })
+    await page.goto('/#benchmarks')
+    await page.getByRole('button', { name: 'Open result' }).click()
+    const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
+    const first = heatmap.getByRole('button', {
+      name: /your-question-1.*Did not pass a check/,
+    })
+    const second = heatmap.getByRole('button', {
+      name: /your-question-2.*Passed/,
+    })
+    await expect(first).toHaveAttribute('tabindex', '0')
+    await expect(second).toHaveAttribute('tabindex', '-1')
+    await expect(heatmap.getByText('Answer contains · 1 scored')).toBeVisible()
+    await heatmap.evaluate((element) =>
+      element.scrollIntoView({ block: 'start' }),
+    )
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBe(1000)
+    await page.screenshot({
+      path: testInfo.outputPath(`failure-heatmap-${colorScheme}.png`),
+    })
+    await first.focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(second).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Enter')
+    const drawer = page.getByRole('dialog', {
+      name: 'Case details: your-question-1',
+    })
+    await expect(drawer.getByRole('button', { name: 'Close' })).toBeFocused()
+    await expect(drawer).toContainText('the expected point was not found')
+    await expect(drawer).toContainText('800 / 300')
+    await expect(drawer).toContainText('2.2 s')
+    await expect(drawer).toContainText('$0.004')
+    await expect(drawer).toContainText('Text not stored for privacy')
+    await expect(drawer).not.toContainText('What is the refund policy?')
+    await page.screenshot({
+      path: testInfo.outputPath(`case-drawer-${colorScheme}.png`),
+    })
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+    await expect(first).toBeFocused()
+    await heatmap
+      .getByRole('combobox', { name: 'Outcome', exact: true })
+      .selectOption('passed')
+    await expect(first).toHaveCount(0)
+    await expect(second).toHaveAttribute('tabindex', '0')
+    await heatmap
+      .getByRole('combobox', { name: 'Category', exact: true })
+      .selectOption('Answer contains')
+    await expect(heatmap.getByRole('status')).toHaveText(
+      'No cases match these filters.',
+    )
+  })
+
   test(`desktop benchmark overview and guided steps in ${colorScheme}`, async ({
     page,
   }, testInfo) => {

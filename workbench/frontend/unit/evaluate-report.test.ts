@@ -4,8 +4,11 @@ import { describe, it } from 'node:test'
 import { parseReport } from '../src/experiments.ts'
 import {
   agentName,
+  caseHeatmap,
   caseOutcomes,
   confidenceFor,
+  heatmapNextStep,
+  heatmapRollup,
   isBlockedReason,
   kindRows,
   latencyRows,
@@ -33,6 +36,117 @@ const raw = JSON.parse(
   ),
 )
 const report = () => parseReport(structuredClone(raw))
+
+describe('failure heatmap', () => {
+  const categories = ['Quality', 'Reliability']
+  const outcomes = [
+    'passed',
+    'failed_check',
+    'unanswered',
+    'error_timeout',
+    'error_incomplete',
+    'error_unreachable',
+    'blocked_content_filter',
+  ] as const
+  const measurements = outcomes.map((_, index) => ({
+    case_id: `case-${index + 1}`,
+    category: categories[index % 2],
+    repeat: 1,
+    latency_s: 1.25,
+    input_tokens: 300,
+    output_tokens: 50,
+    cost_usd: 0.000125,
+    question: 'Recorded question',
+    answer: 'Recorded answer',
+  }))
+  const counts = Object.fromEntries(outcomes.map((outcome) => [outcome, 1]))
+
+  it('aligns cases across setups and repeats and shares the scorecard error denominator', () => {
+    const data = structuredClone(raw)
+    const first = data.results[0]
+    first.case_count = outcomes.length
+    first.repeats = 1
+    first.outcome_counts = counts
+    first.case_measurements = measurements
+    first.failed_cases = outcomes.slice(1).map((outcome, index) => ({
+      ...measurements[index + 1],
+      outcome,
+      reason: `Recorded ${outcome}`,
+    }))
+    const second = data.results[1]
+    second.failed_cases = []
+    second.repeats = 2
+    second.case_measurements = [{ ...measurements[0], repeat: 2, passed: true }]
+    data.configs = data.configs.slice(0, 2)
+    data.results = data.results.slice(0, 2)
+    data.evidence_class = 'recorded_from_live'
+    const parsed = parseReport(data)
+    const { rows, columns, inconclusive } = caseHeatmap(parsed)
+    assert.deepEqual(
+      columns.map(({ repeat }) => repeat),
+      [1, 1, 2],
+    )
+    assert.deepEqual(inconclusive, [parsed.configs[0].label])
+    const firstCase = rows.find(({ caseId }) => caseId === 'case-1')!
+    assert.deepEqual(
+      firstCase.cells.map(({ outcome }) => outcome),
+      ['passed', 'not_checked', 'passed'],
+    )
+    assert.equal(
+      firstCase.cells[0].measurement?.recordedText?.answer,
+      'Recorded answer',
+    )
+    const rollup = heatmapRollup(columns.slice(0, 1), rows)
+    assert.deepEqual(rollup.counts, counts)
+    assert.equal(rollup.scored, confidenceFor(parsed, parsed.results[0]).runs)
+    assert.equal(rollup.errored, 3)
+    assert.match(heatmapNextStep(rollup), /Request errors.*agent endpoint/)
+    const quickCheck = [
+      {
+        ...columns[0],
+        config: { ...columns[0].config, id: 'foundry-quick-check' },
+      },
+    ]
+    assert.equal(heatmapRollup(quickCheck, rows).scored, 2)
+
+    data.origin = 'lab'
+    const lab = caseHeatmap(parseReport(data))
+    assert.equal(lab.rows[0].cells[0].measurement?.recordedText, undefined)
+  })
+
+  it('does not turn a missing or ambiguous legacy repeat into a pass', () => {
+    const data = structuredClone(raw)
+    data.configs = data.configs.slice(0, 1)
+    data.results = data.results.slice(0, 1)
+    Object.assign(data.results[0], {
+      repeats: 2,
+      case_measurements: [measurements[0]],
+      failed_cases: [
+        {
+          ...measurements[0],
+          repeat: null,
+          reason: 'blocked by the platform content filter',
+        },
+      ],
+    })
+    const { rows, columns } = caseHeatmap(parseReport(data))
+    assert.deepEqual(
+      columns.map(({ repeat }) => repeat),
+      [1, 2, null],
+    )
+    assert.deepEqual(
+      rows[0].cells.map(({ outcome }) => outcome),
+      ['not_checked', 'not_checked', 'blocked_content_filter'],
+    )
+    assert.match(
+      heatmapNextStep(heatmapRollup(columns, rows)),
+      /Review the prompts/,
+    )
+    data.results[0].case_measurements = []
+    data.results[0].failed_cases = []
+    assert.deepEqual(caseHeatmap(parseReport(data)).rows, [])
+  })
+})
 
 describe('readiness', () => {
   it('only restates the report verdict in plain words', () => {

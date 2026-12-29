@@ -102,13 +102,23 @@ export function errorSummary(
 ): ErrorSummary | null {
   const counts = result?.outcome_counts
   if (!result || !counts) return null
-  const excluded = excludedOutcomes(result.config_id)
-  const attempted = OUTCOMES.reduce((sum, name) => sum + counts[name], 0)
+  return summarizeOutcomes(counts, result.config_id)
+}
+
+export function summarizeOutcomes(
+  counts: Partial<Record<Outcome, number>>,
+  configId: string,
+): ErrorSummary {
+  const excluded = excludedOutcomes(configId)
+  const attempted = OUTCOMES.reduce((sum, name) => sum + (counts[name] ?? 0), 0)
   const scored = OUTCOMES.filter((name) => !excluded.includes(name)).reduce(
-    (sum, name) => sum + counts[name],
+    (sum, name) => sum + (counts[name] ?? 0),
     0,
   )
-  const errored = INFRASTRUCTURE.reduce((sum, name) => sum + counts[name], 0)
+  const errored = INFRASTRUCTURE.reduce(
+    (sum, name) => sum + (counts[name] ?? 0),
+    0,
+  )
   const inconclusive =
     errored > 0 &&
     (scored < MIN_SCORED || errored > MAX_ERROR_SHARE * attempted)
@@ -132,6 +142,8 @@ export type CaseMeasurement = {
   input_tokens: number | null
   output_tokens: number | null
   cost_usd: number | null
+  passed?: boolean
+  recordedText?: { question: string | null; answer: string | null }
   output_limited?: boolean
 }
 
@@ -412,12 +424,17 @@ function parseConfig(value: unknown): ExperimentConfig {
   }
 }
 
-function parseCaseMeasurement(value: unknown): CaseMeasurement {
+function parseCaseMeasurement(
+  value: unknown,
+  recorded: boolean,
+): CaseMeasurement {
   if (!isObject(value)) fail('A case measurement')
   const repeat = count(value.repeat, 'A case repeat')
   if (!repeat) fail('A case repeat')
   const latency = measured(value.latency_s)
   const cost = measured(value.cost_usd)
+  const question = recorded ? optionalText(value.question) : null
+  const answer = recorded ? optionalText(value.answer) : null
   return {
     case_id: text(value.case_id, 'A measured case id'),
     category: text(value.category, 'A measured category'),
@@ -432,6 +449,8 @@ function parseCaseMeasurement(value: unknown): CaseMeasurement {
         ? null
         : count(value.output_tokens, 'Output tokens'),
     cost_usd: cost != null && cost >= 0 ? cost : null,
+    ...(typeof value.passed === 'boolean' ? { passed: value.passed } : {}),
+    ...(question || answer ? { recordedText: { question, answer } } : {}),
     ...(value.output_limited === true ? { output_limited: true } : {}),
   }
 }
@@ -461,7 +480,7 @@ function parseOutcomeCounts(
   return { outcome_counts: counts }
 }
 
-function parseResult(value: unknown): ExperimentResult {
+function parseResult(value: unknown, recorded: boolean): ExperimentResult {
   if (!isObject(value)) fail('A result')
   const rate = value.pass_rate
   const judge = value.judge_score
@@ -508,7 +527,9 @@ function parseResult(value: unknown): ExperimentResult {
       value.cost_per_100_conversations_usd,
     ),
     case_measurements: Array.isArray(value.case_measurements)
-      ? value.case_measurements.map(parseCaseMeasurement)
+      ? value.case_measurements.map((row) =>
+          parseCaseMeasurement(row, recorded),
+        )
       : undefined,
     failed_cases: Array.isArray(value.failed_cases)
       ? value.failed_cases.flatMap((item) =>
@@ -659,7 +680,15 @@ export function parseReport(value: unknown): ExperimentReport {
   if (!configs.length || ids.size !== configs.length || !ids.has(baseline))
     fail('The configs')
   const results = (
-    Array.isArray(value.results) ? value.results.map(parseResult) : []
+    Array.isArray(value.results)
+      ? value.results.map((result) =>
+          parseResult(
+            result,
+            value.origin !== 'lab' &&
+              value.evidence_class === 'recorded_from_live',
+          ),
+        )
+      : []
   ).filter((result) => ids.has(result.config_id))
   const comparisons = (
     Array.isArray(value.comparisons)
@@ -722,8 +751,10 @@ export const range = (low: number | null, high: number | null) =>
 export const seconds = (value: number | null) =>
   value === null ? NOT_MEASURED : `${trim(value, 1)} s`
 
-export const dollars = (value: number | null) =>
-  value === null ? NOT_MEASURED : `$${value.toFixed(value < 1 ? 3 : 2)}`
+export const dollars = (value: number | null, subDollarDigits = 3) =>
+  value === null
+    ? NOT_MEASURED
+    : `$${value.toFixed(value < 1 ? subDollarDigits : 2)}`
 
 export const whole = (value: number | null) =>
   value === null ? NOT_MEASURED : Math.round(value).toLocaleString('en-US')

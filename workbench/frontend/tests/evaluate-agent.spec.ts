@@ -202,7 +202,9 @@ for (const mode of ['light', 'dark']) {
       ),
     ).toBeVisible()
     await expect(
-      page.getByText('Answer contains', { exact: true }).first(),
+      page
+        .getByRole('region', { name: 'Question outcomes' })
+        .getByText('Answer contains', { exact: true }),
     ).toBeVisible()
     const quality = page
       .getByRole('listitem')

@@ -267,6 +267,20 @@ refuse a report whose pass rate isn't passed / scored from its `outcome_counts`.
 Above the cases that did not pass, a stacked bar shows passed, did not pass, blocked and no answer (error, not
 scored), and a strip shows the typical
 and slow reply time of the run. The Lab does not measure streaming time to first token (TTFT) yet.
+In **Analyze**, the **Failure heatmap** lines up cases by repeat and, when present,
+by setup. Use the category and outcome filters to spot patterns, or use the arrow
+keys to move between cells and Enter to open case details. Category rollups count
+recorded outcomes. Request errors are excluded from scored counts; Quick Check
+also excludes unanswered and content-filtered attempts. A cell without enough
+case-level evidence is marked **Not checked / not recorded**, never passed by
+assumption from aggregate totals.
+
+The drawer shows the recorded outcome, failure reason, and available case
+measurements. It does not retrieve question or answer text: Lab runs do not store
+it, and reference text can appear only if the report itself includes recorded
+library evidence. Owner-only retention and richer per-case evidence are tracked
+in [#936](https://github.com/michael-rechani/foundry-agent-accelerator/issues/936).
+
 Each case that did not pass has a **View trace** button that opens the step-by-step
 trace. New Lab reports keep reply time, input and output token counts, and estimated list-price cost for each
 attempted case, including passes. Missing measurements stay unknown, not zero. Cost is labeled **Estimated cost** on
