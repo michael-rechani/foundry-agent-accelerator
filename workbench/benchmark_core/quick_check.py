@@ -240,19 +240,29 @@ def checked_line(attempts):
     return f"{passed} of {checked} checked" if checked else "No answers checked"
 
 
-def complete_repeats(attempts):
-    """(the attempts of every repeat that asked the same questions as the first, the attempts of a repeat cut short).
+def complete_repeats(attempts, case_ids, repeats=1):
+    """(the attempts to score, the attempts of a repeat cut short, which are left out of the scores).
 
-    A run asks every question once per repeat, in order, so only its last repeat can stop part way. Scoring only
-    complete repeats keeps each question counted the same number of times, which the pass rate and case agreement need.
+    With one repeat, every question asked is scored. With more, a run asks every planned question (`case_ids`) once
+    per repeat, in order, and only a repeat that asked all of them is scored, so each question counts the same number
+    of times, which the pass rate and case agreement need. When no repeat finished, nothing is scored; the spend of
+    the attempts left out still counts.
     """
-    first = {attempt.case_id for attempt in attempts if attempt.repeat == 1}
+    attempts = list(attempts)
+    if repeats <= 1:
+        return attempts, []
+    planned = set(case_ids)
     asked = {}
     for attempt in attempts:
         asked.setdefault(attempt.repeat, set()).add(attempt.case_id)
-    whole = {repeat for repeat, ids in asked.items() if ids == first}
+    whole = {repeat for repeat, ids in asked.items() if ids == planned}
     return ([attempt for attempt in attempts if attempt.repeat in whole],
             [attempt for attempt in attempts if attempt.repeat not in whole])
+
+
+def scored_attempts(attempts, cases, repeats=1):
+    """The attempts a report scores (complete_repeats), for summaries that must agree with the report's counts."""
+    return complete_repeats(attempts, [case["id"] for case in cases], repeats)[0]
 
 
 def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_note, dataset_id, price_file,
@@ -266,9 +276,9 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
     `dataset_fingerprint` names the exact question set when it is a saved suite version; None for one-off questions.
     `stopped_retries` are retries sent for the question the run stopped on (runner.LoopResult.stopped_retries).
     `repeats` is how many times the run meant to ask each question. A last repeat cut short is left out of the scores
-    and named in the notes (complete_repeats).
+    and named in the notes (complete_repeats); when no repeat finished there is nothing to score, so this is None.
     """
-    attempts, cut_short = complete_repeats(list(attempts))
+    attempts, cut_short = complete_repeats(attempts, [case["id"] for case in cases], repeats)
     if not attempts:
         return None
     attempted = len(attempts)

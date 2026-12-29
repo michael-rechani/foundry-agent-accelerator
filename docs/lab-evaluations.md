@@ -30,8 +30,12 @@ result every repeat** shows how many questions got the same outcome every time, 
 **Failure heatmap** has one column per repeat. A run asks every question once, then again for
 each repeat. If it stops part way through a repeat, the report scores only the complete
 repeats, so every question counts the same number of times, and a note names the repeat that
-was cut short. Its answers still count toward the run's spend. A library agent's fixed test set
-runs once.
+was cut short. Its answers still count toward the run's spend, and the run's summary counts
+only the scored answers, the same as the report. If the run stops before the first repeat asks
+every question, nothing is scored and there is no report. The Lab and the command line say so
+and show what was spent. Kept question and answer text belongs to one repeat, so case details
+in the heatmap show the text for the repeat you opened. A library agent's fixed test set runs
+once.
 
 The Lab managed identity lists agents and versions in its configured project only,
 using existing **Foundry User** access. Successful lists are cached for about a minute.

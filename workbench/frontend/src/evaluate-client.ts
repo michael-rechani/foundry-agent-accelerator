@@ -207,6 +207,8 @@ export async function startRun(
 export type KeptCase = {
   index: number
   caseId: string
+  // Which time the question was asked; 1 when the Lab didn't record it.
+  repeat: number
   question: string | null
   answer: string | null
 }
@@ -226,6 +228,10 @@ function parseKeptText(value: unknown): KeptText {
             {
               index: row.index,
               caseId: row.caseId,
+              repeat:
+                typeof row.repeat === 'number' && row.repeat >= 1
+                  ? row.repeat
+                  : 1,
               question: optional(row.question),
               answer: optional(row.answer),
             },

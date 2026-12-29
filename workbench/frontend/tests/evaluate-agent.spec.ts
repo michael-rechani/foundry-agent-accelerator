@@ -1973,6 +1973,65 @@ test('kept text leaves the page at its expiry, even with the drawer open', async
   expect(mock.textReads).toBe(reads)
 })
 
+test('kept text in case details belongs to the repeat of the cell opened', async ({
+  page,
+}) => {
+  const [base] = keptReport.results
+  const repeated = {
+    ...keptReport,
+    results: [
+      {
+        ...base,
+        repeats: 2,
+        pass_rate: { mean: 0.5, min: 0.5, max: 0.5, per_repeat: [0.5, 0.5] },
+        case_measurements: [1, 2].flatMap((repeat) =>
+          base.case_measurements.map((row) => ({ ...row, repeat })),
+        ),
+        failed_cases: [1, 2].map((repeat) => ({
+          ...base.failed_cases[0],
+          repeat,
+        })),
+      },
+    ],
+  }
+  const firstAnswer = 'Refunds are possible for 14 days.'
+  await openEvaluateView(page, {
+    status: { ...openStatus, keepText: { ttlHours: 24, signedIn: true } },
+    polls: [
+      run({
+        state: 'done',
+        keepText: true,
+        repeats: 2,
+        progress: { done: 4, total: 4 },
+        finishedAt,
+        report: repeated,
+      }),
+    ],
+    keptText: {
+      runId: 'run-1',
+      expiresAt: '2099-12-21T09:00:00+00:00',
+      cases: [1, 2].map((repeat) => ({
+        index: repeat === 1 ? 1 : 3,
+        caseId: 'your-question-1',
+        repeat,
+        question: keptQuestion,
+        answer: repeat === 1 ? firstAnswer : keptAnswer,
+      })),
+    },
+  })
+  await start(page).click()
+  const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
+  await heatmap
+    .getByRole('button', { name: /your-question-1.*Repeat 2: Did not pass/ })
+    .click()
+  const drawer = page.getByRole('dialog', {
+    name: 'Case details: your-question-1',
+  })
+  await expect(drawer).toContainText('Repeat 2')
+  await expect(drawer).toContainText(keptAnswer)
+  await expect(drawer).not.toContainText(firstAnswer)
+})
+
 test('kept text needs sign-in, and someone else sees none', async ({
   page,
 }) => {

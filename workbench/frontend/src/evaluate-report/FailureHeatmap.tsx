@@ -112,11 +112,13 @@ function useKeptText(runId: string) {
 
 function KeptCaseText({
   caseId,
+  repeat,
   kept,
   onDelete,
   onRetry,
 }: {
   caseId: string
+  repeat: number | null
   kept: Kept
   onDelete: () => void
   onRetry: () => void
@@ -141,7 +143,10 @@ function KeptCaseText({
         check, and is dropped when it expires, is deleted or the Lab restarts.
       </p>
     )
-  const found = kept.text.cases.find((item) => item.caseId === caseId)
+  // With repeats, each cell is one attempt: match its repeat as well as its case.
+  const found = kept.text.cases.find(
+    (item) => item.caseId === caseId && item.repeat === (repeat ?? 1),
+  )
   const until = new Date(kept.text.expiresAt).toLocaleString()
   return (
     <>
@@ -279,6 +284,7 @@ export function CaseDrawer({
       {kept ? (
         <KeptCaseText
           caseId={row.caseId}
+          repeat={column.repeat}
           kept={kept}
           onDelete={onDeleteKept}
           onRetry={onRetryKept}

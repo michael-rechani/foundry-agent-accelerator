@@ -489,18 +489,26 @@ def command_quick(args, *, open_client=None, environ, clock=time.perf_counter, n
         tally, model, uses_tools, hosted = asyncio.run(_live(client, args, cases, prices, clock=clock))
     report = build(args, cases, model, uses_tools, prices, tally, run_id=run_id, created_at=er.now_utc(), hosted=hosted)
     if report is None:
-        library_runs.say(STOP_NOTES.get(tally.stop_reason) or "No questions were asked.", error=True)
+        if tally.attempts:
+            library_runs.say(f"No repeat finished, so nothing was scored and no report was written. Spent about "
+                             f"${tally.spent:,.4f} at list prices.", error=True)
+        if tally.stop_reason:
+            library_runs.say(STOP_NOTES[tally.stop_reason], error=True)
+        elif not tally.attempts:
+            library_runs.say("No questions were asked.", error=True)
         return 1
     er.write_report(report, output, overwrite=args.overwrite)
     result = report["results"][0]
     cost = result["cost_per_100_conversations_usd"]
-    library_runs.say(f"{quick_check.checked_line(tally.attempts)}. Outcomes: "
+    # The same attempts the report scores: a repeat cut short is left out of both, but its cost is in the spend.
+    scored = quick_check.scored_attempts(tally.attempts, cases, repeats_of(args))
+    library_runs.say(f"{quick_check.checked_line(scored)}. Outcomes: "
                      f"{scoring_contract.describe(result['outcome_counts'])}. "
                      + ("Cost unknown." if cost is None else f"${cost:.2f} per 100 conversations."))
-    answered = quick_check.answered_by_line(tally.attempts)
+    answered = quick_check.answered_by_line(scored)
     if answered:
         library_runs.say(answered)
-    first_token = quick_check.first_token_line(tally.attempts)
+    first_token = quick_check.first_token_line(scored)
     if first_token:
         library_runs.say(first_token)
     if tally.stop_reason:

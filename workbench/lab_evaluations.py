@@ -471,7 +471,8 @@ def instructions_version(agent):
 
 
 def build_report(run, prices, dataset_version):
-    """The experiment-report-format report for the questions a run got through, or None when it got through none."""
+    """The experiment-report-format report for the questions a run got through, or None when it got through none
+    (for a Quick Check with repeats: when no repeat finished, so nothing is scored; the run keeps its spend)."""
     outcomes = run.outcomes
     if not outcomes:
         return None
@@ -481,7 +482,7 @@ def build_report(run, prices, dataset_version):
                   f"(fingerprint {suite['fingerprint']}).") if suite else None
     if run.agent.get("foundry"):
         # Quick Check's rules are shared with the command line: benchmark_core.quick_check.
-        return validate_report(quick_check.report(
+        report = quick_check.report(
             run_id=run.run_id, label=run.label, model=run.deployment, cases=run.cases,
             attempts=[attempt_of(outcome) for outcome in outcomes], prices=prices,
             created_at=run.finished_at or now_iso(),
@@ -493,7 +494,8 @@ def build_report(run, prices, dataset_version):
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
             extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
-            runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats))
+            runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats)
+        return validate_report(report) if report is not None else None
     attempted = len(outcomes)
     foundry = False
     config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
@@ -608,7 +610,9 @@ def build_report(run, prices, dataset_version):
 def headline(run):
     result = run.report["results"][0]
     if run.agent.get("foundry"):
-        parts = [quick_check.checked_line([attempt_of(outcome) for outcome in run.outcomes])]
+        # The same attempts the report scores: a repeat cut short is left out of both.
+        parts = [quick_check.checked_line(quick_check.scored_attempts(
+            [attempt_of(outcome) for outcome in run.outcomes], run.cases, run.repeats))]
     else:
         counts = result["outcome_counts"]
         scored = scoring_contract.scored(counts)
@@ -1617,7 +1621,7 @@ class LabRunPolicy(runner.Policy):
         if run.keep_text:
             reply = attempt.reply if attempt.answered else None
             self.evaluations.kept_text.add(run.run_id, len(run.outcomes), outcome.case_id, attempt.case["prompt"],
-                                           reply["text"] if reply else None)
+                                           reply["text"] if reply else None, repeat=outcome.repeat)
         run.add_cost(outcome.cost, self.worst_case)
         run.in_flight = False
         self.charge, self.asking = None, False

@@ -1166,7 +1166,7 @@ class KeptTextTests(Harness):
         self.assertEqual((body["state"], body["keepText"]), ("done", True))
         self.assertEqual(kept.status_code, 200)
         self.assertEqual(kept.headers["cache-control"], "no-store")
-        self.assertEqual(kept.json()["cases"], [{"index": 1, "caseId": "your-question-1", "question": QUESTION,
+        self.assertEqual(kept.json()["cases"], [{"index": 1, "caseId": "your-question-1", "repeat": 1, "question": QUESTION,
                                                  "answer": answer_for(QUESTION) + " " + MARKER}])
         self.assertEqual(other.status_code, 404)
         self.assertEqual((await client.delete(url, headers=self.SOMEONE_ELSE)).status_code, 404)
