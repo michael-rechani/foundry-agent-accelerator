@@ -67,8 +67,16 @@ def revision_prompt(instructions, failed, tools=()):
     return "\n".join(lines)
 
 
-def _squash(text):
+def squash(text):
+    """Text compared without regard to spacing or letter case."""
     return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def is_test_fact(value):
+    """Only values holding a digit (ids, amounts, dates) are test facts; plain words belong in guidance."""
+    value = squash(value)
+    return len(value) >= 3 and any(ch.isdigit() for ch in value)
+
 
 
 def _before_task(text):
@@ -79,10 +87,10 @@ def _before_task(text):
 
 def _copies_test_data(revised, current, failed):
     """True when the revision carries a failed case's input or a value its checks expect, which it didn't have before."""
-    text, before = _squash(revised), _squash(current)
+    text, before = squash(revised), squash(current)
     for item in failed:
         case = item["case"]
-        words = _squash(case["input"])
+        words = squash(case["input"])
         size = min(INPUT_WINDOW, len(words))
         for start in range(0, len(words) - size + 1, 10) if size >= MIN_WINDOW else ():
             window = words[start:start + size]
@@ -90,10 +98,9 @@ def _copies_test_data(revised, current, failed):
                 return True
         checks = case["checks"]
         expected = list(checks.get("must_include", [])) + [s for group in checks.get("must_include_any", []) for s in group]
-        # Only values holding a digit (ids, amounts, dates) are test facts; plain words belong in guidance.
         for value in expected:
-            value = _squash(value)
-            if len(value) >= 3 and any(ch.isdigit() for ch in value) and value in text and value not in before:
+            value = squash(value)
+            if is_test_fact(value) and value in text and value not in before:
                 return True
     return False
 
@@ -128,7 +135,7 @@ def parse_revision(text, current, failed):
     if not (isinstance(changes, list) and 1 <= len(changes) <= MAX_CHANGES
             and all(type(item) is str and 1 <= len(item.strip()) <= MAX_CHANGE for item in changes)):
         raise RevisionError(f"changes is one to {MAX_CHANGES} short lines")
-    if _squash(revised) == _squash(current):
+    if squash(revised) == squash(current):
         raise RevisionUnchanged("the revision does not change the instructions")
     if _copies_test_data(revised, current, failed):
         raise RevisionError("the revision copies a test's input or an expected value into the instructions")

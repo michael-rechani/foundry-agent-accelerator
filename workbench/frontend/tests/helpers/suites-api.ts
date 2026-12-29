@@ -130,9 +130,11 @@ type Body = {
 // Answers every /api/benchmark-suites call from the page, so tests never leave the machine.
 export async function mockSuites(
   page: Page,
-  options: { enabled?: boolean; suites?: MockSuite[] } = {},
+  // `drafting` is the question-drafting status the listing carries; see draftStatus in drafts-api.ts.
+  options: { enabled?: boolean; suites?: MockSuite[]; drafting?: unknown } = {},
 ) {
   const state = {
+    listings: 0,
     suites: [...(options.suites ?? [])],
     previews: [] as Body[],
     saves: [] as Body[],
@@ -146,7 +148,8 @@ export async function mockSuites(
     const method = request.method()
     const json = (body: unknown, status = 200) =>
       route.fulfill({ json: body, status })
-    if (path === '' && method === 'GET')
+    if (path === '' && method === 'GET') {
+      state.listings++
       return json({
         enabled: options.enabled ?? true,
         ttlDays: 30,
@@ -157,7 +160,9 @@ export async function mockSuites(
           maxBytes: 786432,
           maxSuites: 50,
         },
+        ...(options.drafting ? { drafting: options.drafting } : {}),
       })
+    }
     if (path === '/preview' && method === 'POST') {
       const body = request.postDataJSON() as Body
       state.previews.push(body)
@@ -168,9 +173,11 @@ export async function mockSuites(
     if (path === '' && method === 'POST') {
       const body = request.postDataJSON() as Body
       state.saves.push(body)
-      const preview = previews[body.filename ?? ''] as {
-        fingerprint: string
-        caseCount: number
+      // A save without a file, such as approved drafted questions, is counted from its JSONL lines.
+      const preview = (previews[body.filename ?? ''] as
+        { fingerprint: string; caseCount: number } | undefined) ?? {
+        fingerprint: 'd1a2f7e0c3b4a596',
+        caseCount: (body.text ?? '').trim().split('\n').length,
       }
       const suite = savedSuite({
         id: 'suite-aaaaaaaaaaaa',

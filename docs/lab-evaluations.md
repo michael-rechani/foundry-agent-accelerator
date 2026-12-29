@@ -217,6 +217,7 @@ tracked in [#946](https://github.com/michael-rechani/foundry-agent-accelerator/i
 | `WORKBENCH_LAB_EVALUATION_RUNS_DIR` | Local directory for progress and reports. Default: a temporary folder. Use a persistent directory for a single Lab process that needs to keep results across restarts. |
 | `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER` | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. |
 | `WORKBENCH_BENCHMARK_SUITES_ENABLED` | `true` lets signed-in people save imported questions as named suites shared in the Lab. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`. Unset or `false` keeps saving off; importing and previewing still work. See [Imported questions and saved suites](#imported-questions-and-saved-suites). |
+| `WORKBENCH_BENCHMARK_DRAFTING_ENABLED` | `true` lets signed-in people draft questions with the Lab's model and approve them into a saved suite. Requires `WORKBENCH_BENCHMARK_SUITES_ENABLED=true` and `WORKBENCH_LAB_EVALUATIONS_ENABLED=true`. Unset or `false` keeps it off. See [Drafted questions with approval](#drafted-questions-with-approval). |
 | `WORKBENCH_BENCHMARK_SUITE_TTL_DAYS` | Days each saved suite version is kept, from 1 to 365. Default `30`. |
 | `WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED` | `true` lets a signed-in person keep a run's question and answer text in memory to read in case details. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`; the Lab won't start without it. Unset or `false` keeps it off. See [Keep question and answer text](#keep-question-and-answer-text). |
 | `WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS` | Hours kept text stays in memory, from 1 to 24. Default `24`. |
@@ -376,6 +377,49 @@ run more than 5 questions, name it and choose **Save as suite**:
 
 The shared parser is `workbench/benchmark_core/suites.py`. It uses the same CSV rules as the command-line Quick
 Check's `--questions-file`, which can switch to it later.
+
+## Drafted questions with approval
+
+With `WORKBENCH_BENCHMARK_DRAFTING_ENABLED=true` (Terraform: `benchmark_drafting_enabled`), **Write your questions** offers **Draft questions with AI**. The
+Lab's model proposes three to eight questions from the agent's instructions and tools, each with a category and a
+reason, and a person decides on every one. Drafting is off by default and the button doesn't appear until it's on.
+It needs saved suites, Lab runs and Entra sign-in, because the only thing it keeps is a suite a person approves.
+
+- **What the model reads.** For a library agent, its template's instructions and tool names. For another Lab agent,
+  its published role (label, description and guidance). The Lab can't read an imported or Foundry agent's
+  instructions, so the person pastes them (10 to 4,000 characters). They go to the model for that one draft and
+  are not saved. The drafter reuses the case writer from `workbench/draft_cases.py` and its reply checks, so a
+  drafted question covers the same categories as the design loop's tests: answerable, missing detail, conflicting
+  sources, hidden instruction and decision for a person.
+- **Before anything is sent.** The page shows the likely and the most it could cost for its one model call, and
+  the person has to tick **I understand drafting is a billable model call**. The call carries a fixed
+  `max_output_tokens` (4,000), and its input is bounded by the UTF-8 size of the request actually sent, since a
+  token is never shorter than one byte. From those two bounds and the dearest model the deployment could route to,
+  the Lab works out the draft's worst case and reserves it, atomically, against the person's **daily drafting
+  allowance** (`lab_evaluation_cap_usd` per signed-in person per UTC day). Drafts in flight hold their worst case,
+  so concurrent drafts can't overspend together. The Lab refuses without calling the model if the reservation
+  doesn't fit or the model has no list price. A draft also uses one turn of the caller's daily budget and the
+  Lab's model budget; a busy model gives the turn back and releases the reservation.
+- **Review.** Each proposal can be approved, edited (question and **Words the answer must contain**) or rejected. A
+  drafted phrase is still an exact, case-insensitive **Answer contains** check, not a check of meaning or
+  correctness. Proposals that don't fit a suite's limits, have fields of the wrong type, or expect a specific fact
+  (a value with a digit) that appears in neither the agent's instructions nor the question are left out and
+  counted. The fact rule reuses `is_test_fact` from `workbench/draft_revision.py`. If fewer than three proposals
+  remain, the draft is reported as unusable, with its cost.
+- **Save.** Only approved questions are saved, as a new suite version with metadata `category` and
+  `source: ai-draft`. Unreviewed and rejected ones are dropped. Nothing runs until the person continues to **Run**
+  and starts it.
+- **Spend.** When the call ends, the Lab settles the reservation to the measured cost and shows it as its own
+  **Question drafting** line, with what the person has used of today's allowance. This includes replies that were
+  unusable. If the call was sent but its cost is unknown, including a timeout, the reserved worst case stays
+  counted. Drafting spend is kept by the Lab, not the browser, so a reload, another tab or a later run can't drop
+  or double it, and runs keep their own cap. The ledger holds amounts only, per replica and in memory, like the
+  daily turn limits; it resets at the UTC day and on restart.
+- **Nothing else is kept.** Proposals, pasted instructions, prompts and replies stay in the browser tab and the
+  request. Logs carry counts, categories and error codes only.
+
+The live check needs approval because it makes billable calls; see the plan in
+[#912](https://github.com/michael-rechani/foundry-agent-accelerator/issues/912).
 The Lab and the experiment CLI share one engine core, `workbench/benchmark_core/` ([#899](https://github.com/michael-rechani/foundry-agent-accelerator/issues/899)).
 It holds the only copy of the library cases and the price table (`benchmark_core/data/`), the failure
 taxonomy, pricing, the run loop and the result builder, and it ships in the Lab image. The same answers therefore
@@ -412,12 +456,13 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/runs/{runId}/text` | The owner's kept text, `{runId, expiresAt, cases: [{index, caseId, question, answer}]}`, with `Cache-Control: no-store`. `403 entra_signin_required` without sign-in; `404 not_found` for anyone else, after expiry, after deletion, or when no text was kept. |
 | `DELETE /api/evaluate/runs/{runId}/text` | `{deleted: true}`, or `403 entra_signin_required` / `404 not_found` as above. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
-| `GET /api/benchmark-suites` | `{enabled, ttlDays, limits: {maxCases, maxCharacters, maxBytes, maxSuites}, suites}`. `suites` lists the Lab's newest version of each suite as `{id, name, version, fingerprint, caseCount, expectedPointCount, createdAt, expiresAt, versions, canChange}`, and is empty when saving is off. `canChange` is true when the caller may add a version or delete it. With saving on, every route below except preview returns `403 entra_signin_required` without a signed-in person. |
+| `GET /api/benchmark-suites` | `{enabled, ttlDays, limits: {maxCases, maxCharacters, maxBytes, maxSuites}, suites}`. `suites` lists the Lab's newest version of each suite as `{id, name, version, fingerprint, caseCount, expectedPointCount, createdAt, expiresAt, versions, canChange}`, and is empty when saving is off. `canChange` is true when the caller may add a version or delete it. When question drafting is configured, `drafting` gives its status: `{enabled, configured, allowanceUsd, maxProposals, maxInstructionCharacters}`, plus `estimate: {calls, usdLikely, usdAtMost, maxOutputTokens}` and the caller's `todayUsd` when it's on, or `reason` when it isn't. Reading it sends nothing to a model. With saving on, every route below except preview returns `403 entra_signin_required` without a signed-in person. |
 | `POST /api/benchmark-suites/preview` | Body `{text, format?: "csv" \| "jsonl", filename?, columns?: {question, expected_point?}}`. Stores nothing. `{format, fingerprint, caseCount, cases, columns, ignoredColumns}`, or `400 invalid_suite` with `problems: [{line, message}]`, `columns` and `needsMapping`. |
 | `POST /api/benchmark-suites` | Body `{name, text, format?, filename?, columns?}`. `201 {suite, created: true}` for a new version, `200 {suite, created: false}` when the newest version already has these questions, or `400 invalid_suite`, `403 suite_not_yours` (a new version of someone else's suite), `409 not_enabled`, `409 too_many_suites`, `409 suite_changed`, `503 suites_unavailable`. |
 | `GET /api/benchmark-suites/{id}?version=<n>` | The suite version with its `cases`, or `404 not_found`. |
 | `GET /api/benchmark-suites/{id}/export?format=jsonl\|csv&version=<n>` | The version as a file download, with its `X-Suite-Fingerprint` header. CSV cells that could start a formula get a leading `'`. |
 | `DELETE /api/benchmark-suites/{id}` | `204`. Deletes every version of the suite, or `403 suite_not_yours` unless the caller created it. |
+| `POST /api/agent-test-cases?for=benchmark` | Question drafting; no route of its own. Body `{agent, confirmCost: true, instructions?}`; `instructions` only for an imported or Foundry agent. One model call. `{proposals: [{id, category, question, expectedPoint, reason}], dropped, spend: {usd, countedUsd, todayUsd, allowanceUsd}}`. Refusals before any call: `400 invalid`, `403 entra_signin_required`, `409 not_enabled`, `409 no_list_price`, `429 over_budget` (with `todayUsd`), `429 daily_budget`. A failed call that was billed includes `spend` in its error. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>&include_partial=<true\|false>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
 
 `GET /api/config` also reports `lab_evaluations: {enabled, cap_usd}`.

@@ -104,12 +104,15 @@ class RevisionInput(Instructions):
 
 
 class DesignLoop:
-    """POST /api/agent-test-cases writes cases, /api/agent-test-runs runs and screens one, and /api/agent-test-revisions revises."""
+    """POST /api/agent-test-cases writes cases (or, with `?for=benchmark`, benchmark questions), /api/agent-test-runs runs and screens one, and /api/agent-test-revisions revises."""
 
     def __init__(self, settings, gateway, receipts, retry_after_seconds, gate, budgets, limits=None):
         self.settings, self.gateway, self.receipts = settings, gateway, receipts
         self.retry_after_seconds, self.gate, self.budgets = retry_after_seconds, gate, budgets
         self.limits = limits or UsageLimits(settings.daily_turns_per_caller, settings.daily_turns_per_lab)
+        # benchmark_drafts.BenchmarkDrafts, which answers `?for=benchmark` on the case-drafting route, so drafting
+        # benchmark questions needs no route of its own.
+        self.benchmark_drafts = None
         self.router = APIRouter()
         self.router.add_api_route("/api/agent-test-cases", self.draft_cases, methods=["POST"])
         self.router.add_api_route("/api/agent-test-runs", self.run_case, methods=["POST"])
@@ -200,6 +203,10 @@ class DesignLoop:
         return (text, output, usage, round((time.monotonic() - started) * 1000)), None
 
     async def draft_cases(self, request: Request):
+        if request.query_params.get("for") == "benchmark":
+            if self.benchmark_drafts is None:
+                return self.error(request, 409, "not_enabled")
+            return await self.benchmark_drafts.draft(request)
         return await self.admitted(request, self.write_cases, CaseDraftInput)
 
     async def write_cases(self, request, data):

@@ -321,13 +321,14 @@ async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CH
 
 
 async def run_preview(client, *, template_id, model, prompt, reasoning=False, usage=None, admit_model_call=None,
-                      instructions=None, on_event=None, mcp_plane=None):
+                      instructions=None, on_event=None, mcp_plane=None, max_output_tokens=None):
     """Return (status, text, output items) after a bounded unified-MCP tool loop.
 
     Output items include each function_call_output so the caller can verify receipts the same way it
     does for hosted agents. With store=False, reasoning models need their encrypted reasoning passed back.
     `instructions` replaces the template's, for a draft that has not been published; the caller composes
-    the fixed policy into it. When `on_event` is supplied, tokens stream live via `stream=True`.
+    the fixed policy into it. When `on_event` is supplied, tokens stream live via `stream=True`. `max_output_tokens`
+    caps each call's output (reasoning included), so a caller can bound its cost before it sends anything.
     """
     designer = template_id == DESIGNER_TEMPLATE
     if designer:
@@ -340,6 +341,8 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
         instructions = DESIGNER_INSTRUCTIONS if designer else demo_policy(template_id) + TEMPLATES[template_id]["instructions"]
     streaming = on_event is not None
     options = {"model": model, "instructions": instructions, "store": False, "stream": streaming}
+    if max_output_tokens is not None:
+        options["max_output_tokens"] = max_output_tokens
     if functions:
         options["tools"] = tool_specs(functions.values())
         if reasoning:

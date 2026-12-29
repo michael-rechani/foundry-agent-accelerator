@@ -95,6 +95,17 @@ variable "benchmark_suites_enabled" {
   }
 }
 
+variable "benchmark_drafting_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Let signed-in people ask the Lab's model to draft benchmark questions from an agent's instructions and tools. Each draft is one billable model call with a fixed output limit. The Lab reserves its worst-case cost before sending it and counts it against a daily drafting allowance of lab_evaluation_cap_usd per person, kept on the server. Drafts are not stored: only questions a person approves are saved, as a benchmark suite. Requires benchmark_suites_enabled and lab_evaluations_enabled. Turn on only with approval for the model spend."
+  validation {
+    condition     = !var.benchmark_drafting_enabled || (var.benchmark_suites_enabled && var.lab_evaluations_enabled)
+    error_message = "benchmark_drafting_enabled requires benchmark_suites_enabled and lab_evaluations_enabled, so approved questions are saved as a suite and each person's drafting spend is capped at lab_evaluation_cap_usd per day."
+  }
+}
+
 variable "benchmark_suite_ttl_days" {
   type        = number
   default     = 30
