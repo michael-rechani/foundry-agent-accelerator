@@ -341,20 +341,27 @@ def _pooled_models(reports):
 
 
 def _report_runs(result, where, agent):
-    """Rebuild one config's scored runs, preserving their source agent when known."""
-    rows = case_outcomes(result)
-    if rows is None:
+    """Rebuild every one of a config's runs, preserving their source agent when known.
+
+    Each run is rebuilt from its own measurement row, with its retries, time to first token and typed outcome, and
+    infrastructure errors are kept: they count in reliability, and build_result leaves them out of the scored
+    metrics. `case_outcomes` only checks that the rows are complete and consistent.
+    """
+    if case_outcomes(result) is None:
         raise ValueError(f"{where}: the report has no complete scored per-run rows (case_measurements), "
                          "so it can't be pooled")
-    failed = {(item["case_id"], item["repeat"]): item["reason"] for item in result["failed_cases"]}
+    failed = {(item["case_id"], item["repeat"]): item for item in result["failed_cases"]}
     runs = []
-    for key, row in rows.items():
-        reason = failed.get(key)
+    for row in result["case_measurements"]:
+        failure = failed.get((row["case_id"], row["repeat"]))
+        reason = None if failure is None else failure["reason"]
         runs.append(Run(case_id=row["case_id"], category=row["category"], repeat=row["repeat"],
-                        passed=row["passed"], failures=() if reason is None else (reason,),
-                        seconds=row["latency_s"], input_tokens=row["input_tokens"],
+                        passed=failure is None, failures=() if reason is None else (reason,),
+                        seconds=row["latency_s"], first_reply_seconds=row.get("first_reply_s"),
+                        retries=row.get("retries", 0), input_tokens=row["input_tokens"],
                         output_tokens=row["output_tokens"], cost_usd=row["cost_usd"],
-                        blocked=reason == BLOCKED_REASON,
+                        blocked=reason == BLOCKED_REASON, outcome=None if failure is None else failure.get("outcome"),
+                        output_limited=row.get("output_limited", False),
                         agent=row.get("agent") or case_agent(row["case_id"], agent) or None))
     return runs
 

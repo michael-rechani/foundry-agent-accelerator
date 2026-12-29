@@ -400,12 +400,12 @@ class FoundryGateway:
         client = self._review_project().get_openai_client(
             timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
         )
-        started = time.monotonic()
+        started = streaming.CLOCK()
         stream = await client.responses.create(
             input=prompt, store=False, max_output_tokens=max_output_tokens, stream=True,
             extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}},
         )
-        response, first_token_seconds = await streaming.read_stream(stream, started=started, clock=time.monotonic)
+        response, first_token_seconds = await streaming.read_stream(stream, started=started)
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         return (response.status, _response_text(response, response.output), usage_record(response, agent_name=name),

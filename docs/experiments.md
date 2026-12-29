@@ -319,7 +319,13 @@ concurrent-load throughput.
 (TTFT), and `first_reply_measured` counts the replies they come from. Only a
 streamed reply is timed: Quick Check streams prompt-agent replies, while hosted
 versions and the runner's multi-call conversations don't, so they record
-`first_reply_measured: 0` and null percentiles, never 0 seconds.
+`first_reply_measured: 0` and null percentiles, never 0 seconds. TTFT is timed
+with a high-resolution clock (`time.perf_counter`), and a reading no later than
+the send time is recorded as not measured rather than 0. In a streamed reply, an
+`error` event with a content-filter code is a blocked question; a connection
+lost after the stream started, before its final event, is an incomplete answer
+(`error_incomplete`), not an unreachable agent. Timeouts and stops keep their
+classes, and a stopped question closes its stream at once.
 
 ### Reliability
 
@@ -333,7 +339,10 @@ retry. `case_agreement` gives the share of cases whose scored outcome matched on
 every repeat, or null with fewer than two repeats. `cost_per_successful_task_usd`
 is the cost of every answer divided by the passes, or null when any cost is
 unknown or nothing passed. Both report checkers refuse a reliability block that
-doesn't match the result's runs and `outcome_counts`.
+doesn't match the result's runs and `outcome_counts`. Pooling live reports with
+`import` rebuilds every run from its measurement row, keeping its retries, time
+to first token and infrastructure errors, so the pooled reliability counts them;
+only the scored metrics leave infrastructure errors out.
 
 ### Import existing evidence
 

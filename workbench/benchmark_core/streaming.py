@@ -5,13 +5,19 @@ A streamed reply is read event by event. The clock stops at the first piece of a
 to its first event. The reply's final event carries the whole `Response`, which is read exactly like a reply that
 wasn't streamed, so scoring, usage and pricing don't change.
 
-Only a reply that was really streamed has a time to first token. A reply that wasn't streamed, or that streamed no
-text, has None: not measured, never 0. The text is never kept here; only the final `Response` is returned.
+Only a reply that was really streamed has a time to first token. A reply that wasn't streamed, that streamed no text,
+or whose first text came back no later than the clock can tell apart (a non-positive reading) has None: not measured,
+never 0. Time it with `CLOCK`, a high-resolution clock; `time.monotonic` ticks only every ~16 ms on Windows. The text
+is never kept here; only the final `Response` is returned.
 """
 from __future__ import annotations
 
-from benchmark_core.targets import TurnFailed
+import time
 
+from benchmark_core.targets import TurnFailed
+from safety_errors import CONTENT_FILTER_CODES, ContentFilterBlocked, is_content_filter_error
+
+CLOCK = time.perf_counter
 TEXT_DELTA = "response.output_text.delta"
 FINAL_EVENTS = frozenset({"response.completed", "response.incomplete", "response.failed"})
 
@@ -20,23 +26,49 @@ def _field(item, name):
     return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
 
 
-class StreamTimer:
-    """Watches one reply's events. `started` is the clock reading taken just before the question was sent."""
+def _filter_coded(event):
+    """True when a stream `error` event names a content-filter block, at its top level or in a nested error."""
+    for holder in (event, _field(event, "error")):
+        code = _field(holder, "code") if holder is not None else None
+        if isinstance(code, str) and code.lower() in CONTENT_FILTER_CODES:
+            return True
+    return False
 
-    def __init__(self, started, clock):
-        self.started, self.clock = started, clock
+
+def _dropped(problem):
+    """True when `problem` is a lost connection rather than a timeout: the reply started but never finished.
+
+    httpx and the OpenAI SDK are matched by class name so this module needs neither installed.
+    """
+    names = {(cls.__module__.split(".")[0], cls.__name__) for cls in type(problem).__mro__}
+    if isinstance(problem, TimeoutError) or {name for _, name in names} & {"TimeoutException", "APITimeoutError"}:
+        return False
+    return (isinstance(problem, ConnectionError) or ("httpx", "TransportError") in names
+            or ("openai", "APIConnectionError") in names)
+
+
+class StreamTimer:
+    """Watches one reply's events. `started` is the `clock` reading taken just before the question was sent."""
+
+    def __init__(self, started, clock=None):
+        self.started, self.clock = started, clock or CLOCK
         self.first_token_seconds = None
+        self.text_seen = False
         self.response = None
 
     def see(self, event):
         kind = _field(event, "type")
         if kind == TEXT_DELTA:
-            if self.first_token_seconds is None and _field(event, "delta"):
-                self.first_token_seconds = max(0.0, self.clock() - self.started)
+            if not self.text_seen and _field(event, "delta"):
+                self.text_seen = True
+                elapsed = self.clock() - self.started
+                self.first_token_seconds = elapsed if elapsed > 0 else None
         elif kind in FINAL_EVENTS:
             self.response = _field(event, "response")
         elif kind == "error":
-            # The stream ended without a final reply. Nothing in the event is kept: it may quote the question.
+            # Nothing in the event is kept: it may quote the question.
+            if _filter_coded(event):
+                raise ContentFilterBlocked()
             raise TurnFailed("incomplete")
 
     def finish(self):
@@ -46,27 +78,23 @@ class StreamTimer:
         return self.response, self.first_token_seconds
 
 
-async def read_stream(stream, *, started, clock):
-    """Read an async event stream to its end; returns `StreamTimer.finish()`. The stream is always closed."""
+async def read_stream(stream, *, started, clock=None):
+    """Read an async event stream to its end; returns `StreamTimer.finish()`. The stream is always closed, also when
+    the read is cancelled, so a stopped question doesn't keep its reply streaming.
+
+    A connection lost after the stream started is an incomplete answer, TurnFailed("incomplete"). Timeouts,
+    cancellation and content-filter blocks propagate unchanged.
+    """
     timer = StreamTimer(started, clock)
     try:
         async for event in stream:
             timer.see(event)
+    except Exception as problem:
+        if is_content_filter_error(problem) or isinstance(problem, TurnFailed) or not _dropped(problem):
+            raise
+        raise TurnFailed("incomplete") from None
     finally:
         close = getattr(stream, "close", None)
         if close is not None:
             await close()
-    return timer.finish()
-
-
-def read_stream_sync(stream, *, started, clock):
-    """Like `read_stream`, for the sync SDK's event stream."""
-    timer = StreamTimer(started, clock)
-    try:
-        for event in stream:
-            timer.see(event)
-    finally:
-        close = getattr(stream, "close", None)
-        if close is not None:
-            close()
     return timer.finish()

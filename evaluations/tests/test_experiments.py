@@ -761,6 +761,36 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(pooled["evidence_class"], "live_measured")
         self.assertEqual(pooled["provenance"]["runner"], "evaluations/experiments.py import (pooled live reports)")
 
+    def test_pooling_keeps_retries_time_to_first_token_and_infrastructure_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, paths = self.live_halves(directory)
+            report = json.loads(paths[0].read_text(encoding="utf-8"))
+            part = report["results"][0]
+            answered_row, errored_row = [row for row in part["case_measurements"] if row["passed"]][:2]
+            answered_row.update(first_reply_s=0.42, retries=2)
+            errored_row.update(passed=False, latency_s=None, input_tokens=None, output_tokens=None, cost_usd=None,
+                               retries=1)
+            part["failed_cases"].append({"case_id": errored_row["case_id"], "category": errored_row["category"],
+                                         "repeat": errored_row["repeat"], "reason": "The question timed out.",
+                                         "outcome": "error_timeout"})
+            paths[0].write_text(json.dumps(report), encoding="utf-8")
+            pooled = importer.from_reports(paths, experiment_id="pooled")
+        self.assertEqual(er.errors(pooled), [])
+        (result,) = pooled["results"]
+        rows = {(row["case_id"], row["repeat"]): row for row in result["case_measurements"]}
+        self.assertEqual(rows[(answered_row["case_id"], answered_row["repeat"])]["first_reply_s"], 0.42)
+        self.assertEqual(rows[(errored_row["case_id"], errored_row["repeat"])]["retries"], 1)
+        self.assertEqual(result["latency_s"]["first_reply_p50"], 0.42)
+        reliability = result["reliability"]
+        self.assertEqual((reliability["attempts"], reliability["errors"], reliability["timeouts"],
+                          reliability["retried"], reliability["retries"]),
+                         (len(rows), 1, 1, 2, 3))
+        self.assertEqual(result["outcome_counts"]["error_timeout"], 1)
+        # The timeout is kept for reliability but left out of the scored pass rate.
+        scored = len(rows) - 1
+        passed = sum(row["passed"] for row in rows.values())
+        self.assertAlmostEqual(result["pass_rate"]["mean"], round(passed / scored, 4))
+
     def test_pooling_refuses_overlapping_cases_and_imported_reports(self):
         with tempfile.TemporaryDirectory() as directory:
             _, (first, _) = self.live_halves(directory)

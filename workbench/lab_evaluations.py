@@ -989,7 +989,7 @@ class LabEvaluations:
                 agent["model"], None, estimated_tokens=estimate_input_tokens(prompt) + FOUNDRY_OUTPUT_TOKENS)
             if wait:
                 raise ModelBudgetWait(wait)
-        started = time.monotonic()
+        started = time.perf_counter()
         async with asyncio.timeout(self.settings.timeout):
             call = (self.project_gateway().quick_check_hosted if agent.get("hosted")
                     else self.project_gateway().quick_check_agent)
@@ -998,7 +998,7 @@ class LabEvaluations:
         if agent.get("hosted"):
             self.check_hosted_model(agent, usage)
         no_answer, output_limited = quick_check.read_reply(status, text, incomplete_reason)
-        return {"text": text, "receipts": [], "elapsed_s": time.monotonic() - started,
+        return {"text": text, "receipts": [], "elapsed_s": time.perf_counter() - started,
                 "usage": [usage], "deployment": agent["model"], "no_answer": no_answer, "output_limited": output_limited,
                 # Set only for a streamed reply (benchmark_core.streaming); otherwise not measured.
                 "first_token_s": timing[0] if timing else None}

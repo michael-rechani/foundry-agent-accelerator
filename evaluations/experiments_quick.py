@@ -197,14 +197,16 @@ def open_foundry(endpoint):
         DefaultAzureCredential() as credential,
         AIProjectClient(endpoint=endpoint, credential=credential, allow_preview=True,
                         retry_total=0, connection_timeout=30, read_timeout=60) as project,
-        project.get_openai_client(timeout=DEFAULT_TIMEOUT_SECONDS, max_retries=0) as client,
     ):
-        yield FoundryClient(project, client)
+        yield FoundryClient(project, endpoint=endpoint)
 
 
 class FoundryClient:
-    def __init__(self, project, client):
-        self.project, self.client = project, client
+    def __init__(self, project, *, endpoint=None, async_client=None):
+        """`project` is the sync project client (versions, hosted sessions). Streamed asks use the async SDK: pass
+        `async_client` (an AsyncOpenAI-like client), or `endpoint` to open one inside the loop."""
+        self.project, self.endpoint = project, endpoint
+        self.async_client, self.async_stack = async_client, None
 
     async def version(self, name, version):
         details = await asyncio.to_thread(self.project.agents.get_version, agent_name=name, agent_version=version)
@@ -245,17 +247,44 @@ class FoundryClient:
             delete=delete)
         return self._read(response, name)
 
+    async def _async_responses(self):
+        """The async OpenAI client for streamed asks, opened inside the running loop on first use; `aclose` closes it.
+
+        Streaming runs on the async SDK, not in a thread, so cancelling a question (a timeout or Ctrl+C) closes its
+        stream at once instead of leaving a worker thread reading the rest of the reply.
+        """
+        if self.async_client is None:
+            from azure.ai.projects.aio import AIProjectClient
+            from azure.identity.aio import DefaultAzureCredential
+
+            stack = contextlib.AsyncExitStack()
+            try:
+                credential = await stack.enter_async_context(DefaultAzureCredential())
+                project = await stack.enter_async_context(AIProjectClient(
+                    endpoint=self.endpoint, credential=credential, allow_preview=True, retry_total=0,
+                    connection_timeout=30, read_timeout=60))
+                self.async_client = await stack.enter_async_context(
+                    project.get_openai_client(timeout=DEFAULT_TIMEOUT_SECONDS, max_retries=0))
+            except BaseException:
+                await stack.aclose()
+                raise
+            self.async_stack = stack
+        return self.async_client
+
+    async def aclose(self):
+        stack, self.async_stack, self.async_client = self.async_stack, None, None
+        if stack is not None:
+            await stack.aclose()
+
     async def ask(self, name, version, prompt):
         """(status, text, usage record, incomplete reason, seconds to first token) for one question, like the Lab's
         quick_check_agent. The reply is streamed so its time to first token is measured (benchmark_core.streaming)."""
-        def call():
-            started = time.monotonic()
-            stream = self.client.responses.create(
-                input=prompt, store=False, max_output_tokens=quick_check.OUTPUT_TOKENS, stream=True,
-                extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}})
-            return streaming.read_stream_sync(stream, started=started, clock=time.monotonic)
-
-        response, first_token_seconds = await asyncio.to_thread(call)
+        client = await self._async_responses()
+        started = streaming.CLOCK()
+        stream = await client.responses.create(
+            input=prompt, store=False, max_output_tokens=quick_check.OUTPUT_TOKENS, stream=True,
+            extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}})
+        response, first_token_seconds = await streaming.read_stream(stream, started=started)
         return (*self._read(response, name), first_token_seconds)
 
     @staticmethod
@@ -395,7 +424,7 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, 
     return report
 
 
-def command_quick(args, *, open_client=None, environ, clock=time.monotonic, now=None):
+def command_quick(args, *, open_client=None, environ, clock=time.perf_counter, now=None):
     check_target(args)
     questions = gather_questions(args)
     prices = datasets.load_json(PRICES_PATH)
@@ -476,8 +505,13 @@ async def _live(client, args, cases, prices, *, clock):
     library_runs.say(f"Quick Check (indicative): {args.agent}@{args.version} ({model}"
                      f"{', hosted, a new pinned session per question' if hosted else ''}), {len(cases)} questions, "
                      f"at most {money(estimate['usdAtMost'])}. Press Ctrl+C to stop.")
-    tally = await ask_all(client, args, cases, model, uses_tools, prices, args.max_cost_usd,
-                          clock=clock, seconds_allowed=args.timeout, hosted=hosted)
+    try:
+        tally = await ask_all(client, args, cases, model, uses_tools, prices, args.max_cost_usd,
+                              clock=clock, seconds_allowed=args.timeout, hosted=hosted)
+    finally:
+        aclose = getattr(client, "aclose", None)
+        if aclose is not None:
+            await aclose()
     return tally, model, uses_tools, hosted
 
 
