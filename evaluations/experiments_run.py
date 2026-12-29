@@ -80,6 +80,7 @@ MAX_INSTRUCTIONS_CHARS = 100_000
 RECEIPT_CHECKS = ("expected_tools", "expected_verified_tools", "expected_calculator_result",
                   "expected_calculator_lines", "expected_calculator_reconciliation", "expected_quote_result")
 MODEL_DATE = re.compile(r"-20\d{2}-\d{2}-\d{2}$")
+NO_CACHED_COUNT = "no cached-token count reported"
 BLOCKED_LIMIT = ("A case the platform's content filter rejected is not a pass and not an agent failure: the agent "
                  "never answered it. It is listed in the failed cases as blocked and counts as not passed in the "
                  "pass rate, so read the pass rate with that in mind.")
@@ -736,6 +737,15 @@ def _call_cost(prices, config, call, answering=None):
                     routed=is_router(config["model"]))
 
 
+def _cap_cost(prices, config, call, answering=None):
+    """What a call counts against the cost cap. A call with no cached-token count has no cost, but still counts at
+    its upper bound: priced as if none of its input was cached, since cached input is never dearer."""
+    cost = _call_cost(prices, config, call, answering)
+    if cost is None and call["cached_tokens"] is None:
+        cost = _call_cost(prices, config, {**call, "cached_tokens": 0}, answering)
+    return cost
+
+
 def unpriced_reason(prices, config, call, answering=None):
     """Why a model call could not be priced, in a few words, or None when it could.
 
@@ -745,6 +755,8 @@ def unpriced_reason(prices, config, call, answering=None):
         return None
     if call["input_tokens"] is None or call["output_tokens"] is None:
         return "no token counts reported"
+    if call["cached_tokens"] is None and _cap_cost(prices, config, call, answering) is not None:
+        return NO_CACHED_COUNT
     reported, _ = _priced_as(config, call, answering)
     if reported is None:
         return "no model name reported"
@@ -1010,8 +1022,12 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
             for call in wrapped.calls:
                 reason = unpriced_reason(prices, config, call, answering)
                 if tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
-                    log(f"  {config['id']}: {reason}. Calls like this are not counted in the spend or against the cap.")
-            tally.spent += sum(cost for cost in costs if cost is not None)
+                    log(f"  {config['id']}: {reason}. "
+                        + ("These calls have no cost in the report, but count against the cap as if none of "
+                           "their input was cached." if reason == NO_CACHED_COUNT
+                           else "Calls like this are not counted in the spend or against the cap."))
+            tally.spent += sum(cost for call in wrapped.calls
+                               if (cost := _cap_cost(prices, config, call, answering)) is not None)
             tally.observe_models(config, wrapped.calls)
             if abort:
                 raise abort

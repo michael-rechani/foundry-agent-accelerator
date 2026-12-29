@@ -1055,6 +1055,35 @@ class ExecutorTests(unittest.TestCase):
         self.assertIsNone(runner.answering_model(calls("model-router", None)))
         self.assertIsNone(runner.answering_model([]))
 
+    def test_a_call_without_a_cached_count_still_counts_against_the_cap_at_its_upper_bound(self):
+        record = runner.usage_record
+
+        def without_cached(*args, **kwargs):
+            return {**record(*args, **kwargs), "cached_tokens": None}
+
+        lines = []
+        with mock.patch.object(runner, "usage_record", side_effect=without_cached):
+            *_, tally = fake_live(cap=100, log=lines.append)
+            self.assertGreater(tally.spent, 0)
+            self.assertEqual(tally.unpriced["plain"], {runner.NO_CACHED_COUNT: tally.unpriced_calls("plain")})
+            notices = [line for line in lines if runner.NO_CACHED_COUNT in line]
+            self.assertEqual(len(notices), 2)  # once per config
+            self.assertIn("count against the cap", notices[0])
+            self.assertTrue(all(run.cost_usd is None for rows in tally.runs.values() for run in rows))
+            with self.assertRaises(runner.Aborted) as caught:
+                fake_live(cap=1e-9)
+        self.assertIn("cost cap", str(caught.exception))
+
+    def test_the_unpriced_reason_for_a_missing_cached_count_names_it(self):
+        config = {"model": "gpt-4.1-mini", "deployed": False}
+        call = {"input_tokens": 1000, "cached_tokens": None, "output_tokens": 100, "reported_model": "gpt-4.1-mini"}
+        self.assertEqual(runner.unpriced_reason(PRICES, config, call), runner.NO_CACHED_COUNT)
+        self.assertGreater(runner._cap_cost(PRICES, config, call), 0)
+        unpriced = {"model": "gpt-9-unpriced", "deployed": False}
+        self.assertEqual(runner.unpriced_reason(PRICES, unpriced, {**call, "reported_model": "gpt-9-unpriced"}),
+                         "no price for gpt-9-unpriced")
+        self.assertIsNone(runner._cap_cost(PRICES, unpriced, {**call, "reported_model": "gpt-9-unpriced"}))
+
     def test_a_cost_cap_stops_the_run_and_keeps_what_was_finished(self):
         with self.assertRaises(runner.Aborted) as caught:
             fake_live(cap=1e-9)

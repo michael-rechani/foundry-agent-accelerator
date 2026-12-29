@@ -519,7 +519,9 @@ report. These are the only label changes:
   list prices, never a billed amount, and the Markdown report says so under its
   results table ("Est. cost per 100 chats"). Cached input has its own price, so
   a call that reports no cached-token count has no cost: it stays unknown rather
-  than being priced as if nothing was cached. When any answered run has no cost,
+  than being priced as if nothing was cached. It still counts against the cost
+  cap at its upper bound, priced as if none of its input was cached, and the
+  run log names the reason ("no cached-token count reported"). When any answered run has no cost,
   the configuration's cost per 100 conversations is unknown and a note says how
   many runs lacked one. Recording library answers refuses such a run instead of
   saving a made-up 0; run the same command again to retry it.
