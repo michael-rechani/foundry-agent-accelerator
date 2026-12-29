@@ -276,6 +276,73 @@ reasons as the Lab's Compare step. It labels an otherwise within-limits run
 improved only when the paired pass-rate interval is entirely above zero. It
 does not run either agent or write a report.
 
+### End-to-end CI example
+
+The gate only reads two recorded reports, so the CI job needs no Azure
+credentials and makes no model calls. Record the candidate with a separately
+approved run, such as `run` or the Lab's saved runs. Then give the gate both
+reports.
+
+You can try the gate locally on two committed reports. These reports are a
+rerun of the same test-set name, but the test set changed between them, so the
+gate refuses to compare them:
+
+```text
+$ python evaluations/experiments.py regression \
+    evaluations/experiments/reports/finance-extended-v1-router-default.json \
+    evaluations/experiments/reports/finance-extended-v1-router-default-failed-rerun.json
+These runs share a test-set name, but their fingerprints differ, so the questions or checks changed between them. Pick runs with the same fingerprint.
+$ echo $?
+2
+```
+
+No committed pair currently shares a fingerprint, so none of them can show a
+passing comparison. With a comparable pair, the command prints
+`<candidate> vs <baseline>: <verdict>` and the verdict reasons, then exits
+`0` or `1`.
+
+This workflow gates a candidate report against a baseline report that is kept
+in the repository. Pin actions to full commit SHAs, as
+[`validate.yml`](../.github/workflows/validate.yml) does:
+
+```yaml
+name: Benchmark regression gate
+on:
+  pull_request:
+    paths: ["benchmarks/**"]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@<full commit SHA> # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@<full commit SHA> # v7
+        with:
+          python-version: "3.14"
+      - name: Install evaluation dependencies
+        run: python -m pip install --require-hashes -c evaluations/requirements.txt -r evaluations/requirements.lock
+      - name: Gate the candidate against the baseline
+        run: |
+          set +e
+          python evaluations/experiments.py regression benchmarks/baseline.json benchmarks/candidate.json
+          code=$?
+          case $code in
+            0) echo "Within limits or improved." ;;
+            1) echo "::error::Regressed or inconclusive. Read the reasons above." ;;
+            *) echo "::error::Invalid or incomparable reports. Read the reasons above." ;;
+          esac
+          exit $code
+```
+
+Any nonzero exit fails the job. An `inconclusive` result fails too, because the
+reports don't have enough evidence to show that the candidate held up. To
+accept a new baseline, replace `benchmarks/baseline.json` in a reviewed change.
+Don't edit a report's recorded thresholds to get a run through the gate.
+Reports with missing, transcribed or illustrative evidence exit `2`.
+
 The repository's Validate workflow runs fixture tests for the gate
 and validates committed report contracts offline. It does not generate fresh
 model results or require every historical demo report to pass a release gate.
