@@ -355,7 +355,10 @@ def _reliability_problems(where, result, runs, counts):
             if (expected is None) != (block[rate] is None) or (
                     expected is not None and abs(block[rate] - expected) > scoring_contract.RATE_TOLERANCE):
                 problems.append(f"{where}.reliability.{rate}: isn't {count} over attempts")
-        if block["retries"] < block["retried"]:
+        stopped = block.get("retries_before_stop", 0)
+        if stopped > block["retries"]:
+            problems.append(f"{where}.reliability: more retries before the stop than retries")
+        elif block["retries"] - stopped < block["retried"]:
             problems.append(f"{where}.reliability: fewer retries than retried runs")
     agreement = result.get("case_agreement")
     if agreement is not None:

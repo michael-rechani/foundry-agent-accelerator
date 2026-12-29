@@ -371,7 +371,9 @@ classes, and a stopped question closes its stream at once.
 Each result can carry a `reliability` block, built by the shared runner for the
 Lab, `quick` and `run`: `attempts` (questions actually asked), `errors` and
 `timeouts` with their rates, `retried` (runs that needed at least one retry),
-`retry_rate` and `retries` (the total). Only retries of the target count: the
+`retry_rate` and `retries` (the total). When a Quick Check stops on a question
+its retries didn't get through, those retries are in `retries` and listed as
+`retries_before_stop`; that question has no attempt, so it's in no rate. Only retries of the target count: the
 runner's `PacedClient` retries a 429, 408/409, 5xx or a timeout up to its
 attempt limit, and each retry is recorded. The Lab's own budget pacing is not a
 retry. `case_agreement` gives the share of cases whose scored outcome matched on

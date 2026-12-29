@@ -845,6 +845,27 @@ describe('chart data', () => {
     assert.equal(streamed.agreement.value, '3 of 4')
     assert.equal(streamed.agreement.tone, 'watch')
     assert.equal(streamed.success.value, '$0.0012')
+
+    // Retries sent for the question a busy stop ended are named, never hidden.
+    const stopped = rows({
+      reliability: {
+        attempts: 1,
+        errors: 0,
+        error_rate: 0,
+        timeouts: 0,
+        timeout_rate: 0,
+        retried: 0,
+        retry_rate: 0,
+        retries: 3,
+        retries_before_stop: 3,
+      },
+    })
+    assert.equal(stopped.retries.value, '0 of 1 (3 retries)')
+    assert.equal(stopped.retries.tone, 'watch')
+    assert.match(
+      stopped.retries.detail,
+      /^No answered question had to be sent again\. 3 of the retries went to the question the run stopped on/,
+    )
   })
 
   it('parses reliability and drops a block whose counts are not whole', () => {
@@ -865,6 +886,19 @@ describe('chart data', () => {
     })
     const parsed = parseReport(fresh).results[0]
     assert.equal(parsed.reliability?.retry_rate, 0.5)
+    assert.equal(parsed.reliability?.retries_before_stop, undefined)
+    fresh.results[0].reliability.retries_before_stop = 1
+    assert.equal(
+      parseReport(fresh).results[0].reliability?.retries_before_stop,
+      1,
+    )
+    // More retries before the stop than retries in all is not a count to show.
+    fresh.results[0].reliability.retries_before_stop = 2
+    assert.equal(
+      parseReport(fresh).results[0].reliability?.retries_before_stop,
+      undefined,
+    )
+    delete fresh.results[0].reliability.retries_before_stop
     assert.deepEqual(parsed.case_agreement, { cases: 2, agreeing: 2, rate: 1 })
     assert.equal(parsed.cost_per_successful_task_usd, 0.002)
     fresh.results[0].reliability.errors = 0.5

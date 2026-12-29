@@ -1,6 +1,7 @@
 """The shared benchmark engine core (#899): failure taxonomy, pricing, the run loop and the single data files."""
 
 import asyncio
+import datetime
 import time
 import types
 import unittest
@@ -328,6 +329,40 @@ class HostedModelCheckTests(unittest.TestCase):
         for reported in (None, "", "gpt-4.1-mini-2025-04-14", "GPT-4.1-mini"):
             with self.subTest(reported=reported):
                 quick_check.check_hosted_model(self.PRICES, "gpt-4.1-mini", self.usage(reported))
+
+
+class BusyWaitTests(unittest.TestCase):
+    """How long a Quick Check waits before asking a throttled service again (#950)."""
+
+    def throttled(self, status=429, **headers):
+        response = types.SimpleNamespace(headers={name.replace("_", "-"): value for name, value in headers.items()})
+        return types.SimpleNamespace(status_code=status, response=response)
+
+    def test_the_service_hint_is_honored_within_bounds(self):
+        for headers, wait in (({"retry_after_ms": "2500"}, 2.5), ({"retry_after": "3"}, 3.0),
+                              ({"retry_after_ms": "10", "retry_after": "9"}, 1.0), ({"retry_after": "600"}, 20.0),
+                              ({"retry_after": "soon"}, quick_check.BUSY_WAIT_DEFAULT), ({}, 5.0)):
+            with self.subTest(headers=headers):
+                self.assertEqual(quick_check.busy_wait(self.throttled(**headers), uses_tools=False), wait)
+
+    def test_an_http_date_hint_is_timed_from_now_in_utc_within_bounds(self):
+        now = datetime.datetime(2026, 10, 21, 7, 28, 0, tzinfo=datetime.timezone.utc)
+        for header, wait in (("Wed, 21 Oct 2026 07:28:07 GMT", 7.0), ("Wed, 21 Oct 2026 07:30:00 GMT", 20.0),
+                             ("Wed, 21 Oct 2026 07:27:00 GMT", 1.0), ("Wed, 21 Oct 2026 07:28:03 -0000", 3.0),
+                             ("Not a date at all", quick_check.BUSY_WAIT_DEFAULT)):
+            with self.subTest(header=header):
+                self.assertEqual(quick_check.busy_wait(self.throttled(retry_after=header), uses_tools=False, now=now),
+                                 wait)
+        # retry-after-ms is a number only; a date there is ignored in favor of Retry-After.
+        self.assertEqual(quick_check.busy_wait(self.throttled(retry_after_ms="Wed, 21 Oct 2026 07:28:09 GMT",
+                                                              retry_after="4"), uses_tools=False, now=now), 4.0)
+
+    def test_only_a_429_without_tools_is_asked_again(self):
+        self.assertIsNone(quick_check.busy_wait(self.throttled(), uses_tools=True))
+        for status in (500, 503, None):
+            with self.subTest(status=status):
+                self.assertIsNone(quick_check.busy_wait(self.throttled(status), uses_tools=False))
+        self.assertIsNone(quick_check.busy_wait(TimeoutError(), uses_tools=False))
 
 
 class DataFileTests(unittest.TestCase):

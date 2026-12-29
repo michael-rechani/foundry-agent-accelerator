@@ -184,7 +184,7 @@ reply names). An answer counts only when the reply names that session and the co
 (or, for a router, the model it picked, priced with the router fee).
 Otherwise the run stops with the answer unscored, and its cost is still counted. The run also
 stops on the Lab's other rules: the cap, an answer without priceable usage, two unreachable
-answers in a row, a busy model, a refused sign-in, or Ctrl+C. The report covers the
+answers in a row, a model still busy after its retries, a refused sign-in, or Ctrl+C. The report covers the
 questions answered so far.
 
 The cases, reply reading, checks, outcomes, notes and limits come from
@@ -477,8 +477,13 @@ The **Reliability** panel sits under the tiles, so a fast, cheap agent can't hid
   Content-filter blocks aren't errors. Questions a run stopped before asking aren't counted.
 - **Timeouts**: the share of errors where no reply came back in time.
 - **Retried**: questions the agent's service had to be asked again (a 429 or a service error, then a successful
-  or failed retry). The Lab pacing itself to stay under its own model budget isn't a retry. Quick Check doesn't
-  retry a busy service (the run stops instead), so it shows 0 there; `experiments.py run` records real retries.
+  or failed retry). The Lab pacing itself to stay under its own model budget isn't a retry. Quick Check, in the Lab
+  and the CLI, retries a busy service (HTTP 429) up to 3 times for an agent without tools. It waits the service's
+  `Retry-After` hint (seconds or an HTTP date), kept between 1 and 20 seconds, or 5 seconds when there's none. A
+  tool-using or hosted agent may have made billed calls before the 429, so it isn't asked again and the run stops as
+  busy. Retries sent for the question a run stopped on are in the retry total, listed as `retries_before_stop`, but
+  that question has no attempt, so it's in no rate or pass rate. Stopping a run while it waits to retry charges no
+  worst-case cost, because nothing is in flight.
 - **First words**: typical time to first token (TTFT), measured only on streamed replies. A reply that wasn't
   streamed is **not measured**, never 0. Prompt-agent Quick Checks stream; hosted versions and multi-call
   `experiments.py run` conversations don't, so they show reply time only.
@@ -534,7 +539,8 @@ the files in the browser; nothing is sent to the Lab server or anywhere else.
   `foundry-agent-lab/benchmark-report-export` and `schema_version` 1.
 
 Each export names the target (agent, version and model), run date, evidence class, method and limits, the pass rate
-with its denominator, the outcome counts, reply time p50 and p95, and cost. Every measure is labeled **Measured**,
+with its denominator, the outcome counts, reply time p50 and p95, cost, and the reliability rows (errors, timeouts,
+retries, first words, repeat agreement and cost per passed question, each **Not measured** when the report lacks it). Every measure is labeled **Measured**,
 **Estimate** (cost is always an estimate) or **Unavailable**; copied or illustrative numbers are **Not assessed**. The
 numbers come from the same functions the scorecard uses
 ([`report-export.ts`](../workbench/frontend/src/evaluate-report/report-export.ts)), so the export and the page agree.

@@ -44,6 +44,8 @@ class LoopResult:
     attempts: list = field(default_factory=list)
     # Why the loop stopped before the last case, or None when it asked every case.
     stop_reason: str | None = None
+    # Retries sent for a question the run stopped on before it got an attempt (see `Policy.stopped_retries`).
+    stopped_retries: int = 0
 
 
 class Policy:
@@ -54,6 +56,10 @@ class Policy:
     # Exceptions that are a failed question; anything else propagates.
     classifies: tuple = (Exception,)
     busy_retries = 0
+    # Retries sent for a question that ended the run without an attempt: the model stayed busy, or the run was
+    # cancelled while waiting to retry. They are real calls to the target, so reliability counts them, but they have no
+    # attempt and are never in a pass rate.
+    stopped_retries = 0
     # A test for a content-filter rejection, or None for `classify_failure`'s own.
     blocked = None
 
@@ -102,7 +108,9 @@ async def run_cases(cases, ask, score, *, policy=None, repeats=1, finished=froze
                 result.attempts.append(attempt)
             if reason:
                 result.stop_reason = reason
+                result.stopped_retries = policy.stopped_retries
                 return result
+    result.stopped_retries = policy.stopped_retries
     return result
 
 
@@ -125,27 +133,38 @@ async def run_one(case, repeat, ask, score, *, policy=None):
 
 
 async def _ask(case, repeat, ask, policy):
-    """(Attempt, None) for a question that answered or failed, or (None, stop reason) when the run must stop."""
+    """(Attempt, None) for a question that answered or failed, or (None, stop reason) when the run must stop.
+
+    Retries sent for a question that ends without an attempt (a stop, or any exception, cancellation included) are
+    added to `policy.stopped_retries`, so reliability still counts them.
+    """
     retries = 0
-    for retry in range(policy.busy_retries + 1):
-        try:
-            return Attempt(case, repeat, reply=await ask(case, repeat), retries=retries), None
-        except policy.passes:
-            raise
-        except policy.classifies as problem:
-            reason = policy.stop_for(problem)
-            if reason:
-                return None, reason
-            wait = policy.retry_after(problem)
-            if wait is not None:
-                if retry == policy.busy_retries:
+    try:
+        for retry in range(policy.busy_retries + 1):
+            try:
+                return Attempt(case, repeat, reply=await ask(case, repeat), retries=retries), None
+            except policy.passes:
+                raise
+            except policy.classifies as problem:
+                reason = policy.stop_for(problem)
+                if reason:
+                    policy.stopped_retries += retries
+                    return None, reason
+                wait = policy.retry_after(problem)
+                if wait is not None:
+                    if retry == policy.busy_retries:
+                        policy.stopped_retries += retries
+                        return None, policy.busy(problem)
+                    await policy.sleep(wait)
+                    retries += bool(policy.retried(problem))
+                    continue
+                failure = (classify_failure(problem) if policy.blocked is None
+                           else classify_failure(problem, is_blocked=policy.blocked))
+                if failure is None:
+                    policy.stopped_retries += retries
                     return None, policy.busy(problem)
-                await policy.sleep(wait)
-                retries += bool(policy.retried(problem))
-                continue
-            failure = (classify_failure(problem) if policy.blocked is None
-                       else classify_failure(problem, is_blocked=policy.blocked))
-            if failure is None:
-                return None, policy.busy(problem)
-            return Attempt(case, repeat, failure=failure, error=problem, retries=retries), None
+                return Attempt(case, repeat, failure=failure, error=problem, retries=retries), None
+    except BaseException:
+        policy.stopped_retries += retries
+        raise
     raise AssertionError("unreachable")  # pragma: no cover

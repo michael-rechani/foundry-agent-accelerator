@@ -189,7 +189,8 @@
             "timeout_rate": {"$ref": "#/$defs/unit_or_null"},
             "retried": {"type": "integer", "minimum": 0},
             "retry_rate": {"$ref": "#/$defs/unit_or_null"},
-            "retries": {"type": "integer", "minimum": 0}
+            "retries": {"type": "integer", "minimum": 0},
+            "retries_before_stop": {"type": "integer", "minimum": 0}
           }
         },
         "case_agreement": {

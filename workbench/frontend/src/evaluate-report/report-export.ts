@@ -40,6 +40,7 @@ import {
   readinessFor,
   readinessLabels,
   readinessSentence,
+  reliabilityRows,
   statusLabels,
   storedVerdictNote,
   subjectOf,
@@ -67,6 +68,15 @@ export const metricStatusLabels: Record<MetricStatus, string> = {
   estimated: 'Estimate',
   unavailable: 'Unavailable',
   unverified: 'Not assessed',
+}
+
+// One row of the scorecard's Reliability panel. `value` reads "Not measured" when it wasn't.
+export type ExportReliability = {
+  key: string
+  label: string
+  value: string
+  status: MetricStatus
+  detail: string
 }
 
 export type ExportMetric = {
@@ -124,6 +134,8 @@ export type ReportExport = {
     in_pass_rate: boolean
   }[]
   metrics: ExportMetric[]
+  // Empty for a report made before reliability was recorded.
+  reliability: ExportReliability[]
   kinds: {
     title: string
     cases: number | null
@@ -508,6 +520,24 @@ export function buildExport(
       change: null,
     })
 
+  // The scorecard's Reliability panel, word for word. Its details are fixed text, so nothing here can carry a name.
+  const reliability: ExportReliability[] = (reliabilityRows(result) ?? []).map(
+    (row) => ({
+      key: row.key,
+      label: row.label,
+      value: row.value ?? 'Not measured',
+      status:
+        row.value === null
+          ? 'unavailable'
+          : unmeasured
+            ? 'unverified'
+            : row.key === 'success'
+              ? 'estimated'
+              : 'measured',
+      detail: row.detail,
+    }),
+  )
+
   const kinds = kindRows(
     report,
     result,
@@ -640,6 +670,7 @@ export function buildExport(
     pass_rate: passRate,
     outcomes,
     metrics,
+    reliability,
     kinds,
     cases,
     confidence: confidence.lines,
@@ -702,6 +733,9 @@ const mdTable = (
     ...rows.map((row) => `| ${row.map(cell).join(' | ')} |`),
   ].join('\n')
 
+const NO_RELIABILITY =
+  'Not measured: this report was made before errors, retries and first words were recorded.'
+
 const bullets = (lines: string[]) => lines.map((line) => `- ${line}`).join('\n')
 
 export function toMarkdown(doc: ReportExport) {
@@ -741,6 +775,21 @@ export function toMarkdown(doc: ReportExport) {
       [1],
     ),
   ]
+  parts.push(
+    '## Reliability',
+    doc.reliability.length
+      ? mdTable(
+          ['Measure', 'Value', 'Status', 'What it means'],
+          doc.reliability.map((row) => [
+            row.label,
+            row.value,
+            metricStatusLabels[row.status],
+            row.detail,
+          ]),
+          [1],
+        )
+      : NO_RELIABILITY,
+  )
   if (doc.outcomes.length)
     parts.push(
       '## Outcomes',
@@ -912,6 +961,21 @@ export function toHtmlArticle(doc: ReportExport) {
       ]),
       [1],
     )}</section>`,
+    `<section aria-labelledby="rx-reliability"><h2 id="rx-reliability">Reliability</h2>${
+      doc.reliability.length
+        ? htmlTable(
+            'Errors, timeouts, retries, first words, agreement across repeats and cost per passed question',
+            ['Measure', 'Value', 'Status', 'What it means'],
+            doc.reliability.map((row) => [
+              row.label,
+              row.value,
+              metricStatusLabels[row.status],
+              row.detail,
+            ]),
+            [1],
+          )
+        : `<p>${esc(NO_RELIABILITY)}</p>`
+    }</section>`,
   ]
   if (doc.outcomes.length)
     sections.push(

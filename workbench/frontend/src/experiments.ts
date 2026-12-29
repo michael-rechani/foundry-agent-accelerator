@@ -244,6 +244,8 @@ export type Reliability = {
   retried: number
   retry_rate: number | null
   retries: number
+  // Retries sent for the question the run stopped on. Included in `retries`; that question has no attempt.
+  retries_before_stop?: number
 }
 
 export type ExperimentResult = {
@@ -607,6 +609,7 @@ function parseReliability(value: unknown): Reliability | null {
   )
   if (counts.some((item) => item == null)) return null
   const [attempts, errors, timeouts, retried, retries] = counts as number[]
+  const stopped = wholeCount(value.retries_before_stop)
   const share = (item: unknown) => {
     const found = measured(item)
     return found != null && found >= 0 && found <= 1 ? found : null
@@ -620,6 +623,7 @@ function parseReliability(value: unknown): Reliability | null {
     retried,
     retry_rate: share(value.retry_rate),
     retries,
+    ...(stopped && stopped <= retries ? { retries_before_stop: stopped } : {}),
   }
 }
 

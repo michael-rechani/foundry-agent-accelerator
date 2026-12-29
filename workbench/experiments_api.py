@@ -217,11 +217,15 @@ def _reliability(entry, where, runs, counts):
         if any(numbers[key] != value for key, value in expected.items()):
             raise ReportError(f"{where} doesn't match the outcome counts")
     retries = _count(entry.get("retries"), f"{where}.retries")
-    if retries < numbers["retried"]:
+    # Retries sent for the question a run stopped on: in the total, with no attempt of their own.
+    stopped = (_count(entry["retries_before_stop"], f"{where}.retries_before_stop", retries)
+               if "retries_before_stop" in entry else 0)
+    if retries - stopped < numbers["retried"]:
         raise ReportError(f"{where}.retries can't be fewer than the runs retried")
     rates = {rate_key: _share_of(numbers[key], attempts, entry.get(rate_key), f"{where}.{rate_key}")
              for key, rate_key in (("errors", "error_rate"), ("timeouts", "timeout_rate"), ("retried", "retry_rate"))}
-    return {"attempts": attempts, **numbers, **rates, "retries": retries}
+    return {"attempts": attempts, **numbers, **rates, "retries": retries,
+            **({"retries_before_stop": stopped} if stopped else {})}
 
 
 def _case_agreement(entry, where, case_count):
