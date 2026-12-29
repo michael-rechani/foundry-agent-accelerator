@@ -715,7 +715,7 @@ def config_options(experiment, config, instructions=None):
     mode = mode_of(experiment)
     if mode == "deployed":
         reference = agent_reference(experiment, config)
-        return {"extra_body": {"agent_reference": reference}, "pace_key": f"agent:{reference['name']}"}
+        return {"store": False, "extra_body": {"agent_reference": reference}, "pace_key": f"agent:{reference['name']}"}
     if mode in ("folder", "route"):
         return {"model": config["model"], "instructions": instructions, "store": False, **request_options(config)}
     return request_options(config)
@@ -1317,11 +1317,14 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
     return recompute(report, experiment["baseline_config_id"], None)
 
 
+def partial_path(experiment_id, directory=None):
+    return Path(directory or PARTIAL_DIR) / f"{slug(experiment_id)}-partial.json"
+
+
 def save_partial(experiment_id, tally, directory=None):
     """Keep what a stopped run already paid for, outside Git (evaluations/results/ is ignored)."""
-    directory = Path(directory or PARTIAL_DIR)
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{slug(experiment_id)}-partial.json"
+    path = partial_path(experiment_id, directory)
+    path.parent.mkdir(parents=True, exist_ok=True)
     saved = {config_id: [{**vars(run), "failures": list(run.failures)} for run in rows]
              for config_id, rows in tally.runs.items()}
     details = {"spent_usd": round(tally.spent, 4), "runs": saved}

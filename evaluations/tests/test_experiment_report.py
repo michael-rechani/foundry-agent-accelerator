@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import experiment_report as er
 
@@ -160,6 +161,21 @@ class FileTests(unittest.TestCase):
             with self.assertRaises(er.ReportError):
                 er.write_report(report, path)
             self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_write_does_not_replace_a_report_created_during_the_save(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "report.json"
+            mkstemp = tempfile.mkstemp
+
+            def create_competing_report(*args, **kwargs):
+                path.write_text("another run's report\n", encoding="utf-8")
+                return mkstemp(*args, **kwargs)
+
+            with mock.patch.object(tempfile, "mkstemp", side_effect=create_competing_report):
+                with self.assertRaisesRegex(er.ReportError, "already exists"):
+                    er.write_report(sample(), path)
+            self.assertEqual(path.read_text(encoding="utf-8"), "another run's report\n")
+            self.assertEqual(list(Path(folder).iterdir()), [path])
 
     def test_read_json_rejects_duplicate_keys_nan_and_bad_json(self):
         with tempfile.TemporaryDirectory() as folder:

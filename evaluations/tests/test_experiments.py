@@ -8,6 +8,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -1323,7 +1324,7 @@ class OwnAgentFixture(unittest.TestCase):
                    {"id": "b", "model": "gpt-4.1-mini", "instructions_version": "baseline"}]
         return self.definition(agent="my-agent", agent_folder="agents/my-agent", configs=configs, **changes)
 
-    def run_fake(self, data, script=()):
+    def run_fake(self, data, script=(), *, judge=None):
         clock = FakeClock()
         foundry = ModelFoundry(clock, script)
         client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
@@ -1331,7 +1332,7 @@ class OwnAgentFixture(unittest.TestCase):
         experiment = runner.load_experiment(data)
         dataset_id, cases = runner.select_cases(experiment)
         tally = asyncio.run(runner.run_experiment(experiment, cases, PRICES, client, today=TODAY, max_cost_usd=100,
-                                                  log=lambda *_: None))
+                                                  log=lambda *_: None, judge=judge))
         report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
                                      definition_name="own.json")
         return experiment, foundry, tally, report
@@ -1410,18 +1411,27 @@ class DeployedAgentTests(OwnAgentFixture):
         _, cases = runner.select_cases(experiment)
         self.assertIn("agent_version needs deployed_agent", "\n".join(runner.run_problems(experiment, cases)))
 
-    def test_requests_go_by_reference_with_no_model_and_no_instructions(self):
-        _, foundry, tally, report = self.run_fake(self.deployed())
-        self.assertEqual(len(foundry.calls), 12)  # 2 configs x 2 repeats x 3 turns
-        for call in foundry.calls:
-            self.assertEqual(set(call), {"input", "extra_body"})
-            self.assertEqual(call["extra_body"]["agent_reference"]["type"], "agent_reference")
-        versions = [call["extra_body"]["agent_reference"].get("version") for call in foundry.calls]
-        self.assertEqual(versions, ["1"] * 6 + ["2"] * 6)
-        self.assertEqual({call["extra_body"]["agent_reference"]["name"] for call in foundry.calls}, {"my-agent"})
-        # A follow-up carries the conversation so far.
-        self.assertEqual([m["role"] for m in foundry.calls[2]["input"]], ["user", "assistant", "user"])
-        self.assertEqual(len(tally.runs["a"]), 4)
+    def test_every_deployed_turn_opts_out_of_storage_with_or_without_a_judge(self):
+        for judged in (False, True):
+            with self.subTest(judged=judged):
+                data = self.deployed()
+                judge = None
+                if judged:
+                    data["judge"] = {"deployment": "gpt-5-mini"}
+                    evals = ExperimentEvals(statuses=("completed",))
+                    judge = judge_scoring.FoundryJudge(evals, data["experiment_id"], data["judge"]["deployment"])
+                _, foundry, tally, _ = self.run_fake(data, judge=judge)
+                self.assertEqual(len(foundry.calls), 12)  # 2 configs x 2 repeats x 3 turns
+                for call, version in zip(foundry.calls, ["1"] * 6 + ["2"] * 6, strict=True):
+                    self.assertIs(call.get("store"), False)
+                    self.assertEqual(set(call), {"input", "extra_body", "store"})
+                    self.assertEqual(call["extra_body"], {
+                        "agent_reference": {"type": "agent_reference", "name": "my-agent", "version": version},
+                    })
+                self.assertEqual([m["role"] for m in foundry.calls[2]["input"]], ["user", "assistant", "user"])
+                self.assertEqual(len(tally.runs["a"]), 4)
+                if judged:
+                    self.assertEqual(len(evals.runs), 2)
 
     def test_the_report_names_the_agent_and_version_and_stays_valid(self):
         _, _, _, report = self.run_fake(self.deployed())
@@ -1662,10 +1672,13 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(runner, "PARTIAL_DIR", Path(directory)):
             path = self.write_experiment(directory, configs=[{"id": "router", "model": "model-router"}],
                                          baseline_config_id="router")
+            transcript = Path(directory) / "turns.jsonl"
             code, text = quiet(experiments.main,
-                               ["run", str(path), "--live", "--max-cost-usd", "5", "--require-priced"],
+                               ["run", str(path), "--live", "--max-cost-usd", "5", "--require-priced",
+                                "--transcripts", str(transcript)],
                                open_client=open_client, clock=clock, sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
             partial = er.read_json(Path(directory) / "fake-run-partial.json")
+            self.assertFalse(transcript.exists())
         self.assertEqual(code, 1, text)
         self.assertIn("Agent spend is unknown", text)
         self.assertEqual(len(partial["runs"]["router"]), 1)
@@ -1712,6 +1725,80 @@ class CliTests(unittest.TestCase):
             self.assertIn("already exists", text)
             self.assertEqual(len(foundry.calls), calls)
 
+    def test_colliding_artifact_paths_are_refused_before_any_call_or_write(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(runner, "PARTIAL_DIR", Path(directory)):
+            root = Path(directory)
+            path = self.write_experiment(root)
+            before = path.read_bytes()
+            report, transcript, checkpoint = (root / name for name in ("report.json", "turns.jsonl", "run.sqlite3"))
+            alias = root / "alias"
+            alias.mkdir()
+            linked = root / "definition-link.json"
+            linked.hardlink_to(path)
+            collisions = [
+                (report, path, checkpoint),
+                (report, alias / ".." / report.name, checkpoint),
+                (report, linked, checkpoint),
+                (path, transcript, checkpoint),
+                (report, checkpoint, checkpoint),
+                (report, root / "fake-run-partial.json", checkpoint),
+                (report, report / "turns.jsonl", checkpoint),
+            ]
+            if os.name == "nt":
+                collisions.append((report, root / (report.name + "."), checkpoint))
+                collisions.append((report, Path("\\\\?\\" + str(report)), checkpoint))
+            for output, turns, db in collisions:
+                for flags in ([], ["--overwrite"]):
+                    with self.subTest(output=output, turns=turns, flags=flags), \
+                            mock.patch.object(runner, "open_checkpoint") as open_checkpoint:
+                        code, text = self.main("run", str(path), "--live", "--max-cost-usd", "5",
+                                               "--output", str(output), "--transcripts", str(turns),
+                                               "--checkpoint", str(db), *flags, environ={lr.ENV_ENDPOINT: ENDPOINT})
+                        self.assertEqual(code, 2, text)
+                        self.assertIn("must be distinct", text)
+                        open_checkpoint.assert_not_called()
+                        self.assertEqual(path.read_bytes(), before)
+                        self.assertEqual(set(root.iterdir()), {path, alias, linked})
+
+    def test_a_fresh_run_never_replaces_an_existing_transcript_even_with_overwrite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = self.write_experiment(root)
+            transcript = root / "turns.jsonl"
+            transcript.write_text("existing private transcript\n", encoding="utf-8")
+            output = root / "report.json"
+            code, text = self.main("run", str(path), "--live", "--max-cost-usd", "5", "--overwrite",
+                                   "--output", str(output), "--transcripts", str(transcript),
+                                   environ={lr.ENV_ENDPOINT: ENDPOINT})
+            self.assertEqual(code, 2, text)
+            self.assertIn("transcript", text)
+            self.assertIn("already exists", text)
+            self.assertEqual(transcript.read_text(encoding="utf-8"), "existing private transcript\n")
+            self.assertEqual(set(root.iterdir()), {path, transcript})
+
+    def test_a_transcript_created_after_preflight_is_not_replaced(self):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(runner, "PARTIAL_DIR", Path(directory)):
+            root = Path(directory)
+            path = self.write_experiment(root)
+            output, transcript = root / "report.json", root / "turns.jsonl"
+
+            @contextlib.contextmanager
+            def open_client(endpoint):
+                transcript.write_text("another run's transcript\n", encoding="utf-8")
+                yield foundry.send
+
+            code, text = quiet(experiments.main,
+                               ["run", str(path), "--live", "--max-cost-usd", "5", "--output", str(output),
+                                "--transcripts", str(transcript)],
+                               open_client=open_client, clock=clock, sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
+            self.assertEqual(code, 2, text)
+            self.assertIn("already exists", text)
+            self.assertTrue(foundry.calls)
+            self.assertEqual(transcript.read_text(encoding="utf-8"), "another run's transcript\n")
+            self.assertEqual(er.load_report(output)["experiment_id"], "fake-run")
+
     def test_case_ids_reruns_only_the_named_cases_and_transcripts_keep_answers_and_receipts(self):
         clock = FakeClock()
         foundry = ModelFoundry(clock)
@@ -1725,21 +1812,25 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_experiment(directory, dataset={"id": "library-v4", "case_ids": [wanted]})
             transcripts = Path(directory) / "t.jsonl"
+            output = Path(directory) / "r.json"
             code, text = quiet(experiments.main, ["run", str(path), "--live", "--max-cost-usd", "5", "--output",
-                                                  str(Path(directory) / "r.json"), "--transcripts", str(transcripts)],
+                                                  str(output), "--transcripts", str(transcripts)],
                                open_client=open_client, clock=clock, sleep=clock.sleep,
                                environ={lr.ENV_ENDPOINT: ENDPOINT})
             self.assertEqual(code, 0, text)
             rows = [json.loads(line) for line in transcripts.read_text(encoding="utf-8").splitlines()]
+            report_text = output.read_text(encoding="utf-8")
         self.assertEqual({row["case_id"] for row in rows}, {wanted})
         self.assertEqual(len(rows), 4)  # two configs x two repeats
         self.assertTrue(all(row["turns"][0]["text"] and isinstance(row["turns"][0]["receipts"], list) for row in rows))
+        for row in rows:
+            self.assertNotIn(row["turns"][0]["text"], report_text)
         with self.assertRaises(er.ReportError) as raised:
             runner.select_cases(runner.load_experiment({**copy.deepcopy(LIVE_EXPERIMENT),
                                                         "dataset": {"id": "library-v4", "case_ids": ["nope"]}}))
         self.assertIn("not in the dataset: nope", str(raised.exception))
 
-    def test_a_report_that_cannot_be_written_still_keeps_the_paid_runs(self):
+    def test_a_failed_report_write_keeps_paid_run_metadata_without_a_transcript(self):
         clock = FakeClock()
         foundry = ModelFoundry(clock)
 
@@ -1748,16 +1839,20 @@ class CliTests(unittest.TestCase):
             yield foundry.send
 
         with tempfile.TemporaryDirectory() as directory:
-            path = self.write_experiment(directory)
-            arguments = ["run", str(path), "--live", "--max-cost-usd", "5", "--output", str(Path(directory) / "r.json")]
-            with mock.patch.object(runner, "PARTIAL_DIR", Path(directory)), \
-                    mock.patch.object(er, "write_report", side_effect=er.ReportError(["schema says no"])):
+            root = Path(directory)
+            path = self.write_experiment(root)
+            output, transcript = root / "report.json", root / "turns.jsonl"
+            arguments = ["run", str(path), "--live", "--max-cost-usd", "5", "--output", str(output),
+                         "--transcripts", str(transcript)]
+            with mock.patch.object(runner, "PARTIAL_DIR", root), \
+                    mock.patch.object(er, "write_report", side_effect=er.ReportError(["report write failed"])):
                 code, text = quiet(experiments.main, arguments, open_client=open_client, clock=clock,
                                    sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
-            saved = json.loads((Path(directory) / "fake-run-partial.json").read_text(encoding="utf-8"))
+            saved = er.read_json(root / "fake-run-partial.json")
+            self.assertFalse(transcript.exists())
         self.assertNotEqual(code, 0)
         self.assertIn("could not be written", text)
-        self.assertIn("schema says no", text)
+        self.assertIn("report write failed", text)
         self.assertGreater(saved["spent_usd"], 0)
         self.assertTrue(saved["runs"])
 
