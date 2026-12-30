@@ -903,12 +903,19 @@ text.cmp-axis {
   margin: 0;
 }
 
+.cmp-table-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
 .cmp-filter-status {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 36px;
-  margin-top: 14px;
 }
 
 .cmp-page .cmp-filter-status p {
@@ -924,7 +931,6 @@ text.cmp-axis {
 
 .cmp-columns {
   position: relative;
-  margin-inline-start: auto;
 }
 
 .cmp-columns > summary {

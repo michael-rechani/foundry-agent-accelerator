@@ -308,18 +308,20 @@ export function TestTable({
             </select>
           </label>
         </div>
-        <div className="cmp-filter-status">
-          <p role="status">
-            Showing {shown.length} of {tests.length}{' '}
-            {tests.length === 1 ? 'test' : 'tests'}
-            {active > 0 &&
-              ` · ${active} ${active === 1 ? 'filter' : 'filters'} active`}
-          </p>
-          {active > 0 && (
-            <button type="button" className="ev-button" onClick={onClear}>
-              Clear
-            </button>
-          )}
+        <div className="cmp-table-bar">
+          <div className="cmp-filter-status">
+            <p role="status">
+              Showing {shown.length} of {tests.length}{' '}
+              {tests.length === 1 ? 'test' : 'tests'}
+              {active > 0 &&
+                ` · ${active} ${active === 1 ? 'filter' : 'filters'} active`}
+            </p>
+            {active > 0 && (
+              <button type="button" className="ev-button" onClick={onClear}>
+                Clear
+              </button>
+            )}
+          </div>
           <ColumnPicker hidden={hidden} onColumns={onColumns} />
         </div>
         {missing > 0 && <Missing rows={tests.length} missing={missing} />}

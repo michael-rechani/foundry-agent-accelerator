@@ -1,0 +1,203 @@
+import { expect, test, type Page } from '@playwright/test'
+import { openWorkspace } from './helpers/chat-lab'
+import { mockComparisons } from './helpers/compare-api'
+import { benchmarkPage, openBenchmarks } from './helpers/navigation'
+
+test.use({
+  storageState: { cookies: [], origins: [] },
+  viewport: { width: 1440, height: 900 },
+})
+
+const runs =
+  'runs=lab-run-support-v1,lab-run-support-v2&base=lab-run-support-v1'
+
+async function openCompare(page: Page) {
+  await openWorkspace(page)
+  const state = await mockComparisons(page)
+  await page.route('**/api/evaluate/runs/*/text', (route) =>
+    route.fulfill({ status: 404, json: { error: 'text_not_found' } }),
+  )
+  await openBenchmarks(page)
+  await benchmarkPage(page, 'Compare').click()
+  return state
+}
+
+async function compareTwo(page: Page) {
+  for (const label of ['Support agent v1', 'Support agent v2'])
+    await page
+      .getByRole('checkbox', { name: new RegExp(`^Pick ${label} Jun`) })
+      .check()
+  await page.getByRole('button', { name: 'Compare 2 runs' }).click()
+  await expect(page.getByRole('tab', { name: 'Summary' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+}
+
+const follow = (page: Page, query: string) =>
+  page.evaluate((query) => {
+    window.location.hash = `#benchmarks/compare?${query}`
+  }, query)
+
+const header = (page: Page, name: string) =>
+  page.locator('.cmp-tests thead tr:last-child th', { hasText: name })
+
+test('hides and shows Table columns from the keyboard', async ({ page }) => {
+  await openCompare(page)
+  await compareTwo(page)
+  await page.getByRole('tab', { name: 'Table' }).click()
+  const picker = page.locator('.cmp-columns > summary')
+  await expect(picker).toHaveText('Columns')
+  const sort = page.getByRole('button', { name: 'Sort by baseline time' })
+  await sort.click()
+  const cells = page.locator('.cmp-tests tbody tr').first().locator('th, td')
+  await expect(cells).toHaveCount(8)
+
+  await picker.focus()
+  await page.keyboard.press('Enter')
+  const time = page.getByRole('checkbox', {
+    name: 'Baseline typical reply time',
+  })
+  for (let step = 0; step < 3; step++) await page.keyboard.press('Tab')
+  await expect(time).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(sort).toHaveCount(0)
+  await expect(cells).toHaveCount(7)
+  await expect(header(page, 'Test')).toBeVisible()
+  await expect(header(page, 'Change')).toBeVisible()
+  await expect(page).not.toHaveURL(/sort=/)
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeFocused()
+  await expect(picker).toHaveText('Columns · 1 hidden')
+  await expect(time).toBeHidden()
+
+  await picker.click()
+  for (const box of await page.locator('.cmp-columns input').all())
+    await box.uncheck()
+  await expect(cells).toHaveCount(2)
+  await expect(picker).toHaveText('Columns · 6 hidden')
+  await time.check()
+  await expect(cells).toHaveCount(3)
+  await page.getByRole('heading', { name: 'Every test' }).click()
+  await expect(time).toBeHidden()
+})
+
+test('copies a link that opens the same view without adding history', async ({
+  page,
+}) => {
+  await openCompare(page)
+  await compareTwo(page)
+  const steps = await page.evaluate(() => window.history.length)
+  await page.getByRole('tab', { name: 'Table' }).click()
+  await page.locator('.cmp-filters').getByLabel('Category').selectOption({
+    index: 1,
+  })
+  await page.getByRole('button', { name: 'Sort by compared time' }).click()
+  await page.locator('.cmp-columns > summary').click()
+  await page
+    .getByRole('checkbox', { name: 'Compared est. cost per answer' })
+    .uncheck()
+  await page.getByRole('tab', { name: 'Side by side' }).click()
+  await page.getByRole('button', { name: 'Next test' }).click()
+  const opened = await page.locator('.cmp-side-nav').innerText()
+  const id = await page.locator('.cmp-results [role=tabpanel] h2').innerText()
+  expect(await page.evaluate(() => window.history.length)).toBe(steps)
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text
+        },
+      },
+    })
+  })
+  await page.getByRole('button', { name: 'Copy link' }).click()
+  await expect(page.locator('.cmp-copy [role=status]')).toHaveText(
+    'Link copied.',
+  )
+  const copied = await page.evaluate(() => document.body.dataset.copied ?? '')
+  expect(copied).toBe(page.url())
+  const params = new URLSearchParams(copied.split('?')[1])
+  expect(Object.fromEntries(params)).toMatchObject({
+    runs: 'lab-run-support-v1,lab-run-support-v2',
+    base: 'lab-run-support-v1',
+    vs: 'lab-run-support-v2',
+    view: 'side',
+    sort: 'compared-time',
+    case: id,
+    hide: 'compared-cost',
+  })
+
+  await page.goto('about:blank')
+  await page.goto(copied)
+  await expect(page.locator('.cmp-results h2', { hasText: id })).toBeFocused()
+  await expect(page.locator('.cmp-side-nav')).toHaveText(opened, {
+    useInnerText: true,
+  })
+  await expect(page.locator('.cmp-results [role=alert]')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Table' }).click()
+  await expect(
+    page.locator('.cmp-filters').getByLabel('Category'),
+  ).not.toHaveValue('')
+  await expect(page.locator('.cmp-columns > summary')).toHaveText(
+    'Columns · 1 hidden',
+  )
+  await expect(
+    page.locator('.cmp-tests th[aria-sort=descending]').getByRole('button'),
+  ).toHaveAccessibleName('Sort by compared time')
+})
+
+test('says plainly what a link asks for that isn’t there', async ({ page }) => {
+  const state = await openCompare(page)
+
+  await follow(page, `${runs}&view=side&group=grounded&case=case-99`)
+  await expect(
+    page.getByRole('heading', { name: 'The test in this link isn’t here' }),
+  ).toBeVisible()
+  await expect(page.locator('.cmp-side-nav')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Show the first test' }).click()
+  await expect(page.locator('.cmp-side-nav')).toContainText('Test 1 of 6')
+
+  await follow(page, `${runs}&view=grid&change=nothing`)
+  await expect(page.locator('.cmp-results [role=alert]')).toContainText(
+    'Part of this link couldn’t be used: the view, the change filter.',
+  )
+
+  await follow(
+    page,
+    'runs=lab-run-support-v1,lab-run-gone&base=lab-run-support-v1',
+  )
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'isn’t available to you' }),
+  ).toBeVisible()
+  await expect(page.locator('.cmp-results')).toHaveCount(0)
+  await expect(page.locator('.cmp-actions')).toContainText('1 of 4 picked')
+
+  const asked = state.requests.length
+  await follow(page, 'runs=lab-run-support-v1&base=lab-run-support-v1')
+  await expect(page.getByRole('alert')).toContainText(
+    'This link doesn’t name a comparison the Lab can open.',
+  )
+  await expect(page.locator('.cmp-results')).toHaveCount(0)
+  expect(state.requests).toHaveLength(asked)
+})
+
+test('offers the link to copy by hand when the clipboard refuses', async ({
+  page,
+}) => {
+  await openCompare(page)
+  await compareTwo(page)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error('refused')) },
+    })
+  })
+  await page.getByRole('button', { name: 'Copy link' }).click()
+  await expect(page.locator('.cmp-copy [role=status]')).toContainText(
+    'The browser didn’t allow copying.',
+  )
+  await expect(page.getByLabel('Link to this view')).toHaveValue(page.url())
+})
