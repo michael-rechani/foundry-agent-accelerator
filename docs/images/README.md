@@ -14,7 +14,7 @@ together and keep the images readable at README width.
 | Azure service icons | Unmodified SVG files in `azure-icons/` | Copied unchanged from the official Azure Architecture Center icon set. |
 | README headline | `readme-header.template.svg` | `./docs/images/build-architecture.ps1 -Name readme-header` generates the light and dark banners. |
 | Lab screenshots | Playwright tests in `workbench/frontend/tests/` | `npm test -- --project=desktop` in `workbench/frontend/`, then `./docs/images/refresh-screenshots.ps1` from the repo root |
-| GitHub social preview card (`social-preview.png`, 1280 x 640) | `screenshots/lab-live-canvas-dark.png` | `python docs/images/build-social-preview.py`, then upload it under **Settings > General > Social preview**. GitHub has no API for that upload. |
+| GitHub social preview card (`social-preview.png`, 1280 x 640) | The recorded report `evaluations/experiments/reports/router-pin-706-customer-support-escalation.json` | `python docs/images/build-social-preview.py`, then upload it under **Settings > General > Social preview**. GitHub has no API for that upload. |
 
 ## Diagrams
 
@@ -303,7 +303,7 @@ light and dark mode. To capture another look, change the `data-look` value in
 | [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The empty **Chat** start screen (`/#chat`): a message box with two buttons below it. **Try a sample agent** opens the **Agent library** and **Import an agent** opens the blueprint file chooser. | `chat-start-dark.png` | [README](../../README.md#take-a-tour), [demo guide](../demos.md#a-short-demonstration) |
 | [lab-model-routing-dark.png](screenshots/lab-model-routing-dark.png) | Default Customer View (**Developer tools** off) showing the **Chat** header's model-routing history, with answering models reported for two **Customer Support** replies | `model-routing-dark.png` | [README](../../README.md#take-a-tour) |
 | [lab-auto-route-dark.png](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Agent library** > **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic handoff with follow-up chips on Turn 2 | `auto-route-dark.png` | [README](../../README.md#take-a-tour) |
-| [lab-live-canvas-dark.png](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside **Agent library** > **Design in plain English**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, **Blueprint** / **Changes** field/line diff tabs, and **Download for Foundry** export actions | `live-canvas-dark.png` | [README](../../README.md#take-a-tour), GitHub social preview |
+| [lab-live-canvas-dark.png](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside **Agent library** > **Design in plain English**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, **Blueprint** / **Changes** field/line diff tabs, and **Download for Foundry** export actions | `live-canvas-dark.png` | [README](../../README.md#take-a-tour) |
 | [lab-voice-live.png](screenshots/lab-voice-live.png) / [dark](screenshots/lab-voice-live-dark.png) | **Voice Call Practice** (`/#voice`) in **Chat** > **Voice Live**: sample transcript, practice receipts for two distinct start times, call controls, and a copyable unsent draft | `voice-live.png` / `voice-live-dark.png` | [README](../../README.md#foundry-voice-live-studio) |
 | [lab-create-agent-dark.png](screenshots/lab-create-agent-dark.png) | **Agent library** > **Start from a template** (`/#create`) in dark mode with three numbered steps, four flagship templates, and a selected starting point | `create-agent-dark.png` | [README](../../README.md#take-a-tour), [agent creation](../agent-creation.md#what-a-participant-can-do) |
 | [lab-design-loop-test-dark.png](screenshots/lab-design-loop-test-dark.png) | The **Test this draft** panel after a run: one case that did not pass, with its answer open, one that did, and **Propose a revision (1 call)** | `design-loop-test-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
@@ -357,9 +357,9 @@ of lowering the image quality.
   numbered badges that match the steps in the surrounding page.
 - Refresh affected `-dark` screenshots (plus `lab-voice-live.png` when Voice Live
   changes) via `./docs/images/refresh-screenshots.ps1`.
-- If `lab-live-canvas-dark.png` changed, regenerate `social-preview.png` with
-  `python docs/images/build-social-preview.py`, then run
-  `python docs/images/optimize-pngs.py docs/images/social-preview.png`.
+- If the support router comparison report changed, regenerate
+  `social-preview.png` with `python docs/images/build-social-preview.py`, then
+  run `python docs/images/optimize-pngs.py docs/images/social-preview.png`.
 - Keep labels short and avoid crossing text with connectors.
 - Don't reduce type to fit more detail.
 - Use labels and callouts, not color alone, to explain requests, results,
