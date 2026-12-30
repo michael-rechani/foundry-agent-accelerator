@@ -6,7 +6,7 @@ Acceptance cases, the generated scorecard file (`workbench/agent_scorecards.json
 served by `GET /api/agent-scorecards`), and the workflows for recording a
 template's test answers again and signing them off all live here. (The
 standalone **Agent library** / **Test results** tab was retired from the Lab UI
-when the four flagship agents moved directly into the **Agent library**, while the
+when the four flagship agents moved directly onto the **Agents** page, while the
 offline scorecard pipeline and API remain active.)
 This page is part of the [evaluation guide](../../evaluations/README.md).
 Everything on it runs offline except `library_runs.py record --yes`, which calls

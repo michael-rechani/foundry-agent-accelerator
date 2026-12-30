@@ -19,7 +19,7 @@ checked by `workbench/use_case_library.py`.
 | `title`, `category`, `problem`, `who_asks` | What the use case is and who asks for it |
 | `example_prompts` | The agent's real prompts from `agents.json`, word for word |
 | `features_shown`, `tools`, `data_sources` | What it uses. All of it is example data |
-| `what_to_notice` | Behaviour that is already documented in the repo |
+| `what_to_notice` | Behavior that is already documented in the repo |
 | `caveats` | Honest limits, including test results that were not clean |
 | `agent_id`, `scorecard_ref`, `recorded_answer_keys`, `dataset_refs` | Links to the agent, its scorecard, its recorded answer and its Experiments datasets (empty until a dataset exists) |
 
@@ -27,7 +27,7 @@ checked by `workbench/use_case_library.py`.
 
 - **Try it:** open Chat (`/#chat`) with `agent_id` and offer `example_prompts`.
 - **Test it:** use `dataset_refs` for an experiment and `scorecard_ref` for the recorded results.
-- **Make your own:** link to **Agent library** > **Design in plain English** (`/#build`). Nothing is prefilled. See [agent creation](agent-creation.md).
+- **Make your own:** link to **Agents** > **Design in plain English** (`/#build`). Nothing is prefilled. See [agent creation](agent-creation.md).
 
 ## Change the library
 

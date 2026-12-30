@@ -52,7 +52,7 @@ attacking it.
 | Boundary | What crosses it | What enforces it today |
 | --- | --- | --- |
 | Network → Lab | Browser requests from the approved source subnet. | Internal Container Apps environment (`workbench/infra/main.tf:548`), one `jumpbox-only` allow rule, HTTPS only (`workbench/infra/main.tf:704-713`). |
-| Lab user → Lab | Chats, uploads, create and delete calls. | Request-origin checks. No sign-in by default. Opt-in Entra sign-in ([access](lab-pages-and-access.md#who-can-open-the-lab-and-what-do-they-share)). |
+| Lab user → Lab | Chats, uploads, create and delete calls. | Request-origin checks. Entra sign-in, the Terraform default, can be turned off ([access](lab-pages-and-access.md#who-can-open-the-lab-and-what-do-they-share)). |
 | Document or tool output → model | Uploaded text, retrieved passages, tool results. **Untrusted.** | Instructions that call it untrusted data, read-only tools, thin Foundry guardrails. |
 | Lab → Foundry, Cosmos | Model calls, saved records. | Managed identity, no keys, private endpoints. |
 | Lab → customer endpoint (opt-in) | Quick Check questions, an endpoint-scoped token or a Key Vault secret, replies. | Admin allow-list of endpoints and hosts, HTTPS only, no redirects, local and platform addresses refused, no Foundry token ([customer endpoints](customer-endpoints.md#threats-and-how-the-adapter-handles-them)). |
@@ -154,7 +154,7 @@ passage, or a tool result, and the user never sees them.
 
 **Today**
 
-- By default there is no sign-in. Saved chats go in one shared partition, so
+- With sign-in off (`entra_auth_enabled = false`), saved chats go in one shared partition, so
   everyone who can open the Lab can read, change, and delete them
   (`workbench/entra_auth.py:17`, `workbench/history.py:185`,
   `workbench/history.py:415`).
@@ -173,7 +173,7 @@ passage, or a tool result, and the user never sees them.
   `shared` partition even with Entra on (`workbench/history.py:207-211`).
 - All users share one Lab identity, the same agent endpoints, and the same rate
   and model limits (`workbench/history.py:248`, `workbench/model_budget.py:76`).
-- Entra sign-in is off by default. When it's on, any user in the tenant who can
+- Terraform turns Entra sign-in on by default. When it's on, any user in the tenant who can
   get a token for the app can sign in unless the enterprise application requires
   user assignment ([how to set it](lab-pages-and-access.md#turn-on-entra-sign-in)).
   Creator allowlists limit who can create, resume, and delete, not who can chat.

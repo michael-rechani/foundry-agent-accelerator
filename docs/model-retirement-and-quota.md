@@ -89,7 +89,7 @@ schedule, and provisioned deployments aren't. This repo's fixed and extra
 deployments default to `GlobalStandard`, so an upgrade can happen behind the
 same deployment name. The repo doesn't set a version upgrade option for them
 (the platform AVM module does what it does). Read the deployment's real
-setting in Azure before you rely on either behaviour.
+setting in Azure before you rely on either behavior.
 
 An upgrade behind the same name changes the model without changing anything the
 repo fingerprints. See [Evaluation fingerprints](#evaluation-fingerprints-and-scorecards)

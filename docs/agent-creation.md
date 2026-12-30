@@ -45,8 +45,8 @@ agent in Foundry, then test it in **Chat**.
   stores one origin-scoped receipt (`request_id` + fingerprint of name and
   instructions — never secrets or text) locked across tabs via Web Locks. If an
   outcome is uncertain, reopen a no-template spec to check or retry the exact
-  same name/instructions with that ID, or inspect **Agent library** >
-  **Published** (`/#created`) to resume. Select **Finish tracking this request**
+  same name/instructions with that ID, or inspect **Agents** >
+  **Agents** > **Published agents** (`/#created`) to resume. Select **Finish tracking this request**
   only after confirming a ready or deleted state.
 - **What the spec card shows:** the name, summary and instructions, then
   **Create this agent here** (or **Review prompt-only agent**) and **Test this
@@ -75,7 +75,7 @@ header):
   `vs Imported`), preserving per-revision test results and publication state in
   the tab.
 - **Round-trip `.agent-bundle.zip` import and remix:** Drop a `.agent-bundle.zip`
-  or `.foundry-agent.json` onto **Agent library** > **Design in plain
+  or `.foundry-agent.json` onto **Agents** > **Design in plain
   English** (`/#build`) or **Chat** (or click **Import**). The browser parses
   stored/deflate entries locally (no upload or model call), opens it as
   `Imported`, grounds remix edits against it, and re-exports via
@@ -143,8 +143,8 @@ with `workbench/case_scoring.py`, gated by the per-deployment budget):
 ### Flagship templates and built-in sample tools
 
 The Lab ships four flagship templates under
-`workbench/agent_templates/agents/` (surfaced in the **Agent library** and
-**Agent library** > **Design in plain English**, `/#build`; see
+`workbench/agent_templates/agents/` (surfaced on **Browse agents** and
+**Agents** > **Design in plain English**, `/#build`; see
 [flagship agent lineup](flagship-agent-lineup.md) and
 [library scorecards](reference/library-scorecards.md)):
 
@@ -241,7 +241,7 @@ Creation is **disabled by default**. Complete these steps before enabling:
      and clear the clipboard afterward; the Lab identity can read only the
      verifier.)
    - **Microsoft Entra sign-in (recommended for multi-user):** See
-     [Microsoft Entra sign-in (opt-in)](#microsoft-entra-sign-in-opt-in).
+     [Microsoft Entra sign-in](#microsoft-entra-sign-in-opt-in).
    - **Private presenter mode:** See
      [Private presenter mode](#private-presenter-mode-no-operator-key).
 4. **Configure Lab Terraform** (non-secret inputs):
@@ -273,7 +273,7 @@ Creation is **disabled by default**. Complete these steps before enabling:
 | `WORKBENCH_PREVIEW_ENCRYPTED_REASONING` | Optional JSON deployment-to-boolean map for tool-enabled previews (invalid maps fail startup). |
 | `WORKBENCH_HOSTED_ENCRYPTED_REASONING` | Optional JSON deployment-to-boolean map for new hosted agents (unlisted defaults to `false`). |
 | `WORKBENCH_CREATION_KEY_SHA256` | Lowercase 64-char SHA-256 verifier from Key Vault; auto-retired when `entra_auth_enabled = true` unless break-glass is enabled. |
-| `WORKBENCH_ENTRA_AUTH_ENABLED` | `true` authorizes create/resume/delete via EasyAuth (`X-MS-CLIENT-PRINCIPAL`) headers (default `false`, private mode only). |
+| `WORKBENCH_ENTRA_AUTH_ENABLED` | `true` authorizes create/resume/delete via EasyAuth (`X-MS-CLIENT-PRINCIPAL`) headers. The app reads unset as `false`; Lab Terraform sets it from `entra_auth_enabled` (default `true`). Private mode only. |
 | `WORKBENCH_ALLOWED_CREATOR_GROUP_IDS` | Comma-separated Entra security group GUIDs allowed to create/resume/delete. |
 | `WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS` | Comma-separated Entra user object GUIDs allowed to create/resume/delete. |
 | `WORKBENCH_CREATION_KEY_BREAK_GLASS` | `true` retains shared operator key as emergency fallback while Entra auth is on (default `false`). |
@@ -299,11 +299,15 @@ apply. Prefer private-only ingress; using presenter mode behind an
 IP-allowlisted Front Door requires separate explicit endpoint/duration approval.
 Roll back by setting `private_presenter_mode = false` with a valid verifier.
 
-### Microsoft Entra sign-in (opt-in)
+<a id="microsoft-entra-sign-in-opt-in"></a>
 
-Opt-in Container Apps EasyAuth (`workbench/infra/entra-auth.tf`,
-`workbench/entra_auth.py`; default `entra_auth_enabled = false`) replaces the
-shared operator key with per-user identity:
+### Microsoft Entra sign-in
+
+Container Apps EasyAuth (`workbench/infra/entra-auth.tf`,
+`workbench/entra_auth.py`) is on by default in Terraform
+(`entra_auth_enabled = true`). Planning it needs an app registration with its
+tenant and client IDs. It replaces the shared operator key with per-user
+identity:
 
 - **Platform sign-in:** EasyAuth enforces `RedirectToLoginPage` on private
   Container Apps ingress (all routes except `/healthz`).
