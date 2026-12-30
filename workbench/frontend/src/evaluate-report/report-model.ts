@@ -755,7 +755,9 @@ export function kindRows(
 export const isBlockedReason = (reason: string) =>
   /^blocked by the platform content filter/i.test(reason.trim())
 
-function failureOutcome(failure: FailedCase): Exclude<Outcome, 'passed'> {
+export function failureOutcome(
+  failure: FailedCase,
+): Exclude<Outcome, 'passed'> {
   if (failure.outcome) return failure.outcome
   if (isBlockedReason(failure.reason)) return 'blocked_content_filter'
   switch (failure.reason) {

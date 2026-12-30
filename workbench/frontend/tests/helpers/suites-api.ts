@@ -143,6 +143,7 @@ export async function mockSuites(
     saves: [] as Body[],
     deletes: [] as string[],
     exports: [] as string[],
+    details: [] as string[],
   }
   await page.route('**/api/benchmark-suites**', async (route) => {
     const request = route.request()
@@ -206,6 +207,16 @@ export async function mockSuites(
           'Content-Disposition': `attachment; filename="support-returns-v2.${csv ? 'csv' : 'jsonl'}"`,
         },
       })
+    }
+    if (method === 'GET' && /^\/[^/]+$/.test(path)) {
+      const found = state.suites.find((item) => item.id === path.slice(1))
+      if (found) {
+        state.details.push(`${path}?${url.searchParams}`)
+        const preview = previews['support-questions.csv'] as {
+          cases: unknown[]
+        }
+        return json({ ...found, cases: preview.cases })
+      }
     }
     if (method === 'DELETE') {
       const id = path.slice(1)

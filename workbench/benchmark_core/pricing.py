@@ -170,15 +170,22 @@ def router_candidates(prices):
 
 
 def estimate(prices, deployment, turns, *, likely_calls_per_turn=1, max_calls_per_turn=1,
-             output_tokens=CALL_OUTPUT_TOKENS):
-    """Calls and a dollar range, with an unrounded upper bound for budget decisions."""
+             output_tokens=CALL_OUTPUT_TOKENS, likely_tokens=None):
+    """Calls and a dollar range, with an unrounded upper bound for budget decisions.
+
+    `likely_tokens` is an optional (input, output) size of a typical call for the likely figure only; the upper
+    bound always uses CALL_INPUT_TOKENS and `output_tokens`."""
     likely_calls, most_calls = turns * likely_calls_per_turn, turns * max_calls_per_turn
     models = router_candidates(prices) if is_router(deployment) else [deployment]
     costs = [call_cost(prices, model, CALL_INPUT_TOKENS, 0, output_tokens, routed=is_router(deployment))
              for model in models]
+    typical = costs if likely_tokens is None else [
+        call_cost(prices, model, likely_tokens[0], 0, likely_tokens[1], routed=is_router(deployment))
+        for model in models]
     result = {"calls": likely_calls, "callsAtMost": most_calls, "usdLikely": None, "usdAtMost": None}
     costs = [cost for cost in costs if cost is not None]
-    if costs:
-        result["usdLikely"] = round(statistics.mean(costs) * likely_calls, 4)
+    typical = [cost for cost in typical if cost is not None]
+    if costs and typical:
+        result["usdLikely"] = round(statistics.mean(typical) * likely_calls, 4)
         result["usdAtMost"] = (max(costs) * max_calls_per_turn) * turns
     return result

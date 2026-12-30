@@ -339,6 +339,7 @@ export function EvaluateAgentView({
   const benchmarkRepeatsId = useId()
   const [startError, setStartError] = useState('')
   const [savedKey, setSavedKey] = useState(0)
+  const [suitesSaved, setSuitesSaved] = useState(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   const agents = useEvaluateAgents(true)
@@ -602,7 +603,7 @@ export function EvaluateAgentView({
                           </option>
                         )}
                         {list.some((item) => item.kind === 'library') && (
-                          <optgroup label="Library agents">
+                          <optgroup label="Lab sample agents (run by the Lab)">
                             {list
                               .filter((item) => item.kind === 'library')
                               .map((item) => (
@@ -613,7 +614,7 @@ export function EvaluateAgentView({
                           </optgroup>
                         )}
                         {list.some((item) => item.kind === 'own') && (
-                          <optgroup label="Your agents">
+                          <optgroup label="Your Lab agents">
                             {list
                               .filter((item) => item.kind === 'own')
                               .map((item) => (
@@ -630,12 +631,12 @@ export function EvaluateAgentView({
                                 key={item.name}
                                 value={`foundry:${item.name}`}
                               >
-                                {item.name} ·{' '}
+                                {item.name} · Foundry{' '}
                                 {item.kind === 'prompt'
-                                  ? 'Prompt'
+                                  ? 'prompt agent'
                                   : item.kind === 'hosted'
-                                    ? 'Hosted'
-                                    : 'Other'}
+                                    ? 'hosted agent'
+                                    : 'agent'}
                               </option>
                             ))}
                           </optgroup>
@@ -653,6 +654,15 @@ export function EvaluateAgentView({
                         )}
                       </select>
                     </div>
+                    {list.some((item) => item.kind === 'library') &&
+                      !!foundryAgents.value?.length && (
+                        <p className="eval-hint">
+                          Lab sample agents run inside the Lab. Your Foundry
+                          agents are called in your Foundry project, including
+                          any samples you deployed there, so the same agent can
+                          appear in both lists.
+                        </p>
+                      )}
                     {agent?.kind === 'imported' && (
                       <p className="eval-hint">
                         This tests the imported instructions only, without the
@@ -848,7 +858,7 @@ export function EvaluateAgentView({
                   )}
                   {agent && (
                     <DraftPanel
-                      key={agent.id}
+                      key={`${agent.id}@${version?.version ?? ''}`}
                       agentId={agent.id}
                       needsInstructions={
                         agent.kind === 'imported' || agent.kind === 'foundry'
@@ -856,16 +866,23 @@ export function EvaluateAgentView({
                       presetInstructions={
                         agent.kind === 'imported'
                           ? importedBlueprint?.spec.instructions
+                          : version?.instructions
+                      }
+                      presetFrom={
+                        foundry && version?.instructions
+                          ? `version ${version.version} of this prompt agent`
                           : undefined
                       }
                       onSaved={(next) => {
                         setSuite(next)
                         setStartError('')
+                        setSuitesSaved((value) => value + 1)
                       }}
                     />
                   )}
                   <SuitePanel
                     own={own}
+                    refreshKey={suitesSaved}
                     suite={chosenSuite}
                     onUseSuite={(next) => {
                       setSuite(next)
@@ -1120,6 +1137,13 @@ export function EvaluateAgentView({
               ) : (
                 <p className="exp-quiet">
                   Pick an agent and a test set to see the cost.
+                </p>
+              )}
+              {!!estimate?.usdLikely && (
+                <p className="eval-hint">
+                  {set?.likelyFromRuns
+                    ? `Likely cost is this agent's measured cost per question in its last ${set.likelyFromRuns === 1 ? 'run' : `${set.likelyFromRuns} runs`}.`
+                    : 'Likely cost assumes typical question and answer sizes; it is replaced by measured cost after a run.'}
                 </p>
               )}
               {estimate?.usdLikely === null &&

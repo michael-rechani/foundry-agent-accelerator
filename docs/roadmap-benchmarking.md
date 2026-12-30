@@ -230,7 +230,11 @@ view**. Use Left and Right Arrow to move between slides and Escape to exit.
 The briefing hides identifiers and free text, distinguishes measured results
 from estimates, and treats Quick Check as indicative, not a release decision.
 **Improve** carries only findings supported by the selected report into the
-Agent Designer. For custom checks started in this tab, you can explicitly
+Agent Designer. It lists each case and repeat that did not pass, with the check
+it failed, and links it to its cell in the Analyze heatmap. For a failed
+**Answer contains** check, it shows the words not found when this tab knows them:
+from questions typed here, or from the saved suite version the run asked (read
+again from the Lab, never from the report). For custom checks started in this tab, you can explicitly
 download optimizer JSONL for checked failures that have an expected point.
 That file contains the submitted questions; it is not saved or sent anywhere
 by the Lab. Saved reports cannot recover question text. This workflow is not

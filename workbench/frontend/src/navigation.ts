@@ -68,6 +68,27 @@ export function runIdForHash(hash: string): string {
   return new URLSearchParams(query).get('run') || ''
 }
 
+// A link to one case (and repeat) in Analyze; the failure heatmap opens that cell.
+export function caseHash(caseId: string, repeat: number | null): string {
+  const query = new URLSearchParams({ case: caseId })
+  if (repeat !== null) query.set('repeat', String(repeat))
+  return `${viewHashes.experiments}?${query}`
+}
+
+export function caseForHash(
+  hash: string,
+): { caseId: string; repeat: number | null } | null {
+  if (viewForHash(hash) !== 'experiments') return null
+  const query = new URLSearchParams(hash.split('?')[1] ?? '')
+  const caseId = query.get('case')?.trim()
+  if (!caseId) return null
+  const repeat = Number(query.get('repeat'))
+  return {
+    caseId,
+    repeat: Number.isInteger(repeat) && repeat > 0 ? repeat : null,
+  }
+}
+
 export function runHash(runId: string): string {
   return runId
     ? `${viewHashes.evaluate}?${new URLSearchParams({ run: runId })}`

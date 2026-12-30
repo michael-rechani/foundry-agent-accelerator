@@ -106,6 +106,7 @@ export type RunBody = {
   keepText?: boolean
   repeats?: number
   benchmark?: boolean
+  suite?: { suiteId: string; version: number; fingerprint: string }
 }
 
 export const run = (overrides: Partial<RunBody> = {}): RunBody => ({

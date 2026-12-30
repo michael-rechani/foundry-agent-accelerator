@@ -1,13 +1,79 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { RunSuite } from '../evaluate'
 import { foundryAgentUrl } from '../foundry-links'
-import { viewHashes } from '../navigation'
+import { caseHash, viewHashes } from '../navigation'
+import { getSuite } from './suites'
 import {
+  failingCases,
   improvementsFor,
+  wordsByCase,
   optimizerTasks,
   type BenchmarkEvidence,
   type Improvement,
+  type FailingCase,
   type SubmittedQuestion,
 } from './benchmark-evidence'
+
+// The saved suite's words to find, in case order, when the run asked a suite by reference.
+function useSuitePoints(suite: RunSuite | undefined) {
+  const [points, setPoints] = useState<{ key: string; points: string[] }>()
+  const key = suite ? `${suite.id}@${suite.version}#${suite.fingerprint}` : ''
+  useEffect(() => {
+    if (!suite) return
+    const abort = new AbortController()
+    void getSuite(suite, abort.signal)
+      .then((found) => {
+        // A different fingerprint is not the suite that ran, so its words are not shown.
+        if (!abort.signal.aborted && found.fingerprint === suite.fingerprint)
+          setPoints({
+            key,
+            points: found.cases.map((item) => item.outputs.expected_point),
+          })
+      })
+      .catch(() => {})
+    return () => abort.abort()
+    // The key names the suite version, so an equal reference doesn't fetch it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return points?.key === key ? points.points : []
+}
+
+function FailingCaseList({ cases }: { cases: FailingCase[] }) {
+  return (
+    <ul
+      className="benchmark-failing-cases"
+      aria-label="Cases that did not pass"
+    >
+      {cases.map((item) => (
+        <li key={`${item.caseId}:${item.repeat ?? ''}`}>
+          <a href={caseHash(item.caseId, item.repeat)}>
+            <code>{item.caseId}</code>
+            {item.repeat !== null && <> · repeat {item.repeat}</>}
+          </a>
+          <span>
+            {' '}
+            ·{' '}
+            {item.checks.length
+              ? `Failed: ${item.checks.join(', ')}`
+              : item.outcome}
+          </span>
+          {item.answerContains && (
+            <p className="benchmark-failing-words">
+              {item.missing ? (
+                <>
+                  Words not found: “{item.missing}”. The answer must contain
+                  these exact words, in any letter case.
+                </>
+              ) : (
+                'The answer did not contain the words to find.'
+              )}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 export function BenchmarkImprove({
   evidence,
@@ -15,9 +81,12 @@ export function BenchmarkImprove({
   onDesign,
   foundryPortal,
   foundryAgent,
+  suite,
 }: {
   evidence: BenchmarkEvidence | null
   questions: SubmittedQuestion[]
+  // The saved suite the Lab run asked, so failed "Answer contains" checks can show their words.
+  suite?: RunSuite
   onDesign?: (findings: Improvement[]) => void
   foundryPortal?: string | null
   foundryAgent?: string
@@ -28,6 +97,19 @@ export function BenchmarkImprove({
   }, [])
   const findings = evidence ? improvementsFor(evidence) : []
   const tasks = evidence ? optimizerTasks(evidence, questions) : []
+  const suitePoints = useSuitePoints(
+    evidence?.origin === 'lab' && !questions.length ? suite : undefined,
+  )
+  const failing = evidence
+    ? failingCases(
+        evidence,
+        wordsByCase(
+          questions.length
+            ? questions.map(({ expectedPoint }) => expectedPoint)
+            : suitePoints,
+        ),
+      )
+    : []
   const designFindings = findings.filter(
     ({ destination }) => destination === 'design',
   )
@@ -80,16 +162,24 @@ export function BenchmarkImprove({
                 <p>
                   <strong>Next step:</strong> {finding.action}
                 </p>
-                {!!finding.cases?.length && (
-                  <details>
-                    <summary>Cases from the report</summary>
-                    <ul>
-                      {finding.cases.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
+                {!!finding.cases?.length &&
+                  (failing.length ? (
+                    <>
+                      <p className="benchmark-quiet">
+                        Open a case to see its evidence in the Analyze heatmap.
+                      </p>
+                      <FailingCaseList cases={failing} />
+                    </>
+                  ) : (
+                    <details>
+                      <summary>Cases from the report</summary>
+                      <ul>
+                        {finding.cases.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  ))}
                 <div className="benchmark-controls">
                   {finding.destination === 'design' && onDesign && (
                     <button

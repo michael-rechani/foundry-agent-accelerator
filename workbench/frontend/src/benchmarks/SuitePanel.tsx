@@ -73,6 +73,7 @@ export function SuitePanel({
   suite,
   onUseSuite,
   onUseQuestions,
+  refreshKey = 0,
 }: {
   own: OwnQuestions
   suite: SuiteChoice | null
@@ -80,6 +81,8 @@ export function SuitePanel({
   onUseQuestions: (
     questions: { question: string; expectedPoint: string }[],
   ) => void
+  // Changes when a suite is saved elsewhere on the page, such as approved drafted questions, to reload the list.
+  refreshKey?: number
 }) {
   const fileId = useId()
   const pasteId = useId()
@@ -123,7 +126,7 @@ export function SuitePanel({
         )
       })
     return () => abort.abort()
-  }, [reload])
+  }, [reload, refreshKey])
 
   const runPreview = (
     textValue = source.text,

@@ -19,6 +19,7 @@ import {
   whole,
   type ExperimentReport,
 } from '../experiments'
+import { caseForHash } from '../navigation'
 import { useModalDialog } from '../use-modal-dialog'
 import {
   caseHeatmap,
@@ -316,6 +317,25 @@ function matching(outcome: HeatmapOutcome, filter: Filter) {
   return outcome === filter
 }
 
+function linkedCell(
+  rows: HeatmapRow[],
+  columns: HeatmapColumn[],
+): Selection | null {
+  const target = caseForHash(window.location.hash)
+  const row = target
+    ? rows.findIndex((item) => item.caseId === target.caseId)
+    : -1
+  if (!target || row < 0) return null
+  const fits = (c: number) =>
+    target.repeat === null || columns[c].repeat === target.repeat
+  const cells = rows[row].cells
+  const failed = cells.findIndex(
+    (cell, c) => fits(c) && cell.outcome !== 'passed',
+  )
+  const column = failed >= 0 ? failed : cells.findIndex((_, c) => fits(c))
+  return column >= 0 ? { row, column } : null
+}
+
 export function FailureHeatmap({
   report,
   origin,
@@ -343,8 +363,10 @@ export function FailureHeatmap({
   )
   const [category, setCategory] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
-  const [focus, setFocus] = useState<Selection | null>(null)
-  const [selection, setSelection] = useState<Selection | null>(null)
+  // A link from Improve names one case and repeat, so that cell opens first.
+  const [linked] = useState(() => linkedCell(rows, columns))
+  const [focus, setFocus] = useState<Selection | null>(linked)
+  const [selection, setSelection] = useState<Selection | null>(linked)
   const categories = [...new Set(rows.map((row) => row.category))]
   const categoryRows = category
     ? rows.filter((row) => row.category === category)
@@ -359,6 +381,10 @@ export function FailureHeatmap({
   const singleConfig =
     new Set(columns.map((column) => column.config.id)).size === 1
   const nextStep = heatmapNextStep(heatmapRollup(columns, categoryRows))
+  // A link from Improve opened this cell: bring it into view once.
+  useEffect(() => {
+    if (linked) table.current?.scrollIntoView({ block: 'center' })
+  }, [linked])
 
   function navigate(
     event: KeyboardEvent<HTMLButtonElement>,
