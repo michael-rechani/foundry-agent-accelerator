@@ -3,7 +3,16 @@ import { docsScreenshot, guidedReview, screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { mockEvaluate, openStatus, run } from './helpers/evaluate-api'
 import { mockSuites, savedSuite } from './helpers/suites-api'
-import { benchmarkNav, revealAgentActions } from './helpers/navigation'
+import {
+  benchmarkNav,
+  benchmarkPage,
+  followLink,
+  openBenchmarks,
+  openSetupStep,
+  revealAgentActions,
+  setupSteps,
+  workspaceNav,
+} from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -106,7 +115,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       polls: [quickCheckResult],
     })
     await page.goto('/#benchmarks')
-    await page.getByRole('button', { name: 'Open result' }).click()
+    await page.getByRole('button', { name: 'Open result', exact: true }).click()
     const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
     const first = heatmap.getByRole('button', {
       name: /your-question-1.*Did not pass a check/,
@@ -186,19 +195,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
       `benchmarks-overview-${colorScheme}.png`,
     )
 
-    const flow = benchmarkNav(page).getByRole('list', {
-      name: 'Benchmark workflow',
-    })
-    const connect = flow.getByRole('link', { name: 'Connect' })
-    await connect.focus()
-    await page.keyboard.press('Tab')
-    await expect(flow.getByRole('link', { name: 'Configure' })).toBeFocused()
-    await page.keyboard.press('Shift+Tab')
-    await page.keyboard.press('Enter')
-    await expect(connect).toHaveAttribute('aria-current', 'step')
+    await page
+      .getByRole('link', { name: 'New benchmark', exact: true })
+      .press('Enter')
+    await expect(page).toHaveURL(/#benchmarks\/connect$/)
     await expect(
       page.getByRole('heading', { name: 'Connect an agent' }),
     ).toBeFocused()
+    const flow = setupSteps(page)
+    const connect = flow.getByRole('link', { name: 'Connect' })
+    await expect(connect).toHaveAttribute('aria-current', 'step')
+    await connect.focus()
+    await page.keyboard.press('Tab')
+    await expect(flow.getByRole('link', { name: 'Configure' })).toBeFocused()
     await page
       .getByRole('combobox', { name: 'Foundry agent', exact: true })
       .selectOption('support-agent')
@@ -254,9 +263,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
         'When should I escalate?',
       ],
     })
-    await flow.getByRole('link', { name: 'Analyze' }).click()
+    await benchmarkPage(page, 'Results').click()
     await expect(
-      page.getByRole('heading', { name: 'Analyze your run', exact: true }),
+      page.getByRole('heading', { name: 'Results from your run', exact: true }),
     ).toBeVisible()
     await expect(
       page.getByText(
@@ -281,7 +290,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       testInfo,
       `benchmarks-results-${colorScheme}.png`,
     )
-    await flow.getByRole('link', { name: 'Improve' }).click()
+    await page.getByRole('link', { name: 'Improve from these results' }).click()
     await expect(
       page.getByRole('heading', { name: 'Review cases that did not pass' }),
     ).toBeVisible()
@@ -290,21 +299,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect((await download).suggestedFilename()).toBe(
       'benchmark-optimizer-tasks.jsonl',
     )
-    await flow.getByRole('link', { name: 'Analyze' }).click()
+    await benchmarkPage(page, 'Results').click()
     await page.getByRole('button', { name: 'Back to Benchmarks' }).click()
     await expect(page).toHaveURL(/#benchmarks$/)
-    await flow.getByRole('link', { name: 'Compare' }).click()
+    await benchmarkPage(page, 'Compare').click()
     await expect(
       page.getByRole('heading', { name: 'Compare runs of the same test set' }),
     ).toBeVisible()
-    await flow.getByRole('link', { name: 'Improve' }).click()
-    await expect(page.getByRole('link', { name: 'Open Analyze' })).toBeVisible()
+    await followLink(page, '#benchmarks/improve')
+    await expect(page.getByRole('link', { name: 'Open Results' })).toBeVisible()
     await page.goBack()
-    await expect(flow.getByRole('link', { name: 'Compare' })).toHaveAttribute(
+    await expect(benchmarkPage(page, 'Compare')).toHaveAttribute(
       'aria-current',
-      'step',
+      'page',
     )
-    await flow.getByRole('link', { name: 'Configure' }).click()
+    await openSetupStep(page, 'Configure')
     await expect(questions).toHaveValue(
       'What is the refund policy?\nWhen should I escalate?',
     )
@@ -321,7 +330,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(
       page.getByRole('button', { name: 'Start evaluation' }),
     ).toBeVisible()
-    await flow.getByRole('link', { name: 'Compare' }).click()
+    await benchmarkPage(page, 'Compare').click()
     await page.reload()
     await expect(
       page.getByRole('heading', { name: 'Compare runs of the same test set' }),
@@ -362,7 +371,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     )
     await table.getByRole('button', { name: 'Open result' }).click()
     await expect(
-      page.getByRole('heading', { name: 'Analyze your run' }),
+      page.getByRole('heading', { name: 'Results from your run' }),
     ).toBeVisible()
     await page.getByRole('link', { name: 'Review configuration' }).click()
     await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
@@ -412,7 +421,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
         polls: [quickCheckResult],
       })
       await page.goto('/#benchmarks')
-      await page.getByRole('button', { name: 'Open result' }).click()
+      await page
+        .getByRole('button', { name: 'Open result', exact: true })
+        .click()
       await expect(page.getByRole('article', { name: target })).toBeVisible()
       const polls = evaluation.polled
       const toggle = page.getByRole('button', {
@@ -507,11 +518,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ],
     })
     await page.goto('/#benchmarks')
-    await page.getByRole('button', { name: 'Open result' }).click()
+    await page.getByRole('button', { name: 'Open result', exact: true }).click()
     await expect(
       page.getByRole('region', { name: 'Failure heatmap' }),
     ).toBeVisible()
-    await benchmarkNav(page).getByRole('link', { name: 'Improve' }).click()
+    await page.getByRole('link', { name: 'Improve from these results' }).click()
     await expect(
       page.getByRole('heading', { name: 'Improve from evidence' }),
     ).toBeFocused()
@@ -543,7 +554,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   })
 }
 
-for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {
+for (const entry of ['Chat', 'Browse agents', 'Connect'] as const) {
   test(`changing targets from ${entry} does not reopen a different run`, async ({
     page,
   }) => {
@@ -562,24 +573,28 @@ for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {
       polls: [quickCheckResult],
     })
     await page.goto('/#benchmarks')
-    await page.getByRole('button', { name: 'Open result' }).click()
+    await page.getByRole('button', { name: 'Open result', exact: true }).click()
     const oldRun = page.getByRole('heading', {
       name: `Quick Check for ${target}`,
     })
     await expect(oldRun).toBeVisible()
     if (entry === 'Connect') {
-      const nav = benchmarkNav(page)
-      await nav.getByRole('link', { name: 'Connect' }).click()
+      await openSetupStep(page, 'Connect')
       await page
         .getByRole('combobox', { name: 'Pinned version' })
         .selectOption('3')
-      await nav.getByRole('link', { name: 'Run', exact: true }).click()
+      await openSetupStep(page, 'Run')
       await expect(
         page.getByRole('region', { name: 'What will run' }),
       ).toContainText('version 3')
     } else {
-      await page.getByRole('button', { name: entry, exact: true }).click()
-      if (entry === 'Agent library')
+      await workspaceNav(page)
+        .getByRole('button', {
+          name: entry === 'Chat' ? 'Conversation' : entry,
+          exact: true,
+        })
+        .click()
+      if (entry === 'Browse agents')
         await revealAgentActions(page, guidedReview.label)
       await page
         .getByRole('button', {
@@ -593,7 +608,7 @@ for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {
     }
     await expect(page).toHaveURL(/#benchmarks\/run$/)
     await expect(oldRun).toHaveCount(0)
-    await benchmarkNav(page).getByRole('link', { name: 'Analyze' }).click()
+    await benchmarkPage(page, 'Results').click()
     await expect(page).toHaveURL(/#benchmarks\/results$/)
     await expect(oldRun).toHaveCount(0)
   })
@@ -610,7 +625,7 @@ test('a configuration failure is recoverable without losing the guided step', as
     .filter({ hasText: 'Retry, or ask the Lab owner' })
   await expect(error).toBeVisible()
   await expect(
-    benchmarkNav(page).getByRole('link', { name: 'Configure' }),
+    setupSteps(page).getByRole('link', { name: 'Configure' }),
   ).toHaveAttribute('aria-current', 'step')
   await error.getByRole('button', { name: 'Retry' }).click()
   await expect(error).toBeHidden()
@@ -804,14 +819,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
       state: 'done',
       finishedAt,
     })
-    await benchmarkNav(page).getByRole('link', { name: 'Overview' }).click()
+    await openBenchmarks(page)
     const next = page.getByRole('region', { name: 'What to do next' })
     await expect(next).toBeVisible()
     await expect(checklist(page)).toHaveCount(0)
     await screenshot(page, testInfo, `first-run-next-${colorScheme}.png`)
     await next.getByRole('button', { name: 'Open latest result' }).click()
     await expect(
-      page.getByRole('heading', { name: 'Analyze your run', exact: true }),
+      page.getByRole('heading', { name: 'Results from your run', exact: true }),
     ).toBeVisible()
   })
 }
@@ -907,7 +922,7 @@ test('Connect pins a runnable hosted version and explains one it cannot run', as
   ).toBeVisible()
   await expect(go).toBeDisabled()
   // The blocked choice stays on Connect; it never becomes the shared pin.
-  await benchmarkNav(page).getByRole('link', { name: 'Overview' }).click()
+  await openBenchmarks(page)
   const choose = step(page, 'Pick an agent and version')
   await expect(choose).toContainText('Next')
   await expect(choose).not.toContainText('Done')
@@ -915,10 +930,7 @@ test('Connect pins a runnable hosted version and explains one it cannot run', as
   await expect(
     choose.getByRole('link', { name: 'Choose an agent' }),
   ).toBeVisible()
-  await benchmarkNav(page)
-    .getByRole('list', { name: 'Benchmark workflow' })
-    .getByRole('link', { name: 'Configure' })
-    .click()
+  await openSetupStep(page, 'Configure')
   await expect(page.getByLabel('Foundry version')).toHaveValue('1')
 })
 
@@ -1026,4 +1038,75 @@ test('the checklist reads saved runs again when a run it follows ends', async ({
     page.getByRole('region', { name: 'What to do next' }),
   ).toBeVisible()
   expect(reads).toBeGreaterThan(1)
+})
+
+test('shows metrics as loading until the run arrives', async ({ page }) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    ...discovered,
+    saved: [
+      {
+        runId: 'run-1',
+        agent: 'foundry:support-agent@2',
+        label: 'Support agent',
+        state: 'done',
+        finishedAt,
+        headline: 'Checks completed',
+      },
+    ],
+    polls: [quickCheckResult],
+  })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/evaluate/runs/run-1', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.goto('/#benchmarks')
+  const table = page.getByRole('table', { name: 'Recent Lab runs' })
+  await expect(table.getByRole('cell', { name: /^Loading…/ })).toHaveCount(3)
+  await expect(table.getByText('Not measured')).toHaveCount(0)
+  release()
+  await expect(table.getByText('50%')).toBeVisible()
+  await expect(table.getByRole('cell', { name: /^Loading…/ })).toHaveCount(0)
+})
+
+test('shows metrics as pending while a run is still going', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    ...discovered,
+    saved: [
+      {
+        runId: 'run-1',
+        agent: 'foundry:support-agent@2',
+        label: 'Support agent',
+        state: 'running',
+        finishedAt: null,
+        headline: '',
+      },
+    ],
+    polls: [{ ...quickCheckResult, state: 'running', report: null }],
+  })
+  await page.goto('/#benchmarks')
+  const table = page.getByRole('table', { name: 'Recent Lab runs' })
+  await expect(table.getByRole('cell', { name: /^Pending/ })).toHaveCount(3)
+  await expect(table.getByText('Not measured')).toHaveCount(0)
+})
+
+test('empty Analyze and Improve offer a way to start', async ({ page }) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, discovered)
+  await page.route('**/api/experiments', (route) =>
+    route.fulfill({ json: { reports: [] } }),
+  )
+  for (const step of ['results', 'improve']) {
+    await page.goto(`/#benchmarks/${step}`)
+    await expect(
+      page.getByRole('link', { name: 'Set up a Benchmark' }),
+    ).toHaveAttribute('href', '#benchmarks/configure')
+  }
 })

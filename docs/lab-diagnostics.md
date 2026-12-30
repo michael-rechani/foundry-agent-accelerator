@@ -182,7 +182,7 @@ soft cap).
 At startup, every minute in the background, and on demand via
 `GET /api/health/dependencies?refresh=1` (5-second live cooldown; triggered by
 **Run live check** in **Troubleshoot** (`/#architecture`) and
-**Developer tools** > **Overview** `/#operations`), the backend concurrently
+**Developer tools** > **Operations** (`/#operations`), the backend concurrently
 probes three dependencies with zero model calls:
 
 - **Foundry (Private Endpoint):** managed-identity token acquisition + per-agent

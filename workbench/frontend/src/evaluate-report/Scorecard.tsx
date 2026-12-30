@@ -4,6 +4,7 @@ import {
   NOT_MEASURED,
   dateLabel,
   dollars,
+  errorSummary,
   evidenceWords,
   isQuickCheck,
   isUnmeasured,
@@ -24,6 +25,7 @@ import {
   Sparkline,
   StackedBar,
   statusAgainst,
+  type DeltaTone,
 } from './charts'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { CaseRow } from './CaseTrace'
@@ -32,6 +34,7 @@ import { allPassedTotal } from './case-summary'
 import {
   agentName,
   caseOutcomes,
+  type CaseOutcome,
   confidenceFor,
   latencyRows,
   modelSegments,
@@ -179,6 +182,10 @@ function Header({
   )
 }
 
+// A change the evidence can't confirm keeps its value but is not colored as good or bad.
+const provenTone = (subject: Subject, tone: DeltaTone): DeltaTone =>
+  subject.comparison?.verdict === 'inconclusive' ? 'neutral' : tone
+
 function Tiles({
   subject,
   quickCheck,
@@ -264,7 +271,7 @@ function Tiles({
               item.pill && (
                 <DeltaPill
                   text={item.pill.text}
-                  tone={item.pill.tone}
+                  tone={provenTone(subject, item.pill.tone)}
                   direction={item.pill.direction}
                   srContext="compared with the reference setup"
                 />
@@ -423,10 +430,12 @@ function ModelsAnswered({ subject }: { subject: Subject }) {
 }
 
 function Kinds({
+  subject,
   rows,
   compared,
   wide,
 }: {
+  subject: Subject
   rows: KindRow[]
   compared: boolean
   wide: boolean
@@ -463,6 +472,9 @@ function Kinds({
               {row.failedCases > 0 && (
                 <span>{`${row.failedCases} not passed`}</span>
               )}
+              {row.erroredCases > 0 && (
+                <span>{`${row.erroredCases} with errors`}</span>
+              )}
             </>
           ),
           value: row.rate,
@@ -478,7 +490,7 @@ function Kinds({
           trailing: row.pill && (
             <DeltaPill
               text={row.pill.text}
-              tone={row.pill.tone}
+              tone={provenTone(subject, row.pill.tone)}
               direction={row.pill.direction}
               srContext="compared with the reference setup"
             />
@@ -560,10 +572,18 @@ function QuickCheckCases({ subject }: { subject: Subject }) {
 
 function Cases({ subject }: { subject: Subject }) {
   const [all, setAll] = useState(false)
-  const outcomes = caseOutcomes(subject.result?.failed_cases ?? [])
+  const found = caseOutcomes(subject.result?.failed_cases ?? [])
+  const outcomes = found.filter((row) => row.status !== 'error')
+  // Cases that only timed out or errored had no check run, so they are listed apart.
+  const errored = found.filter((row) => row.status === 'error')
   const shown = all ? outcomes : outcomes.slice(0, FIRST_CASES)
-  const blocked = outcomes.some((row) => row.status !== 'failed')
+  const blocked = outcomes.some((row) => row.blockedCount > 0)
   const passedTotal = allPassedTotal(subject.result)
+  const caseRow = (row: CaseOutcome) => (
+    <li key={`${row.category}/${row.caseId}`}>
+      <CaseRow row={row} setup={subject.setup} result={subject.result} />
+    </li>
+  )
   return (
     <section aria-labelledby="ev-cases">
       <h3 id="ev-cases">
@@ -572,8 +592,8 @@ function Cases({ subject }: { subject: Subject }) {
           <span className="ev-count">{outcomes.length}</span>
         )}
       </h3>
-      {outcomes.length > 0 && <CaseSummary result={subject.result} />}
-      {outcomes.length === 0 ? (
+      {found.length > 0 && <CaseSummary result={subject.result} />}
+      {found.length === 0 ? (
         passedTotal !== null ? (
           <div className="ev-allclear">
             <CircleCheck size={18} aria-hidden="true" />
@@ -590,6 +610,8 @@ function Cases({ subject }: { subject: Subject }) {
         ) : (
           <p className="ev-quiet">This report has no results for this setup.</p>
         )
+      ) : outcomes.length === 0 ? (
+        <p className="ev-quiet">No case failed a check.</p>
       ) : (
         <>
           {blocked && (
@@ -599,17 +621,7 @@ function Cases({ subject }: { subject: Subject }) {
               a mistake by the agent.
             </p>
           )}
-          <ul className="ev-cases">
-            {shown.map((row) => (
-              <li key={`${row.category}/${row.caseId}`}>
-                <CaseRow
-                  row={row}
-                  setup={subject.setup}
-                  result={subject.result}
-                />
-              </li>
-            ))}
-          </ul>
+          <ul className="ev-cases">{shown.map(caseRow)}</ul>
           {outcomes.length > FIRST_CASES && (
             <button
               type="button"
@@ -620,6 +632,21 @@ function Cases({ subject }: { subject: Subject }) {
               {all ? 'Show fewer' : `Show all ${outcomes.length}`}
             </button>
           )}
+        </>
+      )}
+      {errored.length > 0 && (
+        <>
+          <h4>
+            Timeouts and errors, not scored
+            <span className="ev-count">{errored.length}</span>
+          </h4>
+          <p className="ev-quiet">
+            No complete answer came back for these attempts, so no check was run
+            on them.
+            {errorSummary(subject.result) &&
+              ' They are left out of the pass rate.'}
+          </p>
+          <ul className="ev-cases">{errored.map(caseRow)}</ul>
         </>
       )}
     </section>
@@ -696,6 +723,7 @@ export function Scorecard({
             <PassRateTrend report={report} subject={subject} />
             <ReplyTime subject={subject} />
             <Kinds
+              subject={subject}
               rows={kinds}
               compared={subject.comparison !== null}
               wide={!hasModels}

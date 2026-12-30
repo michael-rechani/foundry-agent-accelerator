@@ -178,6 +178,9 @@ export function FirstRunGuide({
               Open a result, then export it as JSON, HTML or a printable
               scorecard.
             </span>
+            <button className="inline-link" onClick={() => onOpenRun(latest)}>
+              Open result to export
+            </button>
           </li>
         </ul>
       </section>

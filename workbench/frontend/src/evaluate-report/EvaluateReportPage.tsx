@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { BenchmarkEvidence } from '../benchmarks/benchmark-evidence'
 import { reportAgents } from '../experiments'
-import { crumbs } from '../navigation'
+import { crumbs, viewHashes } from '../navigation'
 import {
   useExperiments,
   type ReportList as ReportListSource,
@@ -98,6 +98,9 @@ export function EvaluateReportPage({
             set, when reference reports are added to the Lab image, or when the
             Lab reads a folder of command-line Quick Check reports.
           </p>
+          <a className="benchmark-action" href={viewHashes.configure}>
+            Set up a Benchmark
+          </a>
         </div>
       ) : (
         <div className="ev-layout">

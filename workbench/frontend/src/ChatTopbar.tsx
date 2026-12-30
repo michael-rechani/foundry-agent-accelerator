@@ -20,7 +20,7 @@ import type { Turn } from './conversation-types'
 import { ownerDetail, userAccessSummary } from './entra-access'
 import { FoundryLink } from './FoundryLink'
 import { foundryAgentUrl } from './foundry-links'
-import { crumbs, libraryViews } from './navigation'
+import { crumbs, sectionHome } from './navigation'
 import {
   createFromPreviewNote,
   previewBlurb,
@@ -132,6 +132,7 @@ export function ChatTopbar({
 
   const isConversationView = view === 'chat' || view === 'build'
   const showChatActions = isConversationView && (started || !!onCreateThis)
+  const home = sectionHome(view)
 
   return (
     <header className="chat-topbar">
@@ -153,14 +154,8 @@ export function ChatTopbar({
           <nav className="topbar-crumbs" aria-label="Breadcrumb">
             <ol>
               <li>
-                {!detail && view === 'voice' ? (
-                  <button type="button" onClick={() => onView('chat')}>
-                    {crumbs[view][0]}
-                  </button>
-                ) : !detail &&
-                  libraryViews.includes(view) &&
-                  view !== 'library' ? (
-                  <button type="button" onClick={() => onView('library')}>
+                {!detail && home ? (
+                  <button type="button" onClick={() => onView(home)}>
                     {crumbs[view][0]}
                   </button>
                 ) : (

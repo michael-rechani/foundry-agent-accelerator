@@ -34,7 +34,7 @@ Foundry/Cosmos/MCP probes and fault tracing from shared source
 
 <a href="https://michael-rechani.github.io/foundry-agent-accelerator/architecture/"><img alt="Animated preview of the architecture explorer, showing traffic moving through the private Azure topology." src="images/architecture-explorer-preview-dark.webp"></a>
 
-<a href="https://michael-rechani.github.io/foundry-agent-accelerator/"><img alt="Live Troubleshooting Map inside Foundry Agent Lab showing live backend health probes, Default Auto-Route runtime path across Edge, Lab App & MCP, Microsoft Foundry, and Private Data & Knowledge, recent request traces, and Component Inspector." src="images/screenshots/lab-architecture-flow-dark.png"></a>
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/architecture/"><img alt="Live Troubleshooting Map inside Foundry Agent Lab showing live backend health probes, Default Auto-Route runtime path across Edge, Lab App & MCP, Microsoft Foundry, and Private Data & Knowledge, recent request traces, and Component Inspector." src="images/screenshots/lab-architecture-flow-dark.png"></a>
 
 ## In this guide
 

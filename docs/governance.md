@@ -135,7 +135,7 @@ keep going with the steps below. See
 
 3. **Stop the agents.** There's no script that stops all of them.
    - Agents created in the Lab: delete each from **Agents** >
-     **Published**. That needs the creation gate, and it calls
+     **Published agents**. That needs the creation gate, and it calls
      `agents.delete(..., force=True)` (`workbench/agent_publisher.py:354`).
    - Flagship and hosted agents: delete the version in the Foundry portal, or
      call `client.agents.delete_version` (`hosted-agents/deployment.py:552`).

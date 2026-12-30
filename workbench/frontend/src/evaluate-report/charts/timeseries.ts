@@ -4,6 +4,7 @@
 import {
   niceTicks,
   scaleLinear,
+  startsAtZero,
   statusWords,
   valueDomain,
   type ChartTone,
@@ -43,6 +44,7 @@ export type SeriesLayout = {
   series: {
     id: string
     line: string
+    // Empty when the axis doesn't start at zero.
     area: string
     dots: SeriesDot[]
   }[]
@@ -164,7 +166,7 @@ export function seriesLayout(
         id: item.id,
         dots,
         line: runs.map(path).join(' '),
-        area: runs
+        area: (startsAtZero(domain) ? runs : [])
           .filter((run) => run.length > 1)
           .map(
             (run) =>

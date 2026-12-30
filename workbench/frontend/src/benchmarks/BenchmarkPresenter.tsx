@@ -1,9 +1,37 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { percent } from '../experiments'
 import { metricStatusLabels } from '../evaluate-report/report-export'
-import { presentationFor, type BenchmarkEvidence } from './benchmark-evidence'
+import {
+  comparisonPresentationFor,
+  presentationFor,
+  type BenchmarkEvidence,
+} from './benchmark-evidence'
+import { ComparisonSlides, VerdictSummary } from './compare/ComparisonSlides'
+import { HeatCell } from './HeatCell'
 
 const slides = ['Overview', 'Scorecard', 'Comparison', 'Heatmap', 'Next step']
+
+function Overview({
+  view,
+}: {
+  view: NonNullable<ReturnType<typeof presentationFor>>
+}) {
+  return (
+    <>
+      <p className="presenter-lede">What was tested</p>
+      <ul>
+        {view.method.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p>
+        {view.evidence}.{' '}
+        {view.quickCheck
+          ? 'Use this as a first look, not a release decision.'
+          : 'The results apply to the tested cases and conditions, not to production readiness.'}
+      </p>
+    </>
+  )
+}
 
 export function BenchmarkPresenter({
   evidence,
@@ -17,6 +45,9 @@ export function BenchmarkPresenter({
   const [slide, setSlide] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const view = evidence && presentationFor(evidence)
+  const comparison = evidence && comparisonPresentationFor(evidence)
+  // With one compared run only the opening slide changes. The others keep the one-setup view.
+  const runs = comparison && comparison.runs.length > 1 ? comparison : null
   const count = view ? slides.length : 1
   const move = (offset: number) =>
     setSlide((value) => Math.min(count - 1, Math.max(0, value + offset)))
@@ -59,33 +90,35 @@ export function BenchmarkPresenter({
           Exit presenter view
         </button>
       </header>
-      <section className="presenter-slide" aria-labelledby="presenter-heading">
+      <section
+        className={`presenter-slide${runs || (comparison && slide === 0) ? ' presenter-multi' : ''}`}
+        aria-labelledby="presenter-heading"
+      >
         <p className="presenter-kicker">
           {view?.quickCheck ? 'Quick Check · Indicative' : 'Benchmark evidence'}
           {view?.origin && ` · ${view.origin}`}
         </p>
         <h1 id="presenter-heading" tabIndex={-1} ref={heading}>
-          {view ? slides[slide] : 'No result to present'}
+          {!view
+            ? 'No result to present'
+            : comparison && slide === 0
+              ? comparison.headline
+              : slides[slide]}
         </h1>
         {!view ? (
           <p>
             Exit presenter view and open a finished run or recorded scorecard.
           </p>
+        ) : runs ? (
+          <ComparisonSlides view={runs} slide={slide} onImprove={onImprove} />
         ) : slide === 0 ? (
-          <>
-            <p className="presenter-lede">What was tested</p>
-            <ul>
-              {view.method.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-            <p>
-              {view.evidence}.{' '}
-              {view.quickCheck
-                ? 'Use this as a first look, not a release decision.'
-                : 'The results apply to the tested cases and conditions, not to production readiness.'}
-            </p>
-          </>
+          comparison ? (
+            <VerdictSummary view={comparison}>
+              <Overview view={view} />
+            </VerdictSummary>
+          ) : (
+            <Overview view={view} />
+          )
         ) : slide === 1 ? (
           <>
             <dl className="presenter-metrics">
@@ -212,23 +245,5 @@ export function BenchmarkPresenter({
         </footer>
       )}
     </main>
-  )
-}
-
-function HeatCell({ rate }: { rate: number | null }) {
-  return (
-    <td
-      className={
-        rate === null
-          ? undefined
-          : rate === 1
-            ? 'presenter-heat-full'
-            : rate === 0
-              ? 'presenter-heat-none'
-              : 'presenter-heat-partial'
-      }
-    >
-      {rate === null ? 'Unavailable' : percent(rate)}
-    </td>
   )
 }

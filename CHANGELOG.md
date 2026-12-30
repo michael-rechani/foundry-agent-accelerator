@@ -14,6 +14,10 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Compare's Table has a **Columns** control to hide or show each run's result,
+  reply time and cost, and **Copy link** opens the same runs, view, filters,
+  sort, open test and columns for anyone with access to those runs
+  ([#1021](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1021)).
 - `scripts/check-subscription.ps1` checks, read-only, whether a subscription
   can host the Lab before any inputs exist: tools, Azure roles, Entra
   app-registration rights, region, providers, service availability and Model
@@ -28,6 +32,21 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- Lab navigation is simpler. The sidebar has one group per job (Benchmarks,
+  Agents, Chat, Troubleshoot and Developer tools) and one **New benchmark**
+  button, numbered steps appear only while you set one up, the infrastructure
+  map has its own page, and each page has one name ("Agent library" is now
+  **Browse agents**, "Analyze" and "Experiments" are now **Results**). Old
+  links and bookmarks keep working.
+  ([#1025](https://github.com/michael-rechani/foundry-agent-accelerator/pull/1025))
+- Presenter view opens a comparison with its verdict under a plain headline,
+  and shows every compared run instead of only the first one. Exports list
+  timeouts and other errors apart from failed cases, and redaction covers short
+  names and custom version labels
+  ([#1016](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1016),
+  [#1018](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1018),
+  [#1029](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1029),
+  [#1027](https://github.com/michael-rechani/foundry-agent-accelerator/pull/1027)).
 - **Upgrade note:** Microsoft Entra sign-in for the Lab is now on by default
   (`entra_auth_enabled = true`). A Lab plan fails until you set
   `entra_auth_tenant_id` and `entra_auth_client_id`, or set
@@ -46,6 +65,11 @@ Pull request numbers link to the full discussion.
   instructions, and saved chat sources and routing labels. A test now fails when
   a write route accepts free text without an exclusion. When the firewall does
   block a request, the Lab says so instead of asking to try again.
+- The sample Finance agent is told not to share one customer's or vendor's
+  terms, rates or records with another, and the Finance, Support and Document
+  Assistant samples are told to politely decline requests outside their role.
+  These are instructions, not access control. Published agents keep their old
+  instructions until you publish them again.
 - The Workbench Voice Live backend is split into `voice_live_*` modules by
   responsibility, with `voice_live.py` kept as a compatibility module. Routes,
   the WebSocket protocol, limits and behavior are unchanged ([#867](https://github.com/michael-rechani/foundry-agent-accelerator/issues/867)).

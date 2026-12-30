@@ -50,12 +50,17 @@ through the page, checks that the streamed reply shows, and checks that no
 prompt or reply text reached the server log. It uses its own config,
 `playwright.e2e.config.ts`, so `npm test` does not run it.
 
-`npm run build:pages` builds the Architecture Explorer at the Pages root and
-the guided Lab tour at `dist-pages/lab-tour/`. The tour build enables a
+`npm run build:pages` builds the public front page at the Pages root, the
+Architecture Explorer at `dist-pages/architecture/`, and the guided Lab tour at
+`dist-pages/lab-tour/`. The front page is `pages.html` plus `front/`; its
+numbers and timeline are written in at build time from the recorded router
+comparison reports in `evaluations/experiments/reports/`, so they show without
+JavaScript. `npm run screenshots:front` retakes its product pictures in
+`front/screens/` from the built Lab with sample data. The tour build enables a
 browser-only API transport and packages selected fields from the same
 recorded answers and scorecards used in the Lab. It scans the bundled tour
 for tenant, subscription, hostname, and contact identifiers before upload.
-Run `npm run test:pages` after the Pages build to test both entry points
+Run `npm run test:pages` after the Pages build to test the pages
 without a backend or test-intercepted network requests.
 
 Specs share their setup through `tests/helpers/`. `mock-api.ts` answers every
@@ -69,16 +74,16 @@ setup there rather than copying it into a spec.
 ## App structure
 
 `src/ChatWorkspace.tsx` owns conversation and view state for **Chat**
-(including **Voice Live**), **Evaluate** (**Evaluate an agent**, **Experiments**,
-**Trends**, **Performance & pricing**), the **Agent library** (**Agents**,
-**Design in plain English**, **Start from a template**, **Published**),
-**Troubleshoot**, and **Diagnostics**
-(**Overview**, **Request log**, and **Recent chats** / **Shared history**).
-`ChatSidebar.tsx` renders the four always-visible destinations (**Chat**,
-**Evaluate**, **Agent library**, **Troubleshoot**), a **New chat** button and
-the three latest saved chats under **Chat** (only when history is on), and a
-**Developer tools** switch (`under-the-hood.ts`) that reveals **Diagnostics**
-and `hood-only` technical metadata. `LabGuide.tsx` surfaces real add-on
+(**Conversation** and **Voice Live**), **Benchmarks** (**Overview**, **Results**,
+**Compare**, **Trends**, and the **New benchmark** steps), **Agents** (**Browse
+agents**, **Design in plain English**, **Start from a template**, **Published
+agents**), **Troubleshoot** (**Live map**, **Performance & pricing**),
+**Architecture**, and **Developer tools** (**Operations**, **Request log**, and
+**Recent chats** / **Shared history**).
+`ChatSidebar.tsx` renders those groups, one **New benchmark** button, the latest
+saved chats under **Chat** (only when history is on), and a
+**Developer tools** switch (`under-the-hood.ts`) that reveals the developer
+pages and `hood-only` technical metadata. `LabGuide.tsx` surfaces real add-on
 packages from `add-on-catalog.json`, which
 `python addons/build_catalog.py --write` generates from the manifests in
 `addons/` without making any API calls.
@@ -189,13 +194,14 @@ Publication uses an idempotency UUID retained across uncertain retries. GET
 polling never submits another creation. Setup, publication, ready routing, and
 live answer quality remain distinct.
 
-The Lab opens on **Chat** at a bare URL. The legacy `/#start` link opens
-**Evaluate an agent** (`/#evaluate`). Active entry links also include
-`/#experiments`, `/#trends`, `/#performance`, `/#library`, `/#chat`, `/#voice`,
-`/#build`, `/#create`, `/#created`, `/#operations`,
-`/#architecture` (or `/#troubleshoot`), `/#logs`, and `/#history`. Unknown
-hashes (`/#agents`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
-`/#review-...`) fall back to **Chat**.
+The Lab opens on **Benchmarks** at a bare URL (**Chat** when built with
+`VITE_LAB_LANDING=chat`). The legacy `/#start` and `/#evaluate` links open
+**Evaluate an agent** (`/#benchmarks/run`), and `/#experiments`, `/#trends`, and
+`/#performance` redirect to their `/#benchmarks/...` pages. Other entry links
+include `/#library`, `/#chat`, `/#voice`, `/#build`, `/#create`, `/#created`,
+`/#operations`, `/#architecture` (or `/#troubleshoot`), `/#infrastructure`,
+`/#logs`, and `/#history`. Unknown hashes (`/#agents`, `/#demos`, `/#reviews`,
+`/#projects`, `/#addons`, and `/#review-...`) fall back to **Chat**.
 Creation still requires its advertised capability.
 
 The model and tools aren't editable here. Operator keys are password fields

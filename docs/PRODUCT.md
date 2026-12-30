@@ -56,7 +56,7 @@ customer isolation.
   saved runs for checked results, latency, and estimated cost. Saved
   runs expire after 30 days. See [Lab evaluations](lab-evaluations.md).
 - Chat with enabled flagship or Lab-published specialists. Operators opt in
-  agents from **Agents**; with two or more enabled standalone
+  agents from **Browse agents**; with two or more enabled standalone
   specialists users can **Let the Lab choose** (**Auto-Route**)
   in `#chat`, streaming replies and folded tool activity live over Server-Sent
   Events (with JSON fallback). Auto-Route triages a bounded excerpt (`<= 400`

@@ -138,7 +138,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Hosted agent** | Custom agent code packaged and run by Foundry Agent Service; each publish creates an immutable **version** selected by an **endpoint route**. |
 | **The Lab** | The **Foundry Agent Lab**: the browser app in [`workbench/`](../workbench/). The repository as a whole is **Foundry Agent Accelerator**. |
 | **Prebuilt agents** | Flagship/baseline agents published from [`hosted-agents/`](../hosted-agents/) (see [agent names](#agent-names)). |
-| **Created agents** | Custom agents published from **Agents** > design in plain English (`/#build`), listed under **Agents** > published agents (`/#created`). |
+| **Created agents** | Custom agents published from **Agents** > design in plain English (`/#build`), listed under **Agents** > **Published agents** (`/#created`). |
 | **Auto-Route** | Optional routing (**Let the Lab choose**): dispatches actionable work to one specialist (`direct`) or distinct tasks to 2–3 specialists (`multi`); asks a clarifying question with chips (`clarify`) when needed. |
 | **Coordinator** | Optional multi-agent reference pattern where a hosted coordinator calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)); retired in the live Lab. |
 | **Specialist** | One of the four flagship agents dispatched directly by **Auto-Route** (or called as a tool by an optional coordinator). |
@@ -157,7 +157,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Purchasing & Orders** | `purchasing-order-assistant` | `purchasing-order-assistant-agent` | Hosted Agent (MCP-backed) | [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) |
 | Not listed in Lab | N/A | `basic-responses-agent` | Hosted Agent baseline | [`basic-responses-agent/`](../hosted-agents/basic-responses-agent/) |
 
-All four flagships appear in the default **Agents** catalog. In the
+All four flagships appear in the default **Browse agents** catalog. In the
 private Lab, [enable agents for Chat](lab-conversations.md#choose-which-agents-can-answer-in-chat)
 before using them. **Let the Lab choose** (**Auto-Route**) appears with at
 least two enabled standalone specialists.

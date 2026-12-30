@@ -14,7 +14,7 @@ together and keep the images readable at README width.
 | Azure service icons | Unmodified SVG files in `azure-icons/` | Copied unchanged from the official Azure Architecture Center icon set. |
 | README headline | `readme-header.template.svg` | `./docs/images/build-architecture.ps1 -Name readme-header` generates the light and dark banners. |
 | Lab screenshots | Playwright tests in `workbench/frontend/tests/` | `npm test -- --project=desktop` in `workbench/frontend/`, then `./docs/images/refresh-screenshots.ps1` from the repo root |
-| GitHub social preview card (`social-preview.png`, 1280 x 640) | `screenshots/lab-live-canvas-dark.png` | `python docs/images/build-social-preview.py`, then upload it under **Settings > General > Social preview**. GitHub has no API for that upload. |
+| GitHub social preview card (`social-preview.png`, 1280 x 640) | The recorded report `evaluations/experiments/reports/router-pin-706-customer-support-escalation.json` | `python docs/images/build-social-preview.py`, then upload it under **Settings > General > Social preview**. GitHub has no API for that upload. |
 
 ## Diagrams
 
@@ -300,7 +300,7 @@ light and dark mode. To capture another look, change the `data-look` value in
 | Screenshot | Shows | Test output | Used in |
 | --- | --- | --- | --- |
 | [lab-benchmarks-overview-dark.png](screenshots/lab-benchmarks-overview-dark.png) | The default **Benchmarks** overview with the workflow steps, the **Get started** checklist built from live Lab state, and test levels. Shows the earlier navigation labels until it's retaken. | `benchmarks-overview-dark.png` | [README](../../README.md), [Lab pages and access](../lab-pages-and-access.md#pages) |
-| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The empty **Chat** start screen (`/#chat`): a message box with two buttons below it. **Try a sample agent** opens **Agents** and **Import an agent** opens the blueprint file chooser. | `chat-start-dark.png` | [Lab pages and access](../lab-pages-and-access.md#screenshots), [demo guide](../demos.md#a-short-demonstration) |
+| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The empty **Chat** start screen (`/#chat`): a message box with two buttons below it. **Try a sample agent** opens **Browse agents** and **Import an agent** opens the blueprint file chooser. | `chat-start-dark.png` | [Lab pages and access](../lab-pages-and-access.md#screenshots), [demo guide](../demos.md#a-short-demonstration) |
 | [lab-model-routing-dark.png](screenshots/lab-model-routing-dark.png) | Default Customer View (**Developer tools** off) showing the **Chat** header's model-routing history, with answering models reported for two **Customer Support** replies | `model-routing-dark.png` | [Lab pages and access](../lab-pages-and-access.md#screenshots) |
 | [lab-auto-route-dark.png](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic handoff with follow-up chips on Turn 2 | `auto-route-dark.png` | [Lab pages and access](../lab-pages-and-access.md#screenshots) |
 | [lab-live-canvas-dark.png](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside **Agents** > **Design in plain English**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, **Blueprint** / **Changes** field/line diff tabs, and **Download for Foundry** export actions | `live-canvas-dark.png` | [Lab pages and access](../lab-pages-and-access.md#screenshots), GitHub social preview |
@@ -357,9 +357,9 @@ of lowering the image quality.
   numbered badges that match the steps in the surrounding page.
 - Refresh affected `-dark` screenshots (plus `lab-voice-live.png` when Voice Live
   changes) via `./docs/images/refresh-screenshots.ps1`.
-- If `lab-live-canvas-dark.png` changed, regenerate `social-preview.png` with
-  `python docs/images/build-social-preview.py`, then run
-  `python docs/images/optimize-pngs.py docs/images/social-preview.png`.
+- If the support router comparison report changed, regenerate
+  `social-preview.png` with `python docs/images/build-social-preview.py`, then
+  run `python docs/images/optimize-pngs.py docs/images/social-preview.png`.
 - Keep labels short and avoid crossing text with connectors.
 - Don't reduce type to fit more detail.
 - Use labels and callouts, not color alone, to explain requests, results,

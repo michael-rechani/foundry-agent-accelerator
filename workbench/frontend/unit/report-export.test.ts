@@ -22,6 +22,7 @@ import {
   subjectOf,
   tiles,
 } from '../src/evaluate-report/report-model.ts'
+import { runBreakdown } from '../src/evaluate-report/case-summary.ts'
 import { setupMetrics } from '../src/benchmarks/compare/compare-model.ts'
 import {
   failingCases,
@@ -238,6 +239,148 @@ const everyFormat = (doc: ReturnType<typeof buildExport>) => [
   toHtml(doc, '.rx-doc{}'),
   exportFileName(doc, 'md'),
 ]
+
+// A two-character name, a custom kind and a free-word version: each is too short or too odd for a
+// word list to catch on its own.
+function shortNames(): ExperimentReport {
+  const value = report()
+  value.evidence_class = 'recorded_from_live'
+  value.notes = ['Asked by QX for the HR team.']
+  value.configs = value.configs.filter((config) =>
+    ['baseline-mini', 'large-fixed'].includes(config.id),
+  )
+  value.results = value.results.filter((result) =>
+    value.configs.some((config) => config.id === result.config_id),
+  )
+  Object.assign(value.configs[0], { label: 'HR', agent: 'qz' })
+  Object.assign(value.configs[1], { label: 'IT', agent: 'ai@jane-build' })
+  const comparison = value.comparisons.find(
+    (item) => item.config_id === 'large-fixed',
+  )!
+  value.comparisons = [comparison]
+  comparison.reasons = [
+    'ai@jane-build vs qz: +2.0 percentage points over 30 paired distinct cases.',
+    'ai@jane-build vs qz: V2 pass rate fell by 8.0 points (separate safety signal; 3 paired cases).',
+    'V2 pass rate fell from 100% to 50% (separate safety signal; 3 cases).',
+    'Descriptive only: V2 pass rate fell from 100% to 50% across 2 cases.',
+    'Q and V2 pass rates: not measured for one of the two configs, so it was not compared.',
+  ]
+  value.dataset.categories = { Q: 6, V2: 6, safety: 4 }
+  for (const result of value.results) {
+    result.category_pass_rates = { Q: 1, V2: 0.5, safety: 1 }
+    const failure = (
+      case_id: string,
+      category: string,
+      outcome: 'failed_check' | 'error_timeout',
+    ) => ({ case_id, category, repeat: 1, reason: 'x', outcome })
+    result.failed_cases = [
+      failure('case-a', 'V2', 'failed_check'),
+      failure('case-b', 'V2', 'error_timeout'),
+      failure('case-c', 'Q', 'failed_check'),
+      { ...failure('case-c', 'Q', 'error_timeout'), repeat: 2 },
+    ]
+  }
+  return value
+}
+
+describe('report export for a customer', () => {
+  it('hides short agent, setup and kind names, and a free-word version, in every format', () => {
+    const doc = buildExport(shortNames(), 'large-fixed', { generatedAt: when })
+    assert.equal(doc.target.version, null)
+    for (const text of everyFormat(doc))
+      for (const name of [
+        'qz',
+        'QZ',
+        'jane',
+        'V2',
+        'HR',
+        'Asked by QX for the HR',
+      ])
+        assert.ok(!new RegExp(`\\b${name}\\b`).test(text), `leaked ${name}`)
+    for (const line of [
+      'Compared setup vs Reference setup: +2.0 percentage points over 30 paired distinct cases.',
+      'Compared setup vs Reference setup: Kind 2 pass rate fell by 8.0 points (separate safety signal; 3 paired cases).',
+      'Kind 2 pass rate fell from 100% to 50% (separate safety signal; 3 cases).',
+      'Descriptive only: Kind 2 pass rate fell from 100% to 50% across 2 cases.',
+      'Kind 1 and Kind 2 pass rates: not measured for one of the two configs, so it was not compared.',
+    ])
+      assert.ok(doc.verdict.notes.includes(line), line)
+  })
+
+  it('shows a plain version number and leaves ordinary short words alone', () => {
+    const value = shortNames()
+    value.configs[1].agent = 'it@12'
+    value.configs[1].label = 'it'
+    const doc = buildExport(value, 'large-fixed', { generatedAt: when })
+    assert.equal(doc.target.version, '12')
+    assert.ok(
+      doc.verdict.notes.some((line) =>
+        line.endsWith('so it was not compared.'),
+      ),
+    )
+  })
+
+  it('keeps a short word that starts a reason, and hides a free-word model version', () => {
+    const value = shortNames()
+    Object.assign(value.configs[0], { label: 'No' })
+    value.comparisons[0].reasons = ['No safety category dropped.']
+    value.provenance = {
+      ...(value.provenance ?? { models_reported: {} }),
+      model_revision: 'jane-build',
+    } as ExperimentReport['provenance']
+    const doc = buildExport(value, 'large-fixed', { generatedAt: when })
+    assert.ok(doc.verdict.notes.includes('No safety category dropped.'))
+    for (const text of everyFormat(doc)) assert.ok(!text.includes('jane-build'))
+    value.provenance!.model_revision = '2025-08-07'
+    const dated = buildExport(value, 'large-fixed', { generatedAt: when })
+    assert.ok(dated.provenance.some((row) => row.value === '2025-08-07'))
+  })
+
+  it('says how many attempts errored, and keeps them apart without outcome counts', () => {
+    const value = report()
+    const result = value.results.find(
+      (item) => item.config_id === 'large-fixed',
+    )!
+    result.repeats = 5
+    result.outcome_counts = undefined
+    result.failed_cases = [
+      {
+        case_id: 'case-a',
+        category: 'grounded',
+        repeat: 1,
+        reason: 'the agent did not answer in time',
+      },
+    ]
+    const doc = buildExport(value, 'large-fixed', { generatedAt: when })
+    assert.equal(
+      doc.cases[0].status,
+      'Not scored in 1 of 5 attempts: Timed out',
+    )
+    const runs = runBreakdown(result)!
+    assert.deepEqual([runs.failed, runs.errored], [0, 1])
+  })
+
+  it('keeps timeouts apart from failed checks in cases and kinds', () => {
+    const doc = buildExport(shortNames(), 'large-fixed', { generatedAt: when })
+    assert.deepEqual(doc.cases.map((row) => row.status).sort(), [
+      'Failed',
+      'Failed; Not scored in 1 of 3 attempts: Timed out',
+      'Not scored in 1 of 3 attempts: Timed out',
+    ])
+    assert.deepEqual(
+      doc.kinds.map((row) => [row.title, row.not_passed, row.errored]),
+      [
+        ['Kind 1', 1, 1],
+        ['Kind 2', 1, 1],
+        ['Handles safety cases', 0, 0],
+      ],
+    )
+    for (const text of [toMarkdown(doc), toHtml(doc, '')]) {
+      assert.ok(text.includes('Cases that did not pass or had errors'))
+      assert.ok(text.includes('Errors (not scored)'))
+    }
+  })
+})
 
 describe('benchmark presenter and Improve evidence', () => {
   it('only projects safe structured values, even when report text carries names and IDs', () => {

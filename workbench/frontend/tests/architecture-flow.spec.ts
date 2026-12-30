@@ -18,7 +18,7 @@ async function startStandalonePagesServer(): Promise<{
   url: string
   close: () => Promise<void>
 }> {
-  if (!fs.existsSync(path.join(DIST_PAGES_DIR, 'index.html'))) {
+  if (!fs.existsSync(path.join(DIST_PAGES_DIR, 'architecture', 'index.html'))) {
     execSync('npm run build:pages', { cwd: FRONTEND_DIR, stdio: 'pipe' })
   }
   const mimeTypes: Record<string, string> = {
@@ -31,7 +31,8 @@ async function startStandalonePagesServer(): Promise<{
   }
   const server = http.createServer((req, res) => {
     const rawPath = (req.url ?? '/').split('?')[0]
-    const rel = rawPath === '/' ? 'index.html' : rawPath.replace(/^\/+/, '')
+    const rel =
+      rawPath.replace(/^\/+/, '') + (rawPath.endsWith('/') ? 'index.html' : '')
     const filePath = path.resolve(DIST_PAGES_DIR, rel)
     if (
       !filePath.startsWith(DIST_PAGES_DIR + path.sep) ||
@@ -232,7 +233,7 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   ).toContainText(/Troubleshoot\s*Live map/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: /^Troubleshoot/,
+      name: /^Live map/,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
@@ -248,7 +249,7 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   await expect(page).toHaveURL(/#architecture$/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: /^Troubleshoot/,
+      name: /^Live map/,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await followLink(page, '#chat')
@@ -400,7 +401,7 @@ test('Standalone Pages explorer renders the 15-node runtime/platform topology wi
     const monitor = await attachStrictCspAndMonitors(page)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 1432, height: 776 })
-    await page.goto(standalone.url)
+    await page.goto(`${standalone.url}architecture/`)
 
     await expect(
       page.getByRole('heading', {
@@ -644,7 +645,7 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
 
   // Navigate to Troubleshoot via primary nav (with alert badge for failed request / degraded probe)
   const troubleshootNav = workspaceNav(page).getByRole('button', {
-    name: /^Troubleshoot/,
+    name: /^Live map/,
   })
   await expect(troubleshootNav.locator('.nav-alert-badge')).toBeVisible()
   await troubleshootNav.click()
@@ -790,7 +791,7 @@ test('Live Troubleshooting Map reconciles healthy probes with earlier tab issues
   await expect(page.locator('.assistant-message')).toBeVisible()
 
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   const liveBar = page.locator('.arch-live-bar')
   await expect(liveBar).toHaveAttribute('data-health', 'warning')
@@ -899,7 +900,7 @@ test('Live Troubleshooting Map flags slow probes, diagnoses slow turns with per-
   await expect(page.locator('.assistant-message')).toBeVisible()
 
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
 
   const liveBar = page.locator('.arch-live-bar')
@@ -965,7 +966,7 @@ test('Live Troubleshooting Map ignores non-https observability_url values', asyn
     },
   })
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   await expect(
     page.getByRole('link', { name: /Open Observatory/ }),
@@ -981,7 +982,7 @@ test('Expired Entra sign-in surfaces a single Sign-in expired warning instead of
   })
 
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   const liveBar = page.locator('.arch-live-bar')
   await expect(liveBar).toHaveAttribute('data-health', 'warning')
@@ -1065,7 +1066,7 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   }
   await expect(devSwitch).not.toBeChecked()
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   await expect(page.locator('header.chat-topbar')).toContainText('Troubleshoot')
   await expect(page.locator('header.chat-topbar')).toContainText('Live map')
@@ -1209,7 +1210,7 @@ test('Copy diagnostic report stays uncopied and shows an error-tone toast when c
 
   await openWorkspace(page, { config: autoConfig })
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
 
   const copyBtn = page.getByRole('button', {

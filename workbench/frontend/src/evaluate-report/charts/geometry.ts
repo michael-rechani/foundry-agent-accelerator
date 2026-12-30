@@ -81,6 +81,7 @@ export function niceTicks(low: number, high: number, wanted = 4): number[] {
 }
 
 // The y range that shows every value and the threshold with a little room, kept inside `clamp` when given.
+// The room never takes a range of positive values below zero.
 export function valueDomain(
   values: readonly number[],
   clamp?: readonly [number, number],
@@ -89,7 +90,7 @@ export function valueDomain(
   const high = Math.max(...values)
   const room =
     high === low ? Math.max(Math.abs(high) * 0.05, 0.01) : (high - low) * 0.2
-  let from = low - room
+  let from = low >= 0 ? Math.max(0, low - room) : low - room
   let to = high + room
   if (clamp) {
     from = Math.max(from, clamp[0])
@@ -113,9 +114,32 @@ export type LineLayout = {
   ticks: { value: number; y: number }[]
   dots: { x: number; y: number; label: string; value: number }[]
   line: string
+  // Empty when the axis doesn't start at zero.
   area: string
   thresholdY: number | null
 }
+
+// A fill down to the axis reads as an amount, so it is only honest when the axis starts at zero.
+export const startsAtZero = (domain: readonly [number, number]) =>
+  domain[0] === 0
+
+// Where an axis starts, in words. A start too small for the format would read as zero, so it is not quoted.
+export const axisStart = (
+  domain: readonly [number, number],
+  format: (value: number) => string,
+) =>
+  format(domain[0]) === format(0)
+    ? 'does not start at zero'
+    : `starts at ${format(domain[0])}, not zero`
+
+// The small print under a chart whose axis starts somewhere else, so a small change is not read as a large one.
+export const axisNote = (
+  domain: readonly [number, number],
+  format: (value: number) => string,
+) =>
+  startsAtZero(domain)
+    ? null
+    : `The vertical axis ${axisStart(domain, format)}, so small changes look larger.`
 
 const path = (dots: { x: number; y: number }[]) =>
   dots
@@ -158,9 +182,10 @@ export function lineLayout(
     label: point.label,
     value: point.value,
   }))
-  const area = dots.length
-    ? `${path(dots)} L${trim(dots[dots.length - 1].x, 2)} ${floor} L${trim(dots[0].x, 2)} ${floor} Z`
-    : ''
+  const area =
+    dots.length && startsAtZero(domain)
+      ? `${path(dots)} L${trim(dots[dots.length - 1].x, 2)} ${floor} L${trim(dots[0].x, 2)} ${floor} Z`
+      : ''
   return {
     domain,
     ticks: ticks.map((value) => ({ value, y: y(value) })),

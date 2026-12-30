@@ -92,7 +92,7 @@
       "caveats": [
         "Works only on example accounts, contracts and rules. It reads them and never changes billing or contract records.",
         "It checks numbers and names who must sign off. People with that authority still decide on credits, holds and contract changes.",
-        "Its recorded test results are in its scorecard. No person has signed them off.",
+        "Not a clean pass in its recorded test: one run got the math right but named the wrong approver, so check the approver against your rules. See its scorecard. No person has signed the results off.",
         "The local preview shows a recorded answer from an earlier live run. No model is called there."
       ]
     },

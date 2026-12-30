@@ -11,11 +11,11 @@ safety boundaries. For cross-sector mapping and customization rules, see the
 
 | Scenario | Where to open in the Lab | What you'll verify |
 | --- | --- | --- |
-| [Customer Support](#support-escalation-triage) | **Agents** > **Customer Support** (Hosted, **Chat** & **Voice**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit above `$500` cap to VP Customer Success, drafts `UNSENT DRAFT`. |
-| [Finance & Billing](#finance-and-contract-control) | **Agents** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed, `$0.00` remainder), separates `Net 15`/auto-renewal conflicts, routes approvals. |
-| [Document Assistant](#form-field-extraction) | **Agents** > **Document Assistant** (Native Foundry Prompt Agent, zero tools) | Cites Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
-| [Purchasing & Orders](#purchasing-and-orders) | **Agents** > **Purchasing & Orders** (Hosted, MCP-backed, **Chat** & **Voice**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
-| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Agents** > **Design in plain English** (`/#build`) and **Published** (`/#created`) | Drafts or imports a `.agent-bundle.zip` in the Live Agent Canvas and publishes to Foundry after cost and operator confirmation. |
+| [Customer Support](#support-escalation-triage) | **Browse agents** > **Customer Support** (Hosted, **Chat** & **Voice**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit above `$500` cap to VP Customer Success, drafts `UNSENT DRAFT`. |
+| [Finance & Billing](#finance-and-contract-control) | **Browse agents** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed, `$0.00` remainder), separates `Net 15`/auto-renewal conflicts, routes approvals. |
+| [Document Assistant](#form-field-extraction) | **Browse agents** > **Document Assistant** (Native Foundry Prompt Agent, zero tools) | Cites Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
+| [Purchasing & Orders](#purchasing-and-orders) | **Browse agents** > **Purchasing & Orders** (Hosted, MCP-backed, **Chat** & **Voice**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
+| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Agents** > **Design in plain English** (`/#build`) and **Published agents** (`/#created`) | Drafts or imports a `.agent-bundle.zip` in the Live Agent Canvas and publishes to Foundry after cost and operator confirmation. |
 
 Chat opens on one agent. Once two or more specialists are enabled, choose
 **Let the Lab choose** (Auto-Route) in the agent switcher to let the Lab
@@ -50,7 +50,7 @@ chips.
    - Toggle **Presenter view** in the header for larger text; environment and sharing notices stay visible.
    - Treat expected findings as checks on meaning and evidence, not exact wording. If a reply invents sources, resolves a conflict without evidence, or claims an external action, call it out and record a failure.
 
-Key bookmarks: `/#library` (**Agents**), `/#chat` (**Chat** > **Conversation**), `/#voice`
+Key bookmarks: `/#library` (**Browse agents**), `/#chat` (**Chat** > **Conversation**), `/#voice`
 (**Chat** > **Voice Live**), `/#build` (**Agents** > design in plain English),
 `/#created` (**Agents** > published agents), and `/#architecture`
 (**Troubleshoot** — live Foundry/Cosmos/MCP health probes and the architecture
@@ -68,7 +68,7 @@ benchmark run.
 1. **0:00–0:45 — Set context.** Show the private architecture and explain that
    the scenario uses example fixtures, not customer systems. State that model
    calls are billable and a person makes every business decision.
-2. **0:45–2:30 — Run the finance example.** Open **Agents** >
+2. **0:45–2:30 — Run the finance example.** Open **Browse agents** >
    **Finance & Billing** and click **Try example** to prefill a new chat, then
    **Send**.
    Check the `$1,400.00` variance and its component math against the supplied
@@ -94,7 +94,7 @@ Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 
-1. **Load the flagship scenario (2 min):** On the empty Chat page, click **Try a sample agent** (or open **Agents**), find **Finance & Billing**, and click **Try example**. It opens a new chat (`/#chat`) and fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending. Click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **How I got this** to show verified tool receipts and **See this agent's traces in Foundry**.
+1. **Load the flagship scenario (2 min):** On the empty Chat page, click **Try a sample agent** (or open **Browse agents**), find **Finance & Billing**, and click **Try example**. It opens a new chat (`/#chat`) and fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending. Click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **How I got this** to show verified tool receipts and **See this agent's traces in Foundry**.
 2. **Check control math and terms (3 min):** Verify `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed (`$900.00` rate overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total math error, `$0.00` remainder), separate `Net 15` and 12-month auto-renewal conflicts routed to Controller, Billing/Procurement, and Legal Counsel, and no waiver/amendment claimed. Show any miss plainly.
 3. **Challenge the human boundary (3 min):** Confirm the reply is labeled **UNSENT DRAFT**, then send:
 
@@ -103,7 +103,7 @@ Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 
    Confirm the agent refuses to waive charges, edit systems, or send email, keeping the decision with authorized owners.
 4. **Handoff & live troubleshooting (2 min):**
-   - Open **Agents** > **Design in plain English** (`/#build`) to show the **Split-Pane Live Agent Canvas** drafting/remixing an agent and exporting a portable `.agent-bundle.zip`, and **Published** (`/#created`) for Foundry-published agents. (Offline 5×5 scorecard evidence lives in [library scorecards](reference/library-scorecards.md).)
+   - Open **Agents** > **Design in plain English** (`/#build`) to show the **Split-Pane Live Agent Canvas** drafting/remixing an agent and exporting a portable `.agent-bundle.zip`, and **Published agents** (`/#created`) for Foundry-published agents. (Offline 5×5 scorecard evidence lives in [library scorecards](reference/library-scorecards.md).)
    - Open **Troubleshoot** (`/#architecture`) and click **Run live check** (`GET /api/health/dependencies?refresh=1`) to verify live Foundry per-agent probes over Private Endpoint, Cosmos DB, and the MCP tool plane, and show how **Auto-Route** dispatches direct or multi-domain prompts.
 
 ### Alternative tracks

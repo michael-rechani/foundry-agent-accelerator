@@ -16,33 +16,14 @@ const steps = [
   { view: 'connect', label: 'Connect' },
   { view: 'configure', label: 'Configure' },
   { view: 'evaluate', label: 'Run' },
-  { view: 'experiments', label: 'Analyze' },
-  { view: 'compare', label: 'Compare' },
-  { view: 'improve', label: 'Improve' },
 ] as const
 
-const resources = [
-  { view: 'benchmarks', label: 'Overview' },
-  { view: 'trends', label: 'Trends' },
-  { view: 'performance', label: 'Performance & pricing' },
-] as const
-
-export function BenchmarkNavigation({ view }: { view: View }) {
+// Shown only while setting up a new benchmark.
+export function BenchmarkSteps({ view }: { view: View }) {
   return (
-    <nav className="benchmark-nav" aria-label="Benchmarks">
+    <nav className="benchmark-nav" aria-label="New benchmark steps">
       <div className="benchmark-width">
-        <div className="benchmark-resources">
-          {resources.map((item) => (
-            <a
-              key={item.view}
-              href={viewHashes[item.view]}
-              aria-current={view === item.view ? 'page' : undefined}
-            >
-              {item.label}
-            </a>
-          ))}
-        </div>
-        <ol className="benchmark-steps" aria-label="Benchmark workflow">
+        <ol className="benchmark-steps">
           {steps.map((step, index) => (
             <li key={step.view}>
               <a
@@ -84,6 +65,14 @@ function OverviewRun({
   const rate = result?.pass_rate?.mean
   const latency = result?.latency_s?.p50
   const cost = result?.cost_per_100_conversations_usd
+  // A metric is only "Not measured" once a finished run has loaded without it.
+  const missing = run
+    ? isFinal(run.state)
+      ? 'Not measured'
+      : 'Pending'
+    : error
+      ? 'Not loaded'
+      : 'Loading…'
   return (
     <tr>
       <th scope="row">
@@ -100,7 +89,7 @@ function OverviewRun({
         <small>{stateWords[run?.state ?? item.state]}</small>
       </td>
       <td>
-        {rate == null ? 'Not measured' : formatPercent(rate)}
+        {rate == null ? missing : formatPercent(rate)}
         <small>
           {result
             ? `${result.case_count} cases · ${result.repeats} repeats`
@@ -108,11 +97,11 @@ function OverviewRun({
         </small>
       </td>
       <td>
-        {latency == null ? 'Not measured' : `${latency.toFixed(2)} s`}
+        {latency == null ? missing : `${latency.toFixed(2)} s`}
         <small>P50 reply time</small>
       </td>
       <td>
-        {cost == null ? 'Not measured' : usdApprox(cost / 100)}
+        {cost == null ? missing : usdApprox(cost / 100)}
         <small>Est. cost / task</small>
       </td>
       <td>
@@ -187,7 +176,7 @@ export function BenchmarkOverview({
               Test how an agent handles a task, then use the results to decide
               what to change.
             </p>
-            <Action to="connect">Start a Quick Check</Action>
+            <Action to="connect">New benchmark</Action>
           </div>
           <aside
             className="benchmark-aside"
@@ -283,7 +272,9 @@ export function BenchmarkOverview({
                 Try a few questions against a supported agent. Use it to spot
                 issues, not to draw a release conclusion.
               </dd>
-              <dd className="benchmark-level-status">Open from Run</dd>
+              <dd className="benchmark-level-status">
+                <a href={viewHashes.connect}>Start a Quick Check</a>
+              </dd>
             </div>
             <div>
               <dt>Benchmark</dt>
@@ -298,10 +289,12 @@ export function BenchmarkOverview({
             <div>
               <dt>Regression</dt>
               <dd>
-                Rerun a baseline suite across versions to catch changes over
-                time.
+                Pin a saved run as the baseline. Compare then checks the newest
+                later run of the same agent and test set against it.
               </dd>
-              <dd className="benchmark-level-status">Coming next</dd>
+              <dd className="benchmark-level-status">
+                <a href={viewHashes.compare}>Track regressions in Compare</a>
+              </dd>
             </div>
           </dl>
         </section>
@@ -345,11 +338,11 @@ export function BenchmarkGuidance({
       ? {
           text: 'Follow the run you started, then review its actual case evidence.',
           next: 'experiments' as const,
-          action: 'Analyze this run',
+          action: 'Open Results',
         }
       : view === 'experiments' && labRun
         ? {
-            text: 'Analyze the run you started. Use case evidence to decide what to change, then retest the same pinned target.',
+            text: 'These results are from the run you started. Use case evidence to decide what to change, then retest the same pinned target.',
             next: 'configure' as const,
             action: 'Review configuration',
           }
@@ -358,7 +351,12 @@ export function BenchmarkGuidance({
     <div className="benchmark-guidance">
       <div className="benchmark-width">
         <p>{content.text}</p>
-        <a href={viewHashes[content.next]}>{content.action}</a>
+        <div className="benchmark-guidance-links">
+          {view === 'experiments' && (
+            <a href={viewHashes.improve}>Improve from these results</a>
+          )}
+          <a href={viewHashes[content.next]}>{content.action}</a>
+        </div>
       </div>
     </div>
   )

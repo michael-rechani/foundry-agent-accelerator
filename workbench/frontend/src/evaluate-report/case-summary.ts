@@ -2,7 +2,7 @@
 // report holds; a value it does not hold stays null so the page can say so.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 import { INFRASTRUCTURE, type ExperimentResult } from '../experiments.ts'
-import { isBlockedReason } from './report-model.ts'
+import { isBlockedReason, isError } from './report-model.ts'
 
 export type RunBreakdown = {
   passed: number
@@ -39,18 +39,20 @@ export function runBreakdown(
   }
   let blocked = 0
   let failed = 0
+  let errored = 0
   for (const item of result.failed_cases) {
-    if (isBlockedReason(item.reason)) blocked++
+    if (isError(item)) errored++
+    else if (isBlockedReason(item.reason)) blocked++
     else failed++
   }
   const asked = result.case_count * Math.max(1, result.repeats)
-  const total = Math.max(asked, failed + blocked)
+  const total = Math.max(asked, failed + blocked + errored)
   if (total <= 0) return null
   return {
-    passed: total - failed - blocked,
+    passed: total - failed - blocked - errored,
     failed,
     blocked,
-    errored: 0,
+    errored,
     total,
   }
 }
@@ -70,20 +72,4 @@ export function allPassedTotal(result: ExperimentResult | null): number | null {
   if (Object.values(result.category_pass_rates).some((value) => value !== 1))
     return null
   return result.case_count * result.repeats
-}
-
-export type ReplyStrip = {
-  typicalMs: number | null
-  slowMs: number | null
-}
-
-// The typical reply time and the slow one (1 reply in 20 takes longer), for the whole run.
-export function replyStrip(result: ExperimentResult | null): ReplyStrip | null {
-  const typical = result?.latency_s?.p50
-  const slow = result?.latency_s?.p95
-  if (typical == null && slow == null) return null
-  return {
-    typicalMs: typical == null ? null : typical * 1000,
-    slowMs: slow == null ? null : slow * 1000,
-  }
 }

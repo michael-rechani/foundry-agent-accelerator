@@ -33,11 +33,11 @@ export const failureMessages: Record<string, string> = {
   invalid_request:
     'The Lab couldn’t accept that message. Check its length and selected agent, then try again.',
   agent_disabled:
-    'This agent is no longer enabled for Chat. Refresh or check the Agent library before sending again.',
+    'This agent is no longer enabled for Chat. Refresh or check Browse agents before sending again.',
   auto_route_unavailable:
-    'Auto-Route needs at least two enabled agents that can answer directly. Refresh or check the Agent library.',
+    'Auto-Route needs at least two enabled agents that can answer directly. Refresh or check Browse agents.',
   availability_unavailable:
-    'Chat availability could not be checked. Wait a moment or refresh the Agent library.',
+    'Chat availability could not be checked. Wait a moment or refresh Browse agents.',
   request_not_allowed: 'This browser origin isn’t allowed to call the Lab.',
   library_preview_disabled:
     'Library previews are turned off here. Pick a ready agent, or create your own copy from the Library.',

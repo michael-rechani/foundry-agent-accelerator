@@ -16,6 +16,7 @@ export const viewHashes = {
   created: '#created',
   operations: '#operations',
   architecture: '#architecture',
+  infrastructure: '#infrastructure',
   log: '#logs',
   history: '#history',
 }
@@ -68,7 +69,7 @@ export function runIdForHash(hash: string): string {
   return new URLSearchParams(query).get('run') || ''
 }
 
-// A link to one case (and repeat) in Analyze; the failure heatmap opens that cell.
+// A link to one case (and repeat) in Results; the failure heatmap opens that cell.
 export function caseHash(caseId: string, repeat: number | null): string {
   const query = new URLSearchParams({ case: caseId })
   if (repeat !== null) query.set('repeat', String(repeat))
@@ -95,38 +96,40 @@ export function runHash(runId: string): string {
     : viewHashes.evaluate
 }
 
+// The steps of a new benchmark: connect, configure, then run.
+export const setupViews: View[] = ['connect', 'configure', 'evaluate']
 export const benchmarkViews: View[] = [
   'benchmarks',
-  'connect',
-  'configure',
-  'evaluate',
+  ...setupViews,
   'experiments',
   'compare',
   'improve',
   'trends',
-  'performance',
 ]
-export const tryViews: View[] = ['chat', 'voice']
 export const buildViews: View[] = ['build', 'create', 'created']
-// Everything that belongs to the Agent library destination. Voice Live is a
-// Chat tab, so it stays out of this list.
-export const libraryViews: View[] = ['library', ...buildViews]
+// Everything in the Agents group.
+export const agentViews: View[] = ['library', ...buildViews]
 
+// A sidebar destination; 'setup' is the New benchmark button.
 export type NavItem =
-  | 'chat'
-  | 'benchmarks'
-  | 'library'
-  | 'architecture'
-  | 'operations'
-  | 'log'
-  | 'history'
+  Exclude<View, 'connect' | 'configure' | 'evaluate' | 'improve'> | 'setup'
 
 // The sidebar item that is highlighted for a view.
-export function activeNavItem(view: View): NavItem {
-  if (tryViews.includes(view)) return 'chat'
-  if (benchmarkViews.includes(view)) return 'benchmarks'
-  if (libraryViews.includes(view)) return 'library'
+export function activeNavItem(view: View, fromCompare = false): NavItem {
+  if (setupViews.includes(view)) return 'setup'
+  // Improve highlights the page it was opened from.
+  if (view === 'improve') return fromCompare ? 'compare' : 'experiments'
   return view as NavItem
+}
+
+// Where the section name in the breadcrumb leads.
+export function sectionHome(view: View): View | null {
+  if (view === 'voice') return 'chat'
+  if (view === 'performance') return 'architecture'
+  if (agentViews.includes(view)) return view === 'library' ? null : 'library'
+  if (benchmarkViews.includes(view))
+    return view === 'benchmarks' ? null : 'benchmarks'
+  return null
 }
 
 // Breadcrumb trail for the top bar: section, then page.
@@ -135,19 +138,20 @@ export const crumbs: Record<View, [string, string]> = {
   connect: ['Benchmarks', 'Connect'],
   configure: ['Benchmarks', 'Configure'],
   evaluate: ['Benchmarks', 'Evaluate an agent'],
-  experiments: ['Benchmarks', 'Experiments'],
+  experiments: ['Benchmarks', 'Results'],
   compare: ['Benchmarks', 'Compare'],
   improve: ['Benchmarks', 'Improve'],
   trends: ['Benchmarks', 'Trends'],
-  performance: ['Benchmarks', 'Performance & pricing'],
-  library: ['Agent library', 'Agents'],
+  performance: ['Troubleshoot', 'Performance & pricing'],
+  library: ['Agents', 'Browse agents'],
   chat: ['Chat', 'Conversation'],
   voice: ['Chat', 'Voice Live'],
-  build: ['Agent library', 'Design in plain English'],
-  create: ['Agent library', 'Start from a template'],
-  created: ['Agent library', 'Published agents'],
+  build: ['Agents', 'Design in plain English'],
+  create: ['Agents', 'Start from a template'],
+  created: ['Agents', 'Published agents'],
   architecture: ['Troubleshoot', 'Live map'],
+  infrastructure: ['Architecture', 'Infrastructure map'],
   history: ['Developer tools', 'Shared history'],
-  operations: ['Developer tools', 'Overview'],
+  operations: ['Developer tools', 'Operations'],
   log: ['Developer tools', 'Request log'],
 }

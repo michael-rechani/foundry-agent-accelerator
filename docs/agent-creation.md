@@ -46,7 +46,7 @@ agent in Foundry, then test it in **Chat**.
   instructions — never secrets or text) locked across tabs via Web Locks. If an
   outcome is uncertain, reopen a no-template spec to check or retry the exact
   same name/instructions with that ID, or inspect **Agents** >
-  **Published** (`/#created`) to resume. Select **Finish tracking this request**
+  **Agents** > **Published agents** (`/#created`) to resume. Select **Finish tracking this request**
   only after confirming a ready or deleted state.
 - **What the spec card shows:** the name, summary and instructions, then
   **Create this agent here** (or **Review prompt-only agent**) and **Test this
@@ -143,7 +143,7 @@ with `workbench/case_scoring.py`, gated by the per-deployment budget):
 ### Flagship templates and built-in sample tools
 
 The Lab ships four flagship templates under
-`workbench/agent_templates/agents/` (surfaced on **Agents** and
+`workbench/agent_templates/agents/` (surfaced on **Browse agents** and
 **Agents** > **Design in plain English**, `/#build`; see
 [flagship agent lineup](flagship-agent-lineup.md) and
 [library scorecards](reference/library-scorecards.md)):
