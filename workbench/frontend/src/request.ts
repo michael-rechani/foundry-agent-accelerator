@@ -14,6 +14,9 @@ function fetchResponse(url: string, options: RequestInit) {
 export const FIREWALL_BLOCKED_MESSAGE =
   "The Lab's web firewall blocked this request. Ask the Lab's owner to check the firewall rules."
 
+export const SIGN_IN_EXPIRED_MESSAGE =
+  'Your sign-in expired. Refresh the page to sign in again.'
+
 // The Lab answers its own errors as JSON. A 403 with any other body comes from
 // the web firewall in front of it, before the request reached the Lab. It reads
 // as an empty body, so callers that don't check for it keep their own message.
@@ -48,10 +51,15 @@ export async function requestJson(
   })
   try {
     const result = await Promise.race([
-      fetchResponse(url, { ...options, signal }).then(async (response) => ({
-        response,
-        data: await readJson(response),
-      })),
+      fetchResponse(url, { redirect: 'manual', ...options, signal }).then(
+        async (response) => {
+          // Sign-in answers an expired session with a redirect to the sign-in site.
+          // A caller that sets `redirect` reads that response itself.
+          if (response.type === 'opaqueredirect' && !options.redirect)
+            throw new Error(SIGN_IN_EXPIRED_MESSAGE)
+          return { response, data: await readJson(response) }
+        },
+      ),
       cancelled,
     ])
     signal.throwIfAborted()
