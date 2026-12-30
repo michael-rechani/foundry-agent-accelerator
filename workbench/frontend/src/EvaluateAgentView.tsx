@@ -30,6 +30,7 @@ import {
 import { DraftPanel } from './benchmarks/DraftPanel'
 import type { SuiteChoice } from './benchmarks/suites'
 import { starterQuestions } from './benchmarks/first-run'
+import { RunSummary } from './benchmarks/RunSummary'
 import {
   EvaluateError,
   problemText,
@@ -52,6 +53,7 @@ import {
   MAX_REPEATS,
   MAX_COMPARISON_TARGETS,
   sumEstimates,
+  countLabel,
   BENCHMARK_MIN_REPEATS,
   foundryTarget,
   isFinal,
@@ -354,8 +356,12 @@ export function EvaluateAgentView({
   const benchmarkRepeatsId = useId()
   const compareHintId = useId()
   const baselineId = useId()
-  const [extraTargets, setExtraTargets] = useState<string[]>([])
-  const [baselineTarget, setBaselineTarget] = useState('')
+  const [extraTargets, setExtraTargets] = useState<string[]>(
+    compatibleDraft?.compareWith ?? [],
+  )
+  const [baselineTarget, setBaselineTarget] = useState(
+    compatibleDraft?.baseline ?? '',
+  )
   const [extraSets, setExtraSets] = useState<Record<string, TestSet[] | null>>(
     {},
   )
@@ -422,6 +428,8 @@ export function EvaluateAgentView({
       suite,
       repeats,
       benchmark,
+      compareWith: extraTargets,
+      baseline: baselineTarget,
     })
   }, [
     runId,
@@ -435,6 +443,8 @@ export function EvaluateAgentView({
     suite,
     repeats,
     benchmark,
+    extraTargets,
+    baselineTarget,
     onDraftChange,
   ])
   const unknownRequested =
@@ -466,9 +476,9 @@ export function EvaluateAgentView({
     { length: MAX_REPEATS - BENCHMARK_MIN_REPEATS + 1 },
     (_, offset) => BENCHMARK_MIN_REPEATS + offset,
   )
-  // A Benchmark on the Run step can also ask the same questions of up to 3 more targets, one after another.
+  // A Benchmark can also ask the same questions of up to 3 more targets, one after another.
   const compareCandidates: { id: string; label: string }[] =
-    !isBenchmark || stage === 'configure' || !target || !set
+    !isBenchmark || !target || !set
       ? []
       : [
           ...(foundry && chosenSuite
@@ -686,584 +696,658 @@ export function EvaluateAgentView({
             </p>
           )}
           <form className="eval-form" onSubmit={submit} noValidate>
-            <div className="eval-configuration">
-              <section className="eval-step" aria-labelledby="eval-step-agent">
-                <h2 id="eval-step-agent">
-                  <span className="eval-number" aria-hidden="true">
-                    1
-                  </span>
-                  Choose an agent
-                </h2>
-                {agents.error && (
-                  <Problem text={agents.error} onRetry={agents.retry} />
-                )}
-                {!list.length && !agents.error && !agents.value ? (
-                  <p className="exp-quiet" role="status">
-                    Loading agents&hellip;
-                  </p>
-                ) : !list.length ? (
-                  <p className="exp-quiet">
-                    No agents can be evaluated in this Lab yet.
-                  </p>
-                ) : (
-                  <>
-                    <div className="eval-field">
-                      <label htmlFor={agentId}>Agent</label>
-                      <select
-                        id={agentId}
-                        value={agent?.id ?? ''}
-                        onChange={(event) => {
-                          if (
-                            foundry ||
-                            event.target.value.startsWith('foundry:')
-                          ) {
-                            setQuestionText('')
-                            setExpectedPoints(new Map())
-                          }
-                          setPickedAgent(event.target.value)
-                          setPickedVersion('')
-                          setPickedSet('')
-                          setStartError('')
-                        }}
-                      >
-                        {!agent && (
-                          <option value="" disabled>
-                            Choose an agent
-                          </option>
-                        )}
-                        {list.some((item) => item.kind === 'library') && (
-                          <optgroup label="Lab sample agents (run by the Lab)">
-                            {list
-                              .filter((item) => item.kind === 'library')
-                              .map((item) => (
-                                <option key={item.id} value={item.id}>
-                                  {item.label}
-                                </option>
-                              ))}
-                          </optgroup>
-                        )}
-                        {list.some((item) => item.kind === 'own') && (
-                          <optgroup label="Your Lab agents">
-                            {list
-                              .filter((item) => item.kind === 'own')
-                              .map((item) => (
-                                <option key={item.id} value={item.id}>
-                                  {item.label}
-                                </option>
-                              ))}
-                          </optgroup>
-                        )}
-                        {!!foundryAgents.value?.length && (
-                          <optgroup label="Your Foundry agents">
-                            {foundryAgents.value.map((item) => (
-                              <option
-                                key={item.name}
-                                value={`foundry:${item.name}`}
-                              >
-                                {item.name} · Foundry{' '}
-                                {item.kind === 'prompt'
-                                  ? 'prompt agent'
-                                  : item.kind === 'hosted'
-                                    ? 'hosted agent'
-                                    : 'agent'}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                        {list.some((item) => item.kind === 'imported') && (
-                          <optgroup label="Imported blueprint">
-                            {list
-                              .filter((item) => item.kind === 'imported')
-                              .map((item) => (
-                                <option key={item.id} value={item.id}>
-                                  {item.label}
-                                </option>
-                              ))}
-                          </optgroup>
-                        )}
-                      </select>
-                    </div>
-                    {list.some((item) => item.kind === 'library') &&
-                      !!foundryAgents.value?.length && (
-                        <p className="eval-hint">
-                          Lab sample agents run inside the Lab. Your Foundry
-                          agents are called in your Foundry project, including
-                          any samples you deployed there, so the same agent can
-                          appear in both lists.
-                        </p>
-                      )}
-                    {agent?.kind === 'imported' && (
-                      <p className="eval-hint">
-                        This tests the imported instructions only, without the
-                        uploaded agent&apos;s original runtime or tools.
-                        {importedIssue && ` ${importedIssue}`}
-                      </p>
-                    )}
-                    {unknownRequested && (
-                      <p className="exp-quiet" role="status">
-                        That agent cannot be evaluated here yet, so the first
-                        agent is shown.
-                      </p>
-                    )}
-                    {agent && agent.kind !== 'imported' && !foundry && (
-                      <p className="eval-links">
-                        <button
-                          type="button"
-                          className="inline-link"
-                          onClick={() => onOpenChat(agent.id)}
-                        >
-                          <MessageSquare size={13} aria-hidden="true" />
-                          Chat with {agent.label}
-                        </button>
-                        {reportId && (
-                          <button
-                            type="button"
-                            className="inline-link"
-                            onClick={() => onOpenReference(reportId, agent.id)}
-                          >
-                            See its reference report
-                          </button>
-                        )}
-                      </p>
-                    )}
-                  </>
-                )}
-                {foundryAgents.error ? (
-                  <Problem
-                    text={foundryAgents.error}
-                    onRetry={foundryAgents.retry}
-                    retryLabel="Reload Foundry agents"
-                  />
-                ) : !foundryAgents.value ? (
-                  <p className="eval-hint" role="status">
-                    Loading Foundry agents&hellip;
-                  </p>
-                ) : !foundryAgents.value.length ? (
-                  <p className="eval-hint">
-                    No agents in the connected Foundry project. Choose a Lab
-                    agent here, or deploy a Prompt agent in Foundry first.
-                  </p>
-                ) : null}
-                {foundry && (
-                  <>
-                    <p className="eval-hint">
-                      Quick Check runs the deployed version live without
-                      republishing it. This is not practice mode.
+            {stage !== 'configure' ? (
+              <RunSummary
+                loading={!agents.value && !agents.error}
+                targets={allTargets.filter(Boolean).map((id) => ({
+                  id,
+                  label: targetLabel(id),
+                  baseline: comparing && id === baseline,
+                }))}
+                questions={
+                  !set
+                    ? ''
+                    : chosenSuite
+                      ? `${chosenSuite.name} \u00b7 version ${chosenSuite.version} \u00b7 ${countLabel(chosenSuite.caseCount, 'question')}`
+                      : own
+                        ? `Your own questions \u00b7 ${countLabel(questions.length, 'question')}`
+                        : `${set.label} \u00b7 ${countLabel(set.caseCount, 'question')}`
+                }
+                runType={
+                  isBenchmark
+                    ? `Benchmark \u00b7 each question asked ${asked} times, every answer counted`
+                    : `${foundry ? 'Quick Check' : 'One pass'} \u00b7 each question asked ${asked === 1 ? 'once' : `${asked} times`}`
+                }
+                note={
+                  set && !canBenchmark && own
+                    ? 'Typed questions can\u2019t be compared. Save them as a suite to run a Benchmark you can compare.'
+                    : ''
+                }
+                onRetry={
+                  agents.error
+                    ? agents.retry
+                    : target && testSets.error
+                      ? testSets.retry
+                      : undefined
+                }
+                problem={
+                  agents.error
+                    ? agents.error
+                    : !agents.value
+                      ? ''
+                      : !list.length
+                        ? 'No agents can be evaluated in this Lab yet.'
+                        : !target
+                          ? foundry
+                            ? 'Choose a version Quick Check can run.'
+                            : 'Choose an agent.'
+                          : testSets.error
+                            ? testSets.error
+                            : testSets.value && !sets.length
+                              ? 'This agent has no test sets yet, so it cannot be evaluated here.'
+                              : importedIssue ||
+                                questionIssue ||
+                                (own && !questionCount
+                                  ? 'Add at least one question.'
+                                  : '')
+                }
+              />
+            ) : (
+              <div className="eval-configuration">
+                <section
+                  className="eval-step"
+                  aria-labelledby="eval-step-agent"
+                >
+                  <h2 id="eval-step-agent">
+                    <span className="eval-number" aria-hidden="true">
+                      1
+                    </span>
+                    Choose an agent
+                  </h2>
+                  {agents.error && (
+                    <Problem text={agents.error} onRetry={agents.retry} />
+                  )}
+                  {!list.length && !agents.error && !agents.value ? (
+                    <p className="exp-quiet" role="status">
+                      Loading agents&hellip;
                     </p>
-                    {versions.error ? (
-                      <Problem
-                        text={versions.error}
-                        onRetry={versions.retry}
-                        retryLabel="Reload versions"
-                      />
-                    ) : !versions.value ? (
-                      <p className="eval-hint" role="status">
-                        Loading Foundry versions&hellip;
-                      </p>
-                    ) : !versions.value.length ? (
-                      <p className="eval-hint">
-                        No released versions. Choose another agent or release a
-                        version in Foundry.
-                      </p>
-                    ) : (
+                  ) : !list.length ? (
+                    <p className="exp-quiet">
+                      No agents can be evaluated in this Lab yet.
+                    </p>
+                  ) : (
+                    <>
                       <div className="eval-field">
-                        <label htmlFor={versionId}>Foundry version</label>
+                        <label htmlFor={agentId}>Agent</label>
                         <select
-                          id={versionId}
-                          value={version?.version ?? ''}
+                          id={agentId}
+                          value={agent?.id ?? ''}
                           onChange={(event) => {
-                            setPickedVersion(event.target.value)
+                            if (
+                              foundry ||
+                              event.target.value.startsWith('foundry:')
+                            ) {
+                              setQuestionText('')
+                              setExpectedPoints(new Map())
+                            }
+                            setPickedAgent(event.target.value)
+                            setPickedVersion('')
+                            setPickedSet('')
                             setStartError('')
                           }}
                         >
-                          {!version && (
+                          {!agent && (
                             <option value="" disabled>
-                              Choose another version
+                              Choose an agent
                             </option>
                           )}
-                          {versions.value.map((item) => (
-                            <option key={item.version} value={item.version}>
-                              {item.version}
-                              {item.version === foundryRecord?.latestVersion
-                                ? ' (latest)'
-                                : ''}
-                              {item.model ? ` · ${item.model}` : ''}
-                              {item.runnable ? '' : ' · can’t run'}
-                            </option>
-                          ))}
+                          {list.some((item) => item.kind === 'library') && (
+                            <optgroup label="Lab sample agents (run by the Lab)">
+                              {list
+                                .filter((item) => item.kind === 'library')
+                                .map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.label}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
+                          {list.some((item) => item.kind === 'own') && (
+                            <optgroup label="Your Lab agents">
+                              {list
+                                .filter((item) => item.kind === 'own')
+                                .map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.label}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
+                          {!!foundryAgents.value?.length && (
+                            <optgroup label="Your Foundry agents">
+                              {foundryAgents.value.map((item) => (
+                                <option
+                                  key={item.name}
+                                  value={`foundry:${item.name}`}
+                                >
+                                  {item.name} · Foundry{' '}
+                                  {item.kind === 'prompt'
+                                    ? 'prompt agent'
+                                    : item.kind === 'hosted'
+                                      ? 'hosted agent'
+                                      : 'agent'}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {list.some((item) => item.kind === 'imported') && (
+                            <optgroup label="Imported blueprint">
+                              {list
+                                .filter((item) => item.kind === 'imported')
+                                .map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.label}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
                         </select>
-                        {!version ? (
-                          <p className="eval-hint" role="status">
-                            The selected version is no longer listed.
-                          </p>
-                        ) : (
-                          <FoundryReadiness
-                            project={status.value?.foundryProject ?? ''}
-                            agent={foundryName}
-                            version={version}
-                          />
-                        )}
                       </div>
-                    )}
-                  </>
-                )}
-              </section>
-
-              {(!foundry || !own) && (
-                <section className="eval-step" aria-labelledby="eval-step-set">
-                  <h2 id="eval-step-set">
-                    <span className="eval-number" aria-hidden="true">
-                      2
-                    </span>
-                    {foundry ? 'Review the check' : 'Choose a test set'}
-                  </h2>
-                  {foundry && !target ? (
-                    <p className="exp-quiet">
-                      Choose a version Quick Check can run to continue.
-                    </p>
-                  ) : !agent ? (
-                    <p className="exp-quiet">Choose an agent first.</p>
-                  ) : testSets.error ? (
-                    <Problem text={testSets.error} onRetry={testSets.retry} />
-                  ) : !testSets.value ? (
-                    <p className="exp-quiet" role="status">
-                      {foundry
-                        ? 'Checking whether this version can run…'
-                        : 'Loading test sets…'}
-                    </p>
-                  ) : !sets.length ? (
-                    <p className="exp-quiet">
-                      This agent has no test sets yet, so it cannot be evaluated
-                      here.
-                    </p>
-                  ) : (
-                    <fieldset className="eval-sets">
-                      <legend className="visually-hidden">Test set</legend>
-                      {sets.map((item) => {
-                        const checked = item.id === set?.id
-                        return (
-                          <label
-                            key={item.id}
-                            className={`eval-set${checked ? ' eval-set-on' : ''}`}
-                          >
-                            <input
-                              type="radio"
-                              name="eval-set"
-                              value={item.id}
-                              checked={checked}
-                              onChange={() => setPickedSet(item.id)}
-                            />
-                            <span className="eval-set-text">
-                              <strong>{item.label}</strong>
-                              {item.description && (
-                                <span>{item.description}</span>
-                              )}
-                              <span className="eval-set-meta">
-                                {setMeta(item)}
-                              </span>
-                            </span>
-                          </label>
-                        )
-                      })}
-                    </fieldset>
-                  )}
-                </section>
-              )}
-
-              {own && (
-                <section className="eval-step" aria-labelledby="eval-step-own">
-                  <h2 id="eval-step-own">
-                    <span className="eval-number" aria-hidden="true">
-                      {foundry ? 2 : 3}
-                    </span>
-                    Write your questions
-                  </h2>
-                  {foundry && (
-                    <p className="eval-hint">
-                      This check can show answer matches, reply times and
-                      reported usage. It does not inspect tool actions or
-                      internal traces.
-                    </p>
-                  )}
-                  {agent && (
-                    <DraftPanel
-                      key={`${agent.id}@${version?.version ?? ''}`}
-                      agentId={agent.id}
-                      needsInstructions={
-                        agent.kind === 'imported' || agent.kind === 'foundry'
-                      }
-                      presetInstructions={
-                        agent.kind === 'imported'
-                          ? importedBlueprint?.spec.instructions
-                          : version?.instructions
-                      }
-                      presetFrom={
-                        foundry && version?.instructions
-                          ? `version ${version.version} of this prompt agent`
-                          : undefined
-                      }
-                      onSaved={(next) => {
-                        setSuite(next)
-                        setStartError('')
-                        setSuitesSaved((value) => value + 1)
-                      }}
-                    />
-                  )}
-                  <SuitePanel
-                    own={own}
-                    refreshKey={suitesSaved}
-                    suite={chosenSuite}
-                    onUseSuite={(next) => {
-                      setSuite(next)
-                      setStartError('')
-                    }}
-                    onUseQuestions={(items) => {
-                      setQuestionText(
-                        items.map((item) => item.question).join('\n'),
-                      )
-                      setExpectedPoints(
-                        new Map(
-                          items
-                            .filter((item) => item.expectedPoint)
-                            .map((item) => [item.question, item.expectedPoint]),
-                        ),
-                      )
-                    }}
-                  />
-                  {!chosenSuite && (
-                    <>
-                      <div className="eval-field">
-                        <label
-                          htmlFor={questionsId}
-                          className="visually-hidden"
-                        >
-                          Your own test questions
-                        </label>
-                        <textarea
-                          id={questionsId}
-                          rows={4}
-                          value={questionText}
-                          placeholder="One question per line"
-                          aria-describedby={questionsHintId}
-                          aria-invalid={questionIssue ? true : undefined}
-                          onChange={(event) =>
-                            setQuestionText(event.target.value)
-                          }
-                        />
-                        <p
-                          id={questionsHintId}
-                          className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
-                        >
-                          {questionIssue ||
-                            `Up to ${own.max} questions, one on each line. ${questions.length} added.`}
-                        </p>
-                        {foundry && !questionText.trim() && (
+                      {list.some((item) => item.kind === 'library') &&
+                        !!foundryAgents.value?.length && (
                           <p className="eval-hint">
+                            Lab sample agents run inside the Lab. Your Foundry
+                            agents are called in your Foundry project, including
+                            any samples you deployed there, so the same agent
+                            can appear in both lists.
+                          </p>
+                        )}
+                      {agent?.kind === 'imported' && (
+                        <p className="eval-hint">
+                          This tests the imported instructions only, without the
+                          uploaded agent&apos;s original runtime or tools.
+                          {importedIssue && ` ${importedIssue}`}
+                        </p>
+                      )}
+                      {unknownRequested && (
+                        <p className="exp-quiet" role="status">
+                          That agent cannot be evaluated here yet, so the first
+                          agent is shown.
+                        </p>
+                      )}
+                      {agent && agent.kind !== 'imported' && !foundry && (
+                        <p className="eval-links">
+                          <button
+                            type="button"
+                            className="inline-link"
+                            onClick={() => onOpenChat(agent.id)}
+                          >
+                            <MessageSquare size={13} aria-hidden="true" />
+                            Chat with {agent.label}
+                          </button>
+                          {reportId && (
                             <button
                               type="button"
                               className="inline-link"
-                              onClick={() => {
-                                const starters = starterQuestions.slice(
-                                  0,
-                                  own.max,
-                                )
-                                setQuestionText(starters.join('\n'))
-                                // Starter questions only check for an answer, so drop any point left from earlier text.
-                                setExpectedPoints((points) => {
-                                  const next = new Map(points)
-                                  for (const question of starters)
-                                    next.delete(question)
-                                  return next
-                                })
-                              }}
+                              onClick={() =>
+                                onOpenReference(reportId, agent.id)
+                              }
                             >
-                              Use starter questions
-                            </button>{' '}
-                            for a first run. They only check that the agent
-                            answers; add your own questions and the words each
-                            answer must contain to test what matters.
-                          </p>
-                        )}
-                      </div>
-                      {questions.length > 0 && (
-                        <p
-                          id={`${questionsId}-literal-help`}
-                          className="eval-hint"
-                        >
-                          {literalCheckHelp}
+                              See its reference report
+                            </button>
+                          )}
                         </p>
                       )}
-                      {questions.slice(0, own.max).map((question, index) => (
-                        <div className="eval-field" key={question}>
-                          <label htmlFor={`${questionsId}-point-${index}`}>
-                            {literalCheckLabel} for question {index + 1}{' '}
-                            (optional)
-                          </label>
-                          <input
-                            type="text"
-                            id={`${questionsId}-point-${index}`}
-                            aria-describedby={`${questionsId}-literal-help ${questionsId}-preview-${index}`}
-                            value={expectedPoints.get(question) ?? ''}
-                            maxLength={own.maxCharacters}
+                    </>
+                  )}
+                  {foundryAgents.error ? (
+                    <Problem
+                      text={foundryAgents.error}
+                      onRetry={foundryAgents.retry}
+                      retryLabel="Reload Foundry agents"
+                    />
+                  ) : !foundryAgents.value ? (
+                    <p className="eval-hint" role="status">
+                      Loading Foundry agents&hellip;
+                    </p>
+                  ) : !foundryAgents.value.length ? (
+                    <p className="eval-hint">
+                      No agents in the connected Foundry project. Choose a Lab
+                      agent here, or deploy a Prompt agent in Foundry first.
+                    </p>
+                  ) : null}
+                  {foundry && (
+                    <>
+                      <p className="eval-hint">
+                        Quick Check runs the deployed version live without
+                        republishing it. This is not practice mode.
+                      </p>
+                      {versions.error ? (
+                        <Problem
+                          text={versions.error}
+                          onRetry={versions.retry}
+                          retryLabel="Reload versions"
+                        />
+                      ) : !versions.value ? (
+                        <p className="eval-hint" role="status">
+                          Loading Foundry versions&hellip;
+                        </p>
+                      ) : !versions.value.length ? (
+                        <p className="eval-hint">
+                          No released versions. Choose another agent or release
+                          a version in Foundry.
+                        </p>
+                      ) : (
+                        <div className="eval-field">
+                          <label htmlFor={versionId}>Foundry version</label>
+                          <select
+                            id={versionId}
+                            value={version?.version ?? ''}
                             onChange={(event) => {
-                              const value = event.target.value
-                              setExpectedPoints((points) =>
-                                new Map(points).set(question, value),
-                              )
+                              setPickedVersion(event.target.value)
+                              setStartError('')
                             }}
-                          />
-                          <LiteralCheckPreview
-                            id={`${questionsId}-preview-${index}`}
-                            phrase={normalizeTypedCheckPhrase(
-                              expectedPoints.get(question) ?? '',
+                          >
+                            {!version && (
+                              <option value="" disabled>
+                                Choose another version
+                              </option>
                             )}
-                          />
+                            {versions.value.map((item) => (
+                              <option key={item.version} value={item.version}>
+                                {item.version}
+                                {item.version === foundryRecord?.latestVersion
+                                  ? ' (latest)'
+                                  : ''}
+                                {item.model ? ` · ${item.model}` : ''}
+                                {item.runnable ? '' : ' · can’t run'}
+                              </option>
+                            ))}
+                          </select>
+                          {!version ? (
+                            <p className="eval-hint" role="status">
+                              The selected version is no longer listed.
+                            </p>
+                          ) : (
+                            <FoundryReadiness
+                              project={status.value?.foundryProject ?? ''}
+                              agent={foundryName}
+                              version={version}
+                            />
+                          )}
                         </div>
-                      ))}
+                      )}
                     </>
                   )}
                 </section>
-              )}
-              {set && (
-                <div className="eval-step eval-run-step">
-                  {canBenchmark ? (
-                    <fieldset
-                      className="eval-run-type"
-                      aria-describedby={runTypeId}
-                    >
-                      <legend>How to run it</legend>
-                      <div className="eval-run-options">
-                        <label className="eval-run-option">
-                          <input
-                            type="radio"
-                            name="eval-run-type"
-                            checked={!isBenchmark}
-                            onChange={() => {
-                              setBenchmark(false)
-                              setRepeats(1)
-                              setStartError('')
-                            }}
-                          />
-                          <span className="visually-hidden">Run type: </span>
-                          {foundry ? 'Quick Check' : 'One pass'}
-                        </label>
-                        <label className="eval-run-option">
-                          <input
-                            type="radio"
-                            name="eval-run-type"
-                            checked={isBenchmark}
-                            onChange={() => {
-                              setBenchmark(true)
-                              setRepeats(
-                                Math.max(repeats, BENCHMARK_MIN_REPEATS),
-                              )
-                              setStartError('')
-                            }}
-                          />
-                          <span className="visually-hidden">Run type: </span>
-                          Benchmark
-                        </label>
-                        {isBenchmark && (
-                          <span className="eval-repeats">
-                            <label htmlFor={benchmarkRepeatsId}>Repeats</label>
-                            <select
-                              id={benchmarkRepeatsId}
-                              value={asked}
-                              onChange={(event) =>
-                                setRepeats(Number(event.target.value))
-                              }
-                            >
-                              {benchmarkRepeatChoices.map((count) => (
-                                <option key={count} value={count}>
-                                  {count} times
-                                </option>
-                              ))}
-                            </select>
-                          </span>
-                        )}
-                      </div>
-                      <p id={runTypeId} className="eval-hint">
-                        {isBenchmark
-                          ? `Asks ${questionCount || set?.caseCount || 0} questions \u00d7 ${asked} = ${(questionCount || set?.caseCount || 0) * asked} answers and counts every one, blocked and unanswered included. Benchmarks of one test set can be compared.`
-                          : `Asks each question ${asked === 1 ? 'once' : `${asked} times`}${foundry ? ' and checks only answers that came back, so it can\u2019t be compared' : ''}. Choose Benchmark to compare versions.`}
+
+                {(!foundry || !own) && (
+                  <section
+                    className="eval-step"
+                    aria-labelledby="eval-step-set"
+                  >
+                    <h2 id="eval-step-set">
+                      <span className="eval-number" aria-hidden="true">
+                        2
+                      </span>
+                      {foundry ? 'Review the check' : 'Choose a test set'}
+                    </h2>
+                    {foundry && !target ? (
+                      <p className="exp-quiet">
+                        Choose a version Quick Check can run to continue.
                       </p>
-                      {compareCandidates.length > 0 && (
-                        <fieldset
-                          className="eval-compare-targets"
-                          aria-describedby={compareHintId}
-                        >
-                          <legend>Compare with other targets</legend>
-                          <p id={compareHintId} className="eval-hint">
-                            Pick up to {MAX_COMPARISON_TARGETS - 1} more. They
-                            answer the same questions with the same repeats, one
-                            after another, and the cost below covers all of
-                            them. When they finish, the comparison opens in
-                            Compare.
+                    ) : !agent ? (
+                      <p className="exp-quiet">Choose an agent first.</p>
+                    ) : testSets.error ? (
+                      <Problem text={testSets.error} onRetry={testSets.retry} />
+                    ) : !testSets.value ? (
+                      <p className="exp-quiet" role="status">
+                        {foundry
+                          ? 'Checking whether this version can run…'
+                          : 'Loading test sets…'}
+                      </p>
+                    ) : !sets.length ? (
+                      <p className="exp-quiet">
+                        This agent has no test sets yet, so it cannot be
+                        evaluated here.
+                      </p>
+                    ) : (
+                      <fieldset className="eval-sets">
+                        <legend className="visually-hidden">Test set</legend>
+                        {sets.map((item) => {
+                          const checked = item.id === set?.id
+                          return (
+                            <label
+                              key={item.id}
+                              className={`eval-set${checked ? ' eval-set-on' : ''}`}
+                            >
+                              <input
+                                type="radio"
+                                name="eval-set"
+                                value={item.id}
+                                checked={checked}
+                                onChange={() => setPickedSet(item.id)}
+                              />
+                              <span className="eval-set-text">
+                                <strong>{item.label}</strong>
+                                {item.description && (
+                                  <span>{item.description}</span>
+                                )}
+                                <span className="eval-set-meta">
+                                  {setMeta(item)}
+                                </span>
+                              </span>
+                            </label>
+                          )
+                        })}
+                      </fieldset>
+                    )}
+                  </section>
+                )}
+
+                {own && (
+                  <section
+                    className="eval-step"
+                    aria-labelledby="eval-step-own"
+                  >
+                    <h2 id="eval-step-own">
+                      <span className="eval-number" aria-hidden="true">
+                        {foundry ? 2 : 3}
+                      </span>
+                      Write your questions
+                    </h2>
+                    {foundry && (
+                      <p className="eval-hint">
+                        This check can show answer matches, reply times and
+                        reported usage. It does not inspect tool actions or
+                        internal traces.
+                      </p>
+                    )}
+                    {agent && (
+                      <DraftPanel
+                        key={`${agent.id}@${version?.version ?? ''}`}
+                        agentId={agent.id}
+                        needsInstructions={
+                          agent.kind === 'imported' || agent.kind === 'foundry'
+                        }
+                        presetInstructions={
+                          agent.kind === 'imported'
+                            ? importedBlueprint?.spec.instructions
+                            : version?.instructions
+                        }
+                        presetFrom={
+                          foundry && version?.instructions
+                            ? `version ${version.version} of this prompt agent`
+                            : undefined
+                        }
+                        onSaved={(next) => {
+                          setSuite(next)
+                          setStartError('')
+                          setSuitesSaved((value) => value + 1)
+                        }}
+                      />
+                    )}
+                    <SuitePanel
+                      own={own}
+                      refreshKey={suitesSaved}
+                      suite={chosenSuite}
+                      onUseSuite={(next) => {
+                        setSuite(next)
+                        setStartError('')
+                      }}
+                      onUseQuestions={(items) => {
+                        setQuestionText(
+                          items.map((item) => item.question).join('\n'),
+                        )
+                        setExpectedPoints(
+                          new Map(
+                            items
+                              .filter((item) => item.expectedPoint)
+                              .map((item) => [
+                                item.question,
+                                item.expectedPoint,
+                              ]),
+                          ),
+                        )
+                      }}
+                    />
+                    {!chosenSuite && (
+                      <>
+                        <div className="eval-field">
+                          <label
+                            htmlFor={questionsId}
+                            className="visually-hidden"
+                          >
+                            Your own test questions
+                          </label>
+                          <textarea
+                            id={questionsId}
+                            rows={4}
+                            value={questionText}
+                            placeholder="One question per line"
+                            aria-describedby={questionsHintId}
+                            aria-invalid={questionIssue ? true : undefined}
+                            onChange={(event) =>
+                              setQuestionText(event.target.value)
+                            }
+                          />
+                          <p
+                            id={questionsHintId}
+                            className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
+                          >
+                            {questionIssue ||
+                              `Up to ${own.max} questions, one on each line. ${questions.length} added.`}
                           </p>
-                          <ul>
-                            {compareCandidates.map((item) => {
-                              const picked = extras.includes(item.id)
-                              return (
-                                <li key={item.id}>
-                                  <label>
-                                    <input
-                                      type="checkbox"
-                                      checked={picked}
-                                      disabled={
-                                        !picked &&
-                                        extras.length >=
-                                          MAX_COMPARISON_TARGETS - 1
-                                      }
-                                      onChange={(event) => {
-                                        setStartError('')
-                                        setExtraTargets(
-                                          event.target.checked
-                                            ? [...extras, item.id]
-                                            : extras.filter(
-                                                (id) => id !== item.id,
-                                              ),
-                                        )
-                                      }}
-                                    />
-                                    {item.label}
-                                  </label>
-                                </li>
-                              )
-                            })}
-                          </ul>
-                          {comparing && (
-                            <div className="eval-field">
-                              <label htmlFor={baselineId}>Baseline</label>
+                          {foundry && !questionText.trim() && (
+                            <p className="eval-hint">
+                              <button
+                                type="button"
+                                className="inline-link"
+                                onClick={() => {
+                                  const starters = starterQuestions.slice(
+                                    0,
+                                    own.max,
+                                  )
+                                  setQuestionText(starters.join('\n'))
+                                  // Starter questions only check for an answer, so drop any point left from earlier text.
+                                  setExpectedPoints((points) => {
+                                    const next = new Map(points)
+                                    for (const question of starters)
+                                      next.delete(question)
+                                    return next
+                                  })
+                                }}
+                              >
+                                Use starter questions
+                              </button>{' '}
+                              for a first run. They only check that the agent
+                              answers; add your own questions and the words each
+                              answer must contain to test what matters.
+                            </p>
+                          )}
+                        </div>
+                        {questions.length > 0 && (
+                          <p
+                            id={`${questionsId}-literal-help`}
+                            className="eval-hint"
+                          >
+                            {literalCheckHelp}
+                          </p>
+                        )}
+                        {questions.slice(0, own.max).map((question, index) => (
+                          <div className="eval-field" key={question}>
+                            <label htmlFor={`${questionsId}-point-${index}`}>
+                              {literalCheckLabel} for question {index + 1}{' '}
+                              (optional)
+                            </label>
+                            <input
+                              type="text"
+                              id={`${questionsId}-point-${index}`}
+                              aria-describedby={`${questionsId}-literal-help ${questionsId}-preview-${index}`}
+                              value={expectedPoints.get(question) ?? ''}
+                              maxLength={own.maxCharacters}
+                              onChange={(event) => {
+                                const value = event.target.value
+                                setExpectedPoints((points) =>
+                                  new Map(points).set(question, value),
+                                )
+                              }}
+                            />
+                            <LiteralCheckPreview
+                              id={`${questionsId}-preview-${index}`}
+                              phrase={normalizeTypedCheckPhrase(
+                                expectedPoints.get(question) ?? '',
+                              )}
+                            />
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </section>
+                )}
+                {set && (
+                  <div className="eval-step eval-run-step">
+                    {canBenchmark ? (
+                      <fieldset
+                        className="eval-run-type"
+                        aria-describedby={runTypeId}
+                      >
+                        <legend>How to run it</legend>
+                        <div className="eval-run-options">
+                          <label className="eval-run-option">
+                            <input
+                              type="radio"
+                              name="eval-run-type"
+                              checked={!isBenchmark}
+                              onChange={() => {
+                                setBenchmark(false)
+                                setRepeats(1)
+                                setStartError('')
+                              }}
+                            />
+                            <span className="visually-hidden">Run type: </span>
+                            {foundry ? 'Quick Check' : 'One pass'}
+                          </label>
+                          <label className="eval-run-option">
+                            <input
+                              type="radio"
+                              name="eval-run-type"
+                              checked={isBenchmark}
+                              onChange={() => {
+                                setBenchmark(true)
+                                setRepeats(
+                                  Math.max(repeats, BENCHMARK_MIN_REPEATS),
+                                )
+                                setStartError('')
+                              }}
+                            />
+                            <span className="visually-hidden">Run type: </span>
+                            Benchmark
+                          </label>
+                          {isBenchmark && (
+                            <span className="eval-repeats">
+                              <label htmlFor={benchmarkRepeatsId}>
+                                Repeats
+                              </label>
                               <select
-                                id={baselineId}
-                                value={baseline}
+                                id={benchmarkRepeatsId}
+                                value={asked}
                                 onChange={(event) =>
-                                  setBaselineTarget(event.target.value)
+                                  setRepeats(Number(event.target.value))
                                 }
                               >
-                                {allTargets.map((id) => (
-                                  <option key={id} value={id}>
-                                    {targetLabel(id)}
+                                {benchmarkRepeatChoices.map((count) => (
+                                  <option key={count} value={count}>
+                                    {count} times
                                   </option>
                                 ))}
                               </select>
-                            </div>
+                            </span>
                           )}
-                        </fieldset>
-                      )}
-                    </fieldset>
-                  ) : (
-                    set && (
-                      <p className="eval-hint eval-run-type-note">
-                        {own
-                          ? `${foundry ? 'Typed questions run as a Quick Check and' : 'Typed questions'} can’t be compared. Save them as a suite to run a Benchmark you can compare.`
-                          : 'Benchmarks need the Standard checks or a saved suite.'}
-                      </p>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
+                        </div>
+                        <p id={runTypeId} className="eval-hint">
+                          {isBenchmark
+                            ? `Asks ${questionCount || set?.caseCount || 0} questions \u00d7 ${asked} = ${(questionCount || set?.caseCount || 0) * asked} answers and counts every one, blocked and unanswered included. Benchmarks of one test set can be compared.`
+                            : `Asks each question ${asked === 1 ? 'once' : `${asked} times`}${foundry ? ' and checks only answers that came back, so it can\u2019t be compared' : ''}. Choose Benchmark to compare versions.`}
+                        </p>
+                        {compareCandidates.length > 0 && (
+                          <fieldset
+                            className="eval-compare-targets"
+                            aria-describedby={compareHintId}
+                          >
+                            <legend>Compare with other targets</legend>
+                            <p id={compareHintId} className="eval-hint">
+                              Pick up to {MAX_COMPARISON_TARGETS - 1} more. They
+                              answer the same questions with the same repeats,
+                              one after another, and the cost below covers all
+                              of them. When they finish, the comparison opens in
+                              Compare.
+                            </p>
+                            <ul>
+                              {compareCandidates.map((item) => {
+                                const picked = extras.includes(item.id)
+                                return (
+                                  <li key={item.id}>
+                                    <label>
+                                      <input
+                                        type="checkbox"
+                                        checked={picked}
+                                        disabled={
+                                          !picked &&
+                                          extras.length >=
+                                            MAX_COMPARISON_TARGETS - 1
+                                        }
+                                        onChange={(event) => {
+                                          setStartError('')
+                                          setExtraTargets(
+                                            event.target.checked
+                                              ? [...extras, item.id]
+                                              : extras.filter(
+                                                  (id) => id !== item.id,
+                                                ),
+                                          )
+                                        }}
+                                      />
+                                      {item.label}
+                                    </label>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                            {comparing && (
+                              <div className="eval-field">
+                                <label htmlFor={baselineId}>Baseline</label>
+                                <select
+                                  id={baselineId}
+                                  value={baseline}
+                                  onChange={(event) =>
+                                    setBaselineTarget(event.target.value)
+                                  }
+                                >
+                                  {allTargets.map((id) => (
+                                    <option key={id} value={id}>
+                                      {targetLabel(id)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </fieldset>
+                        )}
+                      </fieldset>
+                    ) : (
+                      set && (
+                        <p className="eval-hint eval-run-type-note">
+                          {own
+                            ? `${foundry ? 'Typed questions run as a Quick Check and' : 'Typed questions'} can’t be compared. Save them as a suite to run a Benchmark you can compare.`
+                            : 'Benchmarks need the Standard checks or a saved suite.'}
+                        </p>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <section
               className="eval-step eval-estimate"
@@ -1271,11 +1355,11 @@ export function EvaluateAgentView({
             >
               <h2 id="eval-step-cost">
                 <span className="eval-number" aria-hidden="true">
-                  {own && !foundry ? 4 : 3}
+                  {stage !== 'configure' ? 2 : own && !foundry ? 4 : 3}
                 </span>
                 Check the cost, then start
               </h2>
-              {foundry && own && !isBenchmark && (
+              {stage === 'configure' && foundry && own && !isBenchmark && (
                 <div className="eval-field eval-repeats">
                   <label htmlFor={repeatsId}>Ask each question</label>
                   <select

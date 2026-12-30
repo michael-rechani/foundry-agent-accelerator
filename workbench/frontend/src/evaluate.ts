@@ -515,6 +515,9 @@ export function comparisonSelection(
   return { picked, baseline }
 }
 
+export const countLabel = (count: number, noun: string) =>
+  `${count} ${noun}${count === 1 ? '' : 's'}`
+
 // The estimate for every target together. A missing price anywhere leaves the total unknown.
 export function sumEstimates(estimates: Estimate[]): Estimate {
   const add = (pick: (item: Estimate) => number | null) =>

@@ -103,3 +103,18 @@ export const openExperiments = async (page: Page) => {
   if (!(await nav.isVisible())) await openBenchmarks(page)
   await nav.getByRole('link', { name: 'Analyze' }).click()
 }
+
+// The Run step shows a summary of what Configure set up; changes happen in Configure.
+export async function editConfiguration(page: Page) {
+  await page.getByRole('link', { name: 'Edit configuration' }).click()
+  await expect(page).toHaveURL(/#benchmarks\/configure$/)
+}
+
+export async function continueToRun(page: Page) {
+  await page.getByRole('button', { name: 'Continue to Run' }).click()
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
+}
+
+// The Run step's "What will run" summary.
+export const runSummary = (page: Page) =>
+  page.getByRole('region', { name: 'What will run' })

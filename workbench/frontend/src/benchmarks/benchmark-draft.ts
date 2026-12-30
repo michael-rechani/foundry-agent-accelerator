@@ -11,6 +11,9 @@ export type BenchmarkDraft = {
   repeats: number
   // Run as a Benchmark (the Standard checks or a saved suite only).
   benchmark: boolean
+  // More targets for one Benchmark over several targets, and the baseline Compare opens on.
+  compareWith: string[]
+  baseline: string
 }
 
 export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
@@ -22,6 +25,8 @@ export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
   suite: null,
   repeats: 1,
   benchmark: false,
+  compareWith: [],
+  baseline: '',
 })
 
 export function draftForRun(

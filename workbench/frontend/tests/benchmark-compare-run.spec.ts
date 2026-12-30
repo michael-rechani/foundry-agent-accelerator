@@ -10,7 +10,12 @@ import {
   run,
   type EvaluateMock,
 } from './helpers/evaluate-api'
-import { openEvaluate } from './helpers/navigation'
+import {
+  continueToRun,
+  editConfiguration,
+  openEvaluate,
+  runSummary,
+} from './helpers/navigation'
 
 const twin = {
   id: 'support-twin',
@@ -89,6 +94,7 @@ async function openRun(page: Page, options: EvaluateMock = {}) {
   })
   await openEvaluate(page)
   await expect(page).toHaveURL(/#benchmarks\/run$/)
+  await editConfiguration(page)
   await page.getByRole('radio', { name: /^Run type: Benchmark/ }).check()
   return mock
 }
@@ -125,6 +131,18 @@ for (const mode of ['light', 'dark']) {
     await expect(baseline).toHaveValue(guidedReview.id)
     // The Standard check is at most $0.20 once; three repeats on two targets.
     await expect(page.getByText('For all 2 targets together.')).toBeVisible()
+    await expect(page.getByText('$1.20', { exact: true })).toBeVisible()
+    await page.locator('.eval-form').screenshot({
+      path: testInfo.outputPath(`compare-run-configure-${mode}.png`),
+    })
+    await continueToRun(page)
+    // Run shows what Configure set up, with the baseline marked.
+    const summary = runSummary(page)
+    await expect(summary).toContainText('Targets')
+    await expect(
+      summary.getByRole('listitem').filter({ hasText: guidedReview.label }),
+    ).toContainText('Baseline')
+    await expect(summary).toContainText(twin.label)
     await expect(page.getByText('$1.20', { exact: true })).toBeVisible()
     const start = page.getByRole('button', { name: 'Start comparison' })
     await expect(start).toBeEnabled()
@@ -175,13 +193,13 @@ for (const mode of ['light', 'dark']) {
 
 test('the total for every target must fit the cap', async ({ page }) => {
   await openRun(page, { status: { ...openStatus, perRunCapUsd: 1 } })
-  await expect(
-    page.getByRole('button', { name: 'Start Benchmark' }),
-  ).toBeEnabled()
+  await expect(page.locator('.eval-block-over_budget')).toHaveCount(0)
   await page
     .getByRole('group', { name: 'Compare with other targets' })
     .getByRole('checkbox', { name: twin.label })
     .check()
+  await expect(page.locator('.eval-block-over_budget')).toBeVisible()
+  await continueToRun(page)
   await expect(
     page.getByRole('button', { name: 'Start comparison' }),
   ).toBeDisabled()
@@ -203,6 +221,7 @@ test('stopping a comparison stops the targets still to run', async ({
     .getByRole('group', { name: 'Compare with other targets' })
     .getByRole('checkbox', { name: twin.label })
     .check()
+  await continueToRun(page)
   await page.getByRole('button', { name: 'Start comparison' }).click()
   await page.getByRole('button', { name: 'Stop the comparison' }).click()
   await expect.poll(() => runs.stops).toBe(1)

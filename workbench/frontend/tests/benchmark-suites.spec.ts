@@ -110,8 +110,8 @@ test('an imported file is previewed with line errors, saved as a suite and run b
   await page.getByRole('button', { name: 'Continue to Run' }).click()
   await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(
-    page.getByText('Using saved suite “Support returns”, version 1'),
-  ).toBeVisible()
+    page.getByRole('region', { name: 'What will run' }),
+  ).toContainText('Support returns · version 1 · 6 questions')
   await page.getByRole('button', { name: 'Start evaluation' }).click()
   await expect.poll(() => evaluation.starts.length).toBe(1)
   expect(evaluation.starts[0]).toEqual({

@@ -366,7 +366,7 @@ Reports identify the checks actually used on answers. They do not include questi
 
 A one-pass run asks each question once. For a Foundry agent that's a Quick Check, which checks only the answers that
 came back, so it can't be compared, even when you ask each question several times. To compare agents or versions,
-choose **Benchmark** under **How to run it** in Configure or Run. A Benchmark:
+choose **Benchmark** under **How to run it** in Configure. A Benchmark:
 
 - needs a fixed test set: the **Standard checks** or a [saved suite](#imported-questions-and-saved-suites) version.
   Typed questions aren't stored, so the Lab can't show that two runs of them asked the same thing; save them as a
@@ -396,8 +396,9 @@ by case.
 
 ### Compare several targets in one run
 
-On the Run step, a Benchmark can also ask the same questions of up to three more targets. Under **Compare with other
-targets**, pick them and choose the **Baseline**. The list offers:
+In Configure, a Benchmark can also ask the same questions of up to three more targets. Under **Compare with other
+targets**, pick them and choose the **Baseline**; Run lists every target and marks the baseline before you start. The
+list offers:
 
 - Lab agents that have the same test set, for the Standard checks;
 - with a saved suite, the other runnable versions of the chosen Foundry agent and the latest version of every other
