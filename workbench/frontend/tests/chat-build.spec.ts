@@ -40,7 +40,9 @@ test('the spec card can start Create agent on the template it points to', async 
   const card = await askDesigner(page)
   await card.getByText('More options', { exact: true }).click()
   await card
-    .getByRole('button', { name: new RegExp(`Start from ${templateLabel}`) })
+    .getByRole('button', {
+      name: new RegExp(`Start from the ${templateLabel}`),
+    })
     .click()
   await expect(
     page.getByRole('heading', {

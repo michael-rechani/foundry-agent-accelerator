@@ -40,6 +40,8 @@ export async function mockComparisons(
     holdRuns?: boolean
     failRunsOnce?: boolean
     holdComparison?: boolean
+    // Changes the saved comparison before it is served.
+    edit?: (response: (typeof comparisons)[Scenario]) => void
   } = {},
 ) {
   const state = {
@@ -75,7 +77,9 @@ export async function mockComparisons(
         status: 404,
         json: { error: 'experiment_not_found' },
       })
-    return route.fulfill({ json: comparisons[name] })
+    const response = structuredClone(comparisons[name])
+    options.edit?.(response)
+    return route.fulfill({ json: response })
   })
   return state
 }

@@ -10,29 +10,10 @@
   border-bottom: 1px solid var(--line);
 }
 
-.benchmark-resources {
-  display: flex;
-  gap: 24px;
-}
-
-.benchmark-resources a {
-  padding-block: 12px 10px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.benchmark-resources a[aria-current] {
-  border-bottom-color: var(--accent);
-  color: var(--text);
-}
-
 .benchmark-steps {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin: 0 0 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 10px 0;
   padding: 0;
   list-style: none;
   border: 1px solid var(--line);
@@ -55,7 +36,6 @@
   text-decoration: none;
 }
 
-.benchmark-resources a:hover,
 .benchmark-steps a:hover {
   color: var(--accent-hover);
 }
@@ -66,7 +46,6 @@
 }
 
 .benchmark-steps a:focus-visible,
-.benchmark-resources a:focus-visible,
 .benchmark-page a:focus-visible,
 .benchmark-guidance a:focus-visible {
   outline: 2px solid var(--accent);
@@ -137,6 +116,7 @@
 }
 
 .benchmark-aside a,
+.benchmark-from-compare a,
 .benchmark-guidance a {
   display: inline-block;
   color: var(--accent);
@@ -233,6 +213,12 @@
 
 .benchmark-guidance a {
   flex: none;
+}
+
+.benchmark-guidance-links {
+  display: flex;
+  flex: none;
+  gap: 20px;
 }
 
 .benchmark-connection {

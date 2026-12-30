@@ -137,7 +137,7 @@ export function AgentLibrary({
     <main className="secondary-view agent-library">
       <div className="section-heading agent-library-heading">
         <div>
-          <h1>Agent library</h1>
+          <h1>Browse agents</h1>
           <p>
             {availability
               ? 'Choose which deployed agents are available in Chat. This does not change their Foundry deployments.'

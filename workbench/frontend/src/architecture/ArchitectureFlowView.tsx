@@ -431,6 +431,7 @@ export function ArchitectureFlowView({
       const isInteractive =
         tag === 'button' ||
         tag === 'a' ||
+        tag === 'summary' ||
         target?.getAttribute('role') === 'button' ||
         target?.getAttribute('role') === 'tab'
 

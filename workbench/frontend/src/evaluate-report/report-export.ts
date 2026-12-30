@@ -59,6 +59,8 @@ export type ExportOptions = {
   origin?: ReportOrigin | null
   agentLabels?: Record<string, string>
   generatedAt?: Date
+  // Placeholders for setup names by setup id, for a copy that covers more than one compared run.
+  setupPlaceholders?: Record<string, string>
 }
 
 export type MetricStatus =
@@ -255,6 +257,7 @@ function sensitiveNames(
   agentLabels: Record<string, string>,
   setupId: string,
   kinds: Map<string, string>,
+  setupPlaceholders: Record<string, string>,
 ): Map<string, string> {
   const names = new Map<string, string>()
   const add = (term: string | null | undefined, placeholder: string) => {
@@ -262,13 +265,15 @@ function sensitiveNames(
   }
   const single = report.configs.length === 1
   report.configs.forEach((config, index) => {
-    const placeholder = single
-      ? HIDDEN.agent
-      : config.id === report.baseline_config_id
-        ? 'Reference setup'
-        : config.id === setupId
-          ? 'Compared setup'
-          : `Setup ${index + 1}`
+    const placeholder =
+      setupPlaceholders[config.id] ??
+      (single
+        ? HIDDEN.agent
+        : config.id === report.baseline_config_id
+          ? 'Reference setup'
+          : config.id === setupId
+            ? 'Compared setup'
+            : `Setup ${index + 1}`)
     add(config.label, placeholder)
     if (!isQuickCheck(report)) add(config.id, placeholder)
   })
@@ -312,7 +317,15 @@ export function buildExport(
     kindNames.get(name) ?? categoryTitles[name] ?? name
   const scrub: Scrub = includeNames
     ? (text) => text
-    : scrubber(sensitiveNames(report, agentLabels, subject.setup.id, kindNames))
+    : scrubber(
+        sensitiveNames(
+          report,
+          agentLabels,
+          subject.setup.id,
+          kindNames,
+          options.setupPlaceholders ?? {},
+        ),
+      )
   const { setup, reference, result, comparison } = subject
   const quickCheck = isQuickCheck(report)
   const evidence = report.evidence_class
@@ -702,7 +715,7 @@ export function buildExport(
   }
 }
 
-const slug = (text: string) =>
+export const slug = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -729,7 +742,7 @@ const cell = (text: string | number | null) =>
     .replace(/\|/g, '\\|')
     .replace(/\r?\n/g, ' ')
 
-const mdTable = (
+export const mdTable = (
   head: string[],
   rows: (string | number | null)[][],
   numeric: number[] = [],
@@ -743,7 +756,8 @@ const mdTable = (
 const NO_RELIABILITY =
   'Not measured: this report was made before errors, retries and first words were recorded.'
 
-const bullets = (lines: string[]) => lines.map((line) => `- ${line}`).join('\n')
+export const bullets = (lines: string[]) =>
+  lines.map((line) => `- ${line}`).join('\n')
 
 export function toMarkdown(doc: ReportExport) {
   const parts: string[] = [
@@ -867,7 +881,7 @@ export function toMarkdown(doc: ReportExport) {
   return `${parts.join('\n\n')}\n`
 }
 
-const esc = (text: string | number | null | undefined) =>
+export const esc = (text: string | number | null | undefined) =>
   String(text ?? '\u2014')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -875,10 +889,10 @@ const esc = (text: string | number | null | undefined) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
 
-const htmlList = (lines: string[]) =>
+export const htmlList = (lines: string[]) =>
   `<ul>${lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`
 
-const htmlTable = (
+export const htmlTable = (
   caption: string,
   head: string[],
   rows: (string | number | null)[][],
@@ -1050,18 +1064,21 @@ export function toHtmlArticle(doc: ReportExport) {
 }
 
 // A standalone, print-ready HTML file. Its styles are inside the file, so it needs nothing else.
-export function toHtml(doc: ReportExport, css: string) {
+export const toHtml = (doc: ReportExport, css: string) =>
+  htmlPage(doc.title, toHtmlArticle(doc), css)
+
+export function htmlPage(title: string, article: string, css: string) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${esc(doc.title)}</title>
+<title>${esc(title)}</title>
 <style>${css}</style>
 </head>
 <body class="rx-page">
-${toHtmlArticle(doc)}
+${article}
 </body>
 </html>
 `

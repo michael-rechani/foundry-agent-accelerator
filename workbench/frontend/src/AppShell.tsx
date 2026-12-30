@@ -27,9 +27,12 @@ export function AppShell({
   useEffect(() => {
     if (previousView.current === view) return
     previousView.current = view
-    const target =
-      workspace.current?.querySelector<HTMLElement>('main h1') ??
-      workspace.current?.querySelector<HTMLElement>('main')
+    // Some pages keep a hidden heading mounted, so pick the one on screen.
+    const shown = (selector: string) =>
+      Array.from(
+        workspace.current?.querySelectorAll<HTMLElement>(selector) ?? [],
+      ).find((element) => element.getClientRects().length > 0)
+    const target = shown('main h1') ?? shown('main')
     if (target) {
       target.tabIndex = -1
       target.focus({ preventScroll: true })

@@ -9,6 +9,32 @@ import {
   workspaceNav,
 } from './helpers/navigation'
 
+test('trace bookmarks keep Back working, and hidden pages keep focus and highlight right', async ({
+  page,
+}) => {
+  await openCreation(page)
+  await followLink(page, '#troubleshoot?trace=req-42')
+  await expect(page).toHaveURL(/#architecture\?trace=req-42$/)
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Architecture', exact: true })
+    .press('Enter')
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Azure Infrastructure & Traffic Flow',
+    }),
+  ).toBeFocused()
+  await page.goBack()
+  await expect(page).toHaveURL(/#architecture\?trace=req-42$/)
+  await page.goBack()
+  await expect(page).not.toHaveURL(/#architecture/)
+
+  await followLink(page, '#build')
+  await expect(
+    buildNav(page).getByRole('button', { name: 'Browse agents' }),
+  ).toHaveAttribute('aria-current', 'page')
+})
+
 test('workspace pages update their links and support reload and Back/Forward', async ({
   page,
 }) => {
@@ -34,18 +60,25 @@ test('workspace pages update their links and support reload and Back/Forward', a
   await page.reload()
   await expect(page).toHaveURL(/#create$/)
   await expect(
-    workspaceNav(page).getByRole('button', {
-      name: 'Agent library',
+    buildNav(page).getByRole('button', {
+      name: 'Start from a template',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
-    .click()
+  const liveMap = workspaceNav(page).getByRole('button', { name: /^Live map/ })
+  await liveMap.click()
   await expect(page).toHaveURL(/#architecture$/)
+  await expect(liveMap).toHaveAttribute('aria-current', 'page')
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Architecture', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#infrastructure$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Troubleshoot/ }),
-  ).toHaveAttribute('aria-current', 'page')
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Azure Infrastructure & Traffic Flow',
+    }),
+  ).toBeVisible()
   await page.evaluate(() => {
     window.location.hash = ''
   })
@@ -97,7 +130,7 @@ test('retired hashes gracefully fall back to Chat', async ({ page }) => {
     await followLink(page, retired)
     await expect(
       workspaceNav(page).getByRole('button', {
-        name: 'Chat',
+        name: 'Conversation',
         exact: true,
       }),
     ).toHaveAttribute('aria-current', 'page')
@@ -114,7 +147,7 @@ test('a Lab without creation replaces an unavailable creation link', async ({
   await expect(page).toHaveURL(/#chat$/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Chat',
+      name: 'Conversation',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')

@@ -3,11 +3,14 @@ import { guidedReview, screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { mockEvaluate, openStatus } from './helpers/evaluate-api'
 import {
+  benchmarkPage,
   followLink,
+  newBenchmark,
   openAgentLibrary,
   openEvaluate,
   primaryNavItems,
   revealAgentActions,
+  setupSteps,
   waitForLab,
   workspaceNav,
 } from './helpers/navigation'
@@ -79,14 +82,17 @@ test('the Lab opens on Benchmarks and redirects explicit Evaluate and legacy Sta
     page.getByRole('heading', { level: 1, name: 'Benchmarks' }),
   ).toBeVisible()
   await expect(primaryNavItems(page)).toContainText([
-    'Benchmarks',
-    'Chat',
-    'Agent library',
-    'Troubleshoot',
+    'Overview',
+    'Results',
+    'Browse agents',
+    'Conversation',
+    'Live map',
+    'Architecture',
   ])
-  await expect(
-    workspaceNav(page).getByRole('button', { name: 'Benchmarks', exact: true }),
-  ).toHaveAttribute('aria-current', 'page')
+  await expect(benchmarkPage(page, 'Overview')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   for (const hash of ['#evaluate', '#start']) {
     await page.goto('/' + hash)
     await expect(page).toHaveURL(/#benchmarks\/run$/)
@@ -96,36 +102,50 @@ test('the Lab opens on Benchmarks and redirects explicit Evaluate and legacy Sta
   }
 })
 
-test('existing measurement screens are reachable from Benchmarks', async ({
+test('existing measurement screens are reachable from the sidebar and setup steps', async ({
   page,
 }) => {
   await openWorkspace(page)
   await followLink(page, '#experiments')
-  const tabs = page.getByRole('navigation', { name: 'Benchmarks' })
-  for (const [hash, link, name, current] of [
-    ['results', 'Analyze', 'Experiments', 'step'],
-    ['history', 'Trends', 'Trends', 'page'],
-    ['pricing', 'Performance & pricing', 'Performance & pricing', 'page'],
-    ['run', 'Run', 'Evaluate an agent', 'step'],
-  ]) {
-    const tab = tabs.getByRole('link', { name: link, exact: true })
-    await tab.click()
+  for (const [hash, entry, name] of [
+    ['results', benchmarkPage(page, 'Results'), 'Results'],
+    ['history', benchmarkPage(page, 'Trends'), 'Trends'],
+    [
+      'pricing',
+      workspaceNav(page).getByRole('button', {
+        name: 'Performance & pricing',
+        exact: true,
+      }),
+      'Performance & pricing',
+    ],
+  ] as const) {
+    await entry.click()
     await expect(page).toHaveURL(new RegExp(`#benchmarks/${hash}$`))
-    await expect(tab).toHaveAttribute('aria-current', current)
+    await expect(entry).toHaveAttribute('aria-current', 'page')
     await expect(
       page.getByRole('heading', { level: 1, name, exact: true }),
     ).toBeVisible()
+    await expect(setupSteps(page)).toHaveCount(0)
   }
+  await openEvaluate(page)
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
+  await expect(newBenchmark(page)).toHaveAttribute('aria-current', 'page')
+  await expect(
+    setupSteps(page).getByRole('link', { name: 'Run', exact: true }),
+  ).toHaveAttribute('aria-current', 'step')
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
+  ).toBeVisible()
 })
 
-test('the Agent library lists each agent as a catalog row, with Evaluate on every agent but Auto-Route', async ({
+test('Browse agents lists each agent as a catalog row, with Evaluate on every agent but Auto-Route', async ({
   page,
 }) => {
   const state = await openWorkspace(page)
   await openAgentLibrary(page)
   await expect(page).toHaveURL(/#library$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Agent library' }),
+    page.getByRole('heading', { level: 1, name: 'Browse agents' }),
   ).toBeVisible()
   await expect(
     page.getByText('Chat with an agent, or evaluate how well it performs.'),

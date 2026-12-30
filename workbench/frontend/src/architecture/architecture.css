@@ -154,6 +154,12 @@
   min-height: 100dvh;
   padding: 12px 14px 18px;
 }
+/* In the Lab, the map page sits inside the app frame rather than the viewport. */
+.arch-map-view .arch-explorer.is-standalone {
+  min-height: 0;
+  padding: 4px 0 0;
+  background: transparent;
+}
 
 /* ---------- Lab Mode: Fluent 2 Theme Cohesion + High-Contrast Blueprint Canvas ---------- */
 .arch-explorer.is-lab {

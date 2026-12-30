@@ -28,7 +28,7 @@ const BOX: LineBox = {
   bottom: 5,
 }
 
-// A small line with a soft fill and a dot on its last value. With fewer than three values it draws nothing, because two points are not a trend.
+// A small line with a dot on its last value, and a soft fill only when its scale starts at zero. With fewer than three values it draws nothing, because two points are not a trend.
 export function Sparkline({
   label,
   points,
@@ -47,17 +47,21 @@ export function Sparkline({
       role="img"
       aria-label={lineSummary(label, points, format)}
     >
-      <defs>
-        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <stop className="ev-lc-stop-top" offset="0%" />
-          <stop className="ev-lc-stop-bottom" offset="100%" />
-        </linearGradient>
-      </defs>
-      <path
-        className="ev-spark-area"
-        d={layout.area}
-        fill={`url(#${gradient})`}
-      />
+      {layout.area && (
+        <>
+          <defs>
+            <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+              <stop className="ev-lc-stop-top" offset="0%" />
+              <stop className="ev-lc-stop-bottom" offset="100%" />
+            </linearGradient>
+          </defs>
+          <path
+            className="ev-spark-area"
+            d={layout.area}
+            fill={`url(#${gradient})`}
+          />
+        </>
+      )}
       <path className="ev-spark-line" d={layout.line} pathLength="1" />
       <circle className="ev-lc-halo" cx={last.x} cy={last.y} r="6" />
       <circle className="ev-spark-dot" cx={last.x} cy={last.y} r="2.6" />

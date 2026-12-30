@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  axisNote,
   barPercent,
   deltaTone,
   fitBox,
@@ -68,7 +69,27 @@ describe('line layout', () => {
     assert.ok(layout.dots[1].y < layout.dots[0].y)
     assert.equal(layout.dots[1].y, layout.dots[2].y)
     assert.match(layout.line, /^M40 [\d.]+ L210 [\d.]+ L380 [\d.]+$/)
-    assert.match(layout.area, /Z$/)
+  })
+
+  it('fills down to the axis only when the axis starts at zero', () => {
+    const cut = lineLayout(points, box, { clamp: [0, 1] })
+    assert.equal(cut.area, '')
+    assert.match(
+      axisNote(cut.domain, percent) ?? '',
+      /starts at \d+%, not zero/,
+    )
+    const zero = lineLayout(
+      [0.1, 0.5, 0.9].map((value) => ({ label: '', value })),
+      box,
+    )
+    assert.equal(zero.domain[0], 0)
+    assert.match(zero.area, /Z$/)
+    assert.equal(axisNote(zero.domain, percent), null)
+    // A start that would round to zero is not quoted as "$0.000, not zero".
+    assert.match(
+      axisNote([0.0004, 0.06], (value) => `$${value.toFixed(3)}`) ?? '',
+      /^The vertical axis does not start at zero,/,
+    )
   })
 
   it('draws the threshold on the same scale as the points', () => {
