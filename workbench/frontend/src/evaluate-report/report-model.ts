@@ -10,6 +10,7 @@ import {
 } from './charts/geometry.ts'
 import { MIN_SCORED_ANSWERS, wilson } from './wilson.ts'
 import { formatPercent } from '../format-percent.ts'
+import { agentDisplayName } from '../agent-names.ts'
 import {
   categoryDelta,
   categoryNames,
@@ -168,7 +169,10 @@ export function agentName(
   fallback: string,
 ) {
   if (!config.agent) return fallback
-  return labels[config.agent] ?? words(config.agent)
+  const label = labels[config.agent]
+  if (label) return agentDisplayName(label)
+  const shown = agentDisplayName(config.agent)
+  return shown === config.agent ? words(config.agent) : shown
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>

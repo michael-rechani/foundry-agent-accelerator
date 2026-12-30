@@ -57,12 +57,12 @@ export function comparisonHeadline(verdicts: Verdict[]) {
   if (all === 1) {
     if (worse) return 'The compared run shows a regression'
     return open
-      ? 'No verdict yet for the compared run'
+      ? 'Verdict for the compared run'
       : 'No regression found in the compared run'
   }
   if (worse)
     return `${worse} of ${all} compared runs ${worse === 1 ? 'shows' : 'show'} a regression`
-  if (open === all) return 'No verdict yet for any compared run'
+  if (open === all) return 'Verdicts for the compared runs'
   if (open)
     return `${open} of ${all} compared runs ${open === 1 ? 'has' : 'have'} no verdict yet`
   return 'No compared run shows a regression'
@@ -173,6 +173,9 @@ export function presentationFor({
       )
       .map((metric) => ({
         ...metric,
+        change:
+          metric.change?.replaceAll('the reference setup', 'the baseline') ??
+          null,
         status:
           !measured && metric.raw !== null
             ? ('unverified' as const)

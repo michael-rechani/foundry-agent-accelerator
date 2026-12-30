@@ -591,7 +591,7 @@ test('Evaluate narrows the reports to one agent when more than one agent has rep
   const agent = rail(page).getByLabel('Agent')
   await expect(agent.locator('option')).toHaveText([
     'All agents',
-    'document-intake',
+    'Document Assistant',
     'support-triage',
   ])
   await expect(rail(page).locator('.ev-card')).toHaveCount(2)

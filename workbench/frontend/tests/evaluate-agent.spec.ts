@@ -257,7 +257,7 @@ for (const mode of ['light', 'dark']) {
     await shot(page, testInfo, `quick-check-picker-${mode}`)
     await startCheck.click()
     await expect(
-      page.getByRole('heading', { name: 'Quick Check for sample-travel@2' }),
+      page.getByRole('heading', { name: 'Quick Check for sample-travel v2' }),
     ).toBeVisible()
     await expect(
       page.getByRole('progressbar', { name: 'Test cases checked' }),
@@ -271,12 +271,12 @@ for (const mode of ['light', 'dark']) {
       await route.fulfill({ json: { state: 'stopped' } })
     })
     await page.getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(page.getByText('Quick Check — indicative')).toBeVisible()
+    await expect(page.getByText('Indicative result')).toBeVisible()
     await expect(page.getByText('Ready to ship', { exact: true })).toHaveCount(
       0,
     )
     await expect(
-      page.getByRole('heading', { name: 'sample-travel@2', exact: true }),
+      page.getByRole('heading', { name: 'sample-travel v2', exact: true }),
     ).toBeVisible()
     await expect(
       page.getByText(

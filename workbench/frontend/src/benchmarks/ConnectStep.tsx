@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useFoundryAgents, useFoundryVersions } from '../evaluate-client'
 import type { BenchmarkDraft } from './benchmark-draft'
+import { agentDisplayName } from '../agent-names'
 import { noAgentsDetail } from './first-run'
 
 export function ConnectStep({
@@ -118,8 +119,12 @@ export function ConnectStep({
                     Choose a Foundry agent
                   </option>
                   {agents.value.map((agent) => (
-                    <option value={agent.name} key={agent.name}>
-                      {agent.name} · {agent.kind}
+                    <option
+                      value={agent.name}
+                      key={agent.name}
+                      title={agent.name}
+                    >
+                      {agentDisplayName(agent.name)} · {agent.kind}
                     </option>
                   ))}
                 </select>

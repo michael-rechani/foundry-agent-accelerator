@@ -136,7 +136,18 @@
   font-weight: 600;
 }
 
+.cmp-change {
+  margin-block: 24px;
+}
+
+.cmp-change > summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 .cmp-singles summary:focus-visible,
+.cmp-change > summary:focus-visible,
 .cmp-unavailable summary:focus-visible,
 .cmp-section details summary:focus-visible {
   outline: 2px solid var(--accent);

@@ -199,8 +199,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       'Support agent v1',
       'Support agent v2 \\(mini model\\)',
     ])
-    await expect(page.locator('.cmp-verdict')).toHaveText('Inconclusive')
-    await expect(page.locator('.cmp-next')).toContainText('No verdict yet')
+    await expect(page.locator('.cmp-conclusion h2')).toContainText(
+      'inconclusive',
+    )
+    await expect(page.locator('.cmp-verdict')).toHaveCount(0)
+    await expect(page.locator('.cmp-next')).toContainText(
+      'Rerun the same test set',
+    )
     const pills = page.locator('.cmp-deltas .ev-delta')
     await expect(pills.first()).toBeVisible()
     await expect(page.locator('.cmp-deltas .ev-delta-good')).toHaveCount(0)
@@ -575,7 +580,7 @@ test('has polished loading, empty and error states', async ({ page }) => {
   ).toHaveAttribute('href', '#benchmarks/configure')
   const tracking = page.getByRole('region', { name: 'Track regressions' })
   await expect(tracking).toContainText('Once you have a Benchmark run')
-  await expect(tracking).not.toContainText('Pick a run below')
+  await expect(tracking).not.toContainText('under Change runs')
 
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await openCompare(page, { failRunsOnce: true })
@@ -697,7 +702,7 @@ test('exports the comparison redacted and presents it', async ({ page }) => {
   ).toBeVisible()
   await expect(
     page.getByRole('table', {
-      name: 'Compared setup against the reference setup',
+      name: 'Change from the baseline',
     }),
   ).toBeVisible()
   await page.keyboard.press('Escape')

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import { ExportControls } from '../../evaluate-report/ExportMenu'
+import { withAgentNames } from '../../agent-names'
 import {
   deltaRows,
   setupMetrics,
@@ -55,7 +56,11 @@ export function ResultViews({
   view: CompareView
   onView: (view: CompareView) => void
 }) {
-  const { report, paired, quality, runs } = response
+  const { paired, quality, runs } = response
+  const report = useMemo(
+    () => withAgentNames(response.report),
+    [response.report],
+  )
   const origin = report.origin ?? 'lab'
   const metrics = useMemo(() => setupMetrics(report), [report])
   const deltas = useMemo(() => deltaRows(report, paired), [report, paired])
@@ -107,7 +112,7 @@ export function ResultViews({
     return (
       <p role="alert" className="ev-problem">
         This comparison has no run to show against the baseline. Pick the runs
-        again above.
+        again under Change runs.
       </p>
     )
   const filters = fitFilters(view.filters, tests.rows)
@@ -331,16 +336,18 @@ export function ResultViews({
         title="Share this comparison"
         scope="Every compared run is included with its verdict."
         build={(includeNames) => {
-          const doc = buildComparisonExport(report, paired, {
-            includeNames,
-            origin,
-          })
+          // Redaction and JSON use the recorded report; only copies with names read by a person are renamed.
+          const options = { includeNames, origin }
+          const raw = buildComparisonExport(response.report, paired, options)
+          const doc = includeNames
+            ? buildComparisonExport(report, paired, options)
+            : raw
           return {
             fileName: (extension) => comparisonFileName(doc, extension),
             article: () => comparisonToHtmlArticle(doc),
             html: (css) => comparisonToHtml(doc, css),
             markdown: () => comparisonToMarkdown(doc),
-            json: () => comparisonToJson(doc),
+            json: () => comparisonToJson(raw),
           }
         }}
       />

@@ -129,8 +129,10 @@ cost, times the questions to ask. Before a target has any, it assumes a typical 
 a hard provider-side billing limit. Stop prevents later questions and keeps completed
 outcomes; an in-flight question may already have incurred cost.
 
-The scorecard reads **Quick Check — indicative**, names `agent@version`, and describes
+The scorecard is headed with the agent's name and version (for example, **Document Assistant v2**), reads
+**Indicative result**, and describes
 the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
+The headline numbers come first, and **Saved case results** below them opens the per-case table.
 In **Words the answer must contain**, enter a short phrase the agent should actually say,
 such as `30 days`, not a description like “Describes the refund policy.” The inline
 preview shows what will be checked and warns about description-like text: more than five words, a
@@ -821,7 +823,8 @@ or store prompts or responses. For offline CI, use the
 
 **Benchmarks → Compare** puts 2 to 4 saved runs side by side so you can decide whether to switch. Pick the runs,
 choose a baseline (the oldest picked run by default), and the Lab judges every other run against it with the same
-verdict rules Results serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)).
+verdict rules Results serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)). Once a comparison is
+open, its verdict comes first, and **Change runs** opens the run picker again.
 
 Runs are compared only when they asked the same questions. The picker groups runs by test set **and** fingerprint,
 and the server refuses runs whose dataset ids or fingerprints differ, or that were made or measured differently. A

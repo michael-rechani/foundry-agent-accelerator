@@ -38,6 +38,18 @@ Pull request numbers link to the full discussion.
   than runs, and a run stopped before anything finished says so once
   ([#1030](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1030)).
   Case IDs, fingerprints and saved results don't change.
+- Each sample agent has one name everywhere you see it (Customer Support,
+  Finance & Billing, Document Assistant, Purchasing & Orders). Where the Lab
+  copy and the Foundry copy are both listed, a tag says "Runs in the Lab" or
+  "In your Foundry". IDs and Foundry agent names don't change.
+- An open comparison shows its verdict first, with the run picker behind
+  **Change runs** and **Track regressions** below. An inconclusive result says so
+  once, with the next step.
+- Results show the headline numbers first, the per-case table below them,
+  folded away, and reply times in seconds.
+- Presenter and export wording is shorter: the verdict is said once, Compare
+  words replace "compared setup" and "reference setup", and exports leave out
+  an evidence row that states nothing.
 - When your sign-in has expired, Compare and benchmark runs say "Your sign-in
   expired. Refresh the page to sign in again." instead of a generic error.
 - Lab navigation is simpler. The sidebar has one group per job (Benchmarks,

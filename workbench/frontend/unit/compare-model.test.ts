@@ -94,7 +94,7 @@ describe('compare picker', () => {
     )
     assert.equal(
       testSetName(`${suite}-v1`, names),
-      'Document intake sample · version 1',
+      'Document Assistant sample · version 1',
     )
     assert.equal(
       testSetName('lab-standard-document-intake', names),
@@ -232,7 +232,7 @@ describe('compare results', () => {
     const unsure = matched('inconclusive')
     assert.match(
       compareNextStep(deltaRows(unsure.report, unsure.paired)[0], 'v1'),
-      /^No verdict yet/,
+      /^Rerun the same test set/,
     )
   })
 

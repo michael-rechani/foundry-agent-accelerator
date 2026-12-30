@@ -11,6 +11,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { ContinueDialog } from './ContinueDialog'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
 import { useCreatedAgents } from './agent-creation-client'
+import { agentDisplayName } from './agent-names'
 import { ChatSidebar, type View } from './ChatSidebar'
 import {
   buildViews,
@@ -1105,10 +1106,10 @@ export default function ChatWorkspace() {
             <div className="benchmark-target">
               Target:{' '}
               <strong>
-                {benchmarkDraft.agent.replace(/^foundry:/, '')}
-                {benchmarkDraft.version
-                  ? ` · Version ${benchmarkDraft.version}`
-                  : ''}
+                {agentDisplayName(
+                  benchmarkDraft.agent.replace(/^foundry:/, ''),
+                )}
+                {benchmarkDraft.version ? ` v${benchmarkDraft.version}` : ''}
               </strong>
               {' · '}Questions and configuration stay in memory in this tab
               only.

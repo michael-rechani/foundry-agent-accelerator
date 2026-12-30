@@ -209,7 +209,7 @@ test('a Foundry Quick Check of a saved suite says how often it asks, and can be 
   await benchmark(page).check()
   await expect(page.getByLabel('Ask each question')).toHaveCount(0)
   await continueToRun(page)
-  await expect(runSummary(page)).toContainText('sample-travel · version 2')
+  await expect(runSummary(page)).toContainText('sample-travel v2')
   await page.getByRole('button', { name: 'Start Benchmark' }).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).toMatchObject({

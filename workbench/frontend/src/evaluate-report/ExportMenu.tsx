@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Printer } from 'lucide-react'
 import type { ExperimentReport } from '../experiments'
+import { withAgentNames } from '../agent-names'
 import {
   buildExport,
   exportFileName,
@@ -42,17 +43,18 @@ export function ExportMenu({
     <ExportControls
       title="Share this report"
       build={(includeNames) => {
-        const doc = buildExport(report, setupId, {
-          includeNames,
-          origin,
-          agentLabels,
-        })
+        // Redaction and JSON use the recorded report; only copies with names read by a person are renamed.
+        const options = { includeNames, origin, agentLabels }
+        const raw = buildExport(report, setupId, options)
+        const doc = includeNames
+          ? buildExport(withAgentNames(report), setupId, options)
+          : raw
         return {
           fileName: (extension) => exportFileName(doc, extension),
           article: () => toHtmlArticle(doc),
           html: (css) => toHtml(doc, css),
           markdown: () => toMarkdown(doc),
-          json: () => toJson(doc),
+          json: () => toJson(raw),
         }
       }}
     />

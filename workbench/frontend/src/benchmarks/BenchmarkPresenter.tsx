@@ -8,7 +8,13 @@ import {
 import { ComparisonSlides, VerdictSummary } from './compare/ComparisonSlides'
 import { HeatCell } from './HeatCell'
 
-const slides = ['Overview', 'Scorecard', 'Comparison', 'Heatmap', 'Next step']
+const slides = [
+  'Overview',
+  'Scorecard',
+  'Comparison',
+  'Pass rate by kind of check',
+  'Next step',
+]
 
 function Overview({
   view,
@@ -150,7 +156,7 @@ export function BenchmarkPresenter({
         ) : slide === 2 ? (
           view.compared && view.measured ? (
             <table className="presenter-table">
-              <caption>Compared setup against the reference setup</caption>
+              <caption>Change from the baseline</caption>
               <thead>
                 <tr>
                   <th scope="col">Metric</th>
@@ -178,23 +184,22 @@ export function BenchmarkPresenter({
             <p>
               {view.compared
                 ? 'Measured comparison evidence is unavailable.'
-                : 'This report covers one setup. A comparison needs a reference tested under the same conditions.'}
+                : 'This report covers one setup. A comparison needs a baseline tested under the same conditions.'}
             </p>
           )
         ) : slide === 3 ? (
           view.heatmap.length ? (
             <table className="presenter-table">
               <caption>
-                Check pass rate by kind ·{' '}
                 {view.measured ? 'Measured where available' : 'Not assessed'}
               </caption>
               <thead>
                 <tr>
                   <th scope="col">Kind of check</th>
                   <th scope="col">
-                    {view.compared ? 'Compared setup' : 'Tested setup'}
+                    {view.compared ? 'This run' : 'Tested setup'}
                   </th>
-                  {view.compared && <th scope="col">Reference setup</th>}
+                  {view.compared && <th scope="col">Baseline</th>}
                 </tr>
               </thead>
               <tbody>

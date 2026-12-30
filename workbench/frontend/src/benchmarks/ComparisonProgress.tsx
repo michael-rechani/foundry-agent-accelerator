@@ -13,6 +13,7 @@ import {
   stateWords,
   usd,
 } from '../evaluate'
+import { agentDisplayName, suiteDisplayName } from '../agent-names'
 
 export type ComparisonOpen = { picked: string[]; baseline: string }
 
@@ -81,7 +82,9 @@ export function ComparisonProgress({
         <>
           <p className="eval-run-meta">
             <span>{stateWords[comparison.state]}</span>
-            {comparison.testSetLabel && <span>{comparison.testSetLabel}</span>}
+            {comparison.testSetLabel && (
+              <span>{suiteDisplayName(comparison.testSetLabel)}</span>
+            )}
             <span>Benchmark · {comparison.repeats} repeats</span>
             {comparison.spentUsd !== null && (
               <span>
@@ -98,8 +101,8 @@ export function ComparisonProgress({
           <ol className="eval-comparison-targets" aria-live="polite">
             {comparison.targets.map((target) => (
               <li key={target.agent}>
-                <span className="eval-comparison-name">
-                  {target.label || target.agent}
+                <span className="eval-comparison-name" title={target.agent}>
+                  {agentDisplayName(target.label || target.agent)}
                   {target.agent === comparison.baseline && (
                     <span className="eval-comparison-baseline">Baseline</span>
                   )}

@@ -273,7 +273,7 @@ describe('compared tests', () => {
     assert.match(title('improvement'), /v2 shows an improvement over .*v1\./)
     assert.match(title('regression'), /v2 shows a regression against .*v1\./)
     assert.match(title('ok'), /v2 stays within the limits against .*v1\./)
-    assert.match(title('inconclusive'), /v2 can’t be told apart from .*v1 yet/)
+    assert.match(title('inconclusive'), /v2 against .*v1: inconclusive\./)
     assert.match(
       conclusion(delta, baseline, { ...compared, costPer100: null }).detail,
       /Cost was not measured for both runs/,

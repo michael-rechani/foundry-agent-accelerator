@@ -9,6 +9,7 @@ import {
 } from '../evaluate-client'
 import { isFinal, stateWords, usdApprox, type SavedRun } from '../evaluate'
 import { formatPercent } from '../format-percent.ts'
+import { agentDisplayName, placeTags } from '../agent-names.ts'
 import { FirstRunGuide } from './FirstRunGuide'
 import './benchmarks.css'
 
@@ -55,9 +56,11 @@ function OverviewRun({
   item,
   latest,
   onOpen,
+  place,
 }: {
   item: SavedRun
   latest: boolean
+  place: string | null
   onOpen: (item: SavedRun) => void
 }) {
   const { run, error, retry } = useEvaluateRun(item.runId)
@@ -76,12 +79,21 @@ function OverviewRun({
   return (
     <tr>
       <th scope="row">
-        <button className="inline-link" onClick={() => onOpen(item)}>
-          {item.label || item.agent}
+        <button
+          className="inline-link"
+          title={item.agent}
+          onClick={() => onOpen(item)}
+        >
+          {agentDisplayName(
+            place
+              ? (item.label || item.agent).replace(/@\d+$/, '')
+              : item.label || item.agent,
+          )}
         </button>
         <small>
-          {item.agent}
-          {latest ? ' · Latest for this agent' : ''}
+          {[place, latest ? 'Latest for this agent' : '']
+            .filter(Boolean)
+            .join(' · ')}
         </small>
       </th>
       <td>
@@ -166,6 +178,7 @@ export function BenchmarkOverview({
           .some((earlier) => earlier.agent === item.agent),
     )
     .slice(0, 6)
+  const place = placeTags(runs.map((item) => item.agent))
   return (
     <main className="secondary-view benchmark-page">
       <div className="benchmark-width">
@@ -254,6 +267,7 @@ export function BenchmarkOverview({
                         .some((earlier) => earlier.agent === item.agent)
                     }
                     onOpen={onOpenRun}
+                    place={place(item.agent)}
                   />
                 ))}
               </tbody>

@@ -8,6 +8,7 @@ import {
   buildExport,
   bullets,
   esc,
+  evidenceFact,
   htmlList,
   htmlPage,
   htmlTable,
@@ -222,7 +223,7 @@ const facts = (doc: ComparisonExport): [string, string][] => [
   ['Baseline', doc.baseline.label ?? doc.baseline.name],
   ['Compared runs', String(doc.compared.length)],
   ['Latest run date', doc.run.date],
-  ['Evidence', doc.run.evidence],
+  ...evidenceFact(doc.run),
   ['Mode', doc.run.mode],
   ...(doc.run.origin
     ? ([['Source', doc.run.origin]] as [string, string][])

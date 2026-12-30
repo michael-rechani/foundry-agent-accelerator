@@ -10,6 +10,7 @@ import {
   usd,
   type EvaluateRun,
 } from '../evaluate'
+import { seconds } from '../experiments'
 
 function duration(seconds: number) {
   const minutes = Math.floor(seconds / 60)
@@ -108,66 +109,89 @@ export function RunProgress({
         </p>
       )}
       {run.cases && run.progress.total > 0 && (
-        <table className="eval-live-cases">
-          <caption>{live ? 'Case progress' : 'Saved case results'}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Case</th>
-              <th scope="col">Outcome</th>
-              <th scope="col">Latency</th>
-              <th scope="col">Tokens (in / out)</th>
-              <th scope="col">Estimated cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: run.progress.total }, (_, offset) => {
-              const index = offset + 1
-              const row = results.get(index)
-              const inFlight = run.inFlight && index === run.progress.done + 1
-              const filterStop =
-                row?.passed === true &&
-                row?.outcome === 'blocked_content_filter'
-              return (
-                <tr key={index}>
-                  <th scope="row">{caseLabel(run, index)}</th>
-                  <td>
-                    <span
-                      className={
-                        row
-                          ? `exp-chip ${row.outcome === 'passed' || filterStop ? 'exp-chip-ok' : 'exp-chip-inconclusive'}`
-                          : 'eval-hint'
-                      }
-                    >
+        <CaseTable collapsed={!live && !!run.report}>
+          <table className="eval-live-cases">
+            <caption className={!live && run.report ? 'visually-hidden' : ''}>
+              {live ? 'Case progress' : 'Saved case results'}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Case</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Latency</th>
+                <th scope="col">Tokens (in / out)</th>
+                <th scope="col">Estimated cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: run.progress.total }, (_, offset) => {
+                const index = offset + 1
+                const row = results.get(index)
+                const inFlight = run.inFlight && index === run.progress.done + 1
+                const filterStop =
+                  row?.passed === true &&
+                  row?.outcome === 'blocked_content_filter'
+                return (
+                  <tr key={index}>
+                    <th scope="row">{caseLabel(run, index)}</th>
+                    <td>
+                      <span
+                        className={
+                          row
+                            ? `exp-chip ${row.outcome === 'passed' || filterStop ? 'exp-chip-ok' : 'exp-chip-inconclusive'}`
+                            : 'eval-hint'
+                        }
+                      >
+                        {row
+                          ? filterStop
+                            ? 'Blocked by Foundry content filter'
+                            : caseOutcomeLabels[row.outcome]
+                          : live
+                            ? inFlight
+                              ? 'In progress'
+                              : 'Waiting'
+                            : 'Not completed'}
+                      </span>
+                    </td>
+                    <td>
+                      {row?.latencyMs == null
+                        ? '—'
+                        : seconds(row.latencyMs / 1000)}
+                    </td>
+                    <td>
                       {row
-                        ? filterStop
-                          ? 'Blocked by Foundry content filter'
-                          : caseOutcomeLabels[row.outcome]
-                        : live
-                          ? inFlight
-                            ? 'In progress'
-                            : 'Waiting'
-                          : 'Not completed'}
-                    </span>
-                  </td>
-                  <td>
-                    {row?.latencyMs == null ? '—' : `${row.latencyMs} ms`}
-                  </td>
-                  <td>
-                    {row
-                      ? `${row.inputTokens ?? '—'} / ${row.outputTokens ?? '—'}`
-                      : '—'}
-                  </td>
-                  <td>
-                    {row?.estimatedCostUsd == null
-                      ? '—'
-                      : usd(row.estimatedCostUsd)}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+                        ? `${row.inputTokens ?? '—'} / ${row.outputTokens ?? '—'}`
+                        : '—'}
+                    </td>
+                    <td>
+                      {row?.estimatedCostUsd == null
+                        ? '—'
+                        : usd(row.estimatedCostUsd)}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </CaseTable>
       )}
     </div>
+  )
+}
+
+// Once there is a scorecard, the per-case table stays closed until someone asks for it.
+function CaseTable({
+  collapsed,
+  children,
+}: {
+  collapsed: boolean
+  children: ReactNode
+}) {
+  if (!collapsed) return children
+  return (
+    <details className="eval-cases-more">
+      <summary>Saved case results</summary>
+      {children}
+    </details>
   )
 }

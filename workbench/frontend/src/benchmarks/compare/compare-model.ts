@@ -3,6 +3,11 @@
 // Every number comes from the same report-model functions as the scorecard and the heatmap,
 // and every verdict comes from the server, which uses the verdict rules Results serves.
 import {
+  agentDisplayName,
+  builtInSetName,
+  suiteDisplayName,
+} from '../../agent-names.ts'
+import {
   comparisonFor,
   isUnmeasured,
   parseReport,
@@ -96,7 +101,7 @@ function parseRun(value: unknown): CompareRun | null {
   return {
     id: value.id,
     title: textOr(value.title, value.id),
-    label: textOr(value.label, textOr(value.title, value.id)),
+    label: agentDisplayName(textOr(value.label, textOr(value.title, value.id))),
     agent: textOrNull(value.agent),
     model: textOrNull(value.model),
     createdAt: textOr(value.created_at, ''),
@@ -230,26 +235,15 @@ export function testSetNamesFrom(
 
 const shortId = (id: string, keep = 24) =>
   id.length > keep ? `${id.slice(0, keep)}…` : id
-const humanize = (id: string) =>
-  id ? id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ') : id
-
-const fixedSets: Record<string, string> = {
-  standard: 'Standard checks',
-  safety: 'Safety checks',
-  samples: 'Agent examples',
-}
 
 // A person's name for a test set: the saved suite and version, or a built-in set of an agent template.
 export function testSetName(datasetId: string, names: TestSetNames): string {
   const suite = /^(suite-[0-9a-f]+)-v(\d+)$/.exec(datasetId)
   if (suite) {
     const name = names.suites.get(suite[1])
-    return `${name ?? `Saved suite ${suite[1].slice(6, 14)}`} · version ${suite[2]}`
+    return `${name ? suiteDisplayName(name) : `Saved suite ${suite[1].slice(6, 14)}`} · version ${suite[2]}`
   }
-  const fixed = /^lab-(standard|safety|samples)-(.+)$/.exec(datasetId)
-  if (fixed)
-    return `${fixedSets[fixed[1]]} · ${names.templates.get(fixed[2]) ?? humanize(fixed[2])}`
-  return shortId(datasetId)
+  return builtInSetName(datasetId, names.templates) ?? shortId(datasetId)
 }
 
 export const baselineKey = (run: CompareRun) =>
@@ -446,7 +440,7 @@ export function compareNextStep(row: DeltaRow, baselineLabel: string) {
   if (verdict === 'regression')
     return `Keep ${baselineLabel} for now, and review the tests that got worse before changing ${label}.`
   if (verdict === 'inconclusive')
-    return `No verdict yet. Rerun the same test set with more repeats or cases before deciding to switch from ${baselineLabel} to ${label}.`
+    return `Rerun the same test set with more repeats or cases before deciding to switch from ${baselineLabel} to ${label}.`
   if (verdict === 'improvement')
     return `Check any test that got worse, and weigh speed and cost, before switching from ${baselineLabel} to ${label}.`
   return `No regression was found, which is not proof that one is better, so weigh speed and cost before switching from ${baselineLabel} to ${label}.`
