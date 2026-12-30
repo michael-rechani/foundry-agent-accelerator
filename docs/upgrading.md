@@ -74,13 +74,14 @@ links the detailed procedures instead of copying them.
 `image`, `lab` and `verify`. `bootstrap`, `runner`, `identity` and `agents` are
 opt-in: they run only when you name them. Each Terraform stage prints its plan
 and applies only after you type `apply`. `-PlanOnly` stops at the first stage
-that has changes, so run it first.
+that has changes, so run it first. A plan that deletes or replaces anything is
+[refused](#plans-that-delete-or-replace-resources), with `-PlanOnly` too.
 
 | Stage (root) | Safe to run again? | What to check |
 | --- | --- | --- |
 | `preflight` | Yes. Read-only. | It reads only `terraform/terraform.tfvars.json` and refuses `TF_VAR_*`. |
 | `bootstrap` (`terraform/bootstrap`) | Don't. It is opt-in, and `deploy.ps1` refuses it once the prepared inputs exist. | Touch the state backend only if a CHANGELOG entry says so, and then through a reviewed plan. |
-| `platform` (`terraform`) | Yes, from a reviewed plan. | Stop on any destroy or replace. Foundry, Cosmos DB, storage, the private endpoints and DNS zones have `prevent_destroy`, so Terraform errors instead of deleting them. Treat that error as a stop, not as something to remove. Changing `ai_search_sku` replaces the Search service and its indexes. A new module pin means re-reading [permissions](permissions.md#assigned-by-the-pinned-avm-module). |
+| `platform` (`terraform`) | Yes, from a reviewed plan. | Stop on any destroy or replace. Terraform itself guards only [some of these resources](#plans-that-delete-or-replace-resources), and Foundry isn't one of them. Changing `ai_search_sku` replaces the Search service and its indexes. A new module pin means re-reading [permissions](permissions.md#assigned-by-the-pinned-avm-module). |
 | `runner` (`terraform/runner`) | Opt-in. Run it only if its files changed. | It needs the explicit egress approval flags. |
 | `lab-foundation` | Skipped when the Lab app already exists. | `bootstrap_only` must never run against an existing app. |
 | `image` | Yes. It builds and pushes, and writes no Terraform state on the runner path. | It reuses the digest in `image.auto.tfvars` unless you pass `-Tag`. Terraform reads that digest only when it first creates the app. |
@@ -92,6 +93,43 @@ that has changes, so run it first.
 The optional roots (`terraform/bastion`, `terraform/monitoring`,
 `terraform/github-state-access`, `terraform/runner-plan-access`) each have their
 own state key. Re-apply one only if the `git log` above shows it changed.
+
+### Plans that delete or replace resources
+
+Two separate checks stand between a plan and a deleted resource.
+
+**`deploy.ps1` checks every plan.** After each Terraform plan, and before it asks
+for `apply`, it reads the saved plan and lists every resource the plan would
+delete or replace. If there is one, it stops without asking for `apply`. It also
+stops if it can't read the plan. A normal first install or upgrade only creates
+and updates resources, so treat a refusal as a sign that something is wrong: a
+changed name, region or SKU, a feature turned off, or a create that failed
+partway and left a resource Terraform now wants to replace.
+
+If you reviewed the plan and accept losing those resources, run that one stage
+again and name each address. The refusal prints the exact text to add:
+
+```powershell
+./deploy.ps1 <same arguments> -Stage platform -ApproveDelete 'azurerm_private_endpoint.cosmosdb'
+```
+
+You still have to type `apply`. The script plans again on each run, so if a
+different resource would now be deleted, it refuses again. The check covers only
+`deploy.ps1`. It doesn't cover `terraform` commands you run yourself, or changes
+made in the portal or with the Azure CLI.
+
+**Terraform guards some resources with `prevent_destroy`.** For these, the plan
+itself fails, and `-ApproveDelete` doesn't change that. Treat the error as a stop,
+not as something to remove.
+
+| Root | Guarded by `prevent_destroy` | Not guarded |
+| --- | --- | --- |
+| `platform` | Cosmos DB account, agent storage account and its private endpoint, platform Log Analytics workspace, private DNS zones, state-backend private endpoint and jumpbox VM (if you use them) | Foundry account, project and model deployments; AI Search; the private endpoints for Foundry, AI Search, Cosmos DB and Azure Monitor; and everything else in this root |
+| `lab` | Container App, `history` database and container in Cosmos DB, Lab Log Analytics workspace | The `evaluation_runs` container in Cosmos DB (if you turned it on), container registry and its private endpoint, and everything else in this root |
+
+Foundry and AI Search come from a pinned module that has no `prevent_destroy`,
+and Terraform doesn't let this repo add it from outside the module. For the other
+roots, see [Resources Terraform won't delete](remove-the-lab.md#resources-terraform-wont-delete).
 
 Two ordering rules from the code and docs:
 

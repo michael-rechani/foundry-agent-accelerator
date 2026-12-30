@@ -23,6 +23,7 @@ This suite proves both fresh-install fixes offline against the real root
 from __future__ import annotations
 
 from collections import deque
+import json
 import os
 from pathlib import Path
 import re
@@ -651,6 +652,37 @@ def _depends_on(edges: dict[str, set[str]], start_node: str, target_node: str) -
         visited.add(node)
         queue.extend(edges.get(node, ()))
     return False
+
+
+class FreshInstallInputTests(unittest.TestCase):
+    def test_location_also_places_the_management_network_and_api_management(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            for name in ("scripts", "terraform/bootstrap", "terraform/runner", "terraform/identity", "workbench/infra"):
+                (root / name).mkdir(parents=True)
+            shutil.copy2(REPO_ROOT / "deploy.ps1", root)
+            script = shutil.copy2(REPO_ROOT / "scripts" / "prepare-fresh-install.ps1", root / "scripts")
+            subscription = "11111111-2222-3333-4444-555555555555"
+            result = subprocess.run(
+                [
+                    "pwsh", "-NoProfile", "-NonInteractive", "-File", str(script),
+                    "-Subscription", subscription,
+                    "-StateAccount", "exampletfstate", "-StateContainer", "tfstate",
+                    "-StateResourceGroup", "rg-state",
+                    "-BlobPrivateDnsZoneId",
+                    f"/subscriptions/{subscription}/resourceGroups/rg-state/providers/Microsoft.Network"
+                    "/privateDnsZones/privatelink.blob.core.windows.net",
+                    "-MonthlyBudget", "50", "-BudgetRecipient", "owner@example.com",
+                    "-BudgetStartDate", "2026-06-01T00:00:00Z",
+                    "-DeploymentPrincipalId", "22222222-3333-4444-5555-666666666666",
+                    "-Location", "northcentralus", "-NoSignIn", "-ConfirmNewInstallation",
+                ],
+                env=_isolated_env(), capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            inputs = json.loads((root / "terraform" / "terraform.tfvars.json").read_text(encoding="utf-8"))
+            for name in ("location", "jumpbox_location", "api_management_location"):
+                self.assertEqual(inputs[name], "northcentralus", name)
 
 
 class FreshInstallTerraformTests(unittest.TestCase):
