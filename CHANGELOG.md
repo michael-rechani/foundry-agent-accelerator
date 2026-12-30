@@ -14,6 +14,10 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Compare's Table has a **Columns** control to hide or show each run's result,
+  reply time and cost, and **Copy link** opens the same runs, view, filters,
+  sort, open test and columns for anyone with access to those runs
+  ([#1021](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1021)).
 - `scripts/check-subscription.ps1` checks, read-only, whether a subscription
   can host the Lab before any inputs exist: tools, Azure roles, Entra
   app-registration rights, region, providers, service availability and Model
