@@ -150,10 +150,17 @@ describe('comparison export', () => {
 
     result.failed_cases[0].outcome = 'failed_check'
     const mixed = copy(true, raw).doc.compared[0]
-    assert.equal(mixed.cases[0].status, 'Failed; Not scored: Timed out')
+    assert.equal(
+      mixed.cases[0].status,
+      'Failed; Not scored in 2 of 3 attempts: Timed out',
+    )
     assert.equal(
       mixed.kinds.reduce((sum, kind) => sum + kind.not_passed, 0),
       1,
+    )
+    assert.match(
+      comparisonToMarkdown(copy(true, raw).doc),
+      /1 not passed, 1 with errors/,
     )
   })
 

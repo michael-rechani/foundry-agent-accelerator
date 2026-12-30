@@ -1,26 +1,143 @@
 import {
   checkLabels,
+  errorSummary,
   isUnmeasured,
   outcomeLabels,
   percent,
   type CheckName,
   type ExperimentReport,
+  type Verdict,
 } from '../experiments.ts'
 import {
   failureOutcome,
+  isError,
   kindRows,
+  statusLabels,
   subjectOf,
   type ReportOrigin,
 } from '../evaluate-report/report-model.ts'
 import { buildExport } from '../evaluate-report/report-export.ts'
+import { buildComparisonExport } from './compare/comparison-export.ts'
+import {
+  compareNextStep,
+  completionNotes,
+  deltaRows,
+  setupMetrics,
+  type CompareRun,
+  type PairedEvidence,
+} from './compare/compare-model.ts'
+import { conclusion, sampleSentence } from './compare/compare-tests.ts'
+
+// Case statuses that are not a failed check, so they are not listed as cases that did not pass.
+const NOT_FAILURES = new Set([
+  'Passed',
+  outcomeLabels.error_timeout,
+  outcomeLabels.error_incomplete,
+  'Request failed',
+])
 
 export type BenchmarkEvidence = {
   report: ExperimentReport
   setupId: string
   origin: ReportOrigin
+  // Set for a Compare result, so presenter view can show every run in it.
+  comparison?: {
+    paired: Record<string, PairedEvidence>
+    runs: CompareRun[]
+  }
 }
 
 export type SubmittedQuestion = { question: string; expectedPoint: string }
+
+// The plain headline for the compared runs. It counts verdicts and never names a winner.
+export function comparisonHeadline(verdicts: Verdict[]) {
+  const all = verdicts.length
+  const worse = verdicts.filter((verdict) => verdict === 'regression').length
+  const open = verdicts.filter((verdict) => verdict === 'inconclusive').length
+  if (all === 1) {
+    if (worse) return 'The compared run shows a regression'
+    return open
+      ? 'No verdict yet for the compared run'
+      : 'No regression found in the compared run'
+  }
+  if (worse)
+    return `${worse} of ${all} compared runs ${worse === 1 ? 'shows' : 'show'} a regression`
+  if (open === all) return 'No verdict yet for any compared run'
+  if (open)
+    return `${open} of ${all} compared runs ${open === 1 ? 'has' : 'have'} no verdict yet`
+  return 'No compared run shows a regression'
+}
+
+// Every run of a Compare result, under the names a redacted export gives them.
+// Null for a single report.
+export function comparisonPresentationFor({
+  report,
+  origin,
+  comparison,
+}: BenchmarkEvidence) {
+  if (!comparison || report.configs.length < 2) return null
+  const exported = buildComparisonExport(report, comparison.paired, { origin })
+  const rows = deltaRows(report, comparison.paired)
+  const figures = setupMetrics(report)
+  const baselineFigures = figures.find((row) => row.baseline)!
+  const nameFor = (id: string) =>
+    id === report.baseline_config_id
+      ? exported.baseline.name
+      : (exported.compared[rows.findIndex((row) => row.id === id)]?.name ??
+        'A run')
+  const measured =
+    !!report.evidence_class && !isUnmeasured(report.evidence_class)
+  // Each column warns about its own run's errors, not the baseline's.
+  const marked = <T extends typeof exported.baseline>(
+    run: T,
+    id: string,
+  ): T => ({
+    ...run,
+    pass_rate: {
+      ...run.pass_rate,
+      inconclusive:
+        errorSummary(subjectOf(report, id).result)?.inconclusive ?? false,
+    },
+    metrics: run.metrics.map((metric) => ({
+      ...metric,
+      status:
+        !measured && metric.raw !== null
+          ? ('unverified' as const)
+          : metric.status,
+    })),
+  })
+  return {
+    headline: comparisonHeadline(rows.map((row) => row.verdict)),
+    origin: exported.run.origin,
+    evidence: exported.run.evidence,
+    measured,
+    sample: sampleSentence(comparison.runs),
+    notes: completionNotes(
+      comparison.runs.map((run) => ({ ...run, label: nameFor(run.id) })),
+    ).map(({ note }) => note),
+    baseline: marked(exported.baseline, report.baseline_config_id),
+    runs: rows.map((row, index) => {
+      const run = marked(exported.compared[index], row.id)
+      const { name, rest } = conclusion(
+        row,
+        { ...baselineFigures, label: 'the baseline' },
+        {
+          ...figures.find((item) => item.id === row.id)!,
+          label: rows.length === 1 ? 'The compared run' : run.name,
+        },
+      )
+      return {
+        ...run,
+        headline: `${name}${rest}`,
+        next: compareNextStep({ ...row, label: run.name }, 'the baseline'),
+      }
+    }),
+  }
+}
+
+export type ComparisonPresentation = NonNullable<
+  ReturnType<typeof comparisonPresentationFor>
+>
 
 // Project only structured evidence and Lab-authored copy. Even scrubbed free
 // text can contain a name the report never identified as sensitive.
@@ -93,7 +210,11 @@ export function improvementsFor(evidence: BenchmarkEvidence): Improvement[] {
   ]
   const unchecked = view.outcomes.filter(({ key }) => gaps.includes(key))
   const resultRows: Improvement[] = []
-  if (misses || (!result.outcome_counts && result.failed_cases.length)) {
+  if (
+    misses ||
+    (!result.outcome_counts &&
+      result.failed_cases.some((failure) => !isError(failure)))
+  ) {
     const kinds = view.heatmap.filter((kind) => kind.not_passed > 0)
     resultRows.push({
       title: 'Review cases that did not pass',
@@ -109,7 +230,10 @@ export function improvementsFor(evidence: BenchmarkEvidence): Improvement[] {
         ),
       ].join(' '),
       cases: view.cases
-        .filter(({ status }) => status !== 'Passed')
+        .filter(
+          ({ status }) =>
+            !NOT_FAILURES.has(status) && !status.startsWith(statusLabels.error),
+        )
         .map(({ id, kind, status }) => `${id} · ${kind} · ${status}`),
       action:
         'Review the failed checks against the agent instructions. Change only what the cases support, then rerun the same checks on the revised version.',

@@ -25,12 +25,14 @@ import {
   seconds,
   whole,
   type EvidenceClass,
+  type ExperimentConfig,
   type ExperimentReport,
   type Outcome,
 } from '../experiments.ts'
 import {
   agentName,
   caseOutcomes,
+  caseStatus,
   confidenceFor,
   kindRows,
   latencyRows,
@@ -61,6 +63,8 @@ export type ExportOptions = {
   generatedAt?: Date
   // Placeholders for setup names by setup id, for a copy that covers more than one compared run.
   setupPlaceholders?: Record<string, string>
+  // Shared by such a copy, so a hidden agent keeps its number in every run.
+  hideAgent?: ReturnType<typeof agentHider>
 }
 
 export type MetricStatus =
@@ -146,6 +150,8 @@ export type ReportExport = {
     pass_rate: string
     rate: number | null
     not_passed: number
+    // Cases with a timeout or another error, which are not scored.
+    errored: number
   }[]
   cases: { id: string; kind: string; status: string }[]
   confidence: string[]
@@ -194,6 +200,17 @@ const PATTERNS: [RegExp, string][] = [
 // Words that are never treated as a name to hide, so ordinary text is left alone.
 const COMMON = new Set(['unknown', 'none', 'null', 'imported', 'this-agent'])
 
+// A name under three characters is matched with its own capitals, so "IT" is hidden but "it" is not.
+// These short words, and plain numbers, are only hidden where the verdict rules put a name.
+const SHORT_WORDS = new Set(
+  'a an as at be by do if in is it no of on or s so to up us vs we'.split(' '),
+)
+
+// A short word as written or starting a sentence, such as "No". All capitals, such as "IT", is a name.
+const isShortWord = (term: string) =>
+  SHORT_WORDS.has(term.toLowerCase()) &&
+  term.slice(1) === term.slice(1).toLowerCase()
+
 const escapeRegExp = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -204,7 +221,11 @@ type Scrub = (text: string) => string
 function scrubber(names: Map<string, string>): Scrub {
   const terms = [...names.entries()]
     .filter(
-      ([term]) => term.trim().length >= 3 && !COMMON.has(term.toLowerCase()),
+      ([term]) =>
+        term.trim() &&
+        !COMMON.has(term.toLowerCase()) &&
+        !isShortWord(term) &&
+        !/^\d{1,2}$/.test(term),
     )
     .sort((a, b) => b[0].length - a[0].length)
   return (text) => {
@@ -214,12 +235,87 @@ function scrubber(names: Map<string, string>): Scrub {
     // Whole names only, so a short name never rewrites part of an ordinary word.
     for (const [term, placeholder] of terms)
       out = out.replace(
-        new RegExp(`(?<![\\w-])${escapeRegExp(term)}(?![\\w-])`, 'gi'),
+        new RegExp(
+          `(?<![\\w-])${escapeRegExp(term)}(?![\\w-])`,
+          term.length < 3 ? 'g' : 'gi',
+        ),
         placeholder,
       )
     return out
   }
 }
+
+// The verdict rules start some reasons with an agent's name. These two shapes find it by position, so a
+// name of any length or spelling is hidden (see compare_pair in workbench/verdict_rules.py).
+const AGENT_REASONS = [
+  /^(.+): (?=[+-][\d.]+ percentage points over )/s,
+  /^(.+): (?=.+ pass rate fell by [\d.]+ points \(separate safety signal)/s,
+]
+
+// This one starts with a run's id instead.
+const RUN_REASON = /^(.+): (?=\d+ of \d+ answers got no reply )/s
+
+// Hides those names, and says which run or agent each line is about. One hider numbers the agents of
+// every run it is used for.
+export function agentHider(
+  names: Record<string, string>,
+  baseline: ExperimentConfig,
+) {
+  const numbers = new Map<string, number>()
+  return (reason: string, config: ExperimentConfig) => {
+    const run = RUN_REASON.exec(reason)?.[1]
+    if (run) return `${names[run] ?? 'Another run'}${reason.slice(run.length)}`
+    for (const shape of AGENT_REASONS) {
+      const agent = shape.exec(reason)?.[1]
+      if (!agent || agent === 'Overall') continue
+      const rest = reason.slice(agent.length)
+      if (agent === `${config.agent} vs ${baseline.agent}`)
+        return `${names[config.id]} vs ${names[baseline.id]}${rest}`
+      if (agent === config.agent && agent === baseline.agent)
+        return `${HIDDEN.agent}${rest}`
+      const number = numbers.get(agent) ?? numbers.size + 1
+      numbers.set(agent, number)
+      return `Agent group ${number}${rest}`
+    }
+    return reason
+  }
+}
+
+// The same for the kinds of test the verdict rules name: one before "pass rate fell", or a list of
+// them, capitalized, before "not measured".
+const KIND_REASONS = [
+  /^((?:Descriptive only: )?)(.+?)(?= pass rate fell from )/s,
+  /^([^:]+: )(.+?)(?= pass rate fell by [\d.]+ points \(separate safety signal)/s,
+]
+const UNMEASURED_KINDS = /^[^:]+?(?= pass rates?: not measured )/
+
+function kindHider(kinds: Map<string, string>): Scrub {
+  const capitalized = new Map(
+    [...kinds].map(([name, placeholder]) => [
+      name.charAt(0).toUpperCase() + name.slice(1),
+      placeholder,
+    ]),
+  )
+  return (reason) => {
+    let out = reason
+    for (const shape of KIND_REASONS)
+      out = out.replace(
+        shape,
+        (_, before: string, name: string) =>
+          `${before}${kinds.get(name) ?? name}`,
+      )
+    return out.replace(UNMEASURED_KINDS, (list) =>
+      list
+        .split(/(, | and )/)
+        .map((part) => kinds.get(part) ?? capitalized.get(part) ?? part)
+        .join(''),
+    )
+  }
+}
+
+// The text after the last "@" of an agent can be any word, so only a plain version number is safe to show.
+const plainVersion = (version: string | null) =>
+  version && /^v?\d{1,4}(\.\d{1,4}){0,3}$/i.test(version) ? version : null
 
 // Kinds of test the Lab names itself. Any other kind was named by whoever wrote the test set.
 const LAB_CATEGORIES = new Set([
@@ -251,32 +347,43 @@ const splitVersion = (label: string) => {
   return { name: label.slice(0, at), version: label.slice(at + 1) }
 }
 
+// The placeholder of each setup, by setup id.
+function setupNames(
+  report: ExperimentReport,
+  setupId: string,
+  setupPlaceholders: Record<string, string>,
+): Record<string, string> {
+  const single = report.configs.length === 1
+  return Object.fromEntries(
+    report.configs.map((config, index) => [
+      config.id,
+      setupPlaceholders[config.id] ??
+        (single
+          ? HIDDEN.agent
+          : config.id === report.baseline_config_id
+            ? 'Reference setup'
+            : config.id === setupId
+              ? 'Compared setup'
+              : `Setup ${index + 1}`),
+    ]),
+  )
+}
+
 // Every name the report holds that could identify a customer, a person or a resource.
 function sensitiveNames(
   report: ExperimentReport,
   agentLabels: Record<string, string>,
-  setupId: string,
+  setups: Record<string, string>,
   kinds: Map<string, string>,
-  setupPlaceholders: Record<string, string>,
 ): Map<string, string> {
   const names = new Map<string, string>()
   const add = (term: string | null | undefined, placeholder: string) => {
     if (term && !names.has(term)) names.set(term, placeholder)
   }
-  const single = report.configs.length === 1
-  report.configs.forEach((config, index) => {
-    const placeholder =
-      setupPlaceholders[config.id] ??
-      (single
-        ? HIDDEN.agent
-        : config.id === report.baseline_config_id
-          ? 'Reference setup'
-          : config.id === setupId
-            ? 'Compared setup'
-            : `Setup ${index + 1}`)
-    add(config.label, placeholder)
-    if (!isQuickCheck(report)) add(config.id, placeholder)
-  })
+  for (const config of report.configs) {
+    add(config.label, setups[config.id])
+    if (!isQuickCheck(report)) add(config.id, setups[config.id])
+  }
   for (const [name, placeholder] of kinds) add(name, placeholder)
   for (const config of report.configs) {
     add(splitVersion(config.label).name, HIDDEN.agent)
@@ -315,18 +422,16 @@ export function buildExport(
     : customKinds(report)
   const kindTitle = (name: string) =>
     kindNames.get(name) ?? categoryTitles[name] ?? name
+  const { setup, reference, result, comparison } = subject
+  const setups = setupNames(report, setup.id, options.setupPlaceholders ?? {})
   const scrub: Scrub = includeNames
     ? (text) => text
-    : scrubber(
-        sensitiveNames(
-          report,
-          agentLabels,
-          subject.setup.id,
-          kindNames,
-          options.setupPlaceholders ?? {},
-        ),
-      )
-  const { setup, reference, result, comparison } = subject
+    : scrubber(sensitiveNames(report, agentLabels, setups, kindNames))
+  const hideAgent = options.hideAgent ?? agentHider(setups, reference)
+  const hideKind = kindHider(kindNames)
+  const hideReason: Scrub = includeNames
+    ? (line) => line
+    : (line) => scrub(hideKind(hideAgent(line, setup)))
   const quickCheck = isQuickCheck(report)
   const evidence = report.evidence_class
   const unmeasured = isUnmeasured(evidence)
@@ -341,7 +446,7 @@ export function buildExport(
   )
   const target = {
     agent: includeNames ? (quickCheck ? agentOnly : shownName) : HIDDEN.agent,
-    version,
+    version: includeNames ? version : plainVersion(version),
     model: includeNames ? setup.model || 'Unknown' : 'Hidden',
     setup: compared ? (includeNames ? setup.label : 'Compared setup') : null,
     reference: compared
@@ -356,10 +461,8 @@ export function buildExport(
   const verdictNotes = [
     unmeasured ? null : storedVerdictNote(comparison),
     unmeasuredVerdictNote(comparison?.verdict, evidence),
-    ...(!unmeasured && comparison ? comparison.reasons : []),
-  ]
-    .filter((line): line is string => !!line)
-    .map(scrub)
+    ...(!unmeasured && comparison ? comparison.reasons.map(hideReason) : []),
+  ].filter((line): line is string => !!line)
   const verdict = quickCheck
     ? {
         label: 'Quick Check \u2014 indicative',
@@ -562,34 +665,34 @@ export function buildExport(
     }),
   )
 
+  // Custom kinds are already numbered, so their titles need no further hiding.
   const kinds = kindRows(
     report,
     result,
     subject.referenceResult,
     comparison,
   ).map((row) => ({
-    title: scrub(includeNames ? row.title : kindTitle(row.name)),
+    title: includeNames ? row.title : kindTitle(row.name),
     cases: row.cases,
     pass_rate: percent(row.rate),
     rate: row.rate,
     not_passed: row.failedCases,
+    errored: row.erroredCases,
   }))
 
   // Case IDs and outcomes only. The reason text can quote an expected answer, so it is never exported.
   const cases = quickCheck
     ? qcOutcomes.map((outcome) => ({
         id: outcome.label,
-        kind: scrub(
-          includeNames
-            ? outcome.item.category
-            : kindTitle(outcome.item.category),
-        ),
+        kind: includeNames
+          ? outcome.item.category
+          : kindTitle(outcome.item.category),
         status: outcome.status,
       }))
     : caseOutcomes(result?.failed_cases ?? []).map((row, index) => ({
         id: includeNames ? row.caseId : `Case ${index + 1}`,
-        kind: scrub(kindTitle(row.category)),
-        status: statusLabels[row.status],
+        kind: kindTitle(row.category),
+        status: caseStatus(row, result?.repeats),
       }))
 
   const cases_count = result?.case_count || report.dataset.case_count
@@ -611,10 +714,28 @@ export function buildExport(
       : []),
   ]
 
-  const provenance = [
-    ...provenanceRows(report.provenance),
-    ...bootstrapRows(comparison),
-  ]
+  // A model may be named for a setup by its id, so the setups are named before the rows are written.
+  // A model version is free text too: a redacted copy keeps only a version number or a date.
+  const revision = report.provenance?.model_revision ?? null
+  const recorded =
+    report.provenance && !includeNames
+      ? {
+          ...report.provenance,
+          model_revision:
+            revision && /^\d{4}-\d{2}-\d{2}$/.test(revision)
+              ? revision
+              : plainVersion(revision),
+          models_reported: Object.fromEntries(
+            Object.entries(report.provenance.models_reported).map(
+              ([config, models]) => [
+                setups[config] ?? HIDDEN.agent,
+                models.map(() => HIDDEN.model),
+              ],
+            ),
+          ),
+        }
+      : report.provenance
+  const provenance = [...provenanceRows(recorded), ...bootstrapRows(comparison)]
     .filter(
       (row) => includeNames || !['Run by', 'Run order'].includes(row.label),
     )
@@ -764,6 +885,33 @@ const NO_RELIABILITY =
 export const bullets = (lines: string[]) =>
   lines.map((line) => `- ${line}`).join('\n')
 
+// The errors column only appears when there is an error to show.
+function kindTable(doc: ReportExport) {
+  const errors = doc.kinds.some((row) => row.errored > 0)
+  return {
+    columns: [
+      'Kind',
+      'Cases',
+      'Pass rate',
+      'Not passed',
+      ...(errors ? ['Errors (not scored)'] : []),
+    ],
+    rows: doc.kinds.map((row) => [
+      row.title,
+      row.cases,
+      row.pass_rate,
+      row.not_passed,
+      ...(errors ? [row.errored] : []),
+    ]),
+    numeric: errors ? [1, 2, 3, 4] : [1, 2, 3],
+  }
+}
+
+const casesHeading = (doc: ReportExport) =>
+  doc.cases.some((row) => row.status.includes(statusLabels.error))
+    ? 'Cases that did not pass or had errors'
+    : 'Cases that did not pass'
+
 export function toMarkdown(doc: ReportExport) {
   const parts: string[] = [
     `# ${doc.title}`,
@@ -829,25 +977,15 @@ export function toMarkdown(doc: ReportExport) {
         [1],
       ),
     )
-  if (doc.kinds.length)
-    parts.push(
-      '## Results by kind of test',
-      mdTable(
-        ['Kind', 'Cases', 'Pass rate', 'Not passed'],
-        doc.kinds.map((row) => [
-          row.title,
-          row.cases,
-          row.pass_rate,
-          row.not_passed,
-        ]),
-        [1, 2, 3],
-      ),
-    )
+  if (doc.kinds.length) {
+    const { columns, rows, numeric } = kindTable(doc)
+    parts.push('## Results by kind of test', mdTable(columns, rows, numeric))
+  }
   if (doc.cases.length)
     parts.push(
       doc.kind === 'quick-check'
         ? '## Question outcomes'
-        : '## Cases that did not pass',
+        : `## ${casesHeading(doc)}`,
       mdTable(
         ['Case', 'Kind', 'Outcome'],
         doc.cases.map((row) => [row.id, row.kind, row.status]),
@@ -1016,23 +1154,20 @@ export function toHtmlArticle(doc: ReportExport) {
         [1],
       )}</section>`,
     )
-  if (doc.kinds.length)
+  if (doc.kinds.length) {
+    const { columns, rows, numeric } = kindTable(doc)
     sections.push(
       `<section aria-labelledby="rx-kinds"><h2 id="rx-kinds">Results by kind of test</h2>${htmlTable(
         'Pass rate for each kind of test',
-        ['Kind', 'Cases', 'Pass rate', 'Not passed'],
-        doc.kinds.map((row) => [
-          row.title,
-          row.cases,
-          row.pass_rate,
-          row.not_passed,
-        ]),
-        [1, 2, 3],
+        columns,
+        rows,
+        numeric,
       )}</section>`,
     )
+  }
   if (doc.cases.length)
     sections.push(
-      `<section aria-labelledby="rx-cases"><h2 id="rx-cases">${doc.kind === 'quick-check' ? 'Question outcomes' : 'Cases that did not pass'}</h2>${htmlTable(
+      `<section aria-labelledby="rx-cases"><h2 id="rx-cases">${doc.kind === 'quick-check' ? 'Question outcomes' : casesHeading(doc)}</h2>${htmlTable(
         'Case outcomes, without question or answer text',
         ['Case', 'Kind', 'Outcome'],
         doc.cases.map((row) => [row.id, row.kind, row.status]),
