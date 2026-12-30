@@ -4,7 +4,7 @@
 
 The Lab can send OpenTelemetry metrics and traces about its own activity. It is **off by default**. Nothing is
 sent, and no exporter is created, until you set a destination. The data is metadata only: counts, times, token
-numbers and cost, labelled with a few fixed values. It never holds prompts, replies, document text, tool arguments,
+numbers and cost, labeled with a few fixed values. It never holds prompts, replies, document text, tool arguments,
 names or emails.
 
 For Azure Monitor and Application Insights, see [Observability integration](observability-integration.md). This page

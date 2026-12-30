@@ -15,7 +15,7 @@ These runs use fixed checks, not a Foundry judge model. The separate
 
 ## Quick Check a connected Foundry agent
 
-In the private Lab's **Evaluate** page, pick an entry under **Your Foundry agents**,
+In the private Lab, open **Benchmarks** > **New benchmark**, pick an entry under **Your Foundry agents**,
 select a released Prompt or hosted agent version and write up to five non-sensitive
 questions. Each question to a Prompt version runs independently through the project's
 Responses API with a pinned `agent_reference` (`name` and `version`) and `store: false`. The Lab does not publish

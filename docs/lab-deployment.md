@@ -565,7 +565,7 @@ existing deployment.
 The Foundry project comes from the platform stage, so you don't need one before
 you start. Agents are published later with `-Stage agents` (billable) and aren't
 needed to deploy the Lab. You do need the items in the
-[Before you start](../README.md#before-you-start) table: authenticated Azure
+[Fresh install prerequisites](#fresh-install-prerequisites) table: authenticated Azure
 access, Terraform 1.16.4, and an approved private-network path to the private
 state backend and workload. `winget install Hashicorp.Terraform` now installs
 1.17.x, which fails the pin; see

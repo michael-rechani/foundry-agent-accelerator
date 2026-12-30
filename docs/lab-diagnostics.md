@@ -2,7 +2,7 @@
 
 [Home](../README.md) / [Docs](README.md) / [The Lab](../workbench/README.md) / Diagnostics, troubleshooting, and alerts
 
-Start in the Lab's primary sidebar **Troubleshoot** view (`/#architecture` or
+Start in the Lab's **Troubleshoot** view (`/#architecture` or
 `/#troubleshoot`) — directly reachable even when **Developer tools** is off.
 Click **Run live check** (`GET /api/health/dependencies?refresh=1`, zero model
 calls) to probe **Foundry** per-agent endpoints over Private Endpoint, **Cosmos
@@ -139,7 +139,7 @@ minutes under the 30-minute session idle timeout the agents are published with,
 so the Lab doesn't hand out a session Foundry already reclaimed. Capacity
 eviction drops the oldest idle entry. Checking out a session removes it until
 completion so overlapping requests for the same chat run separate sessions. A
-failed, cancelled or incomplete turn doesn't return its session to the cache,
+failed, canceled or incomplete turn doesn't return its session to the cache,
 and the Lab deletes it in Foundry on a best-effort basis. Expired, evicted and
 replaced sessions are deleted the same way.
 
@@ -181,8 +181,8 @@ soft cap).
 
 At startup, every minute in the background, and on demand via
 `GET /api/health/dependencies?refresh=1` (5-second live cooldown; triggered by
-**Run live check** in primary sidebar **Troubleshoot** `/#architecture` and
-**Developer tools** > **Overview** `/#operations`), the backend concurrently
+**Run live check** in **Troubleshoot** (`/#architecture`) and
+**Developer tools** > **Operations** (`/#operations`), the backend concurrently
 probes three dependencies with zero model calls:
 
 - **Foundry (Private Endpoint):** managed-identity token acquisition + per-agent
@@ -365,7 +365,7 @@ lab_budget = {
 Alerts fire at 50%, 80%, and 100% actual spend plus 100% forecasted spend,
 notifying operational action groups plus any `contact_emails` (planning fails
 without a recipient) and setting `WORKBENCH_BUDGET_ALERTS_ENABLED=true` so the
-Lab's **Performance & pricing** tab on **Evaluate** shows budget status. Budgets are free,
+Lab's **Performance & pricing** page under **Troubleshoot** shows budget status. Budgets are free,
 warn only (never stop resources or calls), lag spend by 8–24 hours, and cover
 only the Lab resource group — Foundry, Cosmos DB, and network resource groups
 need separate budgets. Leave `lab_budget` unset (default) to create no budget.

@@ -6,7 +6,8 @@
 
 | I want to… | Start here |
 | --- | --- |
-| **See it in 5 minutes** | Open the [interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) or browse the [four sample agents](use-case-library.md). |
+| **See it in 5 minutes** | Try the [recorded tour](https://michael-rechani.github.io/foundry-agent-accelerator/lab-tour/), open the [architecture explorer](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/), or browse the [four sample agents](use-case-library.md). |
+| **Compare agents before you ship** | Deploy, then [run your first comparison](zero-to-first-reply.md#8-run-your-first-comparison). |
 | **Present a demo** | Use the [demo checklist and scripts](demos.md). |
 | **Build an agent** | [Start from a template](build-an-agent.md). |
 | **Evaluate your own agent** | [Test an existing Foundry agent](experiments-own-agents.md). |
@@ -44,10 +45,10 @@ and makes billable model calls. Both use example data.
 | [Operator scripts](../scripts/README.md) | Find tool setup, input preparation, state migration and retirement checks. |
 | [The Lab](../workbench/README.md) | Run the Lab locally and find Lab reference docs. |
 | [Deploy the Lab](lab-deployment.md) | Follow the staged fresh install, from Terraform and the first image build to a verified reply. |
-| [Zero to your first agent reply](zero-to-first-reply.md) | Follow the short, staged checklist from a fresh subscription to a first reply; each step links to the runbook. |
+| [Zero to your first agent reply](zero-to-first-reply.md) | Follow the short, staged checklist from a fresh subscription to a first reply and a first comparison; each step links to the runbook. |
 | [Hosted agents](../hosted-agents/README.md) | Publish, test, and roll back prebuilt hosted agents. |
 | [Private deployment runbook](private-deployment.md) | Publish agent updates from a private-network machine. |
-| [Application ingress options](ingress-access.md) | Plan Application Gateway WAF v2 or opt-in Front Door Premium + Private Link ingress. |
+| [Application ingress options](ingress-access.md) | Plan Application Gateway WAF v2 or Front Door Premium + Private Link ingress. |
 | [Bastion](../terraform/bastion/README.md) | Manage the optional Standard Azure Bastion stack. |
 | [CI runner](../terraform/runner/README.md) | Manage the private self-hosted runner for approved `main`-only workflows. |
 
@@ -82,7 +83,7 @@ For developers extending agents, running evaluations, or customizing the platfor
 
 | Guide | Use it to |
 | --- | --- |
-| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Explore the 15-node private Azure topology, Auto-Route vs. Coordinator flows, Private Endpoints, DNS, RBAC, and Terraform paths (also in the Lab via primary sidebar **Troubleshoot** at `/#architecture` with live probes). |
+| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/) | Explore the 15-node private Azure topology, Auto-Route vs. Coordinator flows, Private Endpoints, DNS, RBAC, and Terraform paths (also in the Lab under **Architecture** and **Troubleshoot**, with live probes). |
 | [Architecture](architecture.md) | Review components, data flows, routing, operations, and trust boundaries. |
 | [Agent governance and risk map](governance.md) | Map controls (`lab-baseline` RAI policy, `content_filtered`) and gaps to OWASP Agentic Top 10. |
 | [Evaluations overview](../evaluations/README.md) | Run offline answer-quality tests and check scorecards. |
@@ -115,6 +116,19 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | [Governed review API](reference/apim-review-api.md) | Publish the optional coordinator review API through APIM with Entra allowlists. |
 | [Platform plan verification](reference/platform-plan-verification.md) | Review the platform Terraform plan-verification baseline. |
 
+## What's in the repository
+
+| Folder | What's in it |
+| --- | --- |
+| [`workbench/`](../workbench/) | The Lab: React app, FastAPI backend, and its Terraform. |
+| [`hosted-agents/`](../hosted-agents/) | Prebuilt agents and how to publish them. |
+| [`terraform/`](../terraform/) | Private platform infrastructure. |
+| [`evaluations/`](../evaluations/) | Offline tests, scorecards, and comparison tooling. |
+| [`addons/`](../addons/) | Optional add-on packages. |
+| [`scripts/`](../scripts/) | Tool setup, input preparation, and deploy scripts. |
+| [`cost-comparison/`](../cost-comparison/) | GPU VM and hosted-agent cost comparison. |
+| [`docs/`](.) | These guides. |
+
 ## Terms used in these guides
 
 | Term | Meaning |
@@ -124,7 +138,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Hosted agent** | Custom agent code packaged and run by Foundry Agent Service; each publish creates an immutable **version** selected by an **endpoint route**. |
 | **The Lab** | The **Foundry Agent Lab**: the browser app in [`workbench/`](../workbench/). The repository as a whole is **Foundry Agent Accelerator**. |
 | **Prebuilt agents** | Flagship/baseline agents published from [`hosted-agents/`](../hosted-agents/) (see [agent names](#agent-names)). |
-| **Created agents** | Custom agents published from **Agent library** > **Design in plain English** (`/#build`), listed under **Agent library** > **Published** (`/#created`). |
+| **Created agents** | Custom agents published from **Agents** > design in plain English (`/#build`), listed under **Agents** > **Published agents** (`/#created`). |
 | **Auto-Route** | Optional routing (**Let the Lab choose**): dispatches actionable work to one specialist (`direct`) or distinct tasks to 2–3 specialists (`multi`); asks a clarifying question with chips (`clarify`) when needed. |
 | **Coordinator** | Optional multi-agent reference pattern where a hosted coordinator calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)); retired in the live Lab. |
 | **Specialist** | One of the four flagship agents dispatched directly by **Auto-Route** (or called as a tool by an optional coordinator). |
@@ -143,7 +157,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Purchasing & Orders** | `purchasing-order-assistant` | `purchasing-order-assistant-agent` | Hosted Agent (MCP-backed) | [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) |
 | Not listed in Lab | N/A | `basic-responses-agent` | Hosted Agent baseline | [`basic-responses-agent/`](../hosted-agents/basic-responses-agent/) |
 
-All four flagships appear in the default **Agent library** catalog. In the
+All four flagships appear in the default **Browse agents** catalog. In the
 private Lab, [enable agents for Chat](lab-conversations.md#choose-which-agents-can-answer-in-chat)
 before using them. **Let the Lab choose** (**Auto-Route**) appears with at
 least two enabled standalone specialists.

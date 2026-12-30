@@ -139,7 +139,7 @@ When the runner is online, `deploy-lab.yml`:
 - Restores the recorded prior digest automatically if forward verification fails
   while the attempted revision is still identifiable, and verifies the restored
   revision (post-update recovery checks do not depend on GitHub availability).
-  This does not happen if the job is cancelled or times out after
+  This does not happen if the job is canceled or times out after
   `az containerapp update`; then roll back by hand
   ([Roll back](#roll-back)).
 - Serializes runs via the `deploy-lab` concurrency group (cancellation off;

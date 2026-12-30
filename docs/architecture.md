@@ -14,7 +14,7 @@ design reference.
 | --- | --- | --- |
 | Foundry project | Holds model deployments, connections, and agent endpoints in `hosted-agents-dev`, with Terraform-managed `lab-baseline` RAI policy ([`guardrails.tf`](../terraform/guardrails.tf)). | A project isn't an agent; endpoint routes pick the active version. Live dev probes confirmed direct jailbreaks were blocked (`content_filtered`, HTTP 400) and benign phrasing passed (`200`). The document shield does not automatically cover every indirect injection path ([governance](governance.md)). |
 | Flagship & prebuilt agents | **Basic Chat** calls one selected agent by default. Optional **Auto-Route** triages an excerpt of up to 400 characters to choose a specialist, dispatch to 2–3 in parallel, or ask for clarification. The four flagships are three Hosted Agents and one native Prompt Agent; see the [agent names](README.md#agent-names). | Specialists never call each other or write to customer systems. The [Coordinator](reference/agent-profiles.md) is a reference pattern, not part of the live Lab. |
-| The Lab | Browser chat (live SSE streaming, Auto-Route, Voice Live, **Agent library** Live Agent Canvas + `.agent-bundle.zip` import/remix), private JSON-RPC 2.0 MCP tool plane (`POST /api/mcp`, `GET /api/mcp/tools`), live dependency probes (`GET /api/health/dependencies?refresh=1`), and opt-in publishing from `workbench/`. | Accepts only the configured catalog with zero browser Azure credentials. Records are shared by default (`entra_auth_enabled = false`); opt-in [Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) adds per-user sign-in, creator allowlists, and owner-scoped saved history while keeping created-agent setups shared. |
+| The Lab | Browser chat (live SSE streaming, Auto-Route, Voice Live, **Agents** Live Agent Canvas + `.agent-bundle.zip` import/remix), private JSON-RPC 2.0 MCP tool plane (`POST /api/mcp`, `GET /api/mcp/tools`), live dependency probes (`GET /api/health/dependencies?refresh=1`), and opt-in publishing from `workbench/`. | Accepts only the configured catalog with zero browser Azure credentials. [Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) is on by default in Terraform (`entra_auth_enabled = true`). It adds per-user sign-in, creator allowlists, and owner-scoped saved history, while created-agent setups stay shared. With sign-in off, records are shared. |
 | Azure Cosmos DB | Stores Lab-owned conversations and created-agent metadata in database `workbench`, container `conversations`. | Separate from Foundry-owned data; Lab records expire via 30-day TTL. |
 | Private network | Workload and management VNets, private endpoints, private DNS, and an approved source subnet. | Managed services sit behind private endpoints (diagram boxes are logical, not VNet-injected). |
 | Private CI runner | Primary operations/CI path: private-IP self-hosted GitHub Actions VM in the peered management VNet authenticating via OIDC to run Terraform, ACR builds, and agent deploys without Bastion. | No public IP ([runner setup](../terraform/runner/README.md)). |
@@ -27,12 +27,14 @@ See [Azure architecture at a glance](images/azure-architecture-dark.svg) for
 every Azure service and private endpoint,
 [How people reach the Lab](images/lab-access-paths-dark.svg) for access paths,
 or launch the
-[Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-(also inside the Lab via primary sidebar **Troubleshoot**, `/#architecture`,
-paired with live Foundry/Cosmos/MCP probes and fault tracing from shared source
+[Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/)
+(also inside the Lab under **Architecture** and **Troubleshoot**, paired with live
+Foundry/Cosmos/MCP probes and fault tracing from shared source
 `workbench/frontend/src/architecture/`).
 
-<a href="https://michael-rechani.github.io/foundry-agent-accelerator/"><img alt="Live Troubleshooting Map inside Foundry Agent Lab showing live backend health probes, Default Auto-Route runtime path across Edge, Lab App & MCP, Microsoft Foundry, and Private Data & Knowledge, recent request traces, and Component Inspector." src="images/screenshots/lab-architecture-flow-dark.png"></a>
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/architecture/"><img alt="Animated preview of the architecture explorer, showing traffic moving through the private Azure topology." src="images/architecture-explorer-preview-dark.webp"></a>
+
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/architecture/"><img alt="Live Troubleshooting Map inside Foundry Agent Lab showing live backend health probes, Default Auto-Route runtime path across Edge, Lab App & MCP, Microsoft Foundry, and Private Data & Knowledge, recent request traces, and Component Inspector." src="images/screenshots/lab-architecture-flow-dark.png"></a>
 
 ## In this guide
 
@@ -53,7 +55,7 @@ For the native Foundry comparison and new-agent checklist, see the
 
 ## Implementation overview
 
-<img alt="How the Lab handles a request: a person on an approved private network (or optional IP-limited Front Door) opens the Lab in Container Apps (step 1) for free-form Chat, Agents, or portable bundle export; the Lab calls Foundry Agent Service with its managed identity (step 2); the agents or default model-router deployment return a result (step 3); and the Lab responds to the browser (step 4). Saving records to Azure Cosmos DB is a separate step 5: chats only when requested (shared by default, or owner-scoped with opt-in Entra sign-in), review drafts and results saved by the server, and created-agent records. Optional API Management sits outside the default flow." src="images/foundry-overview-dark.svg">
+<img alt="How the Lab handles a request: a person on an approved private network (or optional IP-limited Front Door) opens the Lab in Container Apps (step 1) for free-form Chat, Agents, or portable bundle export; the Lab calls Foundry Agent Service with its managed identity (step 2); the agents or default model-router deployment return a result (step 3); and the Lab responds to the browser (step 4). Saving records to Azure Cosmos DB is a separate step 5: chats only when requested (shared without sign-in, or owner-scoped with Entra sign-in), review drafts and results saved by the server, and created-agent records. Optional API Management sits outside the default flow." src="images/foundry-overview-dark.svg">
 
 [View full size](images/foundry-overview-dark.svg) · [Edit the SVG template](images/foundry-overview.template.svg)
 
@@ -66,7 +68,7 @@ physical VNet placement.
 
 | View | Use it to understand | Scope |
 | --- | --- | --- |
-| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (`/#architecture`) | Animated flows, Auto-Route vs. Coordinator hops, private endpoints, DNS, RBAC, and Terraform paths. | Static on GitHub Pages. Live dependency probes are available only in a deployed Lab through **Troubleshoot**. |
+| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/) (`/#architecture`) | Animated flows, Auto-Route vs. Coordinator hops, private endpoints, DNS, RBAC, and Terraform paths. | Static on GitHub Pages. Live dependency probes are available only in a deployed Lab through **Troubleshoot**. |
 | [Agent creation](agent-creation.md) | Template preview, opt-in publication, shared registry, and recovery. | No cloud creation in local preview. |
 | [Agent collaboration](#agent-collaboration) | Auto-Route across the four flagship specialists vs. optional coordinator delegation. | Active 4-specialist Auto-Route + optional coordinator reference. |
 | [Orchestration pattern](#orchestration-pattern) | How Auto-Route and coordinator profiles map to Microsoft's agent patterns. | Design comparison. |
@@ -166,7 +168,7 @@ custom orchestration):
 
 ## Component interactions
 
-<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS and Voice Live WebSockets (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, Voice Live (/api/voice/config and WS /api/voice/session), history, reviews, agent creation, MCP tools, live dependency probes, and portable bundles, and FoundryGateway and the Voice bridge call Microsoft Foundry with a managed identity. Auto-Route dispatches directly or in parallel to the four flagship agents (Customer Support, Finance & Billing, Document Assistant as a native Prompt Agent, and MCP-backed Purchasing & Orders), all using the configured model deployment (model-router by default plus Voice Live). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
+<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS and Voice Live WebSockets (with Entra sign-in when enabled) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, Voice Live (/api/voice/config and WS /api/voice/session), history, reviews, agent creation, MCP tools, live dependency probes, and portable bundles, and FoundryGateway and the Voice bridge call Microsoft Foundry with a managed identity. Auto-Route dispatches directly or in parallel to the four flagship agents (Customer Support, Finance & Billing, Document Assistant as a native Prompt Agent, and MCP-backed Purchasing & Orders), all using the configured model deployment (model-router by default plus Voice Live). The routes read and write application records in Azure Cosmos DB (saved conversations are per-user with Entra sign-in, the default, and shared when it is off). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
 
 [View full size](images/lab-components-dark.svg) · [Edit the SVG template](images/lab-components.template.svg)
 
@@ -196,7 +198,7 @@ pilot is turned on.
 
 ## Chat and delegation
 
-<img alt="How a chat request flows with live Server-Sent Events (SSE) streaming and Auto-Route intent triage, in eight numbered steps: the browser posts to /api/reviews with Accept: text/event-stream or JSON fallback (1); after pre-flight admission checks, the live Lab runs an explicit agent or Auto-Route (bounded prompt excerpt sent to a triage model to pick direct specialist dispatch, parallel domain-scoped multi-specialist coordination, or a conversational clarify turn with one-tap specialist chips) with store=false (2–3), while the lower band shows the optional legacy Coordinator reference path (4–5); Container Apps applies X-Accel-Buffering: no, bounds response size, sends 15-second keepalives, and streams SSE start, status, delta, and done events (or JSON fallback) to the browser without saving (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates Cosmos DB history with managed identity (8), shared by default or per-user with opt-in Entra sign-in." src="images/lab-request-flow-dark.svg">
+<img alt="How a chat request flows with live Server-Sent Events (SSE) streaming and Auto-Route intent triage, in eight numbered steps: the browser posts to /api/reviews with Accept: text/event-stream or JSON fallback (1); after pre-flight admission checks, the live Lab runs an explicit agent or Auto-Route (bounded prompt excerpt sent to a triage model to pick direct specialist dispatch, parallel domain-scoped multi-specialist coordination, or a conversational clarify turn with one-tap specialist chips) with store=false (2–3), while the lower band shows the optional legacy Coordinator reference path (4–5); Container Apps applies X-Accel-Buffering: no, bounds response size, sends 15-second keepalives, and streams SSE start, status, delta, and done events (or JSON fallback) to the browser without saving (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates Cosmos DB history with managed identity (8), shared without sign-in, or per-user with Entra sign-in." src="images/lab-request-flow-dark.svg">
 
 [View full size](images/lab-request-flow-dark.svg) · [Edit the SVG template](images/lab-request-flow.template.svg)
 
@@ -230,7 +232,7 @@ remote Foundry cancellation.
 
 Three independent operational lanes:
 
-- **Observe:** Platform/Lab metadata flows privately to Log Analytics via AMPLS (local key auth disabled); optional agent traces go to project-linked Application Insights. Dependency probes (`GET /api/health/dependencies`, `?refresh=1` from primary sidebar **Troubleshoot**, `/#architecture`) concurrently check Foundry per-agent endpoints, Cosmos DB, and MCP separately from `/healthz`. Alert notifications use existing or [opt-in Terraform email action groups](lab-diagnostics.md#terraform-managed-alert-delivery).
+- **Observe:** Platform/Lab metadata flows privately to Log Analytics via AMPLS (local key auth disabled); optional agent traces go to project-linked Application Insights. Dependency probes (`GET /api/health/dependencies`, `?refresh=1` from **Troubleshoot**, `/#architecture`) concurrently check Foundry per-agent endpoints, Cosmos DB, and MCP separately from `/healthz`. Alert notifications use existing or [opt-in Terraform email action groups](lab-diagnostics.md#terraform-managed-alert-delivery).
 - **Build & publish:** Private Premium ACR (public access and admin disabled; DNS linked to both VNets) receives Linux Docker builds from an authorized private runner (managed identity preferred), verified for non-root user, matching pushed digest, and pull-by-digest.
 - **Protect state & data:** Terraform reads/writes an external Entra-only private Blob backend; Cosmos DB permissions are container-scoped (shared history unless Entra sign-in is enabled; not an audit ledger; see [Lab runbook](../workbench/README.md)).
 
