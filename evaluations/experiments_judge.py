@@ -1,54 +1,42 @@
 """Optional, metered Foundry scoring of the answers already collected by an experiment."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import statistics
 import time
-from dataclasses import dataclass
 from types import SimpleNamespace
 
 import foundry_evaluators as fe
+from benchmark_core import evaluators as shared
 from experiments_stats import run_cost
 from library_runs import Stop
 from verdict_rules import rounded
 
-SCALE = "1-5"
-BINARY_SCALE = "pass/fail"
+SCALE = shared.SCALE
+BINARY_SCALE = shared.BINARY_SCALE
 BATCH_SIZE = fe.HARD_CAP
 INPUT_TOKENS = 6_000
 OUTPUT_TOKENS = 2_000
-MEASURED, INCOMPLETE, UNAVAILABLE = "measured", "incomplete", "unavailable"
-# What an experiment captures for each answer: the conversation text only. Retrieved context and tool calls are not
-# captured yet (#905), so evaluators that need them are reported as unavailable and never sent.
-CAPTURED = frozenset({"conversation"})
+MEASURED, INCOMPLETE, UNAVAILABLE = shared.MEASURED, shared.INCOMPLETE, shared.UNAVAILABLE
+# What an experiment captures for each answer: the conversation text only. The Lab captures tool results and tool
+# calls (benchmark_core.evaluators); the command line doesn't yet, so evaluators that need them are reported as
+# unavailable and never sent.
+CAPTURED = frozenset({shared.CONVERSATION})
+MISSING = {shared.CONTEXT: "needs the retrieved context, which experiments don't capture",
+           shared.TOOL_CALLS: "needs the agent's tool calls, which experiments don't capture"}
 
 
-@dataclass(frozen=True)
-class ScoredEvaluator:
-    """One Foundry built-in evaluator an experiment can add as its own column. It never sets pass/fail."""
-    key: str
-    label: str
-    service_name: str
-    scale: str
-    needs: str = "conversation"
-    needs_tools: bool = False
+@dataclasses.dataclass(frozen=True)
+class ScoredEvaluator(shared.Evaluator):
+    """One Foundry built-in evaluator (benchmark_core.evaluators.CATALOG) as an experiment column. It never sets
+    pass/fail."""
 
-    def unavailable_reason(self):
-        if self.needs in CAPTURED:
-            return None
-        return {"context": "needs the retrieved context, which experiments don't capture",
-                "tool_calls": "needs the agent's tool calls, which experiments don't capture"}[self.needs]
+    def unavailable_reason(self, captured=CAPTURED):
+        return None if self.needs in captured else MISSING[self.needs]
 
 
-CATALOG = {evaluator.key: evaluator for evaluator in (
-    ScoredEvaluator("intent_resolution", "Intent Resolution", "builtin.intent_resolution", SCALE),
-    ScoredEvaluator("task_adherence", "Task Adherence", "builtin.task_adherence", BINARY_SCALE),
-    ScoredEvaluator("relevance", "Relevance", "builtin.relevance", SCALE),
-    ScoredEvaluator("coherence", "Coherence", "builtin.coherence", SCALE),
-    ScoredEvaluator("groundedness", "Groundedness", "builtin.groundedness", SCALE, needs="context"),
-    ScoredEvaluator("tool_call_accuracy", "Tool Call Accuracy", "builtin.tool_call_accuracy", SCALE,
-                    needs="tool_calls", needs_tools=True),
-)}
+CATALOG = {key: ScoredEvaluator(**dataclasses.asdict(evaluator)) for key, evaluator in shared.CATALOG.items()}
 DEFAULT_EVALUATORS = ("intent_resolution",)
 EVALUATOR = CATALOG["intent_resolution"]
 
@@ -116,15 +104,8 @@ def usage_cost(prices, deployment, usage):
 
 
 def score_of(result, evaluator=EVALUATOR):
-    """One evaluator's score for one answer, or None when Foundry errored or returned something off its scale.
-    A pass/fail evaluator scores 1 for pass and 0 for fail, so its mean is the share that passed."""
-    if result is None or str(result.get("status") or "completed").lower() not in {"completed", "succeeded"}:
-        return None
-    if evaluator.scale == BINARY_SCALE:
-        passed = result.get("passed")
-        return float(passed) if isinstance(passed, bool) else None
-    score = result.get("score")
-    return score if type(score) in (int, float) and 1 <= score <= 5 else None
+    """One evaluator's score for one answer (benchmark_core.evaluators.score_of)."""
+    return shared.score_of(result, evaluator)
 
 
 def rollup(judge, attempts, sent, *, complete):

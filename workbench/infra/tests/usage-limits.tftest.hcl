@@ -320,6 +320,53 @@ run "reject_text_retention_without_entra_sign_in_or_lab_runs" {
   expect_failures = [var.lab_evaluation_text_retention_enabled]
 }
 
+run "quality_scores_wire_the_toggle_and_judge_only_when_enabled" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled               = true
+    lab_evaluation_quality_scores_enabled = true
+    lab_evaluation_judge_deployment       = "gpt-4.1-nano"
+  }
+
+  assert {
+    condition = {
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.name => env.value
+      if startswith(env.name, "WORKBENCH_LAB_EVALUATION_QUALITY") || startswith(env.name, "WORKBENCH_LAB_EVALUATION_JUDGE")
+      } == {
+      WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED  = "true"
+      WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT = "gpt-4.1-nano"
+    }
+    error_message = "Quality scores must reach the app with the chosen judge deployment."
+  }
+}
+
+run "quality_scores_are_off_by_default" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled = true
+  }
+
+  assert {
+    condition = length([
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.name
+      if startswith(env.name, "WORKBENCH_LAB_EVALUATION_QUALITY") || startswith(env.name, "WORKBENCH_LAB_EVALUATION_JUDGE")
+    ]) == 0
+    error_message = "Quality scores must stay off unless lab_evaluation_quality_scores_enabled is set."
+  }
+}
+
+run "reject_quality_scores_without_lab_runs" {
+  command = plan
+
+  variables {
+    lab_evaluation_quality_scores_enabled = true
+  }
+
+  expect_failures = [var.lab_evaluation_quality_scores_enabled]
+}
+
 run "reject_text_retention_ttl_over_a_day" {
   command = plan
 

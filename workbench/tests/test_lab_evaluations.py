@@ -80,10 +80,11 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None,
               deployment="gpt-4.1-mini", durable_store=None, foundry_gateway=None, suites=None,
-              text_retention=False):
+              text_retention=False, quality=False, judge=""):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
                             lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap,
-                            lab_evaluation_text_retention_enabled=text_retention)
+                            lab_evaluation_text_retention_enabled=text_retention,
+                            lab_evaluation_quality_enabled=quality, lab_evaluation_judge_deployment=judge)
 
         async def default_turn(agent, prompt):
             self.calls.append(prompt)
@@ -2274,6 +2275,257 @@ class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((response.status_code, response.json()["error"]["code"]), (409, code))
         self.gateway.review.assert_not_called()
         self.gateway.preview.assert_not_called()
+
+
+class FakeEvals:
+    """Foundry's evaluations API, offline. `scores` maps evaluator key to (passed, score, status)."""
+
+    def __init__(self, scores, *, usage=((4000, 300),), fail=None):
+        self.scores, self.usage, self.fail = scores, usage, fail
+        self.created, self.sent = {}, {}
+        self.evals = Mock()
+        self.evals.create = AsyncMock(side_effect=self.create)
+        self.evals.runs.create = AsyncMock(side_effect=self.run)
+        self.evals.runs.retrieve = AsyncMock(side_effect=self.retrieve)
+        self.evals.runs.output_items.list = self.output_items
+
+    async def create(self, **body):
+        eval_id = f"eval-{len(self.created) + 1}"
+        self.created[eval_id] = body
+        return Mock(id=eval_id)
+
+    async def run(self, eval_id, **body):
+        if self.fail is not None:
+            raise self.fail
+        self.sent[eval_id] = [entry["item"] for entry in body["data_source"]["source"]["content"]]
+        return Mock(id=f"run-{eval_id}")
+
+    async def retrieve(self, run_id, eval_id):
+        usage = [{"prompt_tokens": p, "completion_tokens": c, "cached_tokens": 0} for p, c in self.usage]
+        return Mock(id=run_id, status="completed", per_model_usage=usage)
+
+    async def output_items(self, run_id, eval_id):
+        keys = {criterion["name"] for criterion in self.created[eval_id]["testing_criteria"]}
+        for row in self.sent[eval_id]:
+            yield Mock(datasource_item={"case_id": row["case_id"]},
+                       results=[{"name": key, "passed": passed, "score": score, "status": status}
+                                for key, (passed, score, status) in self.scores.items() if key in keys])
+
+
+ALL_PASS = {key: (True, 4, "completed") for key in ("intent_resolution", "task_adherence", "relevance", "coherence",
+                                                     "groundedness", "tool_call_accuracy")}
+
+
+class QualityScoreTests(Harness):
+    def judge_gateway(self, evals):
+        gateway = Mock(project_name="sample-project")
+        gateway.list_model_deployments = AsyncMock(return_value=[
+            {"name": "model-router", "model": "model-router", "version": "2025-11-18", "chat": True},
+            {"name": "big-judge", "model": "gpt-4.1", "version": "2025-04-14", "chat": True},
+            {"name": "judge-nano", "model": "gpt-4.1-nano", "version": "2025-04-14", "chat": True},
+            {"name": "embedder", "model": "text-embedding-3-small", "version": "1", "chat": False},
+        ])
+        gateway.evaluation_client = Mock(return_value=evals)
+        return gateway
+
+    async def benchmark(self, client):
+        started = await self.start(client, benchmark=True, repeats=3, qualityScores=True)
+        self.assertEqual(started.status_code, 202, started.text)
+        return await self.finished(client, started.json()["runId"])
+
+    @staticmethod
+    def judge_call():
+        return lab.evaluators.call_at_most(lab.load_json(lab.PRICES_PATH), "gpt-4.1-nano")
+
+    async def test_scores_appear_with_provenance_and_missing_evidence_is_unavailable_not_zero(self):
+        evals = FakeEvals({**ALL_PASS, "relevance": (True, 5, "completed"), "task_adherence": (True, None, "completed")})
+        client = self.build(foundry_gateway=self.judge_gateway(evals), quality=True, cap=5.0)
+        status = (await client.get("/api/evaluate/status")).json()["qualityScores"]
+        self.assertEqual((status["available"], status["judgeDeployment"]), (True, "judge-nano"))
+        offered = (await client.get("/api/evaluate/test-sets", params={"agent": "document-intake"})).json()[0]
+        self.assertAlmostEqual(offered["qualityEstimate"]["perAnswerUsdAtMost"], self.judge_call() * 4)
+        with self.assertLogs("uvicorn.error") as logs:
+            done = await self.benchmark(client)
+        self.assertEqual(done["state"], "done")
+        answers = STANDARD_COUNT * 3
+        self.assertEqual(list(evals.created), ["eval-1"])
+        self.assertEqual(len(evals.sent["eval-1"]), answers)
+        self.assertEqual({c["initialization_parameters"]["deployment_name"]
+                          for c in evals.created["eval-1"]["testing_criteria"]}, {"judge-nano"})
+        scores = done["report"]["results"][0]["evaluator_scores"]
+        self.assertEqual((scores["relevance"]["status"], scores["relevance"]["mean"], scores["relevance"]["sent"]),
+                         ("measured", 5, answers))
+        self.assertEqual((scores["relevance"]["source"], scores["relevance"]["judge_deployment"]),
+                         ("Foundry builtin.relevance", "judge-nano"))
+        self.assertEqual((scores["relevance"]["judge_model"], scores["relevance"]["judge_model_version"]),
+                         ("gpt-4.1-nano", "2025-04-14"))
+        self.assertEqual((scores["task_adherence"]["scale"], scores["task_adherence"]["mean"]), ("pass/fail", 1))
+        for missing in ("groundedness", "tool_call_accuracy"):
+            self.assertEqual((scores[missing]["status"], scores[missing]["mean"], scores[missing]["sent"]),
+                             ("unavailable", None, 0))
+        expected = pricing.call_cost(lab.load_json(lab.PRICES_PATH), "gpt-4.1-nano", 4000, 0, 300)
+        quality = done["quality"]
+        self.assertEqual((quality["state"], quality["judgeDeployment"]), ("done", "judge-nano"))
+        self.assertAlmostEqual(quality["spentUsd"], round(expected, 6))
+        self.assertEqual((quality["unknownCostUsd"], quality["reservedUsd"]), (0, 0))
+        notes = " ".join(done["report"]["notes"])
+        self.assertIn("Evaluator cost: $", notes)
+        self.assertIn("eval-1/run-eval-1", notes)
+        # The judge read the replies; the Lab saved and logged none of them.
+        self.assertIn(MARKER, json.dumps(evals.sent))
+        for payload in (saved_text(self.folder.name), str(done), str(logs.output)):
+            self.assertNotIn(MARKER, payload)
+        self.assertEqual(validate_report(done["report"])["results"][0]["evaluator_scores"], scores)
+        broken = json.loads(json.dumps(done["report"]))
+        broken["results"][0]["evaluator_scores"]["groundedness"]["mean"] = 0
+        with self.assertRaisesRegex(Exception, "mean exactly when it is measured"):
+            validate_report(broken)
+
+    async def test_tool_results_and_tool_calls_unlock_groundedness_and_tool_call_accuracy(self):
+        name = "lookup_policy"
+        self.agents = [{**AGENT, "tools": {name: "bound"}}, OWN, OTHER]
+        definitions = patch.object(lab.LabEvaluations, "tool_definitions_for",
+                                   return_value=[{"type": "function", "name": name, "parameters": {}}])
+        definitions.start()
+        self.addCleanup(definitions.stop)
+        asked = []
+
+        async def turn(agent, prompt):
+            asked.append(prompt)
+            answer = reply(answer_for(prompt) + " " + MARKER)
+            if len(asked) % 2:
+                answer["tool_items"] = [
+                    {"type": "function_call", "call_id": "c1", "name": name, "arguments": "{}"},
+                    {"type": "function_call_output", "call_id": "c1", "output": "A tool result. " * 30}]
+            return answer
+
+        evals = FakeEvals(ALL_PASS)
+        client = self.build(turn=turn, foundry_gateway=self.judge_gateway(evals), quality=True, cap=10.0)
+        done = await self.benchmark(client)
+        scores = done["report"]["results"][0]["evaluator_scores"]
+        self.assertEqual(len(evals.created), 3)
+        with_tools = (len(asked) + 1) // 2
+        for key in ("groundedness", "tool_call_accuracy"):
+            self.assertEqual((scores[key]["status"], scores[key]["sent"]), ("measured", with_tools))
+            self.assertIn(f"Scored on {with_tools} of {len(asked)} answers", scores[key]["reason"])
+        mappings = [body["testing_criteria"][0]["data_mapping"] for body in evals.created.values()]
+        self.assertIn("{{item.context}}", [mapping.get("context") for mapping in mappings])
+        self.assertIn("{{item.tool_definitions}}", [mapping.get("tool_definitions") for mapping in mappings])
+
+    def test_a_tool_call_without_its_definition_is_not_evidence(self):
+        items = [{"type": "function_call", "call_id": "c1", "name": "lookup", "arguments": "{}"},
+                 {"type": "function_call_output", "call_id": "c1", "output": "Policy 7 applies here. " * 20}]
+        row = lab.evaluators.row("1:a", "Question?", "Answer.", items=items, definitions=[])
+        self.assertEqual(row.has, {"conversation", "context"})
+        row = lab.evaluators.row("1:a", "Question?", "Answer.", items=items,
+                                 definitions=[{"type": "function", "name": "lookup"}])
+        self.assertEqual(row.has, {"conversation", "context", "tool_calls"})
+        self.assertIsNone(lab.evaluators.row("1:a", "Question?", "x" * (lab.evaluators.MAX_ROW_BYTES + 1)))
+        found = lab.evaluators.rollup([lab.evaluators.CATALOG["relevance"]], "judge-nano", [], 0)
+        self.assertEqual((found["relevance"]["status"], found["relevance"]["mean"]), ("unavailable", None))
+
+    async def test_an_evaluator_error_leaves_the_columns_incomplete_and_counts_its_worst_case(self):
+        problem = Exception("judge said no")
+        problem.status_code = 401
+        client = self.build(foundry_gateway=self.judge_gateway(FakeEvals({}, fail=problem)), quality=True, cap=5.0)
+        with self.assertLogs("uvicorn.error") as logs:
+            done = await self.benchmark(client)
+        self.assertEqual(done["state"], "done")
+        scores = done["report"]["results"][0]["evaluator_scores"]
+        conversation = ("intent_resolution", "task_adherence", "relevance", "coherence")
+        self.assertEqual({scores[key]["status"] for key in conversation}, {"incomplete"})
+        self.assertIn("Foundry User role on the Foundry account", scores["relevance"]["reason"])
+        quality = done["quality"]
+        self.assertEqual((quality["state"], quality["spentUsd"]), ("incomplete", 0))
+        self.assertAlmostEqual(quality["unknownCostUsd"], round(self.judge_call() * 4 * STANDARD_COUNT * 3, 6))
+        self.assertIn("counted against the cap", " ".join(done["report"]["notes"]))
+        self.assertNotIn("judge said no", str(logs.output) + str(done))
+
+    async def test_unpriced_judge_usage_counts_the_worst_case_not_zero(self):
+        client = self.build(foundry_gateway=self.judge_gateway(FakeEvals(ALL_PASS, usage=())), quality=True, cap=5.0)
+        quality = (await self.benchmark(client))["quality"]
+        self.assertEqual(quality["spentUsd"], 0)
+        self.assertAlmostEqual(quality["unknownCostUsd"], round(self.judge_call() * 4 * STANDARD_COUNT * 3, 6))
+
+    async def test_the_judges_worst_case_is_in_the_up_front_estimate_and_the_cap(self):
+        prices = lab.load_json(lab.PRICES_PATH)
+        turns = STANDARD_COUNT * 3
+        agent = lab.estimate(prices, "gpt-4.1-mini", turns, False)["usdAtMost"]
+        evals = FakeEvals(ALL_PASS)
+        client = self.build(foundry_gateway=self.judge_gateway(evals), quality=True,
+                            cap=agent + self.judge_call() * 4 * turns / 2)
+        refused = await self.start(client, benchmark=True, repeats=3, qualityScores=True)
+        self.assertEqual(refused.status_code, 429)
+        self.assertIn("for quality scores", refused.json()["error"]["message"])
+        evals.evals.create.assert_not_awaited()
+        started = await self.start(client, benchmark=True, repeats=3)
+        self.assertEqual(started.status_code, 202, started.text)
+        await self.finished(client, started.json()["runId"])
+
+    async def test_a_run_stops_before_an_answer_whose_judging_would_pass_the_cap(self):
+        client = self.build(foundry_gateway=self.judge_gateway(FakeEvals(ALL_PASS)), quality=True, cap=5.0)
+        run_id = (await self.start(client, benchmark=True, repeats=3, qualityScores=True)).json()["runId"]
+        await self.finished(client, run_id)
+        run = replace(self.evaluations.runs[run_id], spent_usd=0.0, quality_spent_usd=0.0, quality_unknown_usd=0.0)
+        policy = lab.LabRunPolicy(self.evaluations, run)
+        run.cap_usd = policy.worst_case + policy.quality_each / 2
+        self.assertEqual(policy.before(run.cases[0], 1), "cost_cap")
+
+    async def test_scoring_is_skipped_when_actual_agent_spend_leaves_no_room_for_the_judge(self):
+        client = self.build(foundry_gateway=self.judge_gateway(FakeEvals(ALL_PASS)), quality=True, cap=5.0)
+        run_id = (await self.start(client, benchmark=True, repeats=3, qualityScores=True)).json()["runId"]
+        await self.finished(client, run_id)
+        evals = FakeEvals(ALL_PASS)
+        self.evaluations.foundry_gateway = self.judge_gateway(evals)
+        done = self.evaluations.runs[run_id]
+        rows = [(1, lab.evaluators.row(f"1:{case['id']}", "Question?", "Answer.")) for case in done.cases]
+        each = lab.evaluators.rows_at_most(self.evaluations.prices, "gpt-4.1-nano", [r for _, r in rows],
+                                           [lab.evaluators.CATALOG[k] for k in done.quality["evaluators"]])
+        # After a cost_cap stop: what the agent really spent plus the judge's worst case is over the cap.
+        run = replace(done, quality_rows=rows, quality_state=None, quality_scores=None, quality_runs=[],
+                      spent_usd=done.cap_usd - each / 2, unknown_cost_estimate_usd=0.0, stop_reason="cost_cap")
+        await self.evaluations.quality_pass(run)
+        self.assertEqual(evals.created, {})
+        self.assertEqual(run.quality_state, "skipped")
+        self.assertEqual((run.quality_spent_usd, run.quality_unknown_usd, run.quality_reserved_usd), (0, 0, 0))
+        self.assertEqual({entry["status"] for entry in run.quality_scores.values()}, {"unavailable"})
+        self.assertIn("would pass the run's cap", run.quality_scores["relevance"]["reason"])
+        self.assertIsNone(run.quality_scores["relevance"]["mean"])
+        report = {"notes": [], "limits": [], "results": [{}]}
+        lab.add_quality(run, report)
+        self.assertIn("nothing was sent to Foundry", " ".join(report["notes"]))
+        self.assertGreater(each, 0)
+        # With room for the judge, the same rows are scored.
+        run = replace(run, quality_rows=rows, quality_state=None, quality_scores=None,
+                      spent_usd=done.cap_usd - each * 2)
+        await self.evaluations.quality_pass(run)
+        self.assertEqual((run.quality_state, len(evals.created)), ("done", 1))
+
+    async def test_a_judge_whose_model_cant_be_read_is_never_priced_from_its_name(self):
+        gateway = self.judge_gateway(FakeEvals({}))
+        gateway.list_model_deployments = AsyncMock(side_effect=lab.FoundryDiscoveryError("foundry_unavailable"))
+        # gpt-4.1-nano is a listed price: priced from the alias, this judge would wrongly look usable.
+        client = self.build(foundry_gateway=gateway, quality=True, judge="gpt-4.1-nano")
+        status = (await client.get("/api/evaluate/status")).json()["qualityScores"]
+        self.assertEqual((status["available"], status["judgeDeployment"]), (False, None))
+        refused = await self.start(client, benchmark=True, repeats=3, qualityScores=True)
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (409, "quality_unavailable"))
+        gateway = self.judge_gateway(FakeEvals({}))
+        gateway.list_model_deployments.return_value = [{"name": "gpt-4.1-nano", "model": None, "chat": True}]
+        client = self.build(foundry_gateway=gateway, quality=True, judge="gpt-4.1-nano")
+        self.assertFalse((await client.get("/api/evaluate/status")).json()["qualityScores"]["available"])
+
+    async def test_quality_scores_off_or_without_a_judge_refuse_a_start(self):
+        client = self.build(foundry_gateway=self.judge_gateway(FakeEvals({})))
+        refused = await self.start(client, benchmark=True, repeats=3, qualityScores=True)
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (409, "quality_off"))
+        self.assertNotIn("qualityScores", (await client.get("/api/evaluate/status")).json())
+        gateway = self.judge_gateway(FakeEvals({}))
+        gateway.list_model_deployments.return_value = [{"name": "model-router", "model": "model-router", "chat": True}]
+        client = self.build(foundry_gateway=gateway, quality=True)
+        refused = await self.start(client, benchmark=True, repeats=3, qualityScores=True)
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (409, "quality_unavailable"))
+        self.assertFalse((await client.get("/api/evaluate/status")).json()["qualityScores"]["available"])
 
 
 if __name__ == "__main__":

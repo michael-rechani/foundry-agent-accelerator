@@ -179,6 +179,38 @@ def _judge(entry, where):
     }
 
 
+EVALUATOR_SCALES = frozenset({"1-5", "pass/fail"})
+EVALUATOR_STATUSES = frozenset({"measured", "incomplete", "unavailable"})
+
+
+def _evaluator_score(entry, where):
+    """One advisory Foundry evaluator column. It never sets pass/fail or a verdict; missing evidence is unavailable."""
+    entry = _object(entry, where)
+    scale = _choice(entry.get("scale"), f"{where}.scale", EVALUATOR_SCALES)
+    high = 5.0 if scale == "1-5" else 1.0
+    score = {
+        "label": _text(entry.get("label"), f"{where}.label", 80),
+        "source": _text(entry.get("source"), f"{where}.source", 120),
+        "judge_deployment": _text(entry.get("judge_deployment"), f"{where}.judge_deployment", 120),
+        "scale": scale,
+        "status": _choice(entry.get("status"), f"{where}.status", EVALUATOR_STATUSES),
+        "mean": _nullable(_number, entry.get("mean"), f"{where}.mean", 0.0, high),
+        "stdev": _nullable(_number, entry.get("stdev"), f"{where}.stdev", 0.0, high),
+        "scored": _count(entry.get("scored"), f"{where}.scored"),
+        "sent": _count(entry.get("sent"), f"{where}.sent"),
+    }
+    for key in ("judge_model", "judge_model_version"):
+        if key in entry:
+            score[key] = _text(entry[key], f"{where}.{key}", 120)
+    if score["scored"] > score["sent"]:
+        raise ReportError(f"{where}.scored can't be more than sent")
+    if (score["status"] == "measured") != (score["mean"] is not None):
+        raise ReportError(f"{where} must have a mean exactly when it is measured")
+    if "reason" in entry:
+        score["reason"] = _text(entry["reason"], f"{where}.reason", 500, required=False)
+    return score
+
+
 def _latency(entry, where):
     entry = _object(entry, where)
     latency = {key: _nullable(_number, entry.get(key), f"{where}.{key}") for key in ("p50", "p95", "first_reply_p50")}
@@ -344,6 +376,9 @@ def _result(entry, where, config_ids, legacy_quick_check=False):
     if "case_measurements" in entry:
         result["case_measurements"] = _case_measurements(
             entry["case_measurements"], f"{where}.case_measurements", result["repeats"], result["case_count"])
+    if "evaluator_scores" in entry:
+        result["evaluator_scores"] = _mapping(entry["evaluator_scores"], f"{where}.evaluator_scores", 20, 80,
+                                              _evaluator_score)
     if "scoring_mode" in entry or legacy_quick_check:
         result["scoring_mode"] = _choice(
             entry.get("scoring_mode", scoring_contract.QUICK_CHECK_MODE), f"{where}.scoring_mode",
@@ -832,8 +867,9 @@ def comparison_response(picked, baseline):
     # Question and answer text is shown only for reference reports, so a mix is served as the Lab's.
     origin = origins.pop() if len(origins) == 1 else "lab"
     served = with_current_verdicts(merged, validate_report(merged))
+    quality = found["quality"]
     return {"status": "matched", "baseline": baseline, "runs": runs, "paired": found["paired"],
-            "report": {**served, "origin": origin}}
+            **({"quality": quality} if quality else {}), "report": {**served, "origin": origin}}
 
 
 def experiments_router(settings, directory=None, lab_reports=None, lab_comparison_reports=None):

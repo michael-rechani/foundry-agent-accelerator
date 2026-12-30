@@ -158,6 +158,8 @@
               "label": {"type": "string", "minLength": 1},
               "source": {"type": "string", "minLength": 1},
               "judge_deployment": {"type": "string", "minLength": 1},
+              "judge_model": {"type": "string", "minLength": 1},
+              "judge_model_version": {"type": "string", "minLength": 1},
               "scale": {"enum": ["1-5", "pass/fail"]},
               "status": {"enum": ["measured", "incomplete", "unavailable"]},
               "mean": {"type": ["number", "null"]},

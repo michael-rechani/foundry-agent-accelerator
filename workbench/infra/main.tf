@@ -822,6 +822,12 @@ resource "azurerm_container_app" "this" {
             WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED = "true"
             WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS         = tostring(var.lab_evaluation_text_ttl_hours)
           } : {},
+          var.lab_evaluation_quality_scores_enabled ? {
+            WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED = "true"
+          } : {},
+          var.lab_evaluation_judge_deployment != "" ? {
+            WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT = var.lab_evaluation_judge_deployment
+          } : {},
           var.benchmark_drafting_enabled ? {
             WORKBENCH_BENCHMARK_DRAFTING_ENABLED = "true"
           } : {},

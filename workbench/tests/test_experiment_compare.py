@@ -186,6 +186,40 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(comparison["verdict"], "inconclusive")
         self.assertTrue(any("too many to judge" in reason for reason in comparison["reasons"]))
 
+    def test_quality_deltas_need_both_runs_measured_by_the_same_judge_and_never_change_a_verdict(self):
+        def scored(report, **means):
+            entries = {}
+            for key, (mean, judge, *version) in means.items():
+                entries[key] = {"label": key.title(), "source": f"Foundry builtin.{key}", "judge_deployment": judge,
+                                "judge_model": "gpt-5-mini", "judge_model_version": (version or ["2025-08-07"])[0],
+                                "scale": "1-5", "mean": mean, "stdev": None, "scored": 6 if mean else 0, "sent": 6,
+                                "status": "measured" if mean is not None else "incomplete"}
+                if version == [None]:
+                    del entries[key]["judge_model_version"]
+            report["results"][0]["evaluator_scores"] = entries
+            return report
+
+        plain, _ = self.served([run("a", repeats=3), run("b", repeats=3)], "a")
+        found, served = self.served([scored(run("a", repeats=3), relevance=(3.5, "nano"), coherence=(4, "nano"),
+                                            intent_resolution=(4, "nano"), groundedness=(4, "nano"),
+                                            task_adherence=(4, "nano", None)),
+                                     scored(run("b", repeats=3), relevance=(4.25, "nano"), coherence=(4.5, "mini"),
+                                            intent_resolution=(None, "nano"),
+                                            groundedness=(4.5, "nano", "2026-01-01"),
+                                            task_adherence=(4, "nano", None))], "a")
+        quality = found["quality"]["b"]
+        self.assertEqual((quality["relevance"]["baseline"], quality["relevance"]["delta"]), (3.5, 0.75))
+        self.assertIsNone(quality["coherence"]["delta"])
+        self.assertIn("different deployments", quality["coherence"]["reason"])
+        self.assertIsNone(quality["intent_resolution"]["delta"])
+        self.assertIn("not measured in both runs", quality["intent_resolution"]["reason"])
+        # Same deployment name, but its model version changed (or isn't known): no delta.
+        for key in ("groundedness", "task_adherence"):
+            self.assertIsNone(quality[key]["delta"])
+            self.assertIn("different or unknown judge models or versions", quality[key]["reason"])
+        self.assertEqual(plain["quality"], {})
+        self.assertEqual([c["verdict"] for c in served["comparisons"]], ["ok"])
+
 
 class FixtureTests(unittest.TestCase):
     def test_the_frontend_fixture_is_what_the_routes_serve(self):

@@ -16,7 +16,7 @@ from agent_runtime.mcp_client import (
     validate_token_scope,
 )
 from agent_runtime.router_context import log_lab_routing
-from benchmark_core import quick_check, streaming
+from benchmark_core import evaluators, quick_check, streaming
 from benchmark_core.targets import response_text as _response_text
 from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from intent_router import (
@@ -363,7 +363,7 @@ class FoundryGateway:
 
         return await self._read(load, versions=True)
 
-    async def quick_check_hosted(self, name, version, prompt, *, max_output_tokens, lab_runtime=False):
+    async def quick_check_hosted(self, name, version, prompt, *, max_output_tokens, lab_runtime=False, evidence=None):
         """Call one hosted version through a new session pinned to it, then delete the session.
 
         Raises HostedVersionUnverified when the session isn't pinned to `version` or the reply doesn't name this
@@ -396,15 +396,18 @@ class FoundryGateway:
         )
         if response_content_filtered(response):
             raise ContentFilterBlocked()
+        if evidence is not None:
+            evidence.extend(evaluators.tool_items(response.output))
         return (response.status, _response_text(response, response.output),
                 usage_records(response, agent_name=name, lab_runtime=lab_runtime),
                 _field(response.incomplete_details, "reason"), first_token_seconds)
 
-    async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
+    async def quick_check_agent(self, name, version, prompt, *, max_output_tokens, evidence=None):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution.
 
         The reply is streamed so its time to first token is measured (benchmark_core.streaming). Returns (status,
-        text, usage records, incomplete reason, seconds to first token or None).
+        text, usage records, incomplete reason, seconds to first token or None). When `evidence` is a list, the
+        reply's tool-call items are added to it for the quality evaluators; they stay in memory.
         """
         client = self._review_project().get_openai_client(
             timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
@@ -417,8 +420,34 @@ class FoundryGateway:
         response, first_token_seconds = await streaming.read_stream(stream, started=started)
         if response_content_filtered(response):
             raise ContentFilterBlocked()
+        if evidence is not None:
+            evidence.extend(evaluators.tool_items(response.output))
         return (response.status, _response_text(response, response.output), usage_records(response, agent_name=name),
                 _field(response.incomplete_details, "reason"), first_token_seconds)
+
+    def evaluation_client(self):
+        """The project's async OpenAI client for Foundry evaluations (benchmark_core.evaluators.score)."""
+        self._ensure_transport()
+        return self._review_project().get_openai_client(
+            timeout=60, max_retries=0, http_client=self._http_client,
+        )
+
+    async def list_model_deployments(self):
+        """The project's model deployments: [{name, model, version, publisher, chat}], names and flags only."""
+        async def load():
+            found = []
+            async for item in self._review_project().deployments.list(logging_enable=False):
+                name, model = _field(item, "name"), _field(item, "model_name")
+                version = _field(item, "model_version")
+                if isinstance(name, str) and name:
+                    capabilities = _field(item, "capabilities") or {}
+                    found.append({"name": name, "model": model if isinstance(model, str) and model else None,
+                                  "version": version if isinstance(version, str) and version else None,
+                                  "publisher": _field(item, "model_publisher"),
+                                  "chat": str(_field(capabilities, "chat_completion")).lower() == "true"})
+            return found
+
+        return await self._read(load, versions=False)
 
     def _direct_model_client(self, *, timeout):
         """Return the Responses client for direct model calls (library preview and auto-route triage).

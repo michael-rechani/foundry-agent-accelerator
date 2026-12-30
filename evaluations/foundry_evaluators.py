@@ -26,7 +26,6 @@ import contextlib
 import datetime
 import json
 import os
-import re
 import sys
 import time
 from dataclasses import dataclass
@@ -37,6 +36,7 @@ from library_checks import CASES_PATH, case_input, case_turns, load_cases
 from agent_runtime.demo_tools import create_demo_tools
 from agent_runtime.main import demo_policy
 from agent_templates import TEMPLATES
+from benchmark_core import evaluators as shared_evaluators
 from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, run_preview, summarize_usage, tool_specs
 from library_rules import DEPLOYMENT_NAME
 from library_runs import (
@@ -237,25 +237,9 @@ def _dump(value):
     return dict(value) if isinstance(value, dict) else {}
 
 
-def _norm(text):
-    return re.sub(r"[^a-z]", "", str(text).lower())
-
-
 def read_results(items, evaluators):
     """{case id: {evaluator key: {passed, score, status, reason}}} from the run's output items."""
-    by_name = {_norm(e.key): e.key for e in evaluators}
-    cases = {}
-    for item in items:
-        source = getattr(item, "datasource_item", None) or {}
-        case_id = source.get("case_id") if isinstance(source, dict) else None
-        found = cases.setdefault(case_id, {})
-        for result in getattr(item, "results", None) or []:
-            data = _dump(result)
-            key = by_name.get(_norm(data.get("name"))) or by_name.get(_norm(data.get("metric")))
-            if key is None:
-                continue
-            found[key] = {name: data.get(name) for name in ("passed", "score", "status", "reason", "threshold")}
-    return cases
+    return shared_evaluators.read_results(items, evaluators)
 
 
 def cell(evaluator, result):

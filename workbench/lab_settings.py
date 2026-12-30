@@ -184,6 +184,8 @@ class Settings:
     lab_evaluation_text_retention_enabled: bool = False
     lab_evaluation_text_ttl_hours: int = DEFAULT_TEXT_TTL_HOURS
     benchmark_drafting_enabled: bool = False
+    lab_evaluation_quality_enabled: bool = False
+    lab_evaluation_judge_deployment: str = ""
 
     @classmethod
     def from_env(cls):
@@ -266,6 +268,9 @@ class Settings:
         benchmark_drafting = os.getenv("WORKBENCH_BENCHMARK_DRAFTING_ENABLED", "false")
         if benchmark_drafting not in {"true", "false"}:
             raise ValueError("WORKBENCH_BENCHMARK_DRAFTING_ENABLED must be true or false")
+        quality = os.getenv("WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED", "false")
+        if quality not in {"true", "false"}:
+            raise ValueError("WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED must be true or false")
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -309,7 +314,9 @@ class Settings:
                lab_evaluation_text_retention_enabled=text_retention == "true",
                lab_evaluation_text_ttl_hours=parse_ttl_hours(
                    os.getenv("WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"), "WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS"),
-               benchmark_drafting_enabled=benchmark_drafting == "true")
+               benchmark_drafting_enabled=benchmark_drafting == "true",
+               lab_evaluation_quality_enabled=quality == "true",
+               lab_evaluation_judge_deployment=os.getenv("WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT", "").strip())
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -365,6 +372,13 @@ class Settings:
                              "WORKBENCH_LAB_EVALUATIONS_ENABLED=true: approved questions are saved as a suite, and "
                              "each person's drafting spend is capped at the run cost cap per day")
         validate_model_limits(self.model_limits)
+        if type(self.lab_evaluation_quality_enabled) is not bool:
+            raise ValueError("Lab evaluation quality scores enablement must be a boolean")
+        judge = self.lab_evaluation_judge_deployment
+        if not isinstance(judge, str) or (judge and (not DEPLOYMENT_NAME.fullmatch(judge)
+                                                      or judge.lower().startswith("model-router"))):
+            raise ValueError("WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT must be a model deployment name, not a "
+                             "model router")
         if not isinstance(self.prebuilt_agent_models, dict) or any(
                 not isinstance(agent_id, str) or not NAME.fullmatch(agent_id)
                 or not isinstance(model, str) or not DEPLOYMENT_NAME.fullmatch(model)

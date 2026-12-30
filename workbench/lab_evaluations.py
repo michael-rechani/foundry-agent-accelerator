@@ -36,20 +36,20 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from agent_creation import PROMPT_ONLY_PROFILE
-from agent_runtime.demo_tools import PROMPT_ONLY_ID
+from agent_runtime.demo_tools import PROMPT_ONLY_ID, create_demo_tools
 from case_scoring import score
 from evaluation_text import KeptText
 from evaluation_capabilities import assess_foundry_version
 from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
 from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
-from library_preview import MAX_TOOL_ROUNDS
+from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, tool_specs
 from model_budget import ModelBudgetWait, estimate_input_tokens
 from request_fields import field_paths
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
 from usage_limits import ANONYMOUS_CALLER, Denial, caller_key
 import evaluate_trends
 import scoring_contract
-from benchmark_core import datasets, pricing, quick_check, runner, suites
+from benchmark_core import datasets, evaluators, pricing, quick_check, runner, suites
 import benchmark_suites
 from benchmark_suites import SignInRequired, SuitesUnavailable
 from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, is_router  # noqa: F401
@@ -79,7 +79,7 @@ MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
 MAX_BODY_BYTES = 131072
 RUN_KEYS = frozenset({"agent", "testSetId", "customQuestions", "agentSource", "suite", "keepText", "repeats",
-                      "benchmark"})
+                      "benchmark", "qualityScores"})
 AGENT_SOURCE_KEYS = frozenset({"name", "instructions"})
 SUITE_REFERENCE_KEYS = frozenset({"id", "version", "fingerprint"})
 # A custom question is a plain string or an object, so `customQuestions` itself holds text too.
@@ -104,6 +104,8 @@ MEASURED_RUNS = 5
 BUSY_RETRIES = 3
 MAX_BUSY_WAIT_SECONDS = 20
 MAX_UNREACHED_IN_A_ROW = 2
+# How long a judge read from the project is reused before the project's deployments are read again.
+JUDGE_CACHE_SECONDS = 600
 
 STANDARD, SAMPLES, CUSTOM = "standard", "samples", "custom"
 IMPORTED = "imported-blueprint"
@@ -138,6 +140,10 @@ MESSAGES = {
     "invalid": "That request can't be run. Check the agent, the test set and the questions.",
     "not_found": "That run was not found.",
     "text_retention_off": "Keeping question and answer text is turned off in this Lab.",
+    "quality_off": "Quality scores are turned off in this Lab.",
+    "quality_unavailable": ("Quality scores need a judge: a listed-price chat model deployment in the connected "
+                            "Foundry project whose underlying model the Lab can read. None was found, so nothing "
+                            "was run."),
     "evaluation_store_unavailable": "Saved evaluation reports are temporarily unavailable.",
     "forbidden": "Only the person who started a run can stop it.",
     "suite_not_found": "That saved suite was not found. It may have expired or been deleted. Choose it again.",
@@ -453,6 +459,20 @@ class Run:
     benchmark: bool = False
     # The comparison this run is one target of; that comparison holds the caller's run slot.
     comparison: str | None = None
+    # Optional quality scores (benchmark_core.evaluators): {judge, model, evaluators, perAnswerUsdAtMost}, or None.
+    quality: dict | None = None
+    # The agent's tool definitions for Tool Call Accuracy, in memory only.
+    quality_definitions: list | None = None
+    # (repeat, evaluators.Row) per answered question, in memory only until the quality pass ends. Never saved.
+    quality_rows: list = field(default_factory=list)
+    # The judge's worst case for the answers waiting to be scored, counted against the cap until it is settled.
+    quality_reserved_usd: float = 0.0
+    quality_spent_usd: float = 0.0
+    # Scoring whose cost Foundry didn't report: counted at its worst case against the cap, never reported as spend.
+    quality_unknown_usd: float = 0.0
+    quality_state: str | None = None
+    quality_scores: dict | None = None
+    quality_runs: list = field(default_factory=list)
 
     @property
     def progress(self):
@@ -460,8 +480,10 @@ class Run:
 
     @property
     def counted_usd(self):
-        """What counts towards the cap: measured spend plus the worst-case estimate for each unknown cost."""
-        return self.spent_usd + self.unknown_cost_estimate_usd
+        """What counts towards the cap: measured spend plus the worst-case estimate for each unknown cost, and the
+        quality evaluators' spend, unknown spend and reservation."""
+        return (self.spent_usd + self.unknown_cost_estimate_usd + self.quality_reserved_usd + self.quality_spent_usd
+                + self.quality_unknown_usd)
 
     def add_cost(self, cost, worst_case, at_most=None):
         """Count one question's cost. An unknown cost counts its upper bound from the reported tokens (`at_most`),
@@ -486,7 +508,8 @@ class Prepared:
     repeats: int
     benchmark: bool
     keep_text: bool
-
+    # The run asked for quality scores from Foundry's evaluators (a Lab comparison never does).
+    quality: bool = False
     @property
     def turns(self):
         return len(self.cases) * self.repeats
@@ -586,6 +609,8 @@ def build_report(run, prices, dataset_version):
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
             extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
             runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats)
+        if report is not None:
+            add_quality(run, report)
         return validate_report(report) if report is not None else None
     # Only a repeat that asked every question is scored, the rule Quick Check uses, so every question counts the same
     # number of times. When no repeat finished, there is nothing to score; the spend still counts.
@@ -721,7 +746,50 @@ def build_report(run, prices, dataset_version):
         "price_table": {key: prices.get(key) for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")}
         | {"file": "The Lab's built-in price list"},
     }
+    add_quality(run, report)
     return validate_report(report)
+
+
+QUALITY_SKIPPED = {
+    "user": "Quality scores were not run because the run was stopped.",
+    "interrupted": "Quality scores were not run because the run was interrupted.",
+}
+QUALITY_OVER_CAP = ("Not scored: the agent's spend so far plus the judge's worst case would pass the run's cap, so "
+                    "nothing was sent to Foundry.")
+
+
+def quality_cost_note(run):
+    """The evaluators' spend as its own line, never mixed into the agent's cost."""
+    if run.quality_unknown_usd:
+        known = f"${run.quality_spent_usd:.4f} reported, plus " if run.quality_spent_usd else ""
+        return (f"Evaluator cost: {known}an unreported amount counted against the cap at up to "
+                f"${run.quality_unknown_usd:.4f}. It is not in the agent's cost.")
+    return (f"Evaluator cost: ${run.quality_spent_usd:.4f} at list prices for the judge's tokens, separate from the "
+            "agent's cost and counted in the run's cap.")
+
+
+def add_quality(run, report):
+    """Add the run's quality scores, their provenance and the evaluators' spend to a report, when it asked for them."""
+    plan = getattr(run, "quality", None)
+    if not plan:
+        return
+    if run.quality_scores is None:
+        report["notes"].append(QUALITY_SKIPPED.get(run.stop_reason, "Quality scores were not run."))
+        return
+    report["results"][0]["evaluator_scores"] = run.quality_scores
+    if run.quality_state == "skipped":
+        report["notes"].append(f"Quality scores: {QUALITY_OVER_CAP}")
+        return
+    model = plan["model"] + (f" version {plan['modelVersion']}" if plan.get("modelVersion") else "")
+    report["notes"].append(
+        f"Quality scores (advisory): Foundry built-in evaluators judged by the {plan['judge']} deployment ({model}). "
+        "They don't change pass rates or verdicts. An evaluator that had no evidence to read is unavailable, not 0.")
+    report["notes"].append(quality_cost_note(run))
+    if run.quality_runs:
+        runs = ", ".join(f"{entry['evaluation']}/{entry['run']}" for entry in run.quality_runs)
+        report["notes"].append(f"Foundry evaluation runs (evaluation/run): {runs}."[:1000])
+    report["limits"].append("Quality scores come from a judge model, so they can vary between runs and between "
+                            "judges. Compare them only between runs scored by the same judge model and version.")
 
 
 def headline(run):
@@ -913,6 +981,7 @@ class LabEvaluations:
             trend_log if trend_log is not None else evaluate_trends.log_source_from_env())
         self.runs = {}
         self.comparisons = {}
+        self.judge_cache = (0.0, None)
         self.kept_text = KeptText(settings.lab_evaluation_text_ttl_hours)
         self.worker = secrets.token_hex(16)
         self.write_gate = RateGate(10, 1)
@@ -963,6 +1032,14 @@ class LabEvaluations:
                                   "signedIn": self.caller(request) != ANONYMOUS_CALLER}
         if self.settings.mode == "private" and self.foundry_gateway is not None:
             result["foundryProject"] = self.foundry_gateway.project_name
+        if self.settings.lab_evaluation_quality_enabled:
+            judge = await self.quality_judge()
+            result["qualityScores"] = {
+                "available": judge is not None, "judgeDeployment": judge and judge["deployment"],
+                "evaluators": [{"key": e.key, "label": e.label, "scale": e.scale, "needs": e.needs}
+                               for e in evaluators.CATALOG.values()]}
+            if judge is None:
+                result["qualityScores"]["reason"] = MESSAGES["quality_unavailable"]
         if self.settings.paused:
             result["reason"] = MESSAGES["paused"]
         elif not self.settings.lab_evaluations_enabled:
@@ -1041,7 +1118,7 @@ class LabEvaluations:
             name, selected, {agent.get("agent") for agent in await self.list_agents()}, quick_check.lab_runtime_digest())
         return {"id": identifier, "agent": name, "label": f"{name}@{version}", "foundry": True, "hosted": hosted,
                 "version": version, "model": selected["model"], "uses_tools": hosted or selected["uses_tools"],
-                "lab_runtime": lab_runtime}
+                "lab_runtime": lab_runtime, "tool_definitions": selected.get("tool_definitions")}
 
     def priced(self, version):
         """The same price rule that refuses a Quick Check start with no_list_price."""
@@ -1057,6 +1134,60 @@ class LabEvaluations:
     def estimate_for(self, agent, turns):
         return estimate(self.prices, self.deployment(agent), turns, self.has_tools(agent), foundry=agent.get("foundry"))
 
+    # Quality scores ---------------------------------------------------------------------------------------------
+
+    async def quality_judge(self):
+        """The judge deployment for quality scores: {deployment, model}, or None when none can be used.
+
+        The Lab setting names it, or the cheapest priced chat model deployment in the connected project is used. A
+        model router can't be a judge. Read from the project at most every JUDGE_CACHE_SECONDS.
+        """
+        if self.settings.mode != "private" or self.foundry_gateway is None:
+            return None
+        expires, cached = self.judge_cache
+        if expires > time.monotonic():
+            return cached
+        named = self.settings.lab_evaluation_judge_deployment
+        try:
+            deployments = await self.foundry_gateway.list_model_deployments()
+        except FoundryDiscoveryError:
+            deployments = None
+        found = None
+        # Only a deployment the project lists, with its underlying model, can judge: the Lab prices the judge from
+        # that model, never from a deployment name, which is only an alias.
+        usable = [item for item in deployments or () if item.get("chat") and item.get("model")
+                  and not is_router(item["name"]) and not is_router(item["model"])
+                  and evaluators.call_at_most(self.prices, item["model"]) is not None]
+        if named:
+            listed = next((item for item in usable if item["name"] == named), None)
+            candidates = [listed] if listed else []
+        else:
+            candidates = sorted(usable, key=lambda item: (evaluators.call_at_most(self.prices, item["model"]),
+                                                          item["name"]))
+        if candidates:
+            chosen = candidates[0]
+            found = {"deployment": chosen["name"], "model": chosen["model"], "version": chosen.get("version")}
+        self.judge_cache = (time.monotonic() + (JUDGE_CACHE_SECONDS if deployments is not None else 30), found)
+        return found
+
+    def quality_plan(self, agent, judge):
+        """The evaluators a run of `agent` could use and the most they can cost for one answer."""
+        chosen = evaluators.possible(self.has_tools(agent))
+        return {"judge": judge["deployment"], "model": judge["model"], "modelVersion": judge.get("version"),
+                "evaluators": [e.key for e in chosen],
+                "perAnswerUsdAtMost": evaluators.answer_at_most(self.prices, judge["model"], chosen)}
+
+    def tool_definitions_for(self, agent):
+        """The agent's tool definitions for Tool Call Accuracy, or None when the Lab can't read them."""
+        if agent.get("foundry"):
+            return agent.get("tool_definitions")
+        if agent.get("simulation") or not self.has_tools(agent):
+            return None
+        try:
+            return evaluators.tool_definitions(tool_specs(create_demo_tools(template_of(agent), PREVIEW_AGENT)))
+        except (ValueError, KeyError, TypeError):
+            return None
+
     async def test_sets(self, request: Request, agent: str = ""):
         if (denied := self.allowed(request)) is not None:
             return denied
@@ -1069,6 +1200,8 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid")
         measured = await self.measured_cost(found["id"])
         result = []
+        judge = await self.quality_judge() if self.settings.lab_evaluation_quality_enabled else None
+        plan = self.quality_plan(found, judge) if judge else None
         for item in test_sets_for(found, self.cases_file):
             turns = MAX_CUSTOM_QUESTIONS if item.needs_questions else len(item.cases)
             entry = {"id": item.id, "label": item.label, "description": item.description,
@@ -1079,6 +1212,10 @@ class LabEvaluations:
                              perQuestion=self.measured_likely(self.estimate_for(found, 1), measured, 1))
             if measured is not None:
                 entry["likelyFromRuns"] = measured[1]
+            if plan:
+                # The judge's worst case per answer; the page multiplies it by the answers it plans to ask.
+                entry["qualityEstimate"] = {"judgeDeployment": plan["judge"], "evaluators": plan["evaluators"],
+                                            "perAnswerUsdAtMost": plan["perAnswerUsdAtMost"]}
             result.append(entry)
         return result
 
@@ -1180,6 +1317,10 @@ class LabEvaluations:
         agent, chosen, cases = prepared.agent, prepared.test_set, prepared.cases
         repeats, benchmark = prepared.repeats, prepared.benchmark
         caller = self.caller(request)
+        # Resolved before the slot check: nothing may await between that check and registering the run.
+        judge = await self.quality_judge() if prepared.quality else None
+        if prepared.quality and judge is None:
+            return self.fail(request, 409, "quality_unavailable")
         if not self.write_gate.try_admit():
             return self.fail(request, 429, "busy", retry_after=30)
         if self.slots_taken(caller):
@@ -1189,14 +1330,19 @@ class LabEvaluations:
         plan = self.estimate_for(agent, turns)
         if plan["usdAtMost"] is None:
             return self.fail(request, 409, "no_list_price")
-        if plan["usdAtMost"] > cap:
+        quality = self.quality_plan(agent, judge) if judge else None
+        at_most = plan["usdAtMost"] + (quality["perAnswerUsdAtMost"] * turns if quality else 0.0)
+        if at_most > cap:
             return self.fail(request, 429, "over_budget", message=(
-                f"This run could cost up to ${plan['usdAtMost']:.10g}, which is over the ${cap:.10g} cap. "
-                + ("Choose fewer repeats or a smaller suite." if benchmark
+                f"This run could cost up to ${at_most:.10g}"
+                + (f" (${quality['perAnswerUsdAtMost'] * turns:.4g} of it for quality scores)" if quality else "")
+                + f", which is over the ${cap:.10g} cap. "
+                + ("Turn off quality scores, or choose fewer repeats or a smaller suite." if quality and benchmark
+                   else "Choose fewer repeats or a smaller suite." if benchmark
                    else "Choose fewer questions or repeats." if repeats > 1 else "Choose fewer questions.")))
         if (refusal := self.budget_refusal(request, caller, turns)) is not None:
             return refusal
-        run = self.new_run(prepared, caller, cap)
+        run = self.new_run(prepared, caller, cap, quality=quality)
         if (problem := await self.register(run)) is not None:
             return self.fail(request, *problem)
         if run.keep_text:
@@ -1204,7 +1350,7 @@ class LabEvaluations:
         run.task = asyncio.create_task(self.execute(run))
         LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_started", "run_id": run.run_id,
                                 "test_set": chosen.id, "questions": len(cases), "repeats": repeats,
-                                "benchmark": benchmark}))
+                                "benchmark": benchmark, "quality_scores": quality is not None}))
         return JSONResponse({"runId": run.run_id}, status_code=202)
 
     def budget_refusal(self, request, caller, turns):
@@ -1217,7 +1363,7 @@ class LabEvaluations:
                 else MESSAGES["over_budget"]))
         return None
 
-    def new_run(self, prepared, caller, cap, comparison=None):
+    def new_run(self, prepared, caller, cap, comparison=None, quality=None):
         suite = prepared.suite
         return Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
                    agent=prepared.agent, label=prepared.agent["label"], test_set=prepared.test_set,
@@ -1225,7 +1371,8 @@ class LabEvaluations:
                    deployment=self.deployment(prepared.agent), uses_tools=self.has_tools(prepared.agent),
                    suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
                    keep_text=prepared.keep_text, repeats=prepared.repeats, benchmark=prepared.benchmark,
-                   comparison=comparison)
+                   comparison=comparison, quality=quality,
+                   quality_definitions=self.tool_definitions_for(prepared.agent) if quality else None)
 
     async def register(self, run, holder=None):
         """Store a new run before it starts: None, or (status, code) when it can't be stored."""
@@ -1256,11 +1403,15 @@ class LabEvaluations:
                 or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)
                 or not isinstance(data.get("keepText", False), bool)
                 or not isinstance(data.get("benchmark", False), bool)
+                or not isinstance(data.get("qualityScores", False), bool)
                 or type(data.get("repeats", 1)) is not int or not 1 <= data.get("repeats", 1) <= MAX_REPEATS):
             return self.fail(request, 400, "invalid")
         repeats = data.get("repeats", 1)
         benchmark = data.get("benchmark", False)
         keep_text = data.get("keepText", False)
+        wants_quality = data.get("qualityScores", False)
+        if wants_quality and not self.settings.lab_evaluation_quality_enabled:
+            return self.fail(request, 409, "quality_off")
         if keep_text and not self.settings.lab_evaluation_text_retention_enabled:
             return self.fail(request, 409, "text_retention_off")
         if keep_text and self.caller(request) == ANONYMOUS_CALLER:
@@ -1321,7 +1472,7 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid", message=(
                 f"A Benchmark needs the Standard checks or a saved suite, asked {BENCHMARK_MIN_REPEATS} to "
                 f"{MAX_REPEATS} times. Save your questions as a suite to benchmark them."))
-        return Prepared(agent, chosen, cases, suite, repeats, benchmark, keep_text)
+        return Prepared(agent, chosen, cases, suite, repeats, benchmark, keep_text, wants_quality)
 
     # Comparisons ------------------------------------------------------------------------------------------------
 
@@ -1555,10 +1706,15 @@ class LabEvaluations:
 
     async def ask(self, run, case):
         """One conversation with the run's target: Foundry Quick Check or the Lab's own chat runtime."""
-        turn = self.foundry_turn if run.agent.get("foundry") else self.turn
-        return await turn(run.agent, case["prompt"])
+        if run.agent.get("foundry"):
+            if not run.quality:
+                return await self.foundry_turn(run.agent, case["prompt"])
+            evidence = []
+            reply = await self.foundry_turn(run.agent, case["prompt"], evidence=evidence)
+            return {**reply, "tool_items": evidence}
+        return await self.turn(run.agent, case["prompt"])
 
-    async def foundry_turn(self, agent, prompt):
+    async def foundry_turn(self, agent, prompt, evidence=None):
         if self.foundry_budgets is not None:
             wait = self.foundry_budgets.try_admit(
                 agent["model"], None, estimated_tokens=estimate_input_tokens(prompt) + FOUNDRY_OUTPUT_TOKENS)
@@ -1569,6 +1725,8 @@ class LabEvaluations:
             gateway = self.project_gateway()
             call = (functools.partial(gateway.quick_check_hosted, lab_runtime=True) if agent.get("lab_runtime")
                     else gateway.quick_check_hosted if agent.get("hosted") else gateway.quick_check_agent)
+            if evidence is not None:
+                call = functools.partial(call, evidence=evidence)
             status, text, usage, incomplete_reason, *timing = await call(
                 agent["agent"], agent["version"], prompt, max_output_tokens=FOUNDRY_OUTPUT_TOKENS)
         if agent.get("hosted"):
@@ -1582,6 +1740,72 @@ class LabEvaluations:
     def check_hosted_model(self, agent, usage):
         """A hosted container may call a model other than the one the start check priced; never score that reply."""
         quick_check.check_hosted_model(self.prices, agent["model"], usage)
+
+    def quality_row(self, run, attempt):
+        """Keep one answered question for the quality pass, in memory, and reserve its worst-case judge cost."""
+        reply = attempt.reply
+        if not run.quality or not attempt.answered or not reply or reply.get("no_answer"):
+            return
+        row = evaluators.row(f"{attempt.repeat}:{attempt.case['id']}", attempt.case.get("prompt"), reply.get("text"),
+                             items=reply.get("tool_items") or (), definitions=run.quality_definitions,
+                             instructions=run.agent.get("instructions"))
+        if row is None:
+            return
+        run.quality_rows.append((attempt.repeat, row))
+        run.quality_reserved_usd += run.quality["perAnswerUsdAtMost"]
+
+    async def quality_pass(self, run):
+        """Score the run's answers with Foundry's evaluators and settle their spend. Never raises: a failure or a
+        Stop leaves the affected evaluators incomplete and counts their unknown cost at its worst case."""
+        plan = run.quality
+        chosen = [evaluators.CATALOG[key] for key in plan["evaluators"]]
+        attempts = [attempt_of(outcome) for outcome in run.outcomes]
+        whole = {attempt.repeat for attempt in quick_check.scored_attempts(attempts, run.cases, run.repeats)}
+        rows = [row for repeat, row in run.quality_rows if repeat in whole]
+        run.quality_rows = []
+        answered = sum(outcome.answered for outcome in run.outcomes if outcome.repeat in whole)
+        at_most = evaluators.rows_at_most(self.prices, plan["model"], rows, chosen) or 0.0
+        judge = {"judge": plan["judge"], "model": plan["model"], "version": plan.get("modelVersion")}
+        catalog = list(evaluators.CATALOG.values())
+        agent_counted = run.spent_usd + run.unknown_cost_estimate_usd
+        if rows and agent_counted + at_most > run.cap_usd + 1e-9:
+            # The agent's actual and unknown spend leave no room for the judge's worst case: nothing is sent.
+            run.quality_reserved_usd, run.quality_spent_usd, run.quality_unknown_usd = 0.0, 0.0, 0.0
+            run.quality_state = "skipped"
+            run.quality_scores = evaluators.rollup(catalog, rows=rows, answered=answered, skipped=QUALITY_OVER_CAP,
+                                                   **judge)
+            LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_quality_finished", "run_id": run.run_id,
+                                    "state": run.quality_state, "rows": len(rows), "failed": ["cost_cap"]}))
+            return
+        run.quality_reserved_usd = at_most
+        run.quality_state = "scoring"
+        scored = evaluators.Scored()
+        each = evaluators.call_at_most(self.prices, plan["model"]) or 0.0
+        try:
+            if evaluators.groups(rows, chosen):
+                scored = await evaluators.score(
+                    self.project_gateway().evaluation_client(), name=f"lab-quality-{run.run_id}", judge=plan["judge"],
+                    rows=rows, evaluators=chosen, metadata={"lab_run": run.run_id}, sleep=self.sleep)
+            unknown = sum(each * len(group) * len(eligible) for group, eligible in scored.unreported)
+            spent = evaluators.usage_cost(self.prices, plan["model"], scored.usage) if scored.usage else 0.0
+            if spent is None:
+                spent, unknown = 0.0, at_most
+            run.quality_state = "done" if not scored.failed else "incomplete"
+        except asyncio.CancelledError:
+            spent, unknown, run.quality_state = 0.0, at_most, "stopped"
+            scored = evaluators.Scored(failed={evaluator.key: "cancelled" for evaluator in chosen})
+        except Exception as problem:  # noqa: BLE001 - the agent's results stand; only the quality columns fail
+            spent, unknown, run.quality_state = 0.0, at_most, "failed"
+            scored = evaluators.Scored(failed={evaluator.key: evaluators.failure_code(problem) for evaluator in chosen})
+            LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_quality_failed", "run_id": run.run_id,
+                                       "error_type": type(problem).__name__}))
+        run.quality_reserved_usd, run.quality_spent_usd, run.quality_unknown_usd = 0.0, spent, unknown
+        # Every column appears; the ones this agent can't give evidence for say so instead of showing a score.
+        run.quality_scores = evaluators.rollup(catalog, rows=rows, answered=answered, scored=scored, **judge)
+        run.quality_runs = scored.runs
+        LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_quality_finished", "run_id": run.run_id,
+                                "state": run.quality_state, "rows": len(rows),
+                                "failed": sorted(set(scored.failed.values()))}))
 
     def judge(self, run, case, reply):
         text = reply["text"]
@@ -1620,6 +1844,10 @@ class LabEvaluations:
                                                                      repeats=run.repeats))
                 ended = await run.execution
                 run.stop_reason = run.stop_reason or ended.stop_reason
+                if run.quality and run.stop_reason not in QUALITY_SKIPPED:
+                    # Inside the run, so the lease heartbeat and Stop still apply while Foundry scores.
+                    run.execution = asyncio.create_task(self.quality_pass(run))
+                    await run.execution
             run.state = ("interrupted" if run.stop_reason == "interrupted" else
                          "done" if len(run.outcomes) == len(run.cases) * run.repeats else "stopped")
         except asyncio.CancelledError:
@@ -1676,6 +1904,10 @@ class LabEvaluations:
 
     async def finish(self, run):
         run.finished_at = now_iso()
+        # Nothing was sent to the evaluators when the pass was skipped, so its reservation is released.
+        run.quality_rows = []
+        if run.quality_state is None:
+            run.quality_reserved_usd = 0.0
         try:
             if run.state != "interrupted":
                 run.report = build_report(run, self.prices, self.cases_file["dataset_version"])
@@ -1755,7 +1987,18 @@ class LabEvaluations:
                 "message": stop_message(run.stop_reason), "error": run.error, "keepText": run.keep_text,
                 "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {}) | (
                     {"benchmark": True} if run.benchmark else {}) | (
-                    {"comparisonId": run.comparison} if run.comparison else {})
+                    {"comparisonId": run.comparison} if run.comparison else {}) | (
+                    {"quality": self.quality_meta(run)} if run.quality else {})
+
+    @staticmethod
+    def quality_meta(run):
+        """The quality pass's state and its spend as its own line: judge, reported spend, unknown spend counted at its
+        worst case, and the reservation still held against the cap. No text."""
+        return {"judgeDeployment": run.quality["judge"], "evaluators": run.quality["evaluators"],
+                "state": run.quality_state or ("pending" if run.state in ACTIVE else "skipped"),
+                "spentUsd": round(run.quality_spent_usd, 6), "unknownCostUsd": round(run.quality_unknown_usd, 6),
+                "reservedUsd": round(run.quality_reserved_usd, 6),
+                "perAnswerUsdAtMost": run.quality["perAnswerUsdAtMost"]}
 
     @staticmethod
     def log_save_failure(run, problem):
@@ -1971,8 +2214,8 @@ class LabEvaluations:
                                               "startedAt", "finishedAt", "stopReason", "message")}
         # Runs saved before these were recorded don't have them.
         result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "cases", "label",
-                                                  "testSetLabel", "inFlight", "keepText", "repeats", "benchmark", "comparisonId")
-                       if key in meta})
+                                                  "testSetLabel", "inFlight", "keepText", "repeats", "benchmark",
+                                                  "comparisonId", "quality") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
         if meta.get("suite"):
@@ -2073,9 +2316,11 @@ class LabRunPolicy(runner.Policy):
         self.blocked = is_content_filter_error
         self.charge, self.asking, self.unreached = None, False, 0
         self.started = None
-        # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case.
+        # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case. With
+        # quality scores, so must the judge's worst case for that answer (`quality_each`).
         self.worst_case = estimate(evaluations.prices, run.deployment, 1, run.uses_tools,
                                    foundry=run.agent.get("foundry"))["usdAtMost"]
+        self.quality_each = run.quality["perAnswerUsdAtMost"] if run.quality else 0.0
 
     async def ask(self, case, repeat):
         if not self.run.in_flight:
@@ -2107,7 +2352,7 @@ class LabRunPolicy(runner.Policy):
 
     def before(self, case, repeat):
         run = self.run
-        if run.counted_usd + self.worst_case > run.cap_usd:
+        if run.counted_usd + self.worst_case + self.quality_each > run.cap_usd:
             return "cost_cap"
         charge = self.evaluations.limits.try_charge(run.caller)
         if isinstance(charge, Denial):
@@ -2126,6 +2371,7 @@ class LabRunPolicy(runner.Policy):
             self.evaluations.kept_text.add(run.run_id, len(run.outcomes), outcome.case_id, attempt.case["prompt"],
                                            reply["text"] if reply else None, repeat=outcome.repeat)
         run.add_cost(outcome.cost, self.worst_case, outcome.cost_at_most)
+        self.evaluations.quality_row(run, attempt)
         run.in_flight = False
         self.charge, self.asking = None, False
         if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:

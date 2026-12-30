@@ -49,6 +49,36 @@ variable "lab_evaluation_text_ttl_hours" {
   }
 }
 
+variable "lab_evaluation_quality_scores_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Offer an opt-in Quality scores toggle on Lab Benchmarks and Quick Checks. Each answer is then sent to Foundry's built-in evaluators, which bill a judge model, keep the evaluation rows and results in the Foundry project, and count toward the run cap. Requires lab_evaluations_enabled. The Lab identity needs the Foundry User role on the Foundry account (add its principal ID to the platform's evaluation_caller_principal_ids)."
+  validation {
+    condition     = !var.lab_evaluation_quality_scores_enabled || var.lab_evaluations_enabled
+    error_message = "lab_evaluation_quality_scores_enabled requires lab_evaluations_enabled."
+  }
+}
+
+variable "lab_evaluation_judge_deployment" {
+  type        = string
+  default     = ""
+  nullable    = false
+  description = "Chat deployment in the connected Foundry project that judges quality scores. Empty picks the cheapest priced chat deployment that isn't a router."
+  validation {
+    condition     = var.lab_evaluation_judge_deployment == "" || can(regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", var.lab_evaluation_judge_deployment))
+    error_message = "lab_evaluation_judge_deployment must be empty or a deployment name of letters, digits, '.', '_' or '-' (at most 64 characters)."
+  }
+  validation {
+    condition     = var.lab_evaluation_judge_deployment == "" || var.lab_evaluation_quality_scores_enabled
+    error_message = "lab_evaluation_judge_deployment requires lab_evaluation_quality_scores_enabled."
+  }
+  validation {
+    condition     = !startswith(lower(var.lab_evaluation_judge_deployment), "model-router")
+    error_message = "lab_evaluation_judge_deployment can't be a model router; name a chat model deployment."
+  }
+}
+
 variable "trends_log_analytics_workspace_resource_id" {
   type        = string
   default     = null

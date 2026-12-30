@@ -213,6 +213,7 @@ ROUTES = {
             "keepText",
             "repeats",
             "benchmark",
+            "qualityScores",
             "suite.id",
             "suite.version",
             "suite.fingerprint",
