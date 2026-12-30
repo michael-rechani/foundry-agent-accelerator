@@ -846,7 +846,11 @@ A comparison shows:
   plus a text list of the same values.
 - **Cases that changed.** Cases that passed every scored attempt on one side and none on the other. Either side opens
   the heatmap's case drawer. Cases with only request errors on one side are counted apart, never called flips.
-- The **Failure heatmap** across every run, and **Share this report** with the same redaction as a scorecard.
+- The **Failure heatmap** across every run, and **Share this comparison**. Every format holds the baseline and every
+  compared run with its verdict, pass rate, reasons and measures, with the same redaction as a scorecard. A redacted
+  copy names the runs **Baseline run**, **Compared run 1**, **Compared run 2** and so on, and a hidden case keeps the
+  same number in every run. The JSON has its own `schema`, `foundry-agent-lab/benchmark-comparison-export`, with
+  `schema_version` 1 ([`comparison-export.ts`](../workbench/frontend/src/benchmarks/compare/comparison-export.ts)).
   Presenter view steps through the comparison with names hidden.
 
 `GET /api/comparisons/runs` returns every saved report the picker can show:

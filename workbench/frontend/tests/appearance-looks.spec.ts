@@ -5,6 +5,8 @@ import {
   seedAppearance,
   themeKey,
 } from './helpers/appearance'
+import { openWorkspace } from './helpers/chat-lab'
+import { mockComparisons } from './helpers/compare-api'
 import { openCreation, templates } from './helpers/creation-lab'
 import { accents, looks } from '../src/theme'
 
@@ -296,4 +298,47 @@ test('template cards stay legible in dark mode for every accent', async ({
   })
   await page.mouse.move(0, 0)
   await screenshot(page, testInfo, 'creation-start-dark.png')
+})
+
+test('the report export button stays readable in every look, theme and accent', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockComparisons(page)
+  await page.goto('/#benchmarks/compare')
+  for (const label of ['v1', 'v2'])
+    await page
+      .getByRole('checkbox', {
+        name: new RegExp(`^Pick Support agent ${label} Jun`),
+      })
+      .check()
+  await page.getByRole('button', { name: 'Compare 2 runs' }).click()
+  const button = page.getByRole('button', { name: 'Print or save as PDF' })
+  await expect(button).toBeVisible()
+  await page.addStyleTag({ content: '* { transition: none !important }' })
+  const failures: string[] = []
+  for (const hovered of [false, true]) {
+    if (hovered) await button.hover()
+    for (const look of looks)
+      for (const theme of ['light', 'dark'])
+        for (const accent of accents) {
+          await page.evaluate(
+            (data) => Object.assign(document.documentElement.dataset, data),
+            { look, theme, accent },
+          )
+          const ratio = await contrastAgainstBackground(
+            page,
+            '.ev-button-primary',
+          )
+          const plain = await button.evaluate((element) => {
+            const { backgroundImage, filter } = getComputedStyle(element)
+            return backgroundImage === 'none' && filter === 'none'
+          })
+          if (ratio < 4.5 || !plain)
+            failures.push(
+              `${look} ${theme} ${accent}${hovered ? ' hover' : ''}: ${ratio.toFixed(2)}`,
+            )
+        }
+  }
+  expect(failures).toEqual([])
 })

@@ -1640,9 +1640,9 @@ test('a case that did not pass opens a trace and the cases list has a summary', 
   ).toBeVisible({ timeout: 15_000 })
 
   const summary = page.locator('.ev-case-summary').first()
-  await expect(summary.getByRole('img').first()).toBeVisible()
   await expect(summary).toContainText('Blocked by content filter')
-  await expect(summary).toContainText('Reply time')
+  // Reply times have one chart on the page, not a second one here.
+  await expect(summary).not.toContainText('Reply time')
 
   const button = page.getByRole('button', {
     name: /^(View|Hide) trace of case triage-conflict-02$/,

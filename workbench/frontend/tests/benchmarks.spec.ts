@@ -1027,3 +1027,74 @@ test('the checklist reads saved runs again when a run it follows ends', async ({
   ).toBeVisible()
   expect(reads).toBeGreaterThan(1)
 })
+
+test('shows metrics as loading until the run arrives', async ({ page }) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    ...discovered,
+    saved: [
+      {
+        runId: 'run-1',
+        agent: 'foundry:support-agent@2',
+        label: 'Support agent',
+        state: 'done',
+        finishedAt,
+        headline: 'Checks completed',
+      },
+    ],
+    polls: [quickCheckResult],
+  })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/evaluate/runs/run-1', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.goto('/#benchmarks')
+  const table = page.getByRole('table', { name: 'Recent Lab runs' })
+  await expect(table.getByRole('cell', { name: /^Loading…/ })).toHaveCount(3)
+  await expect(table.getByText('Not measured')).toHaveCount(0)
+  release()
+  await expect(table.getByText('50%')).toBeVisible()
+  await expect(table.getByRole('cell', { name: /^Loading…/ })).toHaveCount(0)
+})
+
+test('shows metrics as pending while a run is still going', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    ...discovered,
+    saved: [
+      {
+        runId: 'run-1',
+        agent: 'foundry:support-agent@2',
+        label: 'Support agent',
+        state: 'running',
+        finishedAt: null,
+        headline: '',
+      },
+    ],
+    polls: [{ ...quickCheckResult, state: 'running', report: null }],
+  })
+  await page.goto('/#benchmarks')
+  const table = page.getByRole('table', { name: 'Recent Lab runs' })
+  await expect(table.getByRole('cell', { name: /^Pending/ })).toHaveCount(3)
+  await expect(table.getByText('Not measured')).toHaveCount(0)
+})
+
+test('empty Analyze and Improve offer a way to start', async ({ page }) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, discovered)
+  await page.route('**/api/experiments', (route) =>
+    route.fulfill({ json: { reports: [] } }),
+  )
+  for (const step of ['results', 'improve']) {
+    await page.goto(`/#benchmarks/${step}`)
+    await expect(
+      page.getByRole('link', { name: 'Set up a Benchmark' }),
+    ).toHaveAttribute('href', '#benchmarks/configure')
+  }
+})

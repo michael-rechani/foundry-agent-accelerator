@@ -3,7 +3,6 @@ import { describe, it } from 'node:test'
 import {
   allPassedTotal,
   runBreakdown,
-  replyStrip,
 } from '../src/evaluate-report/case-summary.ts'
 import {
   buildCaseTrace,
@@ -203,11 +202,6 @@ describe('case summary', () => {
     const summary = runBreakdown(result({ case_count: 1 }))
     assert.equal(summary?.passed, 0)
     assert.equal(summary?.total, 2)
-  })
-
-  it('has no strip without reply times', () => {
-    assert.equal(replyStrip(result({ latency_s: null })), null)
-    assert.deepEqual(replyStrip(result()), { typicalMs: 2000, slowMs: 6000 })
   })
 })
 

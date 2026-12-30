@@ -205,7 +205,8 @@ function Charts({
       rows.some((row) => row.key === key && row.hasReport),
     selectLabel: 'Open the report',
     note,
-    lowDataText: 'A trend needs at least 3 measured runs, so no line is drawn.',
+    lowDataText:
+      'A trend needs at least 3 measured runs. Run again to see a trend.',
     emptyText: 'No run in this range measured this.',
   }
   const summary = describeRange(rows, points.length, grouped, {
