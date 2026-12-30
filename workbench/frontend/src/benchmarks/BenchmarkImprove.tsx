@@ -139,11 +139,17 @@ export function BenchmarkImprove({
           <section className="benchmark-upcoming">
             <h2>No report selected</h2>
             <p>
-              Open a run or recorded scorecard in Analyze, then return here.
+              Open a run or recorded scorecard in Analyze, then return here. If
+              you have no results yet, start with a Benchmark.
             </p>
-            <a className="benchmark-action" href={viewHashes.experiments}>
-              Open Analyze
-            </a>
+            <div className="benchmark-controls">
+              <a className="benchmark-action" href={viewHashes.experiments}>
+                Open Analyze
+              </a>
+              <a className="benchmark-action" href={viewHashes.configure}>
+                Set up a Benchmark
+              </a>
+            </div>
           </section>
         ) : (
           <>

@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import {
   MIN_TREND_POINTS,
+  axisNote,
   fitBox,
   isTrend,
   labelIndexes,
   lineLayout,
   lineSummary,
+  startsAtZero,
   statusWords,
   stripLayout,
   type ChartTone,
@@ -13,6 +15,7 @@ import {
   type LinePoint,
   type Threshold,
 } from './geometry'
+import { AxisBreak } from './AxisBreak'
 import { LimitLine } from './LimitLine'
 
 export type LineChartProps = {
@@ -52,25 +55,75 @@ const CHAR = 7
 const statusClass = (point: LinePoint) =>
   point.status ? ` ev-st-${point.status}` : ''
 
-// What stands in for a trend when there are too few points: each value as a marker on a stem, no line between them, and the values named below.
+// The values themselves, named, with a sentence that says why there is no line.
+export function LowDataValues({
+  points,
+  format,
+  tone = 'teal',
+  explain,
+  emptyText,
+  notes = [],
+}: Pick<LineChartProps, 'points' | 'format' | 'tone'> & {
+  explain: string
+  emptyText?: string
+  notes?: (string | false | null | undefined)[]
+}) {
+  return (
+    <>
+      {points.length === 0 ? (
+        <p className="ev-lowdata-text">
+          {emptyText ?? 'No values in this report.'}
+        </p>
+      ) : (
+        <>
+          <ul className="ev-lowdata-list">
+            {points.map((point, index) => (
+              <li
+                key={`${index}-${point.label}`}
+                className={`ev-tone-${point.tone ?? tone}${statusClass(point)}`}
+              >
+                <span className="ev-dot" aria-hidden="true" />
+                <span className="ev-lowdata-value ev-mono">
+                  {format(point.value)}
+                </span>
+                <span className="ev-lowdata-label">{point.label}</span>
+                {point.status && (
+                  <span className="ev-lowdata-status">
+                    {statusWords[point.status]}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="ev-lowdata-text">{explain}</p>
+        </>
+      )}
+      {notes.map(
+        (note) =>
+          note && (
+            <p key={note} className="ev-lowdata-text">
+              {note}
+            </p>
+          ),
+      )}
+    </>
+  )
+}
+
+// What stands in for a trend when a report has too few points: each value as a marker, no line between them, and the values named below.
+// A stem down to the base reads as an amount, so it is only drawn when the scale starts at zero.
 export function ChartLowData({
   title,
   points,
   format,
   note,
-  explain,
-  emptyText,
   threshold = null,
   clamp,
   tone = 'teal',
 }: Pick<
   LineChartProps,
   'title' | 'points' | 'format' | 'note' | 'threshold' | 'clamp' | 'tone'
-> & {
-  // Replaces the standard sentence about why no line is drawn, for charts that are not about one report.
-  explain?: string
-  emptyText?: string
-}) {
+>) {
   const holder = useRef<HTMLDivElement>(null)
   const [measured, setMeasured] = useState<number | null>(null)
   useEffect(() => {
@@ -124,7 +177,9 @@ export function ChartLowData({
                   key={`${index}-${dot.label}`}
                   className={`ev-strip-dot ev-tone-${points[index].tone ?? tone}${statusClass(points[index])}`}
                 >
-                  <line x1={dot.x} x2={dot.x} y1={floor} y2={dot.y} />
+                  {startsAtZero(layout.domain) && (
+                    <line x1={dot.x} x2={dot.x} y1={floor} y2={dot.y} />
+                  )}
                   <circle
                     className="ev-strip-halo"
                     cx={dot.x}
@@ -159,43 +214,23 @@ export function ChartLowData({
           )}
         </svg>
       </div>
-      {points.length === 0 ? (
-        <p className="ev-lowdata-text">
-          {emptyText ?? 'No values in this report.'}
-        </p>
-      ) : (
-        <ul className="ev-lowdata-list">
-          {points.map((point, index) => (
-            <li
-              key={`${index}-${point.label}`}
-              className={`ev-tone-${point.tone ?? tone}${statusClass(point)}`}
-            >
-              <span className="ev-dot" aria-hidden="true" />
-              <span className="ev-lowdata-value ev-mono">
-                {format(point.value)}
-              </span>
-              <span className="ev-lowdata-label">{point.label}</span>
-              {point.status && (
-                <span className="ev-lowdata-status">
-                  {statusWords[point.status]}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {points.length > 0 && (
-        <p className="ev-lowdata-text">
-          {explain ??
-            `A trend needs at least ${MIN_TREND_POINTS} values. This report has ${points.length}, so no line is drawn.`}
-        </p>
-      )}
-      {note && <p className="ev-lowdata-text">{note}</p>}
+      <LowDataValues
+        points={points}
+        format={format}
+        tone={tone}
+        explain={`A trend needs at least ${MIN_TREND_POINTS} values. This report has ${points.length}, so no line is drawn.`}
+        notes={[
+          layout &&
+            !startsAtZero(layout.domain) &&
+            `The dots sit on a scale that starts at ${format(layout.domain[0])}, not zero.`,
+          note,
+        ]}
+      />
     </div>
   )
 }
 
-// A thin line with round markers, a soft fill below it, light gridlines and an optional limit line.
+// A thin line with round markers, light gridlines and an optional limit line. It is filled down to the axis only when the axis starts at zero.
 // Every marker can be reached with the arrow keys and shows its value in a tooltip.
 // A hidden table lists the same values for assistive technology.
 export function LineChart(props: LineChartProps) {
@@ -220,7 +255,10 @@ export function LineChart(props: LineChartProps) {
   const floor = BOX.height - BOX.bottom
   const right = BOX.width - BOX.right
   const labelled = new Set(labelIndexes(points.length))
-  const summary = lineSummary(title, points, format, threshold)
+  const shortened = axisNote(layout.domain, format)
+  const summary = [lineSummary(title, points, format, threshold), shortened]
+    .filter(Boolean)
+    .join(' ')
   const lastIndex = points.length - 1
 
   const move = (index: number) => {
@@ -265,12 +303,6 @@ export function LineChart(props: LineChartProps) {
         role="group"
         aria-label={summary}
       >
-        <defs>
-          <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-            <stop className="ev-lc-stop-top" offset="0%" />
-            <stop className="ev-lc-stop-bottom" offset="100%" />
-          </linearGradient>
-        </defs>
         {layout.ticks.map((tick) => (
           <g key={tick.value}>
             <line
@@ -321,11 +353,22 @@ export function LineChart(props: LineChartProps) {
             text={`${threshold.label} ${format(threshold.value)}`}
           />
         )}
-        <path
-          className="ev-lc-area"
-          d={layout.area}
-          fill={`url(#${gradient})`}
-        />
+        {layout.area && (
+          <>
+            <defs>
+              <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+                <stop className="ev-lc-stop-top" offset="0%" />
+                <stop className="ev-lc-stop-bottom" offset="100%" />
+              </linearGradient>
+            </defs>
+            <path
+              className="ev-lc-area"
+              d={layout.area}
+              fill={`url(#${gradient})`}
+            />
+          </>
+        )}
+        {shortened && <AxisBreak x={BOX.left} floor={floor} />}
         {tip && (
           <line
             className="ev-ts-guide"
@@ -421,7 +464,11 @@ export function LineChart(props: LineChartProps) {
           ))}
         </tbody>
       </table>
-      {props.note && <figcaption className="ev-quiet">{props.note}</figcaption>}
+      {(shortened || props.note) && (
+        <figcaption className="ev-quiet">
+          {[shortened, props.note].filter(Boolean).join(' ')}
+        </figcaption>
+      )}
     </figure>
   )
 }

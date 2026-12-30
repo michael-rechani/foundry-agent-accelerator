@@ -157,6 +157,11 @@
   background: var(--ev-watch-soft);
 }
 
+.cmp-summary h2,
+.cmp-mismatch h2 {
+  scroll-margin-top: 24px;
+}
+
 .cmp-mismatch h2 {
   color: var(--text);
 }
@@ -265,7 +270,12 @@
   font-weight: 650;
 }
 
-.cmp-verdict-ok,
+.cmp-verdict-ok {
+  border-color: var(--line-strong);
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
+}
+
 .cmp-verdict-improvement {
   border-color: var(--ev-pass-line);
   background: var(--ev-pass-soft);

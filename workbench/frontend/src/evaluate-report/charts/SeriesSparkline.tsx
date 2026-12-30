@@ -51,18 +51,20 @@ export function SeriesSparkline({
       role="img"
       aria-label={`${label}: ${measured.length} values, latest ${format(measured[measured.length - 1])}.`}
     >
-      <defs>
-        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <stop className="ev-lc-stop-top" offset="0%" />
-          <stop className="ev-lc-stop-bottom" offset="100%" />
-        </linearGradient>
-      </defs>
       {layout.series[0].area && (
-        <path
-          className="ev-spark-area"
-          d={layout.series[0].area}
-          fill={`url(#${gradient})`}
-        />
+        <>
+          <defs>
+            <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+              <stop className="ev-lc-stop-top" offset="0%" />
+              <stop className="ev-lc-stop-bottom" offset="100%" />
+            </linearGradient>
+          </defs>
+          <path
+            className="ev-spark-area"
+            d={layout.series[0].area}
+            fill={`url(#${gradient})`}
+          />
+        </>
       )}
       <path
         className="ev-spark-line"

@@ -1,5 +1,12 @@
-import { useEffect, useId, useMemo, useState } from 'react'
-import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
+import { CircleCheck, CircleHelp, Equal, TriangleAlert } from 'lucide-react'
 import { creationRequest } from '../../agent-creation-client'
 import {
   categoryTitles,
@@ -16,7 +23,7 @@ import {
 import { experimentProblem } from '../../experiments-client'
 import { viewHashes } from '../../navigation'
 import { DeltaPill } from '../../evaluate-report/charts'
-import { ExportMenu } from '../../evaluate-report/ExportMenu'
+import { ExportControls } from '../../evaluate-report/ExportMenu'
 import {
   CaseDrawer,
   FailureHeatmap,
@@ -39,16 +46,26 @@ import {
   parseCompareResponse,
   parseCompareRuns,
   noTestSetNames,
+  pairedSentence,
   setupMetrics,
   testSetGroups,
   testSetName,
   testSetNamesFrom,
+  verdictMeaning,
   type CompareResponse,
   type CompareRun,
   type DeltaRow,
   type SetupMetrics,
   type TestSetNames,
 } from './compare-model'
+import {
+  buildComparisonExport,
+  comparisonFileName,
+  comparisonToHtml,
+  comparisonToHtmlArticle,
+  comparisonToJson,
+  comparisonToMarkdown,
+} from './comparison-export'
 import { listSuites } from '../suites'
 import { TradeOffChart } from './TradeOffChart'
 import {
@@ -63,16 +80,10 @@ const heatLabels: Record<HeatmapOutcome, string> = {
   not_checked: 'Not checked / not recorded',
 }
 const verdictIcons: Record<Verdict, typeof CircleCheck> = {
-  ok: CircleCheck,
+  ok: Equal,
   improvement: CircleCheck,
   regression: TriangleAlert,
   inconclusive: CircleHelp,
-}
-const verdictMeaning: Record<Verdict, string> = {
-  ok: 'No regression found against the baseline. This is not proof that it is better.',
-  improvement: 'Better than the baseline under the verdict rules.',
-  regression: 'Worse than the baseline under the verdict rules.',
-  inconclusive: 'The evidence can’t tell this run apart from the baseline.',
 }
 
 type Query = { ids: string[]; baseline: string }
@@ -321,14 +332,22 @@ function Picker({
   )
 }
 
-function Mismatch({ reasons }: { reasons: string[] }) {
+type HeadingRef = RefObject<HTMLHeadingElement | null>
+
+function Mismatch({
+  reasons,
+  headingRef,
+}: {
+  reasons: string[]
+  headingRef?: HeadingRef
+}) {
   return (
     <section
       className="cmp-mismatch"
       role="alert"
       aria-labelledby="cmp-mismatch-title"
     >
-      <h2 id="cmp-mismatch-title">
+      <h2 id="cmp-mismatch-title" ref={headingRef} tabIndex={-1}>
         <TriangleAlert size={18} aria-hidden="true" /> These runs can’t be
         compared
       </h2>
@@ -425,10 +444,6 @@ function VerdictBadge({ verdict, label }: { verdict: Verdict; label: string }) {
   )
 }
 
-function points(value: number) {
-  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value * 100).toFixed(1)}`
-}
-
 function DeltaTable({
   rows,
   baselineLabel,
@@ -437,7 +452,16 @@ function DeltaTable({
   baselineLabel: string
 }) {
   const context = `compared with ${baselineLabel}`
-  const unavailable = <span className="cmp-quiet">Not measured</span>
+  const change = (row: DeltaRow, pill: DeltaRow['passRate']) =>
+    pill ? (
+      <DeltaPill
+        {...pill}
+        tone={row.verdict === 'inconclusive' ? 'neutral' : pill.tone}
+        srContext={context}
+      />
+    ) : (
+      <span className="cmp-quiet">Not measured</span>
+    )
   return (
     <ul className="cmp-deltas">
       {rows.map((row) => (
@@ -450,48 +474,18 @@ function DeltaTable({
           <dl>
             <div>
               <dt>Pass rate</dt>
-              <dd>
-                {row.passRate ? (
-                  <DeltaPill {...row.passRate} srContext={context} />
-                ) : (
-                  unavailable
-                )}
-              </dd>
+              <dd>{change(row, row.passRate)}</dd>
             </div>
             <div>
               <dt>Reply time p50</dt>
-              <dd>
-                {row.latency ? (
-                  <DeltaPill {...row.latency} srContext={context} />
-                ) : (
-                  unavailable
-                )}
-              </dd>
+              <dd>{change(row, row.latency)}</dd>
             </div>
             <div>
               <dt>Est. cost</dt>
-              <dd>
-                {row.cost ? (
-                  <DeltaPill {...row.cost} srContext={context} />
-                ) : (
-                  unavailable
-                )}
-              </dd>
+              <dd>{change(row, row.cost)}</dd>
             </div>
           </dl>
-          <p className="cmp-paired">
-            {row.paired?.evidence === 'paired'
-              ? `Paired over ${row.paired.caseCount} cases${
-                  row.paired.interval
-                    ? `: 95% interval ${points(row.paired.interval[0])} to ${points(row.paired.interval[1])} points${
-                        row.paired.adjustedFor > 1
-                          ? `, adjusted for ${row.paired.adjustedFor} comparisons`
-                          : ''
-                      }.`
-                    : '.'
-                }`
-              : 'Descriptive only: the runs’ case rows can’t be paired, so the change is not tested.'}
-          </p>
+          <p className="cmp-paired">{pairedSentence(row.paired)}</p>
           {row.comparison && row.comparison.reasons.length > 0 && (
             <details>
               <summary>Why this verdict</summary>
@@ -699,9 +693,11 @@ function QualityDeltas({
 function Results({
   response,
   names,
+  headingRef,
 }: {
   response: Extract<CompareResponse, { status: 'matched' }>
   names: TestSetNames
+  headingRef: HeadingRef
 }) {
   const { report, paired, quality } = response
   const origin = report.origin ?? 'lab'
@@ -712,7 +708,9 @@ function Results({
   return (
     <div className="cmp-results">
       <section className="cmp-summary" aria-labelledby="cmp-summary-title">
-        <h2 id="cmp-summary-title">What this comparison says</h2>
+        <h2 id="cmp-summary-title" ref={headingRef} tabIndex={-1}>
+          What this comparison says
+        </h2>
         <p>
           {metrics.length} runs of the test set{' '}
           <strong>{testSetName(report.dataset.id, names)}</strong>, each judged
@@ -757,11 +755,22 @@ function Results({
       </section>
       <Flips report={report} origin={origin} candidates={deltas} />
       <FailureHeatmap report={report} origin={origin} />
-      <ExportMenu
-        report={report}
-        setupId={deltas[0]?.id ?? ''}
-        origin={origin}
-        agentLabels={{}}
+      <ExportControls
+        title="Share this comparison"
+        scope="Every compared run is included with its verdict."
+        build={(includeNames) => {
+          const doc = buildComparisonExport(report, paired, {
+            includeNames,
+            origin,
+          })
+          return {
+            fileName: (extension) => comparisonFileName(doc, extension),
+            article: () => comparisonToHtmlArticle(doc),
+            html: (css) => comparisonToHtml(doc, css),
+            markdown: () => comparisonToMarkdown(doc),
+            json: () => comparisonToJson(doc),
+          }
+        }}
       />
     </div>
   )
@@ -882,9 +891,11 @@ function TrackedBaselines({
     <section className="cmp-picker" aria-labelledby="cmp-tracking-title">
       <h2 id="cmp-tracking-title">Track regressions</h2>
       <p>
-        Pick a run below to pin it as a baseline in this browser. When you open
-        Compare, the Lab checks the newest later run for the same agent and test
-        set. No new runs start.
+        {testSetGroups(runs).length > 0
+          ? 'Pick a run below to pin it as a baseline in this browser.'
+          : 'Once you have a Benchmark run, you can pin it here as a baseline in this browser.'}{' '}
+        When you open Compare, the Lab checks the newest later run for the same
+        agent and test set. No new runs start.
       </p>
       {pin && (
         <button
@@ -965,6 +976,28 @@ export function ComparePage({
     onSave?.({ picked, baseline, query })
   }, [picked, baseline, query, onSave])
   const comparison = useComparison(query)
+  const resultHeading = useRef<HTMLHeadingElement>(null)
+  // Set when someone selects Compare, so a restored comparison or a baseline change never takes the focus.
+  const showResult = useRef(false)
+  const { value: result, error: failure } = comparison
+  useEffect(() => {
+    if (!showResult.current || !query || !result || failure) return
+    showResult.current = false
+    const heading = resultHeading.current
+    const pane = heading?.closest('main')
+    if (!heading || !pane) return
+    heading.focus({ preventScroll: true })
+    // scrollIntoView would also move the page behind the app and hide its header.
+    pane.scrollTo({
+      top:
+        pane.scrollTop +
+        heading.getBoundingClientRect().top -
+        pane.getBoundingClientRect().top,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth',
+    })
+  }, [query, result, failure])
   const runs = list.runs
   const chosenBaseline = picked.includes(baseline)
     ? baseline
@@ -1054,6 +1087,7 @@ export function ComparePage({
             }
             onBaseline={(id) => {
               setBaseline(id)
+              showResult.current = false
               if (
                 query &&
                 query.ids.length === picked.length &&
@@ -1061,9 +1095,10 @@ export function ComparePage({
               )
                 setQuery({ ids: query.ids, baseline: id })
             }}
-            onCompare={() =>
+            onCompare={() => {
+              showResult.current = true
               setQuery({ ids: [...picked], baseline: chosenBaseline })
-            }
+            }}
             names={names}
           />
         )}
@@ -1093,9 +1128,16 @@ export function ComparePage({
               </div>
             </div>
           ) : comparison.value.status === 'mismatch' ? (
-            <Mismatch reasons={comparison.value.reasons} />
+            <Mismatch
+              reasons={comparison.value.reasons}
+              headingRef={resultHeading}
+            />
           ) : (
-            <Results response={comparison.value} names={names} />
+            <Results
+              response={comparison.value}
+              names={names}
+              headingRef={resultHeading}
+            />
           ))}
       </div>
     </main>

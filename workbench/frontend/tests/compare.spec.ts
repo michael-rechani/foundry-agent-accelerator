@@ -1,5 +1,11 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from '@playwright/test'
 import { screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { comparisons, mockComparisons } from './helpers/compare-api'
@@ -35,6 +41,19 @@ async function fullPage(page: Page, testInfo: TestInfo, name: string) {
   await screenshot(page, testInfo, name)
   await page.setViewportSize({ width: 1000, height: 900 })
 }
+
+const color = (locator: Locator) =>
+  locator.evaluate((element) => getComputedStyle(element).color)
+
+const token = (page: Page, name: string) =>
+  page.evaluate((name) => {
+    const probe = document.createElement('i')
+    probe.style.color = `var(${name})`
+    document.body.append(probe)
+    const value = getComputedStyle(probe).color
+    probe.remove()
+    return value
+  }, name)
 
 async function compare(page: Page, labels: string[]) {
   for (const label of labels) await pick(page, label).check()
@@ -108,6 +127,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     ).toContainText('Baseline')
     await expect(table).toContainText('95% interval')
     await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
+    // Within limits is not proof of anything better, so it isn't shown in the improvement color.
+    expect(await color(page.locator('.cmp-verdict'))).not.toBe(
+      await token(page, '--success-fg'),
+    )
     await expect(
       page.getByRole('img', { name: /Pass rate against typical reply time/ }),
     ).toBeVisible()
@@ -148,6 +171,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     ])
     await expect(page.locator('.cmp-verdict')).toHaveText('Inconclusive')
     await expect(page.locator('.cmp-next')).toContainText('No verdict yet')
+    const pills = page.locator('.cmp-deltas .ev-delta')
+    await expect(pills.first()).toBeVisible()
+    await expect(page.locator('.cmp-deltas .ev-delta-good')).toHaveCount(0)
+    await expect(page.locator('.cmp-deltas .ev-delta-bad')).toHaveCount(0)
     await page.getByText('Why this verdict').click()
     await expect(page.locator('.cmp-deltas')).toContainText(
       'are needed for numeric verdicts',
@@ -252,6 +279,9 @@ test('has polished loading, empty and error states', async ({ page }) => {
   await expect(
     page.getByRole('link', { name: 'Set up a Benchmark' }),
   ).toHaveAttribute('href', '#benchmarks/configure')
+  const tracking = page.getByRole('region', { name: 'Track regressions' })
+  await expect(tracking).toContainText('Once you have a Benchmark run')
+  await expect(tracking).not.toContainText('Pick a run below')
 
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await openCompare(page, { failRunsOnce: true })
@@ -269,6 +299,87 @@ test('shows a loading state while comparing', async ({ page }) => {
   state.release()
   await expect(page.getByLabel('Comparing runs')).toBeHidden()
   await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
+})
+
+for (const reducedMotion of ['reduce', 'no-preference'] as const)
+  test(`moves to the results after Compare with motion ${reducedMotion}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion })
+    await page.setViewportSize({ width: 1000, height: 500 })
+    await page.addInitScript(() => {
+      const scroll = Element.prototype.scrollTo as (
+        options?: ScrollToOptions,
+      ) => void
+      Element.prototype.scrollTo = function (options?: unknown) {
+        if (this.matches('.cmp-page'))
+          document.documentElement.dataset.scrolled = String(
+            (options as ScrollToOptions).behavior,
+          )
+        scroll.call(this, options as ScrollToOptions)
+      }
+    })
+    await openCompare(page)
+    await compare(page, ['Support agent v1', 'Support agent v2'])
+    const heading = page.locator('.cmp-page h2:focus')
+    await expect(heading).toBeInViewport()
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-scrolled',
+      reducedMotion === 'reduce' ? 'auto' : 'smooth',
+    )
+    // Only the results pane scrolls, so the app header stays in place.
+    await expect
+      .poll(() => page.locator('.cmp-page').evaluate((pane) => pane.scrollTop))
+      .toBeGreaterThan(0)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  })
+
+test('exports every compared run with its verdict in each format', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.print = () => {}
+  })
+  await openCompare(page)
+  await compare(page, [
+    'Support agent v1',
+    'Support agent v2',
+    'Support agent v3',
+  ])
+  const share = page.getByRole('group', { name: 'Export' })
+  const save = async (name: string) => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      share.getByRole('button', { name, exact: true }).click(),
+    ])
+    return readFile((await file.path())!, 'utf8')
+  }
+  for (const format of ['HTML', 'Markdown']) {
+    const text = await save(format)
+    expect(text).toContain('Compared run 1: Within limits')
+    expect(text).toContain('Compared run 2: Regression')
+    expect(text).not.toContain('Support agent')
+  }
+  const json = JSON.parse(await save('JSON'))
+  expect(
+    json.compared.map((run: { name: string; verdict: { label: string } }) => [
+      run.name,
+      run.verdict.label,
+    ]),
+  ).toEqual([
+    ['Compared run 1', 'Within limits'],
+    ['Compared run 2', 'Regression'],
+  ])
+
+  await page.getByLabel('Include names and identifiers').check()
+  await share.getByRole('button', { name: 'Print or save as PDF' }).click()
+  const print = page.getByTestId('report-print-view')
+  await expect(print).toContainText(
+    'Compared run 1: Support agent v2: Within limits',
+  )
+  await expect(print).toContainText(
+    'Compared run 2: Support agent v3: Regression',
+  )
 })
 
 test('exports the comparison redacted and presents it', async ({ page }) => {

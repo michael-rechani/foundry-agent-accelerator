@@ -412,6 +412,29 @@ export function deltaRows(
     })
 }
 
+export const verdictMeaning: Record<Verdict, string> = {
+  ok: 'No regression found against the baseline. This is not proof that it is better.',
+  improvement: 'Better than the baseline under the verdict rules.',
+  regression: 'Worse than the baseline under the verdict rules.',
+  inconclusive: 'The evidence can’t tell this run apart from the baseline.',
+}
+
+function points(value: number) {
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value * 100).toFixed(1)}`
+}
+
+export function pairedSentence(paired: PairedEvidence | null) {
+  if (paired?.evidence !== 'paired')
+    return 'Descriptive only: the runs’ case rows can’t be paired, so the change is not tested.'
+  const { caseCount, interval, adjustedFor } = paired
+  const range = interval
+    ? `: 95% interval ${points(interval[0])} to ${points(interval[1])} points${
+        adjustedFor > 1 ? `, adjusted for ${adjustedFor} comparisons` : ''
+      }`
+    : ''
+  return `Paired over ${caseCount} cases${range}.`
+}
+
 // What the comparison means and what to do next. It never names a winner: "within limits" means
 // no regression was found, not that the run is better.
 export function compareNextStep(rows: DeltaRow[], baselineLabel: string) {

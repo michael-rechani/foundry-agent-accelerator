@@ -185,13 +185,13 @@
   background: var(--surface-hover);
 }
 .ev-button-primary {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .ev-button-primary:hover {
-  background: var(--accent);
-  filter: brightness(1.08);
+  border-color: var(--accent-fill-hover);
+  background: var(--accent-fill-hover);
 }
 
 /* Share this report */
@@ -715,56 +715,6 @@
 }
 .ev-case-summary {
   margin-top: 12px;
-}
-.ev-strip {
-  display: block;
-  width: 100%;
-  overflow: visible;
-}
-.ev-strip-axis,
-.ev-strip-tick {
-  stroke: var(--ev-card-line);
-  stroke-width: 1.5;
-}
-.ev-strip-label {
-  fill: var(--muted);
-  font: 10.5px var(--mono);
-}
-.ev-strip-dot {
-  fill: var(--chart-teal);
-  stroke: var(--chart-card);
-  stroke-width: 2;
-}
-.ev-strip-dot.is-slow {
-  fill: var(--chart-amber);
-  stroke: var(--text);
-  stroke-width: 1.5;
-}
-.ev-strip-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-}
-.ev-strip-legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.ev-strip-key {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--chart-teal);
-}
-.ev-strip-key.is-slow {
-  width: 12px;
-  height: 12px;
-  background: var(--chart-amber);
-  box-shadow: 0 0 0 1.5px var(--text);
 }
 
 /* Closed-by-default panels */

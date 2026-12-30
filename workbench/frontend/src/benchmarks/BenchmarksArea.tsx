@@ -84,6 +84,8 @@ function OverviewRun({
   const rate = result?.pass_rate?.mean
   const latency = result?.latency_s?.p50
   const cost = result?.cost_per_100_conversations_usd
+  // A metric is only "Not measured" once the run has loaded without it.
+  const missing = run ? 'Not measured' : error ? 'Not loaded' : 'Loading…'
   return (
     <tr>
       <th scope="row">
@@ -100,7 +102,7 @@ function OverviewRun({
         <small>{stateWords[run?.state ?? item.state]}</small>
       </td>
       <td>
-        {rate == null ? 'Not measured' : formatPercent(rate)}
+        {rate == null ? missing : formatPercent(rate)}
         <small>
           {result
             ? `${result.case_count} cases · ${result.repeats} repeats`
@@ -108,11 +110,11 @@ function OverviewRun({
         </small>
       </td>
       <td>
-        {latency == null ? 'Not measured' : `${latency.toFixed(2)} s`}
+        {latency == null ? missing : `${latency.toFixed(2)} s`}
         <small>P50 reply time</small>
       </td>
       <td>
-        {cost == null ? 'Not measured' : usdApprox(cost / 100)}
+        {cost == null ? missing : usdApprox(cost / 100)}
         <small>Est. cost / task</small>
       </td>
       <td>
@@ -298,10 +300,12 @@ export function BenchmarkOverview({
             <div>
               <dt>Regression</dt>
               <dd>
-                Rerun a baseline suite across versions to catch changes over
-                time.
+                Pin a saved run as the baseline. Compare then checks the newest
+                later run of the same agent and test set against it.
               </dd>
-              <dd className="benchmark-level-status">Coming next</dd>
+              <dd className="benchmark-level-status">
+                <a href={viewHashes.compare}>Track regressions in Compare</a>
+              </dd>
             </div>
           </dl>
         </section>
