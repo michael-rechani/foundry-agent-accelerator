@@ -196,6 +196,58 @@ export type TestSetGroup = {
   runs: CompareRun[]
 }
 
+// Names for test set ids: saved suite id to its name, and agent template id to its label.
+export type TestSetNames = {
+  suites: Map<string, string>
+  templates: Map<string, string>
+}
+
+export const noTestSetNames = (): TestSetNames => ({
+  suites: new Map(),
+  templates: new Map(),
+})
+
+// Reads names leniently from the suites list and the template catalog: a missing or odd answer just leaves ids unnamed.
+export function testSetNamesFrom(
+  suites: unknown,
+  catalog: unknown,
+): TestSetNames {
+  const names = noTestSetNames()
+  const pairs = (
+    list: unknown,
+    label: 'name' | 'label',
+    into: Map<string, string>,
+  ) => {
+    if (!Array.isArray(list)) return
+    for (const item of list)
+      if (isObject(item) && typeof item.id === 'string') {
+        const text = textOrNull(item[label])
+        if (text) into.set(item.id, text.trim())
+      }
+  }
+  if (isObject(suites)) pairs(suites.suites, 'name', names.suites)
+  if (isObject(catalog)) pairs(catalog.templates, 'label', names.templates)
+  return names
+}
+
+const shortId = (id: string, keep = 24) =>
+  id.length > keep ? `${id.slice(0, keep)}…` : id
+const humanize = (id: string) =>
+  id ? id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ') : id
+
+// A person's name for a test set: the saved suite and version, or the Standard checks of an agent template.
+export function testSetName(datasetId: string, names: TestSetNames): string {
+  const suite = /^(suite-[0-9a-f]+)-v(\d+)$/.exec(datasetId)
+  if (suite) {
+    const name = names.suites.get(suite[1])
+    return `${name ?? `Saved suite ${suite[1].slice(6, 14)}`} · version ${suite[2]}`
+  }
+  const standard = /^lab-standard-(.+)$/.exec(datasetId)
+  if (standard)
+    return `Standard checks · ${names.templates.get(standard[1]) ?? humanize(standard[1])}`
+  return shortId(datasetId)
+}
+
 export const baselineKey = (run: CompareRun) =>
   JSON.stringify([run.agent, run.datasetId, run.fingerprint])
 

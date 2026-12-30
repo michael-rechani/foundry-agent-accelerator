@@ -38,13 +38,18 @@ import {
   latestTrackedRun,
   parseCompareResponse,
   parseCompareRuns,
+  noTestSetNames,
   setupMetrics,
   testSetGroups,
+  testSetName,
+  testSetNamesFrom,
   type CompareResponse,
   type CompareRun,
   type DeltaRow,
   type SetupMetrics,
+  type TestSetNames,
 } from './compare-model'
+import { listSuites } from '../suites'
 import { TradeOffChart } from './TradeOffChart'
 import {
   qualityDeltaText,
@@ -138,6 +143,24 @@ function useComparison(query: Query | null) {
   }
 }
 
+// Saved suite names and template labels for the group headings. Either list failing just leaves shorter ids.
+function useTestSetNames() {
+  const [names, setNames] = useState<TestSetNames>(noTestSetNames)
+  useEffect(() => {
+    const abort = new AbortController()
+    const quiet = (request: Promise<unknown>) =>
+      request.catch(() => null as unknown)
+    void Promise.all([
+      quiet(listSuites(abort.signal)),
+      quiet(creationRequest('agent-templates', {}, abort.signal)),
+    ]).then(([suites, catalog]) => {
+      if (!abort.signal.aborted) setNames(testSetNamesFrom(suites, catalog))
+    })
+    return () => abort.abort()
+  }, [])
+  return names
+}
+
 const runWhen = (run: CompareRun) =>
   run.createdAt ? dateLabel(run.createdAt) : 'Date not recorded'
 
@@ -159,6 +182,7 @@ function Picker({
   onToggle,
   onBaseline,
   onCompare,
+  names,
 }: {
   runs: CompareRun[]
   picked: string[]
@@ -166,6 +190,7 @@ function Picker({
   onToggle: (id: string) => void
   onBaseline: (id: string) => void
   onCompare: () => void
+  names: TestSetNames
 }) {
   const baselineId = useId()
   const hintId = useId()
@@ -199,8 +224,9 @@ function Picker({
         groups.map((group) => (
           <fieldset key={group.key} className="cmp-group">
             <legend>
-              Test set <code>{group.datasetId}</code>
+              {testSetName(group.datasetId, names)}
               <span>
+                {' · '}
                 {group.runs.length} {group.runs.length === 1 ? 'run' : 'runs'} ·
                 fingerprint <code>{group.fingerprint.slice(0, 12)}</code>
               </span>
@@ -670,8 +696,10 @@ function QualityDeltas({
 
 function Results({
   response,
+  names,
 }: {
   response: Extract<CompareResponse, { status: 'matched' }>
+  names: TestSetNames
 }) {
   const { report, paired, quality } = response
   const origin = report.origin ?? 'lab'
@@ -684,9 +712,10 @@ function Results({
       <section className="cmp-summary" aria-labelledby="cmp-summary-title">
         <h2 id="cmp-summary-title">What this comparison says</h2>
         <p>
-          {metrics.length} runs of the test set <code>{report.dataset.id}</code>
-          , each judged against the baseline, {baselineLabel}, with the same
-          verdict rules as Analyze.{' '}
+          {metrics.length} runs of the test set{' '}
+          <strong>{testSetName(report.dataset.id, names)}</strong>, each judged
+          against the baseline, {baselineLabel}, with the same verdict rules as
+          Analyze.{' '}
           {report.evidence_class
             ? `${evidenceWords[report.evidence_class]}.`
             : ''}
@@ -807,9 +836,11 @@ function TrackedRun({
 function TrackedBaselines({
   runs,
   selected,
+  names,
 }: {
   runs: CompareRun[]
   selected: CompareRun | undefined
+  names: TestSetNames
 }) {
   const [stored, setStored] = useState(() => {
     try {
@@ -883,8 +914,8 @@ function TrackedBaselines({
             {baseline ? (
               <>
                 <p>
-                  {baseline.datasetId} · {runWhen(baseline)} · fingerprint{' '}
-                  <code>{baseline.fingerprint}</code>
+                  {testSetName(baseline.datasetId, names)} · {runWhen(baseline)}{' '}
+                  · fingerprint <code>{baseline.fingerprint}</code>
                 </p>
                 {baseline.unavailable ? (
                   <p role="status">{baseline.unavailable}</p>
@@ -924,6 +955,7 @@ export function ComparePage({
   onSave?: (selection: CompareSelection) => void
 }) {
   const list = useCompareRuns()
+  const names = useTestSetNames()
   const [picked, setPicked] = useState<string[]>(saved?.picked ?? [])
   const [baseline, setBaseline] = useState(saved?.baseline ?? '')
   const [query, setQuery] = useState<Query | null>(saved?.query ?? null)
@@ -984,6 +1016,7 @@ export function ComparePage({
           <TrackedBaselines
             runs={runs}
             selected={runs.find((run) => run.id === chosenBaseline)}
+            names={names}
           />
         )}
         {list.error ? (
@@ -1029,6 +1062,7 @@ export function ComparePage({
             onCompare={() =>
               setQuery({ ids: [...picked], baseline: chosenBaseline })
             }
+            names={names}
           />
         )}
         {query &&
@@ -1059,7 +1093,7 @@ export function ComparePage({
           ) : comparison.value.status === 'mismatch' ? (
             <Mismatch reasons={comparison.value.reasons} />
           ) : (
-            <Results response={comparison.value} />
+            <Results response={comparison.value} names={names} />
           ))}
       </div>
     </main>
