@@ -44,6 +44,14 @@
   box-sizing: border-box;
 }
 
+.arch-home {
+  display: inline-block;
+  margin: 12px 16px 0;
+  color: light-dark(#0f6cbd, #62abf5);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .secondary-view.arch-secondary-view {
   padding: 8px 16px 16px;
 }

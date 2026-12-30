@@ -50,12 +50,17 @@ through the page, checks that the streamed reply shows, and checks that no
 prompt or reply text reached the server log. It uses its own config,
 `playwright.e2e.config.ts`, so `npm test` does not run it.
 
-`npm run build:pages` builds the Architecture Explorer at the Pages root and
-the guided Lab tour at `dist-pages/lab-tour/`. The tour build enables a
+`npm run build:pages` builds the public front page at the Pages root, the
+Architecture Explorer at `dist-pages/architecture/`, and the guided Lab tour at
+`dist-pages/lab-tour/`. The front page is `pages.html` plus `front/`; its
+numbers and timeline are written in at build time from the recorded router
+comparison reports in `evaluations/experiments/reports/`, so they show without
+JavaScript. `npm run screenshots:front` retakes its product pictures in
+`front/screens/` from the built Lab with sample data. The tour build enables a
 browser-only API transport and packages selected fields from the same
 recorded answers and scorecards used in the Lab. It scans the bundled tour
 for tenant, subscription, hostname, and contact identifiers before upload.
-Run `npm run test:pages` after the Pages build to test both entry points
+Run `npm run test:pages` after the Pages build to test the pages
 without a backend or test-intercepted network requests.
 
 Specs share their setup through `tests/helpers/`. `mock-api.ts` answers every

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0d1117" />
+    <meta name="color-scheme" content="light dark" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'"
@@ -11,19 +11,17 @@
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230f6cbd'/%3E%3Cstop offset='1' stop-color='%232886de'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='7' fill='url(%23g)'/%3E%3Cg transform='translate(2 2) scale(1.1667)' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z'/%3E%3Cpath d='M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12'/%3E%3Cpath d='M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'/%3E%3C/g%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='17' height='17' rx='4' fill='%232886de'/%3E%3Crect x='12' y='12' width='17' height='17' rx='4' fill='%23a3339a'/%3E%3C/svg%3E"
     />
+    <title>Foundry Agent Lab: know which AI agent to ship, and why</title>
     <meta
       name="description"
-      content="Interactive Azure Private Infrastructure and Live Traffic Flow Explorer for Foundry Agent Lab"
+      content="An open-source sample for Microsoft Foundry. Run your agents through the same tests, compare quality, cost and reply time, and see what changed. Runs in your own Azure."
     />
-    <meta
-      property="og:title"
-      content="Azure Private Infrastructure &amp; Live Traffic Flow — Foundry Agent Lab"
-    />
+    <meta property="og:title" content="Know which AI agent to ship, and why." />
     <meta
       property="og:description"
-      content="Interactive Azure Private Infrastructure and Live Traffic Flow Explorer for Foundry Agent Lab"
+      content="Run your agents through the same tests, compare quality, cost and reply time, and see what changed. An open-source sample for Microsoft Foundry."
     />
     <meta property="og:type" content="website" />
     <meta
@@ -34,13 +32,214 @@
       property="og:image"
       content="https://raw.githubusercontent.com/michael-rechani/foundry-agent-accelerator/main/docs/images/social-preview.png"
     />
+    <meta
+      property="og:image:alt"
+      content="Know which AI agent to ship, and why. A recorded comparison of two model setups for one agent."
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <title>
-      Azure Private Infrastructure &amp; Live Traffic Flow — Foundry Agent Lab
-    </title>
+    <script type="module" src="/front/client/main.ts"></script>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/architecture/pages-entry.tsx"></script>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <p class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        Foundry Agent Lab
+      </p>
+      <nav aria-label="Main">
+        <a href="#result">The result</a>
+        <a href="#how">How it works</a>
+        <a href="./architecture/">Architecture</a>
+        <a href="https://github.com/michael-rechani/foundry-agent-accelerator"
+          >GitHub</a
+        >
+        <a class="button small" href="./lab-tour/">Open the tour</a>
+      </nav>
+    </header>
+    <main id="main" tabindex="-1">
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span>Open-source sample for Microsoft Foundry ·</span>
+            <span>Not an official Microsoft product</span>
+          </p>
+          <h1>Know which AI agent to ship, <em>and why.</em></h1>
+          <p class="lede">
+            Run your agents through the same tests, compare quality, cost and
+            reply time, and see what changed. The Lab runs privately in your own
+            Azure.
+          </p>
+          <p class="actions">
+            <a class="button" href="./lab-tour/">Open the recorded tour</a>
+            <a
+              class="button quiet"
+              href="https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/zero-to-first-reply.md"
+              >Deploy it in your Azure</a
+            >
+          </p>
+        </div>
+        <!--front:replay-->
+      </div>
+
+      <!--front:result-->
+
+      <section class="how" id="how" aria-labelledby="how-title">
+        <h2 id="how-title">From your agent to a decision in three steps</h2>
+        <ol class="steps">
+          <li>
+            <div class="step-text">
+              <h3>Connect your agent</h3>
+              <p>
+                Pick a Microsoft Foundry agent and the version you want to
+                check.
+              </p>
+            </div>
+            <figure>
+              <picture>
+                <source
+                  media="(prefers-color-scheme: dark)"
+                  srcset="./front/screens/connect-dark.png"
+                />
+                <img
+                  src="./front/screens/connect-light.png"
+                  alt="The Lab window on Connect an agent, with a Foundry agent and version selected."
+                  width="752"
+                  height="539"
+                  loading="lazy"
+                />
+              </picture>
+            </figure>
+          </li>
+          <li>
+            <div class="step-text">
+              <h3>Run the same tests</h3>
+              <p>
+                Write the questions that matter and the checks each answer has
+                to pass. Every version gets the same set.
+              </p>
+            </div>
+            <figure>
+              <picture>
+                <source
+                  media="(prefers-color-scheme: dark)"
+                  srcset="./front/screens/test-dark.png"
+                />
+                <img
+                  src="./front/screens/test-light.png"
+                  alt="The Lab window on Configure, with two test questions and the words one answer must contain."
+                  width="752"
+                  height="539"
+                  loading="lazy"
+                />
+              </picture>
+            </figure>
+          </li>
+          <li>
+            <div class="step-text">
+              <h3>See what changed and why</h3>
+              <p>
+                Compare runs against a baseline: which tests changed, and how
+                quality, cost and reply time moved.
+              </p>
+            </div>
+            <figure>
+              <picture>
+                <source
+                  media="(prefers-color-scheme: dark)"
+                  srcset="./front/screens/compare-dark.png"
+                />
+                <img
+                  src="./front/screens/compare-light.png"
+                  alt="The Lab's Compare summary: Support agent v2 stays within the limits against Support agent v1, with results by run."
+                  width="752"
+                  height="539"
+                  loading="lazy"
+                />
+              </picture>
+              <picture>
+                <source
+                  media="(prefers-color-scheme: dark)"
+                  srcset="./front/screens/changes-dark.png"
+                />
+                <img
+                  src="./front/screens/changes-light.png"
+                  alt="The same summary further down, test by test: 1 worse, 1 better and 4 unchanged."
+                  width="752"
+                  height="539"
+                  loading="lazy"
+                />
+              </picture>
+            </figure>
+          </li>
+        </ol>
+        <p class="note">Lab screens shown with sample data.</p>
+      </section>
+
+      <section class="who" id="who" aria-labelledby="who-title">
+        <h2 id="who-title">Who it is for</h2>
+        <dl>
+          <div>
+            <dt>Teams choosing a model for a Foundry agent</dt>
+            <dd>
+              Check that a cheaper or faster setup still passes your tests
+              before you switch.
+            </dd>
+          </div>
+          <div>
+            <dt>Platform and security teams</dt>
+            <dd>
+              Run agent testing inside your own Azure subscription and network.
+            </dd>
+          </div>
+          <div>
+            <dt>Anyone who has to explain a release</dt>
+            <dd>Point to the tests that changed, not just a single score.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="private" id="private" aria-labelledby="private-title">
+        <h2 id="private-title">Private by design, in your own Azure</h2>
+        <p>
+          Terraform creates the Lab in your subscription. The Azure services it
+          uses sit behind private endpoints, and public access through Front
+          Door is off by default.
+        </p>
+        <ol class="flow" aria-label="How a request travels">
+          <li>Your approved network</li>
+          <li>The Lab on Container Apps</li>
+          <li>Foundry agents and models</li>
+          <li>Reply back to your browser</li>
+        </ol>
+        <p>
+          Saving to Cosmos DB is a separate step: chats are saved only when you
+          ask, while review records and details of the agents you create are
+          saved by the server.
+        </p>
+        <p><a href="./architecture/">Explore the architecture</a></p>
+      </section>
+
+      <section class="close" aria-labelledby="close-title">
+        <h2 id="close-title">See it before you deploy it</h2>
+        <p>The tour uses recorded answers and runs entirely in your browser.</p>
+        <p class="actions">
+          <a class="button" href="./lab-tour/">Open the recorded tour</a>
+          <a
+            class="button quiet"
+            href="https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/zero-to-first-reply.md"
+            >Deploy it in your Azure</a
+          >
+        </p>
+      </section>
+    </main>
+    <footer>
+      <p>
+        An open-source sample under the
+        <a
+          href="https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/LICENSE"
+          >MIT License</a
+        >. Not an official Microsoft product.
+      </p>
+    </footer>
   </body>
 </html>

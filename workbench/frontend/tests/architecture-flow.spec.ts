@@ -18,7 +18,7 @@ async function startStandalonePagesServer(): Promise<{
   url: string
   close: () => Promise<void>
 }> {
-  if (!fs.existsSync(path.join(DIST_PAGES_DIR, 'index.html'))) {
+  if (!fs.existsSync(path.join(DIST_PAGES_DIR, 'architecture', 'index.html'))) {
     execSync('npm run build:pages', { cwd: FRONTEND_DIR, stdio: 'pipe' })
   }
   const mimeTypes: Record<string, string> = {
@@ -31,7 +31,8 @@ async function startStandalonePagesServer(): Promise<{
   }
   const server = http.createServer((req, res) => {
     const rawPath = (req.url ?? '/').split('?')[0]
-    const rel = rawPath === '/' ? 'index.html' : rawPath.replace(/^\/+/, '')
+    const rel =
+      rawPath.replace(/^\/+/, '') + (rawPath.endsWith('/') ? 'index.html' : '')
     const filePath = path.resolve(DIST_PAGES_DIR, rel)
     if (
       !filePath.startsWith(DIST_PAGES_DIR + path.sep) ||
@@ -400,7 +401,7 @@ test('Standalone Pages explorer renders the 15-node runtime/platform topology wi
     const monitor = await attachStrictCspAndMonitors(page)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 1432, height: 776 })
-    await page.goto(standalone.url)
+    await page.goto(`${standalone.url}architecture/`)
 
     await expect(
       page.getByRole('heading', {

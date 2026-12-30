@@ -19,6 +19,10 @@
   font-weight: 600;
 }
 
+.tour-banner a + a {
+  margin-left: 0;
+}
+
 .tour-banner a,
 .tour-header nav a,
 .tour-action {
