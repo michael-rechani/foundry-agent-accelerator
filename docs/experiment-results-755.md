@@ -163,6 +163,13 @@ re-run with transcripts
 
 The kept support failures and this finance agent problem are filed as #879.
 
+For the #879 fix, the support instructions distinguish a plan target from a
+confirmed fix time and withhold plan targets after a failed lookup. The finance
+fixture does list a 15-location maximum; the error was billing against all 15
+when the statement covered 10. The shared finance instructions now treat caps
+as maxima and ask about a written addendum for temporary seats. Live results for
+these three cases are still pending.
+
 ## Spend
 
 All spend is model calls at list prices, as the runner tracked it.

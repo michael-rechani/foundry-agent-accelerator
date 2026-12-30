@@ -524,6 +524,23 @@ class RuntimeTests(unittest.TestCase):
                 with self.subTest(arguments=arguments), self.assertRaises(ValueError):
                     calc(*arguments)
 
+    def test_finance_temporary_seat_overage_does_not_bill_unused_location_capacity(self):
+        tools = {tool.__name__: tool for tool in create_demo_tools("finance-contract-control", "demo-agent")}
+        result = json.loads(tools["calculate_control_math"](json.dumps({
+            "lines": [
+                {"label": "Terminal seats", "quantity": "105", "billed_unit_price": "$35.00",
+                 "printed_amount": "$3,675.00", "contracted_unit_price": "$35.00", "contracted_quantity": "100"},
+                {"label": "Support add-on", "quantity": "10", "billed_unit_price": "$45.00",
+                 "printed_amount": "$450.00", "contracted_unit_price": "$45.00", "contracted_quantity": "10"},
+            ],
+            "printed_invoice_total": "$4,125.00",
+        })))
+        totals = json.loads(result["output"].split("\n", 1)[1])
+        self.assertEqual(totals["contract_supported_total"], "$3,950.00")
+        self.assertEqual(totals["total_variance_vs_printed"], "$175.00")
+        self.assertEqual(totals["variance_percent_of_contract"], "4.43%")
+        self.assertEqual(totals["variance_breakdown"]["quantity_variance_sum"], "$175.00")
+
     def test_finance_contract_control_lookups_and_control_math_calculator(self):
         tools = {tool.__name__: tool for tool in create_demo_tools("finance-contract-control", "demo-agent")}
         for contract_id, expected_vendor in (("MSA-DEMO-310", "Meridian Cloud Advisory"),

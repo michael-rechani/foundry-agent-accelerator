@@ -17,6 +17,20 @@ from agent_runtime.main import demo_policy, read_configuration  # noqa: E402
 class PublishFlagshipTests(unittest.TestCase):
     ENDPOINT = "https://fictional.services.ai.azure.com/api/projects/demo"
 
+    def test_support_and_finance_package_their_customer_clarification_questions(self) -> None:
+        catalog = {entry["id"]: entry for entry in publish_flagship.load_flagship_catalog()}
+        for agent_id, customer_wording in (
+            ("customer-support-escalation", (
+                "We can't promise a fix time until engineering confirms it.",
+                "Can you confirm the account name or ID?",
+            )),
+            ("finance-contract-control", ("Does a signed written addendum cover the temporary seats?",)),
+        ):
+            with self.subTest(agent_id=agent_id):
+                profile = publish_flagship.build_flagship_profile(catalog[agent_id])
+                for phrase in customer_wording:
+                    self.assertIn(phrase, profile.instructions)
+
     def test_catalog_loads_all_four_flagships_with_valid_runtime_config(self) -> None:
         catalog = publish_flagship.load_flagship_catalog()
         ids = [entry["id"] for entry in catalog]
