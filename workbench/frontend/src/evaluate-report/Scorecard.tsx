@@ -4,6 +4,7 @@ import {
   NOT_MEASURED,
   dateLabel,
   dollars,
+  errorSummary,
   evidenceWords,
   isQuickCheck,
   isUnmeasured,
@@ -640,8 +641,10 @@ function Cases({ subject }: { subject: Subject }) {
             <span className="ev-count">{errored.length}</span>
           </h4>
           <p className="ev-quiet">
-            No complete answer came back, so no check was run. These cases are
-            left out of the pass rate.
+            No complete answer came back for these attempts, so no check was run
+            on them.
+            {errorSummary(subject.result) &&
+              ' They are left out of the pass rate.'}
           </p>
           <ul className="ev-cases">{errored.map(caseRow)}</ul>
         </>

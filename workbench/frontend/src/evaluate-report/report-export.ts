@@ -203,8 +203,13 @@ const COMMON = new Set(['unknown', 'none', 'null', 'imported', 'this-agent'])
 // A name under three characters is matched with its own capitals, so "IT" is hidden but "it" is not.
 // These short words, and plain numbers, are only hidden where the verdict rules put a name.
 const SHORT_WORDS = new Set(
-  'a an as at be by do if in is it no of on or s so to up us we'.split(' '),
+  'a an as at be by do if in is it no of on or s so to up us vs we'.split(' '),
 )
+
+// A short word as written or starting a sentence, such as "No". All capitals, such as "IT", is a name.
+const isShortWord = (term: string) =>
+  SHORT_WORDS.has(term.toLowerCase()) &&
+  term.slice(1) === term.slice(1).toLowerCase()
 
 const escapeRegExp = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -219,7 +224,7 @@ function scrubber(names: Map<string, string>): Scrub {
       ([term]) =>
         term.trim() &&
         !COMMON.has(term.toLowerCase()) &&
-        !SHORT_WORDS.has(term) &&
+        !isShortWord(term) &&
         !/^\d{1,2}$/.test(term),
     )
     .sort((a, b) => b[0].length - a[0].length)
@@ -682,7 +687,7 @@ export function buildExport(
     : caseOutcomes(result?.failed_cases ?? []).map((row, index) => ({
         id: includeNames ? row.caseId : `Case ${index + 1}`,
         kind: kindTitle(row.category),
-        status: caseStatus(row),
+        status: caseStatus(row, result?.repeats),
       }))
 
   const cases_count = result?.case_count || report.dataset.case_count
@@ -705,10 +710,16 @@ export function buildExport(
   ]
 
   // A model may be named for a setup by its id, so the setups are named before the rows are written.
+  // A model version is free text too: a redacted copy keeps only a version number or a date.
+  const revision = report.provenance?.model_revision ?? null
   const recorded =
     report.provenance && !includeNames
       ? {
           ...report.provenance,
+          model_revision:
+            revision && /^\d{4}-\d{2}-\d{2}$/.test(revision)
+              ? revision
+              : plainVersion(revision),
           models_reported: Object.fromEntries(
             Object.entries(report.provenance.models_reported).map(
               ([config, models]) => [

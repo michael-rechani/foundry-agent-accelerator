@@ -2,7 +2,7 @@
 // report holds; a value it does not hold stays null so the page can say so.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 import { INFRASTRUCTURE, type ExperimentResult } from '../experiments.ts'
-import { isBlockedReason } from './report-model.ts'
+import { isBlockedReason, isError } from './report-model.ts'
 
 export type RunBreakdown = {
   passed: number
@@ -39,18 +39,20 @@ export function runBreakdown(
   }
   let blocked = 0
   let failed = 0
+  let errored = 0
   for (const item of result.failed_cases) {
-    if (isBlockedReason(item.reason)) blocked++
+    if (isError(item)) errored++
+    else if (isBlockedReason(item.reason)) blocked++
     else failed++
   }
   const asked = result.case_count * Math.max(1, result.repeats)
-  const total = Math.max(asked, failed + blocked)
+  const total = Math.max(asked, failed + blocked + errored)
   if (total <= 0) return null
   return {
-    passed: total - failed - blocked,
+    passed: total - failed - blocked - errored,
     failed,
     blocked,
-    errored: 0,
+    errored,
     total,
   }
 }

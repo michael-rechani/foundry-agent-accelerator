@@ -1,5 +1,6 @@
 import {
   checkLabels,
+  errorSummary,
   isUnmeasured,
   outcomeLabels,
   percent,
@@ -80,8 +81,17 @@ export function comparisonPresentationFor({
         'A run')
   const measured =
     !!report.evidence_class && !isUnmeasured(report.evidence_class)
-  const marked = <T extends typeof exported.baseline>(run: T): T => ({
+  // Each column warns about its own run's errors, not the baseline's.
+  const marked = <T extends typeof exported.baseline>(
+    run: T,
+    id: string,
+  ): T => ({
     ...run,
+    pass_rate: {
+      ...run.pass_rate,
+      inconclusive:
+        errorSummary(subjectOf(report, id).result)?.inconclusive ?? false,
+    },
     metrics: run.metrics.map((metric) => ({
       ...metric,
       status:
@@ -99,9 +109,9 @@ export function comparisonPresentationFor({
     notes: completionNotes(
       comparison.runs.map((run) => ({ ...run, label: nameFor(run.id) })),
     ).map(({ note }) => note),
-    baseline: marked(exported.baseline),
+    baseline: marked(exported.baseline, report.baseline_config_id),
     runs: rows.map((row, index) => {
-      const run = marked(exported.compared[index])
+      const run = marked(exported.compared[index], row.id)
       const { name, rest } = conclusion(
         row,
         { ...baselineFigures, label: 'the baseline' },

@@ -1186,10 +1186,14 @@ export const statusLabels: Record<CaseStatus, string> = {
   error: 'Not scored',
 }
 
-// The status of a case, with errors named apart from failed checks.
-export function caseStatus(row: CaseOutcome) {
+// The status of a case, with errors named apart from failed checks. An error in only some repeats says how many.
+export function caseStatus(row: CaseOutcome, repeats = 0) {
+  const some =
+    repeats > row.erroredCount
+      ? ` in ${row.erroredCount} of ${repeats} attempts`
+      : ''
   const errors = row.errors.length
-    ? `Not scored: ${row.errors.join(', ')}`
+    ? `Not scored${some}: ${row.errors.join(', ')}`
     : null
   return [row.status === 'error' ? null : statusLabels[row.status], errors]
     .filter(Boolean)

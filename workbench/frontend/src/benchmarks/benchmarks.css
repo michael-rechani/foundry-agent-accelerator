@@ -517,11 +517,11 @@
 }
 
 .presenter-slide.presenter-multi {
-  padding-block: clamp(24px, 3.5vh, 44px);
+  padding-block: clamp(16px, 2.5vh, 44px);
 }
 
 .presenter-multi h1 {
-  margin: 8px 0 20px;
+  margin: 4px 0 14px;
   font-size: clamp(44px, 3.4vw, 64px);
   line-height: 1.1;
   letter-spacing: -0.03em;
@@ -569,7 +569,7 @@
 
 .presenter-runs {
   table-layout: fixed;
-  font-size: clamp(18px, 1.25vw, 24px);
+  font-size: clamp(17px, min(1.25vw, 2.05vh), 24px);
 }
 
 .presenter-runs th:first-child {
@@ -578,14 +578,14 @@
 
 .presenter-runs th,
 .presenter-runs td {
-  padding: 10px 16px;
+  padding: 0.65vh 16px;
   vertical-align: top;
 }
 
 .presenter-runs td strong {
   display: inline-block;
   margin-inline-end: 12px;
-  font-size: clamp(24px, 2.1vw, 40px);
+  font-size: clamp(24px, min(2.1vw, 3.3vh), 40px);
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
@@ -616,7 +616,7 @@
 
 .presenter-runs .presenter-outcome th,
 .presenter-runs .presenter-outcome td {
-  padding-block: 6px;
+  padding-block: 0.35vh;
   font-variant-numeric: tabular-nums;
 }
 

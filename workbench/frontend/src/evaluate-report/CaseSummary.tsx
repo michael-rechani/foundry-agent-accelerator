@@ -35,7 +35,10 @@ export function CaseSummary({ result }: { result: ExperimentResult | null }) {
             },
             {
               key: 'errored',
-              label: 'No answer (error, not scored)',
+              // Older reports, without outcome counts, count errors in the pass rate.
+              label: result?.outcome_counts
+                ? 'No answer (error, not scored)'
+                : 'No answer (error)',
               value: runs.errored,
               tone: 'violet',
             },

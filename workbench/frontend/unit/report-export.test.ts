@@ -22,6 +22,7 @@ import {
   subjectOf,
   tiles,
 } from '../src/evaluate-report/report-model.ts'
+import { runBreakdown } from '../src/evaluate-report/case-summary.ts'
 import { setupMetrics } from '../src/benchmarks/compare/compare-model.ts'
 import {
   failingCases,
@@ -319,12 +320,52 @@ describe('report export for a customer', () => {
     )
   })
 
+  it('keeps a short word that starts a reason, and hides a free-word model version', () => {
+    const value = shortNames()
+    Object.assign(value.configs[0], { label: 'No' })
+    value.comparisons[0].reasons = ['No safety category dropped.']
+    value.provenance = {
+      ...(value.provenance ?? { models_reported: {} }),
+      model_revision: 'jane-build',
+    } as ExperimentReport['provenance']
+    const doc = buildExport(value, 'large-fixed', { generatedAt: when })
+    assert.ok(doc.verdict.notes.includes('No safety category dropped.'))
+    for (const text of everyFormat(doc)) assert.ok(!text.includes('jane-build'))
+    value.provenance!.model_revision = '2025-08-07'
+    const dated = buildExport(value, 'large-fixed', { generatedAt: when })
+    assert.ok(dated.provenance.some((row) => row.value === '2025-08-07'))
+  })
+
+  it('says how many attempts errored, and keeps them apart without outcome counts', () => {
+    const value = report()
+    const result = value.results.find(
+      (item) => item.config_id === 'large-fixed',
+    )!
+    result.repeats = 5
+    result.outcome_counts = undefined
+    result.failed_cases = [
+      {
+        case_id: 'case-a',
+        category: 'grounded',
+        repeat: 1,
+        reason: 'the agent did not answer in time',
+      },
+    ]
+    const doc = buildExport(value, 'large-fixed', { generatedAt: when })
+    assert.equal(
+      doc.cases[0].status,
+      'Not scored in 1 of 5 attempts: Timed out',
+    )
+    const runs = runBreakdown(result)!
+    assert.deepEqual([runs.failed, runs.errored], [0, 1])
+  })
+
   it('keeps timeouts apart from failed checks in cases and kinds', () => {
     const doc = buildExport(shortNames(), 'large-fixed', { generatedAt: when })
     assert.deepEqual(doc.cases.map((row) => row.status).sort(), [
       'Failed',
-      'Failed; Not scored: Timed out',
-      'Not scored: Timed out',
+      'Failed; Not scored in 1 of 3 attempts: Timed out',
+      'Not scored in 1 of 3 attempts: Timed out',
     ])
     assert.deepEqual(
       doc.kinds.map((row) => [row.title, row.not_passed, row.errored]),
