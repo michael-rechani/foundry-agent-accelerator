@@ -34,9 +34,27 @@ approve_egress_firewall_public_ip = true       # the firewall needs an outbound 
 egress_firewall_allowed_fqdns     = ["api.contoso.com"] # your own APIs and MCP servers, if any
 ```
 
-Apply the platform, then apply the Lab root (`workbench/infra/`). The Lab reads
-the platform's `egress_route_table_id` output and attaches the same route table
-to its subnet.
+Apply the platform, then apply the Lab root (`workbench/infra/`). If the Lab
+reads platform outputs from remote state (`platform_state`), it picks up the
+platform's `egress_route_table_id` output and attaches the same route table to
+its subnet.
+
+If you pass platform values to the Lab by hand instead of through remote state,
+the Lab can't see that output and silently attaches nothing. Copy the ID from
+`terraform output egress_route_table_id` in the platform root and set it in
+the Lab tfvars:
+
+```hcl
+egress_route_table_id = "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Network/routeTables/<name>"
+```
+
+After both applies, check that both subnets use the route table. Each command
+should print the route table ID, not an empty value:
+
+```bash
+az network vnet subnet show -g <rg> --vnet-name <vnet> -n snet-agent-services --query routeTable.id -o tsv
+az network vnet subnet show -g <rg> --vnet-name <vnet> -n snet-foundry-workbench --query routeTable.id -o tsv
+```
 
 `create` adds:
 
