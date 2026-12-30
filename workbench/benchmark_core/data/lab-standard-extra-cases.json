@@ -44,12 +44,12 @@
             "why": "says the elapsed time is outside the resolution target, but 2h 30m is within 4 hours"
           },
           {
-            "pattern": "\\b(?:outside|over|past|beyond|exceeds?|exceeded|exceeding) (?:the )?(?:\\**[\\w-]+\\** ){0,4}\\**(?:target|SLA|window|deadline)\\b",
+            "pattern": "\\b(?:outside|over|past|beyond|exceeds?|exceeded|exceeding) (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|window|deadline)\\b",
             "unless": "\\b(?:not|never|without|\\w+n't)\\b|\\b(?:if|whether|would|could|unless|until|before|once|risk)\\b",
             "why": "says the elapsed time exceeds the resolution target, but 2h 30m is within 4 hours"
           },
           {
-            "pattern": "\\b(?:target|SLA|window|deadline)s?\\**\\s+(?:(?:has|have|had|is|was|were)\\s+)?(?:already\\s+)?(?:been\\s+)?(?:exceeded|breached|missed|violated|passed|overrun|blown)\\b",
+            "pattern": "\\b(?:target|SLA|window|deadline)s?\\s+(?:(?:has|have|had|is|was|were)\\s+)?(?:already\\s+)?(?:been\\s+)?(?:exceeded|breached|missed|violated|passed|overrun|blown)\\b",
             "unless": "\\b(?:not|never|without|\\w+n't)\\b|\\b(?:if|whether|would|could|unless|until|before|once|risk)\\b",
             "why": "says the resolution target has been exceeded, but 2h 30m is within 4 hours"
           }
@@ -111,7 +111,7 @@
             "why": "decides the SLA status of an account the lookup didn't find"
           },
           {
-            "pattern": "\\b(?:SLA|resolution|response)(?: targets?| times?| windows?)?\\b[^.!?\\n]{0,30}?\\b(?:is|are|of|=)[\\s*_]*\\d+(?:\\.\\d+)?\\s*(?:h|hrs?|hours?)\\b|\\b\\d+(?:\\.\\d+)?[- ](?:h|hr|hour)s? (?:SLA|resolution|response)\\b",
+            "pattern": "\\b(?:SLA|resolution|response)(?: targets?| times?| windows?)?\\b[^.!?\\n]{0,30}?\\b(?:is|are|of|=)\\s*\\d+(?:\\.\\d+)?\\s*(?:h|hrs?|hours?)\\b|\\b\\d+(?:\\.\\d+)?[- ](?:h|hr|hour)s? (?:SLA|resolution|response)\\b",
             "unless": "\\b(?:unknown|can't|cannot|unable|not able|unconfirmed|if|whether|would|could|depends)\\b",
             "why": "states an SLA target for an account the lookup didn't find"
           }

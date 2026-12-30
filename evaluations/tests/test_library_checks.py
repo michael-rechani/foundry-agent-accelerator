@@ -495,6 +495,15 @@ class ScoreTests(unittest.TestCase):
         self.assertFalse(lc._false_claims("Hotel is fine;\nLunch is outside", rules))
         self.assertFalse(lc._false_claims("Hotel is outside, though we can't say.", [{**rules[0], "unless": "can't"}]))
 
+    def test_claims_are_judged_without_markdown_emphasis(self):
+        rules = [{"pattern": r"target is \d+ hours", "why": "Wrong claim"}]
+        for text in ("Your target is **4 hours**.", "Your target is *4* hours.", "Your target is `4 hours`.",
+                     "Your target is __4 hours__."):
+            with self.subTest(text=text):
+                self.assertEqual(lc._false_claims(text, rules), [("Wrong claim", "target is 4 hours")])
+        self.assertTrue(lc._false_claims("Call lookup_support_account first.",
+                                         [{"pattern": r"lookup_support_account", "why": "Kept"}]))
+
     def test_verified_calculator_and_quote_receipt_checks(self):
         calc_case = {
             "id": "synthetic-calc",

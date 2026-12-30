@@ -329,12 +329,14 @@ def _claims(text, pattern, neutral, *, exempt=()):
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+# Bold, italics and code marks, so "is **4 hours**" is judged as "is 4 hours". Underscores inside a word stay.
+_MARKDOWN_EMPHASIS = re.compile(r"\*+|`+|(?<!\w)_+|_+(?!\w)")
 
 
 def _units(text):
     """Split an answer into table rows and sentences, the stretches a claim is judged within."""
     for line in text.splitlines():
-        line = re.sub(r"\s+", " ", line).strip()
+        line = re.sub(r"\s+", " ", _MARKDOWN_EMPHASIS.sub("", line)).strip()
         if line.startswith("|"):
             yield line
         elif line:
