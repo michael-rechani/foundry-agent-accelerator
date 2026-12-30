@@ -11,6 +11,7 @@ import {
   comparedRun,
   compareTests,
   filterTests,
+  fitFilters,
   missedBy,
   noFilters,
   sortTests,
@@ -94,11 +95,12 @@ export function ResultViews({
         again above.
       </p>
     )
-  const shown = sortTests(filterTests(tests.rows, view.filters), view.sort)
+  const filters = fitFilters(view.filters, tests.rows)
+  const shown = sortTests(filterTests(tests.rows, filters), view.sort)
 
   const change = (next: Partial<CompareView>, focus?: { row?: string }) => {
     if (focus) focusNext.current = focus
-    onView({ ...view, ...next })
+    onView({ ...view, filters, ...next })
   }
   const arrow = (event: KeyboardEvent<HTMLButtonElement>) => {
     const from = tabs.findIndex((tab) => tab.id === view.view)
@@ -208,7 +210,7 @@ export function ResultViews({
             tests={tests.rows}
             missing={tests.missing}
             shown={shown}
-            filters={view.filters}
+            filters={filters}
             sort={view.sort}
             baselineLabel={baseline.label}
             comparedLabel={compared.label}
@@ -225,7 +227,7 @@ export function ResultViews({
             report={report}
             origin={origin}
             shown={shown}
-            filters={view.filters}
+            filters={filters}
             test={view.test}
             repeat={view.repeat}
             baseline={baseline}

@@ -12,6 +12,7 @@ import {
   compareTests,
   conclusion,
   filterTests,
+  fitFilters,
   missedChecks,
   noFilters,
   repeatsOf,
@@ -138,6 +139,68 @@ describe('compared tests', () => {
     assert.deepEqual(
       times,
       [...times].sort((a, b) => b - a),
+    )
+  })
+
+  it('gives no average cost when an attempt was not recorded', () => {
+    const { rows } = testsOf(
+      matched((results) => {
+        const result = results[1] as unknown as { case_measurements: Saved[] }
+        result.case_measurements = result.case_measurements.filter(
+          (item) => !(item.case_id === 'case-3' && item.repeat === 2),
+        )
+      }),
+    )
+    const row = rows.find((item) => item.caseId === 'case-3')!
+    assert.equal(row.compared.cost, null)
+    assert.equal(row.change, 'unclear')
+    // The empty cell that stands for the missing repeat is not an attempt.
+    assert.equal(attemptAt(row.compared, 2), null)
+    assert.notEqual(attemptAt(row.compared, 1), null)
+  })
+
+  it('infers no passes for an older report whose failure list is short', () => {
+    const older = (dropFailure: boolean) =>
+      testsOf(
+        matched((results) => {
+          const result = results[1] as unknown as {
+            case_measurements: Saved[]
+            failed_cases: Saved[]
+          }
+          for (const item of result.case_measurements) delete item.passed
+          if (dropFailure)
+            result.failed_cases = result.failed_cases.filter(
+              (item) => item.repeat !== 2,
+            )
+        }),
+      ).rows
+    assert.equal(changeCounts(older(false)).unclear, 0)
+    const rows = older(true)
+    assert.equal(changeCounts(rows).better, 0)
+    assert.ok(rows.every((row) => row.compared.passed === 0))
+  })
+
+  it('sorts by test name in number order both ways', () => {
+    const { rows } = testsOf(matched())
+    const names = (descending: boolean) =>
+      sortTests(rows, { by: 'test', descending }).map((row) => row.caseId)
+    const ordered = [1, 2, 3, 4, 5, 6].map((id) => `case-${id}`)
+    assert.deepEqual(names(false), ordered)
+    assert.deepEqual(names(true), ordered.reverse())
+  })
+
+  it('drops a filter the tests on screen don’t have', () => {
+    const { rows } = testsOf(matched())
+    const wanted = {
+      change: 'worse',
+      category: rows[0].category,
+      check: 'answer_present',
+      missedBy: 'compared',
+    } as const
+    assert.deepEqual(fitFilters(wanted, rows), { ...wanted, check: null })
+    assert.equal(
+      fitFilters({ ...noFilters, category: 'gone' }, rows).category,
+      null,
     )
   })
 

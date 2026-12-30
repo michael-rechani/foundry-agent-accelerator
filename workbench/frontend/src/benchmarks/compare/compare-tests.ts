@@ -52,7 +52,7 @@ export type TestSide = {
   notRecorded: number
   // The median reply time of the answered attempts that have one.
   time: number | null
-  // The mean cost of an answered attempt. Null unless every answered attempt has a cost, as on the scorecard.
+  // The mean cost of an answered attempt. Null when an answer has no cost, or an attempt was not recorded.
   cost: number | null
   failedChecks: CheckName[]
   // A check was missed, but the report doesn't say which one.
@@ -123,7 +123,9 @@ function testSide(row: HeatmapRow, columns: HeatmapColumn[], id: string) {
       ),
     ),
     cost:
-      priced.length && priced.length === costs.length
+      priced.length &&
+      priced.length === costs.length &&
+      cells.every(({ outcome }) => outcome !== 'not_checked')
         ? priced.reduce((sum, cost) => sum + cost, 0) / priced.length
         : null,
     failedChecks: [
@@ -280,10 +282,27 @@ export function filterTests(rows: TestRow[], filters: TestFilters) {
   )
 }
 
+// The same filters without the values these tests don't have, so another run never leaves one on that no menu can show.
+export function fitFilters(filters: TestFilters, rows: TestRow[]): TestFilters {
+  const { category, check } = filters
+  return {
+    ...filters,
+    category: rows.some((row) => row.category === category) ? category : null,
+    check: missedChecks(rows).some((item) => item.check === check)
+      ? check
+      : null,
+  }
+}
+
+const byName = (a: TestRow, b: TestRow) =>
+  a.caseId.localeCompare(b.caseId, undefined, { numeric: true }) ||
+  a.category.localeCompare(b.category)
+
 export function sortTests(rows: TestRow[], { by, descending }: TestSort) {
-  if (by === 'test') return descending ? [...rows].reverse() : rows
+  if (by === 'test')
+    return [...rows].sort((a, b) => (descending ? byName(b, a) : byName(a, b)))
   const [side, field] = by.split('-') as [Side, 'time' | 'cost']
-  return [...rows].sort((a, b) => {
+  return [...rows].sort(byName).sort((a, b) => {
     const left = a[side][field]
     const right = b[side][field]
     // A value that was not recorded is neither fast nor slow, so it stays at the end both ways.
@@ -327,8 +346,13 @@ export function repeatsOf({ baseline, compared }: TestRow) {
   return [...all].sort((a, b) => (a === null ? 1 : b === null ? -1 : a - b))
 }
 
+// The heatmap fills a repeat nobody recorded with an empty cell, which is not an attempt.
 export const attemptAt = (side: TestSide, repeat: number | null) =>
-  side.attempts.find((attempt) => attempt.repeat === repeat) ?? null
+  side.attempts.find(
+    ({ repeat: found, cell }) =>
+      found === repeat &&
+      (cell.outcome !== 'not_checked' || !!cell.measurement || !!cell.reason),
+  ) ?? null
 
 // The repeat to open first: one that shows the change, then one where both runs were scored, then any.
 export function tellingRepeat(row: TestRow) {

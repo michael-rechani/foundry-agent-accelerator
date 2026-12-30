@@ -106,8 +106,19 @@ export function KeptCaseText({
         Only you can see this text. It is kept in memory until {until} and is
         never saved, exported or shown in presentations.
       </p>
-      <button type="button" className="ev-button" onClick={onDelete}>
-        Delete kept text
+      {kept.removal === 'failed' && (
+        <p role="alert" className="ev-quiet">
+          The Lab did not confirm the deletion, so the text may still be kept.
+          Try again.
+        </p>
+      )}
+      <button
+        type="button"
+        className="ev-button"
+        aria-disabled={kept.removal === 'pending'}
+        onClick={onDelete}
+      >
+        {kept.removal === 'pending' ? 'Deleting…' : 'Delete kept text'}
       </button>
     </>
   )

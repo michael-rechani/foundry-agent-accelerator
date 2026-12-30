@@ -7,6 +7,7 @@ import {
 } from '../../evaluate-report/charts/geometry'
 import type { SetupMetrics } from './compare-model'
 import type { Tone } from './parts'
+import { placeLabels } from './trade-off-labels'
 
 const WIDTH = 640
 const HEIGHT = 300
@@ -54,47 +55,17 @@ function LegendShape({ shape }: { shape: Shape }) {
   )
 }
 
-const LABEL_HEIGHT = 34
-const MARK = 10
-
 const shortLabel = (label: string) =>
   label.length > 28 ? `${label.slice(0, 27)}…` : label
 const costNote = (row: SetupMetrics) =>
   `${dollars(row.costPer100)} / 100${row.baseline ? ' · baseline' : ''}`
 
-// Each point's two-line label goes beside it, on the side and height where it covers no other mark or label.
-function placeLabels(points: { x: number; y: number; width: number }[]) {
-  const placed: { left: number; y: number; width: number }[] = []
-  return points.map((point) => {
-    const start = (right: boolean) =>
-      right ? point.x + 14 : point.x - 14 - point.width
-    const free = (left: number, y: number) =>
-      left >= 0 &&
-      left + point.width <= WIDTH &&
-      y >= PAD.top &&
-      y <= HEIGHT - PAD.bottom &&
-      placed.every(
-        (other) =>
-          left >= other.left + other.width ||
-          other.left >= left + point.width ||
-          Math.abs(other.y - y) >= LABEL_HEIGHT,
-      ) &&
-      points.every(
-        (other) =>
-          other === point ||
-          other.x + MARK <= left ||
-          other.x - MARK >= left + point.width ||
-          Math.abs(other.y - y) >= LABEL_HEIGHT / 2 + MARK,
-      )
-    for (const step of [0, 1, -1, 2, -2, 3, -3])
-      for (const right of [true, false]) {
-        const y = point.y + step * LABEL_HEIGHT
-        if (!free(start(right), y)) continue
-        placed.push({ left: start(right), y, width: point.width })
-        return { right, y }
-      }
-    return { right: start(false) < 0, y: point.y }
-  })
+// Labels may use the plot and a little of its margins, but not the axis numbers.
+const labelArea = {
+  left: PAD.left - 6,
+  right: WIDTH,
+  top: -4,
+  bottom: HEIGHT - PAD.bottom + 6,
 }
 
 // Pass rate against typical reply time, one shape per run, with the pass rate's 95% interval as a
@@ -145,7 +116,7 @@ export function TradeOffChart({
       <p>
         Higher is better quality and further left is faster. Bars show each pass
         rate’s 95% interval: when bars overlap, the runs may not differ. Cost is
-        written beside each point.
+        in the list below, and by each point where it fits.
       </p>
       {plotted.length === 0 ? (
         <p className="cmp-quiet">
@@ -220,16 +191,18 @@ export function TradeOffChart({
             plotted.map(({ row }) => ({
               x: x(row.p50 ?? 0),
               y: y(row.passRate ?? 0),
+              interval: row.interval
+                ? [y(row.interval.high), y(row.interval.low)]
+                : null,
               width:
                 Math.max(shortLabel(row.label).length, costNote(row).length) *
                 7,
             })),
+            labelArea,
           ).map((label, index) => {
+            if (!label) return null
             const { row } = plotted[index]
-            const place = {
-              x: x(row.p50 ?? 0) + (label.right ? 14 : -14),
-              textAnchor: label.right ? 'start' : 'end',
-            } as const
+            const place = { x: label.x, textAnchor: label.anchor }
             return (
               <g key={row.id} className="cmp-point">
                 <text {...place} y={label.y - 4}>

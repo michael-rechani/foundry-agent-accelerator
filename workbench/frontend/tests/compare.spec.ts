@@ -230,8 +230,17 @@ test('shows a regression from the verdict rules and compares the chosen run', as
   await expect(verdicts.nth(1).locator('.cmp-verdict')).toHaveText('Regression')
   await expect(verdicts.nth(1)).toContainText('adjusted for 2 comparisons')
   await expect(page.locator('.cmp-next')).toContainText(
+    'from Support agent v1 to Support agent v2',
+  )
+  await expect(page.locator('.cmp-next')).not.toContainText('v3')
+  await expect(page.locator('.cmp-other-runs')).toContainText(
     'Support agent v3 shows a regression',
   )
+  const tags = page.getByRole('table', { name: 'Results by run' })
+  await expect(tags.getByText('Compared run', { exact: true })).toHaveCount(1)
+  await expect(
+    tags.getByRole('row', { name: /Support agent v3/ }),
+  ).toContainText('Other run')
   const against = page.getByRole('group', { name: 'Compare the baseline with' })
   await expect(
     against.getByRole('radio', { name: /Support agent v2/ }),
@@ -242,6 +251,8 @@ test('shows a regression from the verdict rules and compares the chosen run', as
       name: 'Support agent v3 shows a regression against Support agent v1.',
     }),
   ).toBeVisible()
+  await expect(page.locator('.cmp-next')).toContainText('Keep Support agent v1')
+  await expect(page.locator('.cmp-other-runs')).toHaveCount(0)
   await page.getByRole('button', { name: '2 Worse' }).click()
   await expect(testRows(page)).toHaveCount(2)
   await expect(
@@ -257,6 +268,60 @@ test('shows a regression from the verdict rules and compares the chosen run', as
     against.getByRole('radio', { name: /Support agent v2/ }),
   ).toBeChecked()
   await expect(testRows(page)).toHaveCount(1)
+})
+
+test('drops a filter the newly chosen run has no tests for', async ({
+  page,
+}) => {
+  await openCompare(page, {
+    edit: (response: unknown) => {
+      const { results } = (response as Editable).report
+      for (const item of results[1]?.case_measurements ?? [])
+        if (item.case_id === 'case-1')
+          item.checks = [{ check: 'must_include', passed: false }]
+    },
+  })
+  await compare(page, [
+    'Support agent v1',
+    'Support agent v2',
+    'Support agent v3',
+  ])
+  await page.getByRole('tab', { name: 'Table' }).click()
+  await page.getByLabel('Failed check').selectOption('must_include')
+  const status = page.locator('.cmp-filter-status')
+  await expect(status).toContainText('1 filter active')
+  await page.getByRole('radio', { name: /Support agent v3/ }).check()
+  await expect(status).toHaveText('Showing 6 of 6 tests')
+  await expect(page.getByLabel('Failed check')).toHaveValue('')
+})
+
+test('names a stopped run and takes the chosen run to Improve', async ({
+  page,
+}) => {
+  await openCompare(page, {
+    edit: (response: unknown) => {
+      const { runs } = response as { runs: { completion: string }[] }
+      runs[1].completion = 'partial'
+    },
+  })
+  await compare(page, ['Support agent v1', 'Support agent v2'])
+  await expect(
+    page.getByRole('region', { name: 'Read this with the numbers' }),
+  ).toContainText('Support agent v2 stopped before it finished')
+  await page.getByRole('link', { name: 'Open Improve' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Improve from evidence' }),
+  ).toBeVisible()
+  await expect(page.getByRole('main')).toContainText(
+    'From your comparison: Support agent v2 against Support agent v1.',
+  )
+  await expect(
+    page.getByRole('heading', { name: 'Review cases that did not pass' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Back to Compare' }).click()
+  await expect(
+    page.getByRole('heading', { name: /^Support agent v2 stays within/ }),
+  ).toBeVisible()
 })
 
 test('opens the tests behind a count, then filters, sorts and clears them', async ({
@@ -348,11 +413,15 @@ test('shows both runs of one test and moves between tests and repeats', async ({
   ).toBeDisabled()
   await page.getByRole('button', { name: 'Next test' }).click()
   await expect(page.locator('.cmp-side-nav')).toContainText('Test 2 of 6')
+  await page.getByRole('button', { name: 'Next test' }).click()
   await expect(
     page.getByRole('heading', { name: 'case-3', exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: /^Repeat 2/ }).click()
-  await expect(side(outcome, 'Baseline')).toContainText('not')
+  await expect(side(outcome, 'Baseline')).toContainText('no recorded attempt')
+  await expect(
+    page.getByRole('region', { name: 'Recorded steps' }).getByRole('tree'),
+  ).toHaveCount(1)
   await expect(side(outcome, 'Compared run')).toContainText('Passed')
 
   await page.getByRole('button', { name: 'Back to table' }).click()
@@ -363,8 +432,15 @@ test('shows kept text next to each other and says when a run has none', async ({
   page,
 }) => {
   await openCompare(page)
-  await page.route('**/api/evaluate/runs/lab-run-support-v2/text', (route) =>
-    route.fulfill({
+  let deletions = 0
+  await page.route('**/api/evaluate/runs/lab-run-support-v2/text', (route) => {
+    if (route.request().method() === 'DELETE')
+      return route.fulfill(
+        ++deletions === 1
+          ? { status: 503, json: { error: 'unavailable' } }
+          : { json: { deleted: true } },
+      )
+    return route.fulfill({
       json: {
         runId: 'lab-run-support-v2',
         expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
@@ -376,8 +452,8 @@ test('shows kept text next to each other and says when a run has none', async ({
           answer: 'You can return it within 30 days.',
         })),
       },
-    }),
-  )
+    })
+  })
   await compare(page, ['Support agent v1', 'Support agent v2'])
   await page.getByRole('button', { name: '1 Worse' }).click()
   await openTest(page, 'case-1').click()
@@ -388,6 +464,17 @@ test('shows kept text next to each other and says when a run has none', async ({
   await expect(
     text.getByRole('group', { name: /^Compared run:/ }),
   ).toContainText('You can return it within 30 days.')
+
+  // A failed deletion says so and keeps the text on screen, so it can be tried again.
+  const remove = text.getByRole('button', { name: 'Delete kept text' })
+  await remove.click()
+  await expect(text.getByRole('alert')).toContainText(
+    'did not confirm the deletion',
+  )
+  await expect(text).toContainText('You can return it within 30 days.')
+  await remove.click()
+  await expect(text).toContainText('You deleted the kept text for this run.')
+  expect(deletions).toBe(2)
 })
 
 test('lists runs that cannot be compared with the reason', async ({ page }) => {

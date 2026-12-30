@@ -137,6 +137,7 @@
 }
 
 .benchmark-aside a,
+.benchmark-from-compare a,
 .benchmark-guidance a {
   display: inline-block;
   color: var(--accent);

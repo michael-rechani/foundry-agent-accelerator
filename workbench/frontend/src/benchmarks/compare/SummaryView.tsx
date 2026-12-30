@@ -16,6 +16,8 @@ import {
 } from '../../quality-scores'
 import {
   compareNextStep,
+  completionNotes,
+  otherRegressions,
   pairedSentence,
   verdictMeaning,
   type CompareRun,
@@ -61,6 +63,7 @@ function Conclusion({
   headingRef: HeadingRef
 }) {
   const { name, rest, detail } = conclusion(delta, baseline, compared)
+  const others = otherRegressions(rows, delta.id)
   return (
     <section className="cmp-conclusion" aria-labelledby="cmp-conclusion-title">
       {rows.length === 1 && (
@@ -74,12 +77,13 @@ function Conclusion({
       <p className="cmp-quiet">{verdictMeaning[delta.verdict]}</p>
       <p className="cmp-next">
         <strong>What to do next:</strong>{' '}
-        {compareNextStep(rows, baseline.label)}{' '}
+        {compareNextStep(delta, baseline.label)}{' '}
         <a href={viewHashes.improve}>
           Open Improve
           <ArrowRight size={14} aria-hidden="true" />
         </a>
       </p>
+      {others && <p className="cmp-other-runs">{others}</p>}
     </section>
   )
 }
@@ -96,13 +100,19 @@ function Caveats({
   report: ExperimentReport
 }) {
   const errored = rows.reduce((sum, row) => sum + row.errored, 0)
+  const unfinished = completionNotes(runs)
   return (
     <section className="cmp-caveats" aria-labelledby="cmp-caveats-title">
       <h2 id="cmp-caveats-title">Read this with the numbers</h2>
       <dl>
         <div>
           <dt>Sample size</dt>
-          <dd>{sampleSentence(runs)}</dd>
+          <dd>
+            {sampleSentence(runs)}
+            {unfinished.map(({ id, note }) => (
+              <p key={id}>{note}</p>
+            ))}
+          </dd>
         </div>
         <div>
           <dt>What cost includes</dt>
@@ -171,7 +181,13 @@ function SetupTable({
               <tr key={row.id}>
                 <th scope="row">
                   <RunTag tone={tone}>
-                    {row.baseline ? 'Baseline' : 'Compared run'}
+                    {
+                      {
+                        baseline: 'Baseline',
+                        compared: 'Compared run',
+                        other: 'Other run',
+                      }[tone]
+                    }
                   </RunTag>
                   <span className="cmp-run-name">{row.label}</span>
                   <small>{row.model}</small>

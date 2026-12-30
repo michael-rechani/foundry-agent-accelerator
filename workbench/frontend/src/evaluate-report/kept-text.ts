@@ -3,7 +3,7 @@ import { deleteKeptText, readKeptText, type KeptText } from '../evaluate-client'
 
 export type Kept =
   | { state: 'loading' }
-  | { state: 'ready'; text: KeptText }
+  | { state: 'ready'; text: KeptText; removal?: 'pending' | 'failed' }
   | { state: 'gone' }
   | { state: 'deleted' }
   | { state: 'error' }
@@ -49,9 +49,16 @@ export function useKeptText(runId: string) {
   const current: Kept =
     kept.state === 'ready' && keptExpired(kept.text) ? { state: 'gone' } : kept
   const remove = () => {
+    if (kept.state !== 'ready' || kept.removal === 'pending') return
+    setKept({ ...kept, removal: 'pending' })
     void deleteKeptText(runId)
       .then(() => setKept({ state: 'deleted' }))
-      .catch(() => setKept({ state: 'error' }))
+      .catch(() =>
+        // The text may have expired while the request was out.
+        setKept((now) =>
+          now.state === 'ready' ? { ...now, removal: 'failed' } : now,
+        ),
+      )
   }
   return { kept: current, remove, retry }
 }

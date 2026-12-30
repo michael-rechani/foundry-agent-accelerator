@@ -634,6 +634,18 @@ text.cmp-axis {
   line-height: 1.5;
 }
 
+.cmp-page .cmp-caveats dd p {
+  margin: 6px 0 0;
+  color: var(--text);
+  font-size: inherit;
+}
+
+.cmp-page .cmp-conclusion .cmp-other-runs {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
 .cmp-tag {
   display: inline-block;
   padding: 1px 7px;
