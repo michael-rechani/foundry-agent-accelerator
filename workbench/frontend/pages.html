@@ -102,9 +102,9 @@
                 />
                 <img
                   src="./front/screens/connect-light.png"
-                  alt="The Lab screen for connecting a Foundry agent, with an agent and version selected."
+                  alt="The Lab window on Connect an agent, with a Foundry agent and version selected."
                   width="752"
-                  height="375"
+                  height="501"
                   loading="lazy"
                 />
               </picture>
@@ -126,9 +126,9 @@
                 />
                 <img
                   src="./front/screens/test-light.png"
-                  alt="The Lab form with two test questions and the words one answer must contain."
+                  alt="The Lab window on Configure, with two test questions and the words one answer must contain."
                   width="752"
-                  height="506"
+                  height="501"
                   loading="lazy"
                 />
               </picture>
@@ -138,8 +138,8 @@
             <div class="step-text">
               <h3>See what changed and why</h3>
               <p>
-                Compare runs side by side: which cases changed, and how quality,
-                cost and reply time moved.
+                Compare runs against a baseline: which tests changed, and how
+                quality, cost and reply time moved.
               </p>
             </div>
             <figure>
@@ -150,22 +150,22 @@
                 />
                 <img
                   src="./front/screens/compare-light.png"
-                  alt="The Lab comparing two versions of an agent: no change in pass rate, slower replies and lower estimated cost than the baseline."
+                  alt="The Lab's Compare summary: Support agent v2 stays within the limits against Support agent v1, with results by run."
                   width="752"
-                  height="332"
+                  height="501"
                   loading="lazy"
                 />
               </picture>
               <picture>
                 <source
                   media="(prefers-color-scheme: dark)"
-                  srcset="./front/screens/cases-dark.png"
+                  srcset="./front/screens/changes-dark.png"
                 />
                 <img
-                  src="./front/screens/cases-light.png"
-                  alt="The Lab listing the cases that changed: one that no longer passes and one that now passes."
+                  src="./front/screens/changes-light.png"
+                  alt="The same summary further down, test by test: 1 worse, 1 better and 4 unchanged."
                   width="752"
-                  height="268"
+                  height="501"
                   loading="lazy"
                 />
               </picture>
@@ -193,7 +193,7 @@
           </div>
           <div>
             <dt>Anyone who has to explain a release</dt>
-            <dd>Point to the cases that changed, not just a single score.</dd>
+            <dd>Point to the tests that changed, not just a single score.</dd>
           </div>
         </dl>
       </section>

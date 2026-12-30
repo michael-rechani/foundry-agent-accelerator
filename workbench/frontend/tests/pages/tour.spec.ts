@@ -23,7 +23,7 @@ test('the Pages tour works at 1280px without sending any API requests', async ({
     page.getByText('Replies are pre-recorded.', { exact: false }),
   ).toBeVisible()
   await expect(
-    page.getByRole('heading', { name: 'Agent library' }),
+    page.getByRole('heading', { name: 'Browse agents' }),
   ).toBeVisible()
   await expect(
     page.getByRole('list', { name: 'Sample agents' }).getByRole('listitem'),

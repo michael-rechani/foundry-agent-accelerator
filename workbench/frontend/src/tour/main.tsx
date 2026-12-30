@@ -20,7 +20,7 @@ import './tour.css'
 const docs =
   'https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/zero-to-first-reply.md'
 const tabs = [
-  { id: 'library', label: 'Library', icon: LibraryBig },
+  { id: 'library', label: 'Agents', icon: LibraryBig },
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'evaluate', label: 'Evaluate', icon: FlaskConical },
   { id: 'trends', label: 'Trends', icon: TrendingUp },
@@ -310,7 +310,7 @@ export function Tour() {
             <div>
               <h1>
                 {view === 'library'
-                  ? 'Agent library'
+                  ? 'Browse agents'
                   : view === 'chat'
                     ? 'Chat'
                     : 'Evaluate'}
