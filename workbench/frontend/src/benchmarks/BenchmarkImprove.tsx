@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { RunSuite } from '../evaluate'
 import { foundryAgentUrl } from '../foundry-links'
 import { caseHash, viewHashes } from '../navigation'
+import { subjectOf } from '../evaluate-report/report-model'
 import { getSuite } from './suites'
 import {
   failingCases,
@@ -38,7 +39,22 @@ function useSuitePoints(suite: RunSuite | undefined) {
   return points?.key === key ? points.points : []
 }
 
-function FailingCaseList({ cases }: { cases: FailingCase[] }) {
+function CaseName({ item }: { item: FailingCase }) {
+  return (
+    <>
+      <code>{item.caseId}</code>
+      {item.repeat !== null && <> · repeat {item.repeat}</>}
+    </>
+  )
+}
+
+function FailingCaseList({
+  cases,
+  linked,
+}: {
+  cases: FailingCase[]
+  linked: boolean
+}) {
   return (
     <ul
       className="benchmark-failing-cases"
@@ -46,10 +62,13 @@ function FailingCaseList({ cases }: { cases: FailingCase[] }) {
     >
       {cases.map((item) => (
         <li key={`${item.caseId}:${item.repeat ?? ''}`}>
-          <a href={caseHash(item.caseId, item.repeat)}>
-            <code>{item.caseId}</code>
-            {item.repeat !== null && <> · repeat {item.repeat}</>}
-          </a>
+          {linked ? (
+            <a href={caseHash(item.caseId, item.repeat)}>
+              <CaseName item={item} />
+            </a>
+          ) : (
+            <CaseName item={item} />
+          )}
           <span>
             {' '}
             ·{' '}
@@ -82,6 +101,7 @@ export function BenchmarkImprove({
   foundryPortal,
   foundryAgent,
   suite,
+  fromCompare = false,
 }: {
   evidence: BenchmarkEvidence | null
   questions: SubmittedQuestion[]
@@ -90,6 +110,8 @@ export function BenchmarkImprove({
   onDesign?: (findings: Improvement[]) => void
   foundryPortal?: string | null
   foundryAgent?: string
+  // The evidence is a comparison's chosen run, whose cases open in Compare and not in Analyze.
+  fromCompare?: boolean
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -110,6 +132,7 @@ export function BenchmarkImprove({
         ),
       )
     : []
+  const subject = evidence && subjectOf(evidence.report, evidence.setupId)
   const designFindings = findings.filter(
     ({ destination }) => destination === 'design',
   )
@@ -153,6 +176,13 @@ export function BenchmarkImprove({
           </section>
         ) : (
           <>
+            {fromCompare && (
+              <p className="benchmark-from-compare">
+                From your comparison: <strong>{subject?.setup.label}</strong>{' '}
+                against {subject?.reference.label}.{' '}
+                <a href={viewHashes.compare}>Back to Compare</a>
+              </p>
+            )}
             {!findings.length && (
               <p className="benchmark-upcoming">
                 This report has no measured findings that support a specific
@@ -172,9 +202,11 @@ export function BenchmarkImprove({
                   (failing.length ? (
                     <>
                       <p className="benchmark-quiet">
-                        Open a case to see its evidence in the Analyze heatmap.
+                        {fromCompare
+                          ? 'Open these cases from the Table view in Compare to see both runs.'
+                          : 'Open a case to see its evidence in the Analyze heatmap.'}
                       </p>
-                      <FailingCaseList cases={failing} />
+                      <FailingCaseList cases={failing} linked={!fromCompare} />
                     </>
                   ) : (
                     <details>

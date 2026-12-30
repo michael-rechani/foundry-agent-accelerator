@@ -146,8 +146,17 @@ export default function ChatWorkspace() {
     questions: SubmittedQuestion[]
   } | null>(null)
   const [designFindings, setDesignFindings] = useState<Improvement[]>([])
+  // Improve explains the results someone came from: a comparison, or a single run or scorecard.
+  const [comparedLast, setComparedLast] = useState(view === 'compare')
+  if (
+    (view === 'compare' && !comparedLast) ||
+    ((view === 'evaluate' || view === 'experiments') && comparedLast)
+  )
+    setComparedLast(view === 'compare')
+  const improvesComparison =
+    view === 'improve' && comparedLast && !!compareEvidence
   const benchmarkEvidence: BenchmarkEvidence | null =
-    view === 'compare'
+    view === 'compare' || improvesComparison
       ? compareEvidence
       : evaluateRunId
         ? labEvidence?.runId === evaluateRunId && labEvidence.report
@@ -1310,8 +1319,9 @@ export default function ChatWorkspace() {
         ) : view === 'improve' ? (
           <BenchmarkImprove
             evidence={benchmarkEvidence}
+            fromCompare={improvesComparison}
             questions={
-              submitted && submitted.runId === evaluateRunId
+              !improvesComparison && submitted?.runId === evaluateRunId
                 ? submitted.questions
                 : []
             }
@@ -1322,11 +1332,14 @@ export default function ChatWorkspace() {
             }
             foundryPortal={config?.foundry_portal}
             suite={
-              evaluateRunId && labEvidence?.runId === evaluateRunId
+              !improvesComparison &&
+              evaluateRunId &&
+              labEvidence?.runId === evaluateRunId
                 ? labEvidence.suite
                 : undefined
             }
             foundryAgent={
+              !improvesComparison &&
               benchmarkEvidence?.origin === 'lab' &&
               benchmarkDraft.agent.startsWith('foundry:')
                 ? benchmarkDraft.agent.slice('foundry:'.length)
