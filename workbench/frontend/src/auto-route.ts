@@ -135,7 +135,7 @@ export function buildAutoRouteAgent(
         'Only routes to enabled standalone specialists in this Lab. Ambiguous requests ask a clarifying question instead of guessing; triage outages fall back to an enabled specialist.',
       delegation: `Inspects a short leading excerpt of your message to dispatch straight to ${specialistNames} without an extra coordinator hop.`,
       configuration:
-        'Enable or disable specialists for Chat and Auto-Route in the Agent library.',
+        'Enable or disable specialists for Chat and Auto-Route under Browse agents.',
     },
   }
 }

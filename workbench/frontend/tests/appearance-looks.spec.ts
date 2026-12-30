@@ -247,7 +247,7 @@ test('the Console look styles the sidebar buttons', async ({ page }) => {
     weight: '500',
     size: '12.5px',
     lineHeight: '17.5px',
-    padding: '8px 12px',
+    padding: '8px 12px 8px 36px',
     minHeight: '36px',
   })
 })

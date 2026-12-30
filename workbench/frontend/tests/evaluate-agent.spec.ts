@@ -22,6 +22,7 @@ import {
   openExperiments,
   revealAgentActions,
   runSummary,
+  setupSteps,
   waitForLab,
 } from './helpers/navigation'
 
@@ -908,7 +909,7 @@ test('desktop setup keeps the gated Start and its reason in the first viewport',
   ).toBe(0)
   expect(mock.starts).toEqual([])
   await shot(page, testInfo, 'desktop-gated-setup')
-  await availability.getByRole('link', { name: 'Experiments' }).click()
+  await availability.getByRole('link', { name: 'Results' }).click()
   await expect(page).toHaveURL(/#benchmarks\/results$/)
   expect(mock.starts).toEqual([])
 })
@@ -1005,9 +1006,8 @@ test('Evaluate opens on a short guided form with a plain estimate', async ({
   page,
 }, testInfo) => {
   await openEvaluateView(page)
-  const tabs = page.getByRole('navigation', { name: 'Benchmarks' })
   await expect(
-    tabs.getByRole('link', { name: 'Run', exact: true }),
+    setupSteps(page).getByRole('link', { name: 'Run', exact: true }),
   ).toHaveAttribute('aria-current', 'step')
   // Run shows what will run, with a way back to Configure to change it.
   const summary = runSummary(page)
@@ -1723,10 +1723,10 @@ test('saved Lab runs are listed apart from the reference reports and reopen', as
   ).toBeVisible()
   await expect(saved).toContainText('Passed 4 of 5 test cases.')
   await expect(
-    page.getByText('The reference reports under Experiments are separate'),
+    page.getByText('The reference reports under Results are separate'),
   ).toBeVisible()
   await page
-    .getByText('The reference reports under Experiments are separate')
+    .getByText('The reference reports under Results are separate')
     .scrollIntoViewIfNeeded()
   await shot(page, testInfo, '08-saved-runs')
   await saved.getByRole('button', { name: /^Open the run for / }).click()
@@ -1738,7 +1738,7 @@ test('an empty list of saved runs invites a first run', async ({ page }) => {
   await expect(page.getByText('No runs yet.')).toBeVisible()
 })
 
-test('the reference reports stay on the Experiments tab', async ({ page }) => {
+test('the reference reports stay on the Results page', async ({ page }) => {
   await openEvaluateView(page)
   await page.route('**/api/experiments', (route) =>
     route.fulfill({ json: { reports: [] } }),
@@ -1765,7 +1765,7 @@ test('a chat with an agent offers Evaluate this agent', async ({
   await expect.poll(() => mock.testSetRequests).toContain(guidedReview.id)
 })
 
-test('every Agent library card offers Evaluate and opens it with that agent chosen', async ({
+test('every Browse agents card offers Evaluate and opens it with that agent chosen', async ({
   page,
 }, testInfo) => {
   await openWorkspace(page)

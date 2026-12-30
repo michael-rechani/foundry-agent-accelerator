@@ -117,7 +117,7 @@ test('Chat leads the sidebar, starts a new chat and lists the latest saved chat'
   await openWorkspace(page)
   const nav = page.getByRole('navigation', { name: 'Workspace' })
   await expect(
-    nav.getByRole('button', { name: 'Chat', exact: true }),
+    nav.getByRole('button', { name: 'Conversation', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(nav.getByRole('list', { name: 'Recent chats' })).toHaveCount(0)
   await send(page, 'Review synthetic APP-9')

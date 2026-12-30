@@ -719,7 +719,7 @@ export function EvaluateAgentView({
           {status.value && !status.value.enabled && (
             <p className="exp-notice eval-availability" role="status">
               Running evaluations is not enabled in this Lab. Reference reports
-              remain available in <a href="#experiments">Experiments</a>.
+              remain available in <a href="#experiments">Results</a>.
             </p>
           )}
           <form className="eval-form" onSubmit={submit} noValidate>
@@ -1627,7 +1627,7 @@ export function EvaluateAgentView({
             <h2 id="eval-saved-title">Runs in this Lab</h2>
             <p className="eval-hint">
               Runs you start here are saved in this Lab. The reference reports
-              under Experiments are separate and stay as they are.
+              under Results are separate and stay as they are.
             </p>
             {saved.error ? (
               <Problem text={saved.error} onRetry={saved.retry} />

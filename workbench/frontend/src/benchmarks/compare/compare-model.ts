@@ -1,7 +1,7 @@
 // The view model of the Compare step: saved runs of one test set side by side.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Every number comes from the same report-model functions as the scorecard and the heatmap,
-// and every verdict comes from the server, which uses the verdict rules Analyze serves.
+// and every verdict comes from the server, which uses the verdict rules Results serves.
 import {
   comparisonFor,
   isUnmeasured,

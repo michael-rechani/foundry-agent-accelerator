@@ -173,7 +173,7 @@ export function parseCatalog(value: unknown): LibraryCatalog {
     !isObject(value.facets)
   )
     throw new Error(
-      'The agent library response is invalid. Ask the Lab operator to check the server.',
+      'The agent list response is invalid. Ask the Lab operator to check the server.',
     )
   const facets = value.facets
   if (
@@ -192,7 +192,7 @@ export function parseCatalog(value: unknown): LibraryCatalog {
     )
   )
     throw new Error(
-      'The agent library is empty or incomplete. Ask the Lab operator to check the server.',
+      'The agent list is empty or incomplete. Ask the Lab operator to check the server.',
     )
   return {
     templates: value.templates,

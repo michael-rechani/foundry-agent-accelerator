@@ -256,7 +256,7 @@ export async function send(page: Page, text = 'Review synthetic APP-1') {
 
 export async function openOverview(page: Page) {
   await workspaceNav(page)
-    .getByRole('button', { name: 'Overview', exact: true })
+    .getByRole('button', { name: 'Operations', exact: true })
     .click()
   await expect(
     page.getByRole('heading', { level: 1, name: 'Operations' }),

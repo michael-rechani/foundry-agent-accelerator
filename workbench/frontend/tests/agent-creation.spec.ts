@@ -137,17 +137,11 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   await expect(
     page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeDisabled()
-  for (const label of ['Benchmarks', 'Agent library', 'Shared history']) {
+  for (const label of ['Operations', 'Browse agents', 'Shared history']) {
     await expect(
       workspaceNav(page).getByRole('button', { name: label, exact: true }),
     ).toBeVisible()
   }
-  await expect(
-    workspaceNav(page).getByRole('button', {
-      name: 'Agent library',
-      exact: true,
-    }),
-  ).toHaveAttribute('aria-current', 'page')
   await expect(
     buildNav(page).getByRole('button', {
       name: 'Start from a template',
@@ -155,7 +149,7 @@ test('creation is the entry point with four flagship jobs and usable navigation'
     }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
-    buildNav(page).getByRole('button', { name: /^Published\s*0$/ }),
+    buildNav(page).getByRole('button', { name: /^Published agents\s*0$/ }),
   ).toBeVisible()
   await expect(
     workspaceNav(page).getByRole('button', { name: /^Agents/ }),
@@ -169,20 +163,22 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   await screenshot(page, testInfo, 'creation-start.png')
 })
 
-test('the Agent library shows the same tabs on the catalog and its sub-pages', async ({
+test('the Agents group lists the same pages on the catalog and its sub-pages', async ({
   page,
 }) => {
   await openCreation(page, { saved: recordFor('ready') })
   const nav = buildNav(page)
   const labels = await nav.getByRole('button').allTextContents()
-  await nav.getByRole('button', { name: 'Agents', exact: true }).click()
+  await nav.getByRole('button', { name: 'Browse agents', exact: true }).click()
   await expect(page).toHaveURL(/#library$/)
   await expect(nav.getByRole('button')).toHaveText(labels)
   await expect(
-    nav.getByRole('button', { name: 'Agents', exact: true }),
+    nav.getByRole('button', { name: 'Browse agents', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
 
-  const published = nav.getByRole('button', { name: /^Published\s*1$/ })
+  const published = nav.getByRole('button', {
+    name: /^Published agents\s*1$/,
+  })
   await published.click()
   await expect(page).toHaveURL(/#created$/)
   await expect(nav.getByRole('button')).toHaveText(labels)

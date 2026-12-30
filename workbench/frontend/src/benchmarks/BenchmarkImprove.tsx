@@ -110,7 +110,7 @@ export function BenchmarkImprove({
   onDesign?: (findings: Improvement[]) => void
   foundryPortal?: string | null
   foundryAgent?: string
-  // The evidence is a comparison's chosen run, whose cases open in Compare and not in Analyze.
+  // The evidence is a comparison's chosen run, whose cases open in Compare and not in Results.
   fromCompare?: boolean
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -162,12 +162,12 @@ export function BenchmarkImprove({
           <section className="benchmark-upcoming">
             <h2>No report selected</h2>
             <p>
-              Open a run or recorded scorecard in Analyze, then return here. If
+              Open a run or recorded scorecard in Results, then return here. If
               you have no results yet, start with a Benchmark.
             </p>
             <div className="benchmark-controls">
               <a className="benchmark-action" href={viewHashes.experiments}>
-                Open Analyze
+                Open Results
               </a>
               <a className="benchmark-action" href={viewHashes.configure}>
                 Set up a Benchmark
@@ -204,7 +204,7 @@ export function BenchmarkImprove({
                       <p className="benchmark-quiet">
                         {fromCompare
                           ? 'Open these cases from the Table view in Compare to see both runs.'
-                          : 'Open a case to see its evidence in the Analyze heatmap.'}
+                          : 'Open a case to see its evidence in the Results heatmap.'}
                       </p>
                       <FailingCaseList cases={failing} linked={!fromCompare} />
                     </>
