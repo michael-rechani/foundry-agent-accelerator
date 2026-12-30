@@ -41,8 +41,11 @@ export function CopyLink({
       <p role="status">
         {said &&
           (said.ok
-            ? `Link copied.${leftOut.length ? ` It doesn’t include ${leftOut.join(' or ')}.` : ''}`
-            : 'The browser didn’t allow copying. Copy the link from the box.')}
+            ? 'Link copied.'
+            : 'The browser didn’t allow copying. Copy the link from the box.') +
+            (leftOut.length
+              ? ` It doesn’t include ${leftOut.join(' or ')}.`
+              : '')}
       </p>
       {said && !said.ok && (
         <input

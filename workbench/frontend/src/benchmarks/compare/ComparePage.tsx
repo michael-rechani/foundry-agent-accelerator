@@ -82,6 +82,8 @@ function useComparison(query: Query | null) {
       .then((value) => {
         if (abort.signal.aborted) return
         setFound({ key, value: parseCompareResponse(value) })
+        // An earlier failure for the same runs no longer stands.
+        setError(null)
       })
       .catch((problem) => {
         if (!abort.signal.aborted)
@@ -538,9 +540,20 @@ export function ComparePage({
   const showResult = useRef(arrived !== null)
   // Another link typed or pasted into the address while Compare is open.
   useEffect(() => {
-    const follow = () => {
+    const follow = (event: HashChangeEvent) => {
       const link = readCompareLink(window.location.hash)
-      if (!link) return
+      if (!link) {
+        // Back from a link to the plain address shows the picker. Arriving from another page keeps what was compared.
+        if (
+          window.location.hash === viewHashes.compare &&
+          new URL(event.oldURL).hash.startsWith(`${viewHashes.compare}?`)
+        ) {
+          setLinkProblem('')
+          setQuery(null)
+          setView(firstView)
+        }
+        return
+      }
       const next = fromLink(link)
       showResult.current = true
       setLinkProblem('problem' in link ? link.problem : '')
@@ -563,9 +576,12 @@ export function ComparePage({
     focusInPane(heading, results ? 16 : 0, results)
   }, [query, result, failure])
   const runs = list.runs
-  // A link can name runs that aren't in this list; they can't be picked.
-  const selected = runs
-    ? picked.filter((id) => runs.some((run) => run.id === id))
+  // A link can name runs the picker has no checkbox for; they can't be picked.
+  const pickable = runs
+    ? testSetGroups(runs).flatMap((group) => group.runs.map((run) => run.id))
+    : null
+  const selected = pickable
+    ? picked.filter((id) => pickable.includes(id))
     : picked
   const chosenBaseline = selected.includes(baseline)
     ? baseline
@@ -662,20 +678,25 @@ export function ComparePage({
                 query &&
                 query.ids.length === selected.length &&
                 selected.every((item) => query.ids.includes(item))
-              )
+              ) {
+                // The view is no longer the one a link asked for.
+                setView((before) => ({ ...before, linked: undefined }))
                 setQuery({ ids: query.ids, baseline: id })
+              }
             }}
             onCompare={() => {
               showResult.current = true
               setView(firstView)
               setLinkProblem('')
-              // Drop an earlier link until this comparison has one of its own.
-              window.history.replaceState(
-                window.history.state,
-                '',
-                viewHashes.compare,
-              )
-              setQuery({ ids: [...selected], baseline: chosenBaseline })
+              const next = { ids: [...selected], baseline: chosenBaseline }
+              // Drop another comparison's link until this one has its own.
+              if (JSON.stringify(next) !== JSON.stringify(query))
+                window.history.replaceState(
+                  window.history.state,
+                  '',
+                  viewHashes.compare,
+                )
+              setQuery(next)
             }}
             names={names}
           />

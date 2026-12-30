@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   compareLink,
+  missingRepeat,
   missingTest,
   readCompareLink,
 } from '../src/benchmarks/compare/compare-link.ts'
@@ -115,13 +116,39 @@ test('a test a link can’t name stays missing instead of becoming another', () 
     'case=case-1',
     'group=grounded&case=',
     'group=grounded&case=How do I get a refund?',
-    'group=grounded&case=case-1&repeat=two',
   ]) {
     const link = opened(
       `#benchmarks/compare?runs=run-a,run-b&base=run-a&view=side&${query}`,
     )
     assert.equal(link.view.test, missingTest, query)
   }
+})
+
+test('a repeat that can’t be read keeps the test and stays missing', () => {
+  const link = opened(
+    '#benchmarks/compare?runs=run-a,run-b&base=run-a&view=side&group=grounded&case=case-1&repeat=two',
+  )
+  assert.equal(link.view.test, JSON.stringify(['grounded', 'case-1']))
+  assert.equal(link.view.repeat, missingRepeat)
+})
+
+test('a category is carried, or the link says its filter is missing', () => {
+  const category = (value: string) =>
+    compareLink(ids, 'run-a', {
+      ...firstView,
+      compared: 'run-b',
+      filters: { ...noFilters, category: value },
+    })
+  const carried = category('Support/Billing (EU)')
+  assert.deepEqual(carried.leftOut, [])
+  assert.equal(
+    opened(carried.hash).view.filters.category,
+    'Support/Billing (EU)',
+  )
+  const dropped = category('Why was I charged?')
+  assert.deepEqual(dropped.leftOut, ['the category filter'])
+  assert.doesNotMatch(dropped.hash, /charged/)
+  assert.deepEqual(opened(dropped.hash).view.linked, ['the category filter'])
 })
 
 test('a link never carries text as a test id', () => {

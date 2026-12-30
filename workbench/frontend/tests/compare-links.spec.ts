@@ -184,6 +184,37 @@ test('says plainly what a link asks for that isn’t there', async ({ page }) =>
   expect(state.requests).toHaveLength(asked)
 })
 
+test('keeps a link honest while the comparison changes', async ({ page }) => {
+  await openCompare(page)
+
+  // Clearing filters never swaps in another test for the one asked for.
+  await follow(
+    page,
+    `${runs}&view=side&group=grounded&case=case-99&change=unclear`,
+  )
+  await expect(
+    page.getByRole('heading', { name: 'The test in this link isn’t here' }),
+  ).toBeFocused()
+  await expect(page.locator('.cmp-side-nav')).toHaveCount(0)
+
+  // Another link for the same runs gets the focus too.
+  await follow(page, `${runs}&view=table`)
+  await expect(page.getByRole('heading', { name: 'Every test' })).toBeFocused()
+  await follow(page, `${runs}&view=table&sort=name`)
+  await expect(page.locator('.cmp-results [role=alert]')).toBeFocused()
+
+  // A new baseline leaves the link behind, so the address is written afresh.
+  await page.locator('.cmp-actions select').selectOption('lab-run-support-v2')
+  await expect(page).not.toHaveURL(/sort=name/)
+  await expect(page.locator('.cmp-results [role=alert]')).toHaveCount(0)
+
+  // Back to the plain address shows the picker alone.
+  await page.evaluate(() => {
+    window.location.hash = '#benchmarks/compare'
+  })
+  await expect(page.locator('.cmp-results')).toHaveCount(0)
+})
+
 test('offers the link to copy by hand when the clipboard refuses', async ({
   page,
 }) => {

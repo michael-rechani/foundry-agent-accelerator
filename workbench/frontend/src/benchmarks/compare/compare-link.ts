@@ -20,12 +20,14 @@ export type CompareLink =
 
 // The open test of a link that can't be matched. Row keys are JSON, so this never names a real test.
 export const missingTest = '?'
+// The repeat of a link that can't be read. No attempt has it, so the test stays and the repeat is said to be missing.
+export const missingRepeat = -1
 
 const runId = /^[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9])){0,79}$/
 // No spaces, so a sentence such as a question can never travel as a test id.
 const testId = /^[\p{L}\p{N}][\p{L}\p{N}_.:-]{0,119}$/u
-// Categories are short labels, some of them two words.
-const categoryId = /^[\p{L}\p{N}][\p{L}\p{N} _.&-]{0,39}$/u
+// Categories are labels of up to 80 characters, as saved reports allow, without sentence punctuation.
+const categoryId = /^[\p{L}\p{N}][\p{L}\p{N} _.&/()+:'’-]{0,79}$/u
 const repeatNumber = /^[1-9]\d{0,3}$/
 
 const views: CompareView['view'][] = ['summary', 'table', 'side']
@@ -86,8 +88,9 @@ export function compareLink(
   if (view.view !== 'summary') params.set('view', view.view)
   if (change) params.set('change', change)
   if (category !== null) {
-    if (categoryId.test(category)) params.set('category', category)
-    else leftOut.push('the category filter')
+    // An empty value tells whoever opens the link that a filter is missing from it.
+    params.set('category', categoryId.test(category) ? category : '')
+    if (!categoryId.test(category)) leftOut.push('the category filter')
   }
   if (check) params.set('check', check)
   if (missedBy) params.set('missed', missedBy)
@@ -193,10 +196,8 @@ export function readCompareLink(hash: string): CompareLink | null {
     test = testParts(key) ? key : missingTest
     const wanted = params.get('repeat')
     if (wanted === 'none') repeat = null
-    else if (wanted !== null) {
-      if (repeatNumber.test(wanted)) repeat = Number(wanted)
-      else test = missingTest
-    }
+    else if (wanted !== null)
+      repeat = repeatNumber.test(wanted) ? Number(wanted) : missingRepeat
   }
 
   return {

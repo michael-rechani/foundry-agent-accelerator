@@ -877,7 +877,8 @@ person, and until they expire. Otherwise the view says the text isn't available 
 **Copy link**, beside the view tabs, copies a link to what's on screen. The address bar holds the same link and is
 updated in place, so filtering adds no steps to Back. The link names the runs, the baseline and compared run, the
 view, filters, sort, hidden columns and, in Side by side, the open test and repeat. It holds run ids and test ids,
-never question or answer text, and a test id containing spaces is left out (the Lab says so when you copy). Opening a
+never question or answer text. A test id containing spaces, or a category written like a sentence, is left out (the Lab
+says so when you copy). Opening a
 link gives no access: the reader signs in as usual and needs access to every run in it, and kept text still shows only
 to the person who ran the check. If a run isn't available, or the test or repeat isn't there, the page says so and
 doesn't show another one in its place. Parts of a link the Lab can't use are named above the results. A plain

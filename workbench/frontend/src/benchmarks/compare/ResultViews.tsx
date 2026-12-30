@@ -15,6 +15,7 @@ import {
   fitFilters,
   missedBy,
   noFilters,
+  repeatsOf,
   sortTests,
   type Column,
   type CompareView,
@@ -69,13 +70,20 @@ export function ResultViews({
     [report, deltas],
   )
   const panel = useRef<HTMLDivElement>(null)
+  const warning = useRef<HTMLParagraphElement>(null)
   // Where the focus goes after a click that swaps the view: its heading, or the row someone came from.
-  // A link to the Table or Side by side starts on its heading.
-  const focusNext = useRef<{ row?: string } | null>(
-    view.linked && view.view !== 'summary' ? {} : null,
-  )
+  const focusNext = useRef<{ row?: string } | null>(null)
+  // The last link followed here. Each new one to the Table or Side by side starts on its heading.
+  const followed = useRef<string[]>(undefined)
   useEffect(() => {
-    const target = focusNext.current
+    const opened =
+      view.linked !== undefined &&
+      view.linked !== followed.current &&
+      view.view !== 'summary'
+    followed.current = view.linked
+    // What a link lost is said above the results, so that comes first.
+    if (opened && warning.current) return focusInPane(warning.current, 16)
+    const target = opened ? {} : focusNext.current
     focusNext.current = null
     if (!target || !panel.current) return
     const row =
@@ -118,6 +126,9 @@ export function ResultViews({
         ]),
       ]
     : []
+  // The test and repeat on screen, or what a link asked for while that is still the view.
+  const open = shown.find((row) => row.key === view.test) ?? shown[0]
+  const asked = view.linked !== undefined && view.test !== ''
   const link = compareLink(
     report.configs.map((config) => config.id),
     report.baseline_config_id,
@@ -125,12 +136,14 @@ export function ResultViews({
       ...view,
       compared: comparedId,
       filters,
-      // The test on screen, or the one a link asked for when it isn't here.
-      test:
-        view.linked && view.test
-          ? view.test
-          : ((shown.find((row) => row.key === view.test) ?? shown[0])?.key ??
-            ''),
+      test: asked ? view.test : (open?.key ?? ''),
+      repeat:
+        asked ||
+        (open &&
+          view.repeat !== undefined &&
+          repeatsOf(open).includes(view.repeat))
+          ? view.repeat
+          : undefined,
     },
   )
 
@@ -159,7 +172,7 @@ export function ResultViews({
   return (
     <div className="cmp-results">
       {unused.length > 0 && (
-        <p role="alert" className="ev-problem">
+        <p role="alert" className="ev-problem" ref={warning} tabIndex={-1}>
           Part of this link couldn’t be used: {unused.join(', ')}. Everything
           else is shown as linked.
         </p>
@@ -289,6 +302,7 @@ export function ResultViews({
           <SideBySide
             report={report}
             origin={origin}
+            all={tests.rows}
             shown={shown}
             filters={filters}
             test={view.test}
@@ -300,7 +314,16 @@ export function ResultViews({
             onClear={() => change({ filters: noFilters }, {})}
             onTable={(row) => change({ view: 'table' }, { row })}
             linked={view.linked !== undefined}
-            onShow={(test) => change({ test, repeat: undefined }, {})}
+            onShow={(test, clear) =>
+              change(
+                {
+                  test,
+                  repeat: undefined,
+                  filters: clear ? noFilters : filters,
+                },
+                {},
+              )
+            }
           />
         )}
       </div>
