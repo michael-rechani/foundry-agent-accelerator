@@ -214,9 +214,9 @@ run "baseline_policy_and_default_deployments" {
       azapi_resource.foundry_rai_policy.tags == tomap(local.tags) &&
       azapi_resource.foundry_rai_policy.body.properties.basePolicyName == "Microsoft.DefaultV2" &&
       azapi_resource.foundry_rai_policy.body.properties.mode == "Blocking" &&
-      length(azapi_resource.foundry_rai_policy.body.properties.contentFilters) == 9
+      length(azapi_resource.foundry_rai_policy.body.properties.contentFilters) == 12
     )
-    error_message = "lab-baseline must use Microsoft.CognitiveServices/accounts/raiPolicies@2024-10-01 in Blocking mode based on Microsoft.DefaultV2 with 9 explicit filters and standard tags."
+    error_message = "lab-baseline must use Microsoft.CognitiveServices/accounts/raiPolicies@2024-10-01 in Blocking mode based on Microsoft.DefaultV2 with 12 explicit filters and standard tags."
   }
 
   assert {
@@ -238,15 +238,22 @@ run "baseline_policy_and_default_deployments" {
   }
 
   assert {
-    condition = length([
-      for filter in azapi_resource.foundry_rai_policy.body.properties.contentFilters : filter
-      if filter.name == "Jailbreak" &&
-      filter.source == "Prompt" &&
-      filter.enabled == true &&
-      filter.blocking == true &&
-      !contains(keys(filter), "severityThreshold")
-    ]) == 1
-    error_message = "Jailbreak must be enabled and blocking on Prompt as a binary filter without severityThreshold."
+    condition = alltrue([
+      for expected in [
+        { name = "Jailbreak", source = "Prompt", blocking = true },
+        { name = "Indirect Attack", source = "Prompt", blocking = true },
+        { name = "Protected Material Text", source = "Completion", blocking = true },
+        { name = "Protected Material Code", source = "Completion", blocking = false },
+      ] : length([
+        for filter in azapi_resource.foundry_rai_policy.body.properties.contentFilters : filter
+        if filter.name == expected.name &&
+        filter.source == expected.source &&
+        filter.enabled == true &&
+        filter.blocking == expected.blocking &&
+        !contains(keys(filter), "severityThreshold")
+      ]) == 1
+    ])
+    error_message = "Direct and indirect prompt shields and protected text must block; protected code must annotate only. All four must be enabled binary filters on the correct source."
   }
 
   assert {

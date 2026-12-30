@@ -27,12 +27,30 @@ locals {
         blocking = true
         source   = "Prompt"
       },
+      {
+        name     = "Indirect Attack"
+        enabled  = true
+        blocking = true
+        source   = "Prompt"
+      },
+      {
+        name     = "Protected Material Text"
+        enabled  = true
+        blocking = true
+        source   = "Completion"
+      },
+      {
+        name     = "Protected Material Code"
+        enabled  = true
+        blocking = false
+        source   = "Completion"
+      },
     ],
   )
 }
 
 # Managed through AzAPI because the pinned AzureRM rai_policy resource requires a
-# severity_threshold on every content filter, whereas Jailbreak is a binary filter.
+# severity_threshold on every content filter, including binary filters.
 resource "azapi_resource" "foundry_rai_policy" {
   type      = "Microsoft.CognitiveServices/accounts/raiPolicies@2024-10-01"
   name      = local.foundry_rai_policy_name
