@@ -28,6 +28,13 @@ import {
 } from '../experiments'
 import { BarList } from './charts'
 import {
+  qualityStatusWords,
+  qualitySpendText,
+  scoreText,
+  type EvaluatorScore,
+  type RunQuality,
+} from '../quality-scores'
+import {
   readinessFor,
   readinessLabels,
   setupRows,
@@ -43,14 +50,16 @@ const value = (text: string | null | undefined): ReactNode =>
 function Panel({
   title,
   hint,
+  open = false,
   children,
 }: {
   title: string
   hint?: string
+  open?: boolean
   children: ReactNode
 }) {
   return (
-    <details className="ev-panel">
+    <details className="ev-panel" open={open}>
       <summary>
         <span className="ev-panel-title">{title}</span>
         {hint && <span className="ev-panel-hint">{hint}</span>}
@@ -464,17 +473,110 @@ function MethodAndLimits({
   )
 }
 
+const unique = (items: string[]) => [...new Set(items.filter(Boolean))]
+
+// Foundry's evaluator scores for this setup. Advisory: they never change pass/fail or readiness.
+function QualityScores({
+  scores,
+  quality,
+}: {
+  scores: Record<string, EvaluatorScore>
+  quality?: RunQuality
+}) {
+  const entries = Object.entries(scores)
+  const judges = unique(entries.map(([, score]) => score.judgeDeployment))
+  const sources = unique(entries.map(([, score]) => score.source))
+  return (
+    <Panel
+      title="Quality (Foundry evaluators)"
+      hint="Advisory scores; they don't change pass or fail"
+      open
+    >
+      <div className="ev-table-wrap">
+        <table className="ev-table ev-quality-table">
+          <caption className="visually-hidden">
+            Quality scores from Foundry evaluators
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Evaluator</th>
+              <th scope="col">Status</th>
+              <th scope="col" className="ev-num">
+                Score
+              </th>
+              <th scope="col" className="ev-num">
+                Answers scored
+              </th>
+              <th scope="col">Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map(([key, score]) => {
+              const shown = scoreText(score)
+              return (
+                <tr key={key}>
+                  <th scope="row">{score.label}</th>
+                  <td>{qualityStatusWords[score.status]}</td>
+                  <td className="ev-num">
+                    {shown ?? (
+                      <span className="ev-missing">
+                        {score.status === 'measured'
+                          ? NOT_MEASURED
+                          : 'No score'}
+                      </span>
+                    )}
+                  </td>
+                  <td className="ev-num">
+                    {score.sent ? `${score.scored} of ${score.sent}` : '–'}
+                  </td>
+                  <td className="ev-quality-note">{score.reason || '–'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <dl className="ev-facts">
+        {judges.length > 0 && (
+          <div>
+            <dt>Judge deployment</dt>
+            <dd>{judges.join(', ')}</dd>
+          </div>
+        )}
+        {sources.length > 0 && (
+          <div>
+            <dt>Source</dt>
+            <dd>{sources.join(', ')}</dd>
+          </div>
+        )}
+      </dl>
+      {quality && (
+        <p>{qualitySpendText(quality, (amount) => dollars(amount, 4))}</p>
+      )}
+      <p className="ev-quiet">
+        These scores are advisory. They don&rsquo;t change pass or fail,
+        readiness or any verdict. Scores of 1 to 5 are means across the answers
+        scored; pass or fail scores show the share of answers that passed.
+      </p>
+    </Panel>
+  )
+}
+
 export function ReportPanels({
   report,
   subject,
   kinds,
+  quality,
 }: {
   report: ExperimentReport
   subject: Subject
   kinds: KindRow[]
+  quality?: RunQuality
 }) {
+  const scores = subject.result?.evaluator_scores
   return (
     <div className="ev-panels">
+      {scores && <QualityScores scores={scores} quality={quality} />}
       {subject.comparison && (
         <CompareWithReference report={report} subject={subject} kinds={kinds} />
       )}

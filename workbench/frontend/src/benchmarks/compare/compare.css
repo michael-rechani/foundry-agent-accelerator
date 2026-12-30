@@ -466,3 +466,10 @@ text.cmp-axis {
 .cmp-loading {
   margin-top: 24px;
 }
+.cmp-quality-run {
+  margin-top: 12px;
+}
+.cmp-quality-run h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}

@@ -3,6 +3,7 @@
 // Every measurement can be missing. A missing value is shown as "Not measured", never as 0.
 
 import { formatPercent, percentNumber } from './format-percent.ts'
+import { parseEvaluatorScores, type EvaluatorScore } from './quality-scores.ts'
 
 export type Verdict = 'ok' | 'improvement' | 'regression' | 'inconclusive'
 export type ReportMode = 'recorded' | 'live' | 'imported'
@@ -292,6 +293,8 @@ export type ExperimentResult = {
     agreeing: number
     rate: number | null
   } | null
+  // Foundry's evaluator scores, by evaluator key. Advisory: they never set pass/fail or a verdict.
+  evaluator_scores?: Record<string, EvaluatorScore>
 }
 
 export type Comparison = {
@@ -775,7 +778,13 @@ function parseResult(
     ...('case_agreement' in value
       ? { case_agreement: parseAgreement(value.case_agreement) }
       : {}),
+    ...evaluatorScores(value.evaluator_scores),
   }
+}
+
+function evaluatorScores(value: unknown) {
+  const scores = parseEvaluatorScores(value)
+  return scores ? { evaluator_scores: scores } : {}
 }
 
 function parseBootstrap(value: unknown): Bootstrap | undefined {

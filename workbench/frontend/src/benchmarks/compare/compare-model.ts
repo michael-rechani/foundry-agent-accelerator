@@ -23,6 +23,7 @@ import {
   type HeatmapRow,
   type Pill,
 } from '../../evaluate-report/report-model.ts'
+import { parseQualityDeltas, type QualityDelta } from '../../quality-scores.ts'
 
 export const MIN_RUNS = 2
 export const MAX_RUNS = 4
@@ -63,6 +64,8 @@ export type CompareResponse =
       runs: CompareRun[]
       report: ExperimentReport
       paired: Record<string, PairedEvidence>
+      // Advisory Foundry evaluator deltas per compared run id. Empty when no run has quality scores.
+      quality: Record<string, QualityDelta[]>
     }
   | {
       status: 'mismatch'
@@ -182,7 +185,8 @@ export function parseCompareResponse(value: unknown): CompareResponse {
       const parsed = parsePaired(entry)
       if (parsed) paired[id] = parsed
     }
-  return { status: 'matched', baseline, runs, report, paired }
+  const quality = parseQualityDeltas(value.quality)
+  return { status: 'matched', baseline, runs, report, paired, quality }
 }
 
 export type TestSetGroup = {

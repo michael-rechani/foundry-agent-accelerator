@@ -46,6 +46,11 @@ import {
   type SetupMetrics,
 } from './compare-model'
 import { TradeOffChart } from './TradeOffChart'
+import {
+  qualityDeltaText,
+  qualityValue,
+  type QualityDelta,
+} from '../../quality-scores'
 import './compare.css'
 
 const heatLabels: Record<HeatmapOutcome, string> = {
@@ -599,12 +604,76 @@ function Flips({
   )
 }
 
+function QualityDeltas({
+  quality,
+  report,
+  baselineLabel,
+}: {
+  quality: Record<string, QualityDelta[]>
+  report: ExperimentReport
+  baselineLabel: string
+}) {
+  const labelOf = (id: string) =>
+    report.configs.find((config) => config.id === id)?.label ?? id
+  const missing = <span className="cmp-quiet">No score</span>
+  return (
+    <section className="cmp-section" aria-labelledby="cmp-quality-title">
+      <h2 id="cmp-quality-title">Quality scores against the baseline</h2>
+      <p>
+        Means from Foundry&rsquo;s built-in evaluators. They are advisory and
+        never change a verdict. A change is shown only when both runs were
+        scored on the same scale by the same judge deployment.
+      </p>
+      {Object.entries(quality).map(([runId, rows], index) => {
+        const titleId = `cmp-quality-run-${index}`
+        return (
+          <div key={runId} className="cmp-quality-run">
+            <h3 id={titleId}>{labelOf(runId)}</h3>
+            <div className="cmp-scroll">
+              <table className="cmp-table" aria-labelledby={titleId}>
+                <thead>
+                  <tr>
+                    <th scope="col">Evaluator</th>
+                    <th scope="col">{baselineLabel} (baseline)</th>
+                    <th scope="col">This run</th>
+                    <th scope="col">Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.key}>
+                      <th scope="row">{row.label}</th>
+                      <td>
+                        {qualityValue(row.scale, row.baseline) ?? missing}
+                      </td>
+                      <td>{qualityValue(row.scale, row.mean) ?? missing}</td>
+                      <td>
+                        {row.delta !== null ? (
+                          qualityDeltaText(row.scale, row.delta)
+                        ) : (
+                          <span className="cmp-quiet">
+                            {row.reason || 'No change to show'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 function Results({
   response,
 }: {
   response: Extract<CompareResponse, { status: 'matched' }>
 }) {
-  const { report, paired } = response
+  const { report, paired, quality } = response
   const origin = report.origin ?? 'lab'
   const metrics = setupMetrics(report)
   const deltas = deltaRows(report, paired)
@@ -644,6 +713,13 @@ function Results({
         </p>
         <DeltaTable rows={deltas} baselineLabel={baselineLabel} />
       </section>
+      {Object.keys(quality).length > 0 && (
+        <QualityDeltas
+          quality={quality}
+          report={report}
+          baselineLabel={baselineLabel}
+        />
+      )}
       <section className="cmp-section" aria-labelledby="cmp-tradeoff-title">
         <h2 id="cmp-tradeoff-title">Quality, speed and cost</h2>
         <TradeOffChart rows={metrics} />
