@@ -120,6 +120,11 @@ variable "allowed_fqdns" {
 
 variable "log_analytics_workspace_id" {
   type        = string
-  description = "Workspace that receives the firewall logs in resource-specific tables (AZFWApplicationRule, AZFWNetworkRule, AZFWDnsQuery, AZFWThreatIntel and others)."
+  description = "Workspace that receives the firewall logs in resource-specific tables (AZFWApplicationRule, AZFWNetworkRule, AZFWThreatIntel and others). Required when mode = create."
   default     = null
+
+  validation {
+    condition     = var.mode != "create" || var.log_analytics_workspace_id != null
+    error_message = "mode = create needs log_analytics_workspace_id."
+  }
 }

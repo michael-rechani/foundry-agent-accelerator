@@ -152,8 +152,8 @@ output "egress_firewall_name" {
 }
 
 output "egress_firewall_required_fqdns" {
-  description = "HTTPS destinations the Lab and agents need through the egress firewall."
-  value       = module.egress_firewall.required_fqdns
+  description = "HTTPS destinations the Lab and agents need through the egress firewall, or null when egress_firewall_mode = none."
+  value       = var.egress_firewall_mode == "none" ? null : module.egress_firewall.required_fqdns
 }
 
 output "api_management_name" {

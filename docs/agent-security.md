@@ -49,8 +49,11 @@ to its subnet.
   and Lab subnets. Private endpoints, the virtual network and peered networks
   keep their more specific routes, so that traffic stays direct and private.
 - Logs to the platform Log Analytics workspace in resource-specific tables
-  (`AZFWApplicationRule`, `AZFWNetworkRule`, `AZFWThreatIntel`,
-  `AZFWDnsQuery` and others).
+  (`AZFWApplicationRule`, `AZFWNetworkRule`, `AZFWThreatIntel` and others).
+  The DNS proxy only sees queries from clients that use the firewall as their
+  DNS server; this sample leaves the virtual network on Azure DNS, so
+  `AZFWDnsQuery` stays empty unless you point the network's DNS at the
+  firewall's private IP yourself.
 
 `existing` adds only the route table. Point it at your hub firewall with
 `egress_firewall_private_ip`, and allow the names in the

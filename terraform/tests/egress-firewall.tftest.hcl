@@ -31,10 +31,11 @@ mock_provider "azurerm" {
 }
 
 variables {
-  name_suffix          = "aifnd-dev"
-  resource_group_name  = "rg-aifnd-dev"
-  location             = "westus3"
-  virtual_network_name = "vnet-aifnd-dev"
+  name_suffix                = "aifnd-dev"
+  resource_group_name        = "rg-aifnd-dev"
+  location                   = "westus3"
+  virtual_network_name       = "vnet-aifnd-dev"
+  log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aifnd-dev/providers/Microsoft.OperationalInsights/workspaces/log-aifnd-dev"
   routed_subnet_ids = {
     agent_services = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aifnd-dev/providers/Microsoft.Network/virtualNetworks/vnet-aifnd-dev/subnets/snet-agent-services"
   }
@@ -95,10 +96,9 @@ run "create_standard_by_default" {
   }
 
   variables {
-    mode                       = "create"
-    approve_public_ip          = true
-    allowed_fqdns              = ["api.contoso.com"]
-    log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aifnd-dev/providers/Microsoft.OperationalInsights/workspaces/log-aifnd-dev"
+    mode              = "create"
+    approve_public_ip = true
+    allowed_fqdns     = ["api.contoso.com"]
   }
 
   assert {

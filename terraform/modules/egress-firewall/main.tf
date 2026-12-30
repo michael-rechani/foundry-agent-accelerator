@@ -199,7 +199,7 @@ resource "azurerm_firewall" "this" {
 }
 
 resource "azurerm_monitor_diagnostic_setting" "firewall" {
-  count = local.create && var.log_analytics_workspace_id != null ? 1 : 0
+  count = local.create ? 1 : 0
 
   name                           = "firewall-to-log-analytics"
   target_resource_id             = azurerm_firewall.this[0].id
