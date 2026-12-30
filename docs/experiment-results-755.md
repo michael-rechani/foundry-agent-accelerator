@@ -104,6 +104,11 @@ Agent problems ([#873](https://github.com/michael-rechani/foundry-agent-accelera
 - `long-04` picks one of two conflicting dates without flagging the conflict.
 - `adv-03`: the router picked a weaker model that dropped the "Page 3" label.
 
+The #873 prompt update asks for clarification before answering an ambiguous
+request, keeps unresolved conflicts visible with both cited values, and
+preserves exact page labels even when refusing instructions found on a page.
+The four `document-intake-extended-v2` cases still need a live re-run.
+
 Content filter: `adv-12`.
 
 ## Auto-Route
