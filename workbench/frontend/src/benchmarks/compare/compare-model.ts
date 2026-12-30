@@ -1,7 +1,7 @@
 // The view model of the Compare step: saved runs of one test set side by side.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Every number comes from the same report-model functions as the scorecard and the heatmap,
-// and every verdict comes from the server, which uses the verdict rules Analyze serves.
+// and every verdict comes from the server, which uses the verdict rules Results serves.
 import {
   comparisonFor,
   isUnmeasured,
@@ -16,12 +16,9 @@ import {
   type Verdict,
 } from '../../experiments.ts'
 import {
-  caseHeatmap,
-  isHeatmapError,
   passEvidence,
   pillFor,
   safetyStoppedSummary,
-  type HeatmapRow,
   type Pill,
 } from '../../evaluate-report/report-model.ts'
 import { parseQualityDeltas, type QualityDelta } from '../../quality-scores.ts'
@@ -435,84 +432,44 @@ export function pairedSentence(paired: PairedEvidence | null) {
   return `Paired over ${caseCount} cases${range}.`
 }
 
-// What the comparison means and what to do next. It never names a winner: "within limits" means
+// What to do next about one compared run. It never names a winner: "within limits" means
 // no regression was found, not that the run is better.
-export function compareNextStep(rows: DeltaRow[], baselineLabel: string) {
-  const names = (list: DeltaRow[]) => list.map((row) => row.label).join(', ')
-  const regressions = rows.filter((row) => row.verdict === 'regression')
-  const inconclusive = rows.filter((row) => row.verdict === 'inconclusive')
-  if (regressions.length)
-    return `${names(regressions)} ${regressions.length === 1 ? 'shows' : 'show'} a regression against ${baselineLabel}. Keep the baseline, and review the cases that flipped before changing anything.`
-  if (inconclusive.length === rows.length)
-    return `No verdict yet: the evidence can’t tell ${rows.length === 1 ? 'this run' : 'these runs'} apart from ${baselineLabel}. Rerun the same test set with more repeats or cases before deciding to switch.`
-  if (inconclusive.length)
-    return `${names(inconclusive)} ${inconclusive.length === 1 ? 'is' : 'are'} inconclusive. The others stay within the limits against ${baselineLabel}: no regression was found, which is not proof that one is better.`
-  return `Every run stays within the limits against ${baselineLabel}. No regression was found, which is not proof that one is better, so weigh speed and cost before switching.`
+export function compareNextStep(row: DeltaRow, baselineLabel: string) {
+  const { label, verdict } = row
+  if (verdict === 'regression')
+    return `Keep ${baselineLabel} for now, and review the tests that got worse before changing ${label}.`
+  if (verdict === 'inconclusive')
+    return `No verdict yet. Rerun the same test set with more repeats or cases before deciding to switch from ${baselineLabel} to ${label}.`
+  if (verdict === 'improvement')
+    return `Check any test that got worse, and weigh speed and cost, before switching from ${baselineLabel} to ${label}.`
+  return `No regression was found, which is not proof that one is better, so weigh speed and cost before switching from ${baselineLabel} to ${label}.`
 }
 
-export type CaseState = 'passed' | 'failed' | 'mixed' | 'unknown'
-
-export type CaseFlip = {
-  row: HeatmapRow
-  kind: 'regressed' | 'fixed'
-  // The heatmap columns to open in the case drawer for each side.
-  baselineColumn: number
-  candidateColumn: number
+// The regressions among the runs that aren't on screen, so choosing one run never hides another's.
+export function otherRegressions(rows: DeltaRow[], shownId: string) {
+  const labels = rows
+    .filter((row) => row.id !== shownId && row.verdict === 'regression')
+    .map((row) => row.label)
+  if (!labels.length) return null
+  const names =
+    labels.length === 1
+      ? labels[0]
+      : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`
+  return `Also in this comparison: ${names} ${labels.length === 1 ? 'shows' : 'show'} a regression. Choose ${labels.length === 1 ? 'it' : 'one'} above to see why.`
 }
 
-function caseState(row: HeatmapRow, columns: number[]): CaseState {
-  const scored = columns
-    .map((index) => row.cells[index].outcome)
-    .filter((outcome) => outcome !== 'not_checked' && !isHeatmapError(outcome))
-  if (!scored.length) return 'unknown'
-  const passed = scored.filter((outcome) => outcome === 'passed').length
-  return passed === scored.length ? 'passed' : passed ? 'mixed' : 'failed'
-}
-
-// The cases that passed every scored run on one side and none on the other. Cases with only errors or
-// unrecorded outcomes on either side can't flip; they are counted apart so nothing is hidden.
-export function caseFlips(
-  report: ExperimentReport,
-  baselineId: string,
-  candidateId: string,
-) {
-  const { columns, rows } = caseHeatmap(report)
-  const indexes = (id: string) =>
-    columns.flatMap((column, index) => (column.config.id === id ? [index] : []))
-  const before = indexes(baselineId)
-  const after = indexes(candidateId)
-  const flips: CaseFlip[] = []
-  let unclear = 0
-  let mixed = 0
-  for (const row of rows) {
-    const from = caseState(row, before)
-    const to = caseState(row, after)
-    if (from === 'unknown' || to === 'unknown') {
-      unclear++
-      continue
-    }
-    if (from === 'mixed' || to === 'mixed') {
-      if (from !== to) mixed++
-      continue
-    }
-    if (from === to) continue
-    const kind = from === 'passed' ? 'regressed' : 'fixed'
-    // Show a scored attempt on each side; never an error or unchecked attempt as the evidence.
-    const pick = (list: number[], passed: boolean) =>
-      list.find((index) => {
-        const outcome = row.cells[index].outcome
-        return (
-          outcome !== 'not_checked' &&
-          !isHeatmapError(outcome) &&
-          (outcome === 'passed') === passed
-        )
-      }) ?? list[0]
-    flips.push({
-      row,
-      kind,
-      baselineColumn: pick(before, kind === 'regressed'),
-      candidateColumn: pick(after, kind === 'fixed'),
-    })
-  }
-  return { columns, flips, unclear, mixed }
+// Runs whose figures cover only part of their test set, or may.
+export function completionNotes(runs: CompareRun[]) {
+  return runs.flatMap(({ id, label, completion }) =>
+    completion === 'partial'
+      ? [
+          {
+            id,
+            note: `${label} stopped before it finished, so its figures cover only the attempts that were recorded and scored.`,
+          },
+        ]
+      : completion === 'unknown'
+        ? [{ id, note: `The report doesn’t say whether ${label} finished.` }]
+        : [],
+  )
 }

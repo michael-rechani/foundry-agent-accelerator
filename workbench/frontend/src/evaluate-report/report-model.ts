@@ -22,6 +22,7 @@ import {
   INFRASTRUCTURE,
   isSafetyCategory,
   isUnmeasured,
+  outcomeLabels,
   percent,
   range,
   resultFor,
@@ -795,6 +796,11 @@ export function failureOutcome(
 
 export type HeatmapOutcome = Outcome | 'not_checked'
 
+export const heatmapLabels: Record<HeatmapOutcome, string> = {
+  ...outcomeLabels,
+  not_checked: 'Not checked / not recorded',
+}
+
 export type HeatmapCell = {
   outcome: HeatmapOutcome
   reason?: string
@@ -813,6 +819,27 @@ export type HeatmapRow = {
   caseId: string
   category: string
   cells: HeatmapCell[]
+}
+
+// Older reports measured attempts without saying which passed. One with no failure listed counts as passed only when
+// the failures or the passes add up to the recorded totals; otherwise the report may have left a failure out.
+function passesCanBeInferred(
+  report: ExperimentReport,
+  result: ExperimentResult,
+) {
+  const attempt = (item: CaseMeasurement | FailedCase) =>
+    JSON.stringify([
+      item.category,
+      item.case_id,
+      item.repeat ?? (result.repeats === 1 ? 1 : null),
+    ])
+  const { passes, cases, repeats } = passEvidence(report, result)
+  if (passes === null) return false
+  const failed = new Set(result.failed_cases.map(attempt))
+  const unfailed = (result.case_measurements ?? []).filter(
+    (item) => item.passed !== false && !failed.has(attempt(item)),
+  )
+  return failed.size === cases * repeats - passes || unfailed.length === passes
 }
 
 export function caseHeatmap(report: ExperimentReport) {
@@ -849,6 +876,7 @@ export function caseHeatmap(report: ExperimentReport) {
       })
       byRepeat.set(repeat, cells)
     }
+    const inferred = passesCanBeInferred(report, result)
     for (const measurement of result.case_measurements ?? []) {
       const key = remember(measurement)
       const cells = byRepeat.get(measurement.repeat)
@@ -858,7 +886,7 @@ export function caseHeatmap(report: ExperimentReport) {
         outcome:
           failure?.outcome ??
           (measurement.passed === true ||
-          (measurement.passed !== false && !unknownRepeats.has(key))
+          (inferred && measurement.passed !== false && !unknownRepeats.has(key))
             ? 'passed'
             : 'not_checked'),
         reason: failure?.reason,

@@ -38,6 +38,7 @@ type Group = {
 export function ChatSidebar({
   title,
   view,
+  fromCompare,
   agentPages,
   historyEnabled,
   ownerScoped = false,
@@ -60,6 +61,8 @@ export function ChatSidebar({
 }: {
   title?: string
   view: View
+  // Improve opened from a comparison highlights Compare.
+  fromCompare?: boolean
   // Which Agents pages this Lab offers; published is their count.
   agentPages: { design: boolean; template: boolean; published?: number }
   historyEnabled: boolean
@@ -215,7 +218,7 @@ export function ChatSidebar({
       ],
     },
   ]
-  const wanted = activeNavItem(view)
+  const wanted = activeNavItem(view, fromCompare)
   // A bookmarked agent page the sidebar leaves out highlights Browse agents.
   const listed = groups.some((group) =>
     group.items.some((item) => item.view === wanted),

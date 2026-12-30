@@ -5,6 +5,7 @@ import {
   runBreakdown,
 } from '../src/evaluate-report/case-summary.ts'
 import {
+  buildAttemptTrace,
   buildCaseTrace,
   caseTraceContext,
 } from '../src/evaluate-report/case-trace.ts'
@@ -253,5 +254,53 @@ describe('every case passed', () => {
       null,
     )
     assert.equal(allPassedTotal(result()), null)
+  })
+})
+
+describe('attempt trace', () => {
+  const context = {
+    caseId: 'case-1',
+    kindTitle: 'Grounded answers',
+    repeat: 2,
+    model: 'gpt-5-mini',
+  }
+
+  it('shows one passed attempt with its own figures and its checks as steps', () => {
+    const trace = buildAttemptTrace(
+      {
+        outcome: 'passed',
+        measurement: {
+          case_id: 'case-1',
+          category: 'grounded',
+          repeat: 2,
+          latency_s: 1.5,
+          input_tokens: 100,
+          output_tokens: 20,
+          cost_usd: 0.002,
+          checks: [{ check: 'citations', passed: true }],
+        },
+      },
+      context,
+    )
+    assert.equal(trace.totalMs, 1500)
+    assert.equal(trace.tokens, 120)
+    assert.equal(trace.costUsd, 0.002)
+    assert.equal(trace.steps[0].name, 'Test case · Repeat 2')
+    assert.ok(
+      trace.steps.some(
+        (step) => step.parentId === 'check' && step.statusLabel === 'Passed',
+      ),
+    )
+  })
+
+  it('leaves missing figures missing', () => {
+    const trace = buildAttemptTrace(
+      { outcome: 'error_timeout', reason: 'timed out' },
+      { ...context, repeat: null },
+    )
+    assert.equal(trace.steps[0].durationMs, null)
+    assert.equal(trace.tokens, null)
+    assert.equal(trace.costUsd, null)
+    assert.match(trace.steps[0].name, /Repeat not recorded/)
   })
 })

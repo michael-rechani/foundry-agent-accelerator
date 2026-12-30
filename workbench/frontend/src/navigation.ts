@@ -115,10 +115,10 @@ export type NavItem =
   Exclude<View, 'connect' | 'configure' | 'evaluate' | 'improve'> | 'setup'
 
 // The sidebar item that is highlighted for a view.
-export function activeNavItem(view: View): NavItem {
+export function activeNavItem(view: View, fromCompare = false): NavItem {
   if (setupViews.includes(view)) return 'setup'
-  // Improve is reached from Results, so Results stays highlighted.
-  if (view === 'improve') return 'experiments'
+  // Improve highlights the page it was opened from.
+  if (view === 'improve') return fromCompare ? 'compare' : 'experiments'
   return view as NavItem
 }
 
