@@ -216,6 +216,7 @@ run "entra_auth_enabled_configures_easyauth_and_creator_allowlists" {
       azapi_resource.entra_auth[0].body.properties.httpSettings.requireHttps == true &&
       azapi_resource.entra_auth[0].body.properties.httpSettings.forwardProxy.convention == "NoProxy" &&
       azapi_resource.entra_auth[0].body.properties.login.tokenStore.enabled == false &&
+      azapi_resource.entra_auth[0].body.properties.login.preserveUrlFragmentsForLogins == true &&
       azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.enabled == true &&
       azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.registration.clientId == "22222222-2222-2222-2222-222222222222" &&
       azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.registration.clientSecretSettingName == "microsoft-provider-authentication-secret" &&

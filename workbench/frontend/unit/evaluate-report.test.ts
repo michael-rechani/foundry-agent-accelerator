@@ -6,7 +6,9 @@ import {
   agentName,
   answeredBy,
   caseHeatmap,
+  caseName,
   caseOutcomes,
+  caseSubject,
   confidenceFor,
   failureClass,
   heatmapNextStep,
@@ -385,12 +387,15 @@ describe('score tiles', () => {
         { ...subject.result!, repeats, pass_rate: { ...pass, min, max } },
         subject.comparison,
       )[0].note
-    assert.equal(same(3, 1, 1), 'Same in every run')
+    assert.equal(same(3, 1, 1), 'Same in every repeat')
     // A single run cannot show it was the same every time, and is not a range.
     assert.equal(same(1, 1, 1), null)
     // Different values that print alike are not called the same.
-    assert.match(same(3, 0.9501, 0.9504) ?? '', /^Runs differed by less than/)
-    assert.equal(same(3, 0.9, 1), 'Runs ranged from 90\u2013100%')
+    assert.match(
+      same(3, 0.9501, 0.9504) ?? '',
+      /^Repeats differed by less than/,
+    )
+    assert.equal(same(3, 0.9, 1), 'Repeats ranged from 90\u2013100%')
   })
 })
 
@@ -429,6 +434,14 @@ describe('cases that did not pass', () => {
   const blocked =
     'Blocked by the platform content filter; the agent did not answer'
 
+  it('reads a typed question by its number and keeps any other case id', () => {
+    assert.equal(caseName('your-question-12'), 'Question 12')
+    assert.equal(caseSubject('your-question-12'), 'Question 12')
+    assert.equal(caseName('your-question-0'), 'your-question-0')
+    assert.equal(caseName('grounded-hours'), 'grounded-hours')
+    assert.equal(caseSubject('grounded-hours'), 'case grounded-hours')
+  })
+
   it('tells a content-filter block from a failure of the agent', () => {
     assert.equal(isBlockedReason(blocked), true)
     assert.equal(
@@ -454,22 +467,22 @@ describe('cases that did not pass', () => {
       ],
     )
     assert.deepEqual(rows[0].reasons, ['Wrong tone'])
-    assert.equal(runsSentence(rows[0], 3), 'Failed in 2 of 3 runs')
+    assert.equal(runsSentence(rows[0], 3), 'Failed in 2 of 3 repeats')
     assert.equal(
       runsSentence(rows[1], 3),
-      'Failed in 1 of 3 runs; blocked in 1 of 3 runs',
+      'Failed in 1 of 3 repeats; blocked in 1 of 3 repeats',
     )
-    assert.equal(runsSentence(rows[2], 0), 'Blocked in 1 run')
+    assert.equal(runsSentence(rows[2], 0), 'Blocked in 1 repeat')
   })
 })
 
 describe('confidence', () => {
-  it('counts runs and calls a sample small only below the report minimums', () => {
+  it('counts answers and calls a sample small only below the report minimums', () => {
     const subject = subjectOf(report(), 'large-fixed')
     const enough = confidenceFor(report(), subject.result)
     assert.equal(enough.runs, enough.cases * enough.repeats)
     assert.equal(enough.small, false)
-    assert.match(enough.badge, /^[\d,]+ runs$/)
+    assert.match(enough.badge, /^[\d,]+ answers$/)
 
     const few = report()
     few.thresholds = { ...few.thresholds!, min_repeats: 5 }
@@ -509,7 +522,7 @@ describe('confidence', () => {
     const confidence = confidenceFor(open, result)
     assert.equal(confidence.runs, 5)
     assert.equal(confidence.small, true)
-    assert.equal(confidence.badge, '5 scored runs, inconclusive')
+    assert.equal(confidence.badge, '5 scored answers, inconclusive')
     assert.ok(confidence.lines.some((line) => line.startsWith('Inconclusive')))
     const [quality] = tiles(result, null)
     assert.equal(quality.value, '100%')
@@ -525,10 +538,10 @@ describe('confidence', () => {
       tiles(result, null)[0].note,
       '1 not answered (errors), not in this rate',
     )
-    // 19 scored runs is no longer inconclusive, but still under the default floor of 20.
+    // 19 scored answers is no longer inconclusive, but still under the default floor of 20.
     const nineteen = confidenceFor(open, result)
     assert.equal(nineteen.small, true)
-    assert.equal(nineteen.badge, '19 scored runs, small sample')
+    assert.equal(nineteen.badge, '19 scored answers, small sample')
   })
 
   it('suppresses a favorable quality badge when either compared setup is unreliable', () => {
@@ -591,10 +604,10 @@ describe('confidence', () => {
     result.pass_rate = { mean: 1, min: 1, max: 1, per_repeat: [1] }
     const confidence = confidenceFor(open, result)
     assert.equal(confidence.small, true)
-    assert.equal(confidence.badge, '3 runs, small sample')
+    assert.equal(confidence.badge, '3 answers, small sample')
     assert.ok(
       confidence.lines.includes(
-        "3 of 3 runs passed. The pass rate's 95% interval is 43.9%\u2013100%: with this many runs, the true rate could be anywhere in it.",
+        "3 of 3 answers passed. The pass rate's 95% interval is 43.9%\u2013100%: with this many answers, the true rate could be anywhere in it.",
       ),
     )
     assert.ok(confidence.lines.some((line) => line.startsWith('Fewer than 20')))

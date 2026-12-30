@@ -164,6 +164,35 @@ function Picker({
   const byId = new Map(runs.map((run) => [run.id, run]))
   const full = picked.length >= MAX_RUNS
   const ready = picked.length >= MIN_RUNS
+  const comparable = groups.filter((group) => group.runs.length >= MIN_RUNS)
+  const singles = groups.filter((group) => group.runs.length < MIN_RUNS)
+  const [showSingles, setShowSingles] = useState(false)
+  const singlesOpen =
+    showSingles ||
+    comparable.length === 0 ||
+    singles.some((group) => picked.includes(group.runs[0].id))
+  const runRow = (run: CompareRun, extra?: string[]) => {
+    const checked = picked.includes(run.id)
+    return (
+      <li key={run.id}>
+        <label className="cmp-run">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={!checked && full}
+            onChange={() => onToggle(run.id)}
+          />
+          <span className="visually-hidden">Pick </span>
+          <span>
+            <strong>{run.label}</strong>
+            <small>
+              {[runWhen(run), ...(extra ?? []), runDetail(run)].join(' · ')}
+            </small>
+          </span>
+        </label>
+      </li>
+    )
+  }
   return (
     <section className="cmp-picker" aria-labelledby="cmp-picker-title">
       <h2 id="cmp-picker-title">Pick runs to compare</h2>
@@ -186,48 +215,51 @@ function Picker({
           </a>
         </div>
       ) : (
-        groups.map((group) => (
-          <fieldset key={group.key} className="cmp-group">
-            <legend>
-              {testSetName(group.datasetId, names)}
-              <span>
-                {' · '}
-                {group.runs.length} {group.runs.length === 1 ? 'run' : 'runs'} ·
-                fingerprint <code>{group.fingerprint.slice(0, 12)}</code>
-              </span>
-            </legend>
-            {group.runs.length < MIN_RUNS && (
+        <>
+          <h3 className="cmp-ready">
+            {comparable.length
+              ? 'Ready to compare'
+              : 'No test set has two runs yet'}
+          </h3>
+          {comparable.map((group) => (
+            <fieldset key={group.key} className="cmp-group">
+              <legend>
+                {testSetName(group.datasetId, names)}
+                <span>
+                  {' · '}
+                  {group.runs.length} runs · fingerprint{' '}
+                  <code>{group.fingerprint.slice(0, 12)}</code>
+                </span>
+              </legend>
+              <ul>{group.runs.map((run) => runRow(run))}</ul>
+            </fieldset>
+          ))}
+          {singles.length > 0 && (
+            <details
+              className="cmp-singles"
+              open={singlesOpen}
+              onToggle={(event) => setShowSingles(event.currentTarget.open)}
+            >
+              <summary>
+                {singles.length}{' '}
+                {singles.length === 1
+                  ? 'test set has only one run'
+                  : 'test sets have only one run'}
+              </summary>
               <p className="cmp-quiet">
-                Only one run of this test set. Run this suite again as a
-                Benchmark to compare.
+                To compare one, run the same test set again as a Benchmark.
               </p>
-            )}
-            <ul>
-              {group.runs.map((run) => {
-                const checked = picked.includes(run.id)
-                return (
-                  <li key={run.id}>
-                    <label className="cmp-run">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!checked && full}
-                        onChange={() => onToggle(run.id)}
-                      />
-                      <span className="visually-hidden">Pick </span>
-                      <span>
-                        <strong>{run.label}</strong>
-                        <small>
-                          {runWhen(run)} · {runDetail(run)}
-                        </small>
-                      </span>
-                    </label>
-                  </li>
-                )
-              })}
-            </ul>
-          </fieldset>
-        ))
+              <ul>
+                {singles.map((group) =>
+                  runRow(group.runs[0], [
+                    testSetName(group.datasetId, names),
+                    `fingerprint ${group.fingerprint.slice(0, 12)}`,
+                  ]),
+                )}
+              </ul>
+            </details>
+          )}
+        </>
       )}
       {unavailable.length > 0 && (
         <details className="cmp-unavailable">

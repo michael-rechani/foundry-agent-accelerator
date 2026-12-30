@@ -339,10 +339,10 @@ function measurements(result: ExperimentResult): [string, string | null][] {
     ],
     ['Tokens per case', parts.length ? parts.join(', ') : null],
     [
-      'Lowest to highest run',
+      'Lowest to highest repeat',
       range(result.pass_rate?.min ?? null, result.pass_rate?.max ?? null),
     ],
-    ['Pass rate of each run', perRunLabel(result.pass_rate?.per_repeat)],
+    ['Pass rate of each repeat', perRunLabel(result.pass_rate?.per_repeat)],
   ]
 }
 

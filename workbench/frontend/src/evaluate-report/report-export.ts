@@ -401,19 +401,24 @@ export function buildExport(
     ? 'answers checked'
     : errors
       ? 'scored answers'
-      : 'runs'
+      : 'answers'
   const rateValue = quality.value ?? 'Not measured'
   const singular: Record<string, string> = {
     'answers checked': 'answer checked',
     'scored answers': 'scored answer',
-    runs: 'run',
+    answers: 'answer',
   }
   const counted =
     denominator === null
       ? ''
       : `${denominator.toLocaleString('en-US')} ${denominator === 1 ? singular[denominatorLabel] : denominatorLabel}`
   const filterStops = result?.safety_filter_stops
-  const safetySummary = safetyStoppedSummary(passed, denominator, filterStops)
+  const safetySummary = safetyStoppedSummary(
+    passed,
+    denominator,
+    filterStops,
+    confidence.repeats,
+  )
   const summary = safetySummary
     ? `${safetySummary}: ${rateValue}`
     : denominator === 0

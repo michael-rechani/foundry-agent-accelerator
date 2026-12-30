@@ -342,17 +342,19 @@ test('Evaluate has a sample-size badge that explains itself and closes with Esca
 }) => {
   await openEvaluate(page)
   const badge = scorecard(page).getByRole('button', { name: /^Sample size/ })
-  await expect(badge).toContainText('120 runs')
+  await expect(badge).toContainText('120 answers')
   await badge.click()
   await expect(badge).toHaveAttribute('aria-expanded', 'true')
   const note = page.getByRole('group', { name: 'About the sample size' })
-  await expect(note).toContainText('120 runs: 40 cases, each answered 3 times')
+  await expect(note).toContainText(
+    '120 answers: 40 cases, each answered 3 times',
+  )
   await page.keyboard.press('Escape')
   await expect(note).toHaveCount(0)
   await expect(badge).toBeFocused()
 
   await pickSetup(page, 'Imported run (partial data)')
-  await expect(badge).toContainText('40 runs')
+  await expect(badge).toContainText('40 answers')
   await badge.click()
   await expect(note).toBeVisible()
   await page.getByRole('heading', { level: 1 }).click()
@@ -462,7 +464,7 @@ test('Evaluate expands the cases that did not pass and shows a blocked case as B
   await expect(blocked.locator('.ev-case-body')).toBeHidden()
   await blocked.locator('summary').click()
   await expect(blocked.locator('.ev-case-body')).toContainText(
-    'Blocked in 1 of 3 runs',
+    'Blocked in 1 of 3 repeats',
   )
   const failed = section
     .locator('.ev-case')
@@ -480,9 +482,9 @@ test('Evaluate says every case passed only when the report shows it, under a neu
     section.getByRole('heading', { level: 3, name: 'Case results' }),
   ).toBeVisible()
   await expect(section).toContainText('Every case passed')
-  await expect(section).toContainText('120 questions were asked')
+  await expect(section).toContainText('All 120 answers passed.')
   await expect(section).not.toContainText('did not pass')
-  await expect(tile(page, 'Quality')).toContainText('Same in every run')
+  await expect(tile(page, 'Quality')).toContainText('Same in every repeat')
 
   await pickSetup(page, 'Imported run (partial data)')
   await expect(section).not.toContainText('Every case passed')

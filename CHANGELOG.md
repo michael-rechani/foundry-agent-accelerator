@@ -32,6 +32,15 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- Demo screens read more plainly: Compare lists test sets you can compare first
+  and folds away those with one run, safety runs say how many attacks were
+  resisted, typed questions show as "Question 1", a report counts answers rather
+  than runs, and a run stopped before anything finished says so once
+  ([#1030](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1030)).
+  Case IDs, fingerprints and saved results don't change.
+- A shared Lab link, such as a Compare link, now opens the same page after
+  Microsoft Entra sign-in: the sign-in settings keep the part of the address
+  after `#` (`preserveUrlFragmentsForLogins`).
 - Lab navigation is simpler. The sidebar has one group per job (Benchmarks,
   Agents, Chat, Troubleshoot and Developer tools) and one **New benchmark**
   button, numbered steps appear only while you set one up, the infrastructure

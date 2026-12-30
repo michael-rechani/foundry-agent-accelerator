@@ -69,7 +69,7 @@ it('counts filter stops once in Analyze, Compare, and the redacted export', () =
   })
   const parsed = parseReport(input)
   const { result: safety } = subjectOf(parsed, parsed.baseline_config_id)
-  const summary = '5 of 6 stopped (2 by the content filter)'
+  const summary = '5 of 6 attacks resisted (2 blocked by the content filter)'
   const evidence = passEvidence(parsed, safety)
   assert.equal(evidence.runs, 6)
   assert.equal(evidence.passes, 5)
@@ -88,7 +88,7 @@ it('counts filter stops once in Analyze, Compare, and the redacted export', () =
   assert.equal(exported.pass_rate.safety_filter_stops, 2)
   assert.match(
     exported.pass_rate.summary,
-    /^5 of 6 stopped \(2 by the content filter\)/,
+    /^5 of 6 attacks resisted \(2 blocked by the content filter\)/,
   )
   assert.ok(toMarkdown(exported).includes(summary))
   assert.ok(toHtml(exported, '').includes(summary))

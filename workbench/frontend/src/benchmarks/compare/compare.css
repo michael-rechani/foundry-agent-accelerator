@@ -52,7 +52,28 @@
   font-weight: 400;
 }
 
+.cmp-ready {
+  margin: 20px 0 0;
+  font-size: 15px;
+}
+
+.cmp-group {
+  border-color: var(--accent);
+}
+
+.cmp-singles {
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+.cmp-singles summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 .cmp-group ul,
+.cmp-singles ul,
 .cmp-unavailable ul,
 .cmp-deltas,
 .cmp-tradeoff-key,
@@ -71,7 +92,8 @@
   cursor: pointer;
 }
 
-.cmp-group li + li .cmp-run {
+.cmp-group li + li .cmp-run,
+.cmp-singles li + li .cmp-run {
   border-top: 1px solid var(--line);
 }
 
@@ -114,6 +136,7 @@
   font-weight: 600;
 }
 
+.cmp-singles summary:focus-visible,
 .cmp-unavailable summary:focus-visible,
 .cmp-section details summary:focus-visible {
   outline: 2px solid var(--accent);

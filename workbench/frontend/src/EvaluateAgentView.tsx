@@ -68,7 +68,7 @@ import {
   type EvaluateRun,
   type RunState,
   type TestSet,
-  spentWords,
+  stoppedNotice,
 } from './evaluate'
 import { qualityUsdAtMost } from './quality-scores'
 
@@ -224,13 +224,7 @@ export function RunPanel({
       )}
       {run?.state === 'stopped' && (
         <p className="exp-notice eval-notice" role="status">
-          {run.stopNote ? `${run.stopNote} ` : ''}
-          {run.spentUsd === null
-            ? 'Stopped early. What it spent is unknown.'
-            : `Stopped early after spending ${spentWords(run)}.`}{' '}
-          {run.progress.done
-            ? 'The results below cover only what finished.'
-            : 'Nothing had finished, so there are no results.'}
+          {stoppedNotice(run)}
         </p>
       )}
       {run?.state === 'interrupted' && (

@@ -4,7 +4,13 @@ import { TraceView } from '../chat/trace/TraceView'
 import { categoryTitles, type ExperimentConfig } from '../experiments'
 import type { ExperimentResult } from '../experiments'
 import { buildCaseTrace, caseTraceContext } from './case-trace'
-import { runsSentence, statusLabels, type CaseOutcome } from './report-model'
+import {
+  caseSubject,
+  runsSentence,
+  statusLabels,
+  type CaseOutcome,
+} from './report-model'
+import { CaseId } from './CaseId'
 
 // One case that did not pass: its summary and reasons, and a button that opens
 // its step-by-step trace under the row.
@@ -45,7 +51,7 @@ export function CaseRow({
       <div className="ev-case-row">
         <details className="ev-case">
           <summary>
-            <code className="ev-case-id">{row.caseId}</code>
+            <CaseId className="ev-case-id" id={row.caseId} />
             <span className="ev-case-kind">{kind}</span>
             <span className={`ev-status ev-status-${row.status}`}>
               {statusLabels[row.status]}
@@ -70,7 +76,7 @@ export function CaseRow({
           className="ev-trace-button"
           aria-expanded={open}
           aria-controls={panelId}
-          aria-label={`${open ? 'Hide' : 'View'} trace of case ${row.caseId}`}
+          aria-label={`${open ? 'Hide' : 'View'} trace of ${caseSubject(row.caseId)}`}
           onClick={() => setOpen((value) => !value)}
         >
           <ListTree size={13} aria-hidden="true" />
@@ -81,11 +87,14 @@ export function CaseRow({
         id={panelId}
         className="ev-case-trace"
         role="region"
-        aria-label={`Trace of case ${row.caseId}`}
+        aria-label={`Trace of ${caseSubject(row.caseId)}`}
         hidden={!open}
       >
         {trace && (
-          <TraceView trace={trace} title={`Trace of case ${row.caseId}`} />
+          <TraceView
+            trace={trace}
+            title={`Trace of ${caseSubject(row.caseId)}`}
+          />
         )}
       </div>
     </div>

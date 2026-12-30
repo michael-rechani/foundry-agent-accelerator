@@ -767,6 +767,28 @@ export function spentWords(run: EvaluateRun): string | null {
   return `${run.unknownCostQuestions ? 'at least ' : ''}${usd(run.spentUsd)}`
 }
 
+export function stoppedNotice(run: EvaluateRun): string {
+  const spent = spentWords(run)
+  const unknown = 'What it spent is unknown.'
+  // A run with repeats has no report until one full repeat finishes.
+  if (run.progress.done && (run.report || run.repeats <= 1)) {
+    const spend =
+      spent === null
+        ? `Stopped early. ${unknown}`
+        : `Stopped early after spending ${spent}.`
+    return `${run.stopNote ? `${run.stopNote} ` : ''}${spend} The results below cover only what finished.`
+  }
+  const why =
+    run.stopNote?.replace(
+      ' The report covers the questions answered so far.',
+      '',
+    ) || 'The run stopped early.'
+  const missing = run.progress.done
+    ? 'No full repeat finished'
+    : 'Nothing had finished'
+  return `${why} ${missing}, so there are no results. ${spent === null ? unknown : `It spent ${spent}.`}`
+}
+
 export function unknownCostNote(run: EvaluateRun): string {
   const count = run.unknownCostQuestions
   if (!count) return ''

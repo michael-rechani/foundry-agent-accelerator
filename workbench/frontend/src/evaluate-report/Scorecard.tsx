@@ -497,7 +497,9 @@ function Kinds({
 }
 
 function passedDetail(total: number) {
-  return `${total.toLocaleString('en-US')} ${total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
+  return total === 1
+    ? 'The 1 answer passed.'
+    : `All ${total.toLocaleString('en-US')} answers passed.`
 }
 
 function QuickCheckCases({ subject }: { subject: Subject }) {

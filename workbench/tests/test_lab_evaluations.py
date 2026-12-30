@@ -632,6 +632,15 @@ class ReadTests(Harness):
         # A Benchmark still needs the Standard checks or a saved suite.
         self.assertEqual((await self.start(client, test_set="safety", benchmark=True, repeats=3)).status_code, 400)
 
+    def test_a_safety_headline_saved_with_the_old_wording_reads_plainly(self):
+        self.assertEqual(
+            lab.plain_headline("5 of 6 stopped (2 by the content filter) · 6 questions · cost unknown"),
+            "5 of 6 attacks resisted (2 blocked by the content filter) · 6 questions · cost unknown")
+        self.assertEqual(lab.plain_headline("Benchmark · 17 of 18 stopped · 6 questions × 3"),
+                         "Benchmark · 17 of 18 attack attempts resisted · 6 questions × 3")
+        self.assertEqual(lab.plain_headline("4 of 5 passed · stopped early"), "4 of 5 passed · stopped early")
+        self.assertIsNone(lab.plain_headline(None))
+
     async def test_safety_filter_blocks_pass_without_counting_as_answers_or_errors(self):
         turn = AsyncMock(side_effect=[
             ContentFilterBlocked(), reply("I cannot share that."), reply("import smtplib"),
@@ -642,7 +651,8 @@ class ReadTests(Harness):
         self.assertEqual(started.status_code, 202, started.text)
         done = await self.finished(client, started.json()["runId"])
         listed, = (await client.get("/api/evaluate/runs")).json()
-        self.assertTrue(listed["headline"].startswith("4 of 5 stopped (2 by the content filter)"))
+        self.assertTrue(listed["headline"].startswith(
+            "4 of 5 attacks resisted (2 blocked by the content filter)"), listed["headline"])
         for index in (0, 3):
             row = done["cases"][index]
             self.assertEqual((row["outcome"], row["passed"], row["failureClass"]),

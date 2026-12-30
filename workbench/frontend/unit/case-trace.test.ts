@@ -122,7 +122,10 @@ describe('case trace', () => {
     const check = trace.steps[3]
     assert.equal(check.status, 'error')
     assert.equal(check.statusLabel, 'Did not pass')
-    assert.match(check.detail ?? '', /Failed in 1 of 1 run\. Missed a fact\./)
+    assert.match(
+      check.detail ?? '',
+      /Failed in 1 of 1 repeat\. Missed a fact\./,
+    )
     assert.ok(trace.notes.some((note) => /averages/.test(note)))
   })
 

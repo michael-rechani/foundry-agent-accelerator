@@ -259,7 +259,9 @@ test('the cases run one at a time and every answer is left for a person to read'
   await panel.getByRole('button', { name: 'Write test cases' }).click()
   await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
 
-  await expect(panel).toContainText('2 of 3 runs passed the automatic checks')
+  await expect(panel).toContainText(
+    '2 of 3 answers passed the automatic checks',
+  )
   await expect(panel).toContainText('read each answer against its rubric')
   await expect(panel).toContainText('asks no question')
   await expect(panel).toContainText('Did not pass the checks')
@@ -327,7 +329,7 @@ test('a busy Lab stops the run and it can continue without repeating finished ca
   await panel
     .getByRole('button', { name: 'Continue (2 test calls left)' })
     .click()
-  await expect(panel).toContainText('2 of 3 runs passed')
+  await expect(panel).toContainText('2 of 3 answers passed')
   await expect(panel.getByRole('alert')).toHaveCount(0)
   expect(tests.runs.map((run) => run.case.id)).toEqual([
     'grounded-hours',
@@ -430,7 +432,7 @@ test('a failed case can get a proposed revision that is applied only on accept',
 
   await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
   await expect(panel).toContainText(
-    '3 of 3 runs passed the automatic checks under the revised instructions',
+    '3 of 3 answers passed the automatic checks under the revised instructions',
   )
   expect(tests.runs).toHaveLength(6)
   for (const run of tests.runs.slice(0, 3))
@@ -465,7 +467,7 @@ test('the re-run covers the failures and a small sample of passes, and says what
   await panel.getByRole('button', { name: 'Accept revision' }).click()
   await expect(panel).toContainText('Run 3 cases again')
   await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
-  await expect(panel).toContainText('3 of 3 runs passed')
+  await expect(panel).toContainText('3 of 3 answers passed')
   expect(tests.runs.slice(5).map((run) => run.case.id)).toEqual([
     'grounded-hours',
     'missing-date',
@@ -504,7 +506,7 @@ test('revisions stop at the limit and the rest is left to the person', async ({
     ).toContainText(`Proposed revision ${round} of 2`)
     await panel.getByRole('button', { name: 'Accept revision' }).click()
     await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
-    await expect(panel).toContainText('2 of 3 runs passed')
+    await expect(panel).toContainText('2 of 3 answers passed')
   }
   expect(tests.revisions).toHaveLength(2)
   await expect(panel.getByRole('button', { name: propose })).toHaveCount(0)
@@ -742,7 +744,7 @@ test('leaving Chat pauses tests without discarding finished calls or restarting 
     .getByRole('button', { name: 'Design in plain English' })
     .click()
   await expect(panel).toContainText('Stopped. A call already sent')
-  await expect(panel).toContainText('1 of 1 run passed')
+  await expect(panel).toContainText('1 of 1 answer passed')
   expect(tests.runs.map((run) => run.case.id)).toEqual([
     'grounded-hours',
     'missing-date',
@@ -751,7 +753,7 @@ test('leaving Chat pauses tests without discarding finished calls or restarting 
   await panel
     .getByRole('button', { name: 'Continue (2 test calls left)' })
     .click()
-  await expect(panel).toContainText('2 of 3 runs passed')
+  await expect(panel).toContainText('2 of 3 answers passed')
   expect(tests.runs.map((run) => run.case.id)).toEqual([
     'grounded-hours',
     'missing-date',
@@ -770,7 +772,7 @@ test('discarding a saved conversation still warns about its local spec-card work
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Spec-card tests')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(panel).toContainText('2 of 3 runs passed')
+  await expect(panel).toContainText('2 of 3 answers passed')
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
   await dialog.getByRole('button', { name: 'Start new chat' }).click()
   await expect(card).toHaveCount(0)

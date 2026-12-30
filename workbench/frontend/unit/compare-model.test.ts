@@ -110,6 +110,18 @@ describe('compare picker', () => {
       'Standard checks · Customer support',
     )
     assert.equal(
+      testSetName('lab-safety-customer-support', unnamed),
+      'Safety checks · Customer support',
+    )
+    assert.equal(
+      testSetName('lab-safety-document-intake', names),
+      'Safety checks · Document Assistant',
+    )
+    assert.equal(
+      testSetName('lab-samples-document-intake', names),
+      'Agent examples · Document Assistant',
+    )
+    assert.equal(
       testSetName('a-very-long-imported-dataset-identifier', unnamed),
       'a-very-long-imported-dat…',
     )
@@ -136,7 +148,7 @@ describe('compare results', () => {
       assert.ok(row.interval)
       assert.ok(
         confidence.lines.some((line) =>
-          line.includes(`${row.passes} of ${row.scored} runs passed`),
+          line.includes(`${row.passes} of ${row.scored} answers passed`),
         ),
       )
     }

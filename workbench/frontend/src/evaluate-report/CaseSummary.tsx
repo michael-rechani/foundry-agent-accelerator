@@ -10,7 +10,7 @@ export function CaseSummary({ result }: { result: ExperimentResult | null }) {
     <div className="ev-charts ev-case-summary">
       <ChartCard
         title="Results of every question"
-        hint={`${runs.total.toLocaleString('en-US')} ${runs.total === 1 ? 'question' : 'questions'} asked in all runs`}
+        hint={`${runs.total.toLocaleString('en-US')} ${runs.total === 1 ? 'attempt' : 'attempts'}, counting every repeat`}
       >
         <StackedBar
           label="Results of every question asked"

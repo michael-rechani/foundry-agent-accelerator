@@ -177,6 +177,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }, testInfo) => {
     await page.emulateMedia({ colorScheme })
     await openCompare(page)
+    await page.getByText('1 test set has only one run').click()
     await compare(page, ['Support agent v1', 'Sales agent'])
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('These runs can’t be compared')
@@ -493,8 +494,16 @@ test('lists runs that cannot be compared with the reason', async ({ page }) => {
   await expect(page.locator('.cmp-unavailable')).toContainText(
     'Custom questions are not stored',
   )
-  await expect(page.locator('.cmp-group')).toHaveCount(2)
-  await expect(page.getByText('Only one run of this test set.')).toBeVisible()
+  await expect(page.locator('.cmp-group')).toHaveCount(1)
+  await expect(
+    page.getByRole('heading', { name: 'Ready to compare' }),
+  ).toBeVisible()
+  // Sets with one run are listed under one collapsed line, with the reason said once.
+  const singles = page.getByText('1 test set has only one run')
+  await expect(pick(page, 'Sales agent')).toBeHidden()
+  await singles.click()
+  await expect(pick(page, 'Sales agent')).toBeVisible()
+  await expect(page.getByText(/run the same test set again/)).toHaveCount(1)
 })
 
 test('works from the keyboard and opens the case drawer from the heatmap', async ({
@@ -538,6 +547,7 @@ test('caps the picks at four and lets the baseline be chosen', async ({
     'Support agent v2 \\(mini model\\)',
   ])
     await pick(page, label).check()
+  await page.getByText('1 test set has only one run').click()
   await expect(pick(page, 'Sales agent')).toBeDisabled()
   await expect(page.getByText('Remove one to pick another.')).toBeVisible()
   await pick(page, 'Support agent v2 \\(mini model\\)').uncheck()

@@ -3,6 +3,7 @@ import type { RunSuite } from '../evaluate'
 import { foundryAgentUrl } from '../foundry-links'
 import { caseHash, viewHashes } from '../navigation'
 import { subjectOf } from '../evaluate-report/report-model'
+import { CaseId } from '../evaluate-report/CaseId'
 import { getSuite } from './suites'
 import {
   failingCases,
@@ -42,7 +43,7 @@ function useSuitePoints(suite: RunSuite | undefined) {
 function CaseName({ item }: { item: FailingCase }) {
   return (
     <>
-      <code>{item.caseId}</code>
+      <CaseId id={item.caseId} />
       {item.repeat !== null && <> · repeat {item.repeat}</>}
     </>
   )

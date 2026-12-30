@@ -617,7 +617,7 @@ export function SpecTestPanel({
           )}
           {started && (
             <p className="spec-test-summary" role="status">
-              {summary.passed} of {plural(summary.runs, 'run')} passed the
+              {summary.passed} of {plural(summary.runs, 'answer')} passed the
               automatic checks
               {rounds.length > 0 && ' under the revised instructions'}. That is
               not proof the draft is right: read each answer against its rubric.

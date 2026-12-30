@@ -153,7 +153,8 @@ resource "azapi_resource" "entra_auth" {
         }
       }
       login = {
-        preserveUrlFragmentsForLogins = false
+        # The Lab's routes are URL fragments, so a shared link must survive sign-in.
+        preserveUrlFragmentsForLogins = true
         tokenStore = {
           enabled = false
         }

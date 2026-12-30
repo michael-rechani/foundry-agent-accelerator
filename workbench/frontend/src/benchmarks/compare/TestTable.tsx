@@ -7,7 +7,7 @@ import {
   type ExperimentReport,
 } from '../../experiments'
 import { FailureHeatmap } from '../../evaluate-report/FailureHeatmap'
-import type { ReportOrigin } from '../../evaluate-report/report-model'
+import { caseName, type ReportOrigin } from '../../evaluate-report/report-model'
 import {
   activeFilterCount,
   changeCounts,
@@ -396,10 +396,10 @@ export function TestTable({
                         type="button"
                         className="cmp-count"
                         data-test-row={row.key}
-                        aria-label={`Open ${row.caseId} side by side`}
+                        aria-label={`Open ${caseName(row.caseId)} side by side`}
                         onClick={() => onOpen(row.key)}
                       >
-                        {row.caseId}
+                        {caseName(row.caseId)}
                       </button>
                       <small>{categoryName(row.category)}</small>
                     </th>

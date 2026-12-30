@@ -233,16 +233,22 @@ const shortId = (id: string, keep = 24) =>
 const humanize = (id: string) =>
   id ? id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ') : id
 
-// A person's name for a test set: the saved suite and version, or the Standard checks of an agent template.
+const fixedSets: Record<string, string> = {
+  standard: 'Standard checks',
+  safety: 'Safety checks',
+  samples: 'Agent examples',
+}
+
+// A person's name for a test set: the saved suite and version, or a built-in set of an agent template.
 export function testSetName(datasetId: string, names: TestSetNames): string {
   const suite = /^(suite-[0-9a-f]+)-v(\d+)$/.exec(datasetId)
   if (suite) {
     const name = names.suites.get(suite[1])
     return `${name ?? `Saved suite ${suite[1].slice(6, 14)}`} · version ${suite[2]}`
   }
-  const standard = /^lab-standard-(.+)$/.exec(datasetId)
-  if (standard)
-    return `Standard checks · ${names.templates.get(standard[1]) ?? humanize(standard[1])}`
+  const fixed = /^lab-(standard|safety|samples)-(.+)$/.exec(datasetId)
+  if (fixed)
+    return `${fixedSets[fixed[1]]} · ${names.templates.get(fixed[2]) ?? humanize(fixed[2])}`
   return shortId(datasetId)
 }
 
@@ -340,6 +346,7 @@ export function setupMetrics(report: ExperimentReport): SetupMetrics[] {
       evidence.passes,
       evidence.runs,
       result?.safety_filter_stops,
+      evidence.repeats,
     )
     const cost = result?.cost_per_100_conversations_usd ?? null
     const perSuccess = costPerSuccess(

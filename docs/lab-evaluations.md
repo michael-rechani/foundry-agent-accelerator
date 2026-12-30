@@ -701,7 +701,7 @@ Leaving errors out must not hide an unreliable agent. A run is **inconclusive** 
 errored, or when any errored and fewer than 5 answers are left to score (`MAX_ERROR_SHARE` and `MIN_SCORED` in
 `scoring_contract.py`). Its report opens the limits with that, its headline ends in `inconclusive`, the quality tile
 says `Inconclusive: K of N not answered (errors)`, and the sample badge says `inconclusive`. Any errors at all are
-named on the quality tile. The sample badge counts the scored runs, not every question asked. Both report checkers
+named on the quality tile. The sample badge counts the scored answers, not every question asked. Both report checkers
 refuse a report whose pass rate isn't passed / scored from its `outcome_counts`.
 
 Above the cases that did not pass, a stacked bar shows passed, did not pass, blocked and no answer (error, not

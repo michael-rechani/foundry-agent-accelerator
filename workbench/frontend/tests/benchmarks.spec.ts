@@ -118,10 +118,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Open result' }).click()
     const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
     const first = heatmap.getByRole('button', {
-      name: /your-question-1.*Did not pass a check/,
+      name: /Question 1.*Did not pass a check/,
     })
     const second = heatmap.getByRole('button', {
-      name: /your-question-2.*Passed/,
+      name: /Question 2.*Passed/,
     })
     await expect(first).toHaveAttribute('tabindex', '0')
     await expect(second).toHaveAttribute('tabindex', '-1')
@@ -142,7 +142,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(first).toBeFocused()
     await page.keyboard.press('Enter')
     const drawer = page.getByRole('dialog', {
-      name: 'Case details: your-question-1',
+      name: 'Case details: Question 1',
     })
     await expect(drawer.getByRole('button', { name: 'Close' })).toBeFocused()
     await expect(drawer).toContainText('the expected point was not found')
@@ -541,12 +541,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
       testInfo,
       `benchmark-improve-cases-${colorScheme}.png`,
     )
-    await item.getByRole('link', { name: /your-question-1 · repeat 1/ }).click()
+    await item.getByRole('link', { name: /Question 1 · repeat 1/ }).click()
     await expect(page).toHaveURL(
       /#benchmarks\/results\?case=your-question-1&repeat=1$/,
     )
     const drawer = page.getByRole('dialog', {
-      name: 'Case details: your-question-1',
+      name: 'Case details: Question 1',
     })
     await expect(drawer).toBeVisible()
   })
