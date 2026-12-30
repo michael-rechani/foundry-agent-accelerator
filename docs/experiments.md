@@ -20,7 +20,7 @@ Maintainers running approved live batches should use the
 
 To check one agent from the Lab itself, with no command line, see
 [Evaluate an agent from the Lab](lab-evaluations.md). Those runs appear beside the committed reports,
-labelled as made in this Lab.
+labeled as made in this Lab.
 
 ## Start with one comparison
 
@@ -40,7 +40,7 @@ labelled as made in this Lab.
 python evaluations/experiments.py render evaluations/experiments/reports/support-router-vs-gpt-4-1.json
 ```
 
-## The six commands
+## The seven commands
 
 | Command | What it does | Cost |
 | --- | --- | --- |
@@ -544,7 +544,7 @@ python evaluations/experiments.py import (Get-ChildItem evaluations/experiments/
 
 ### See reports in the Lab
 
-**Evaluate** (`/#experiments`) is always in the sidebar. **Experiments** shows
+**Benchmarks** > **Results** (`/#benchmarks/results`) is always in the sidebar. It shows
 a report as an agent scorecard. The header names the agent, the test set
 (cases and repeats), the date and where the report came from, with a plain
 statement of the verdict: within limits, not enough evidence or outside
@@ -563,7 +563,7 @@ the check, so a mistyped limit never falls back to a looser default; the Lab
 still shows such a report, and says which threshold it ignored.
 Three tiles show the automated-check pass rate, typical and slow reply times,
 and estimated cost per 100 conversations. Below them come the cases
-that did not pass (a case the platform content filter blocked is labelled
+that did not pass (a case the platform content filter blocked is labeled
 **Blocked**), then the pass rate for each kind of test. A small sample-size
 badge explains how much data stands behind the numbers.
 
@@ -574,8 +574,8 @@ setup** holds the side-by-side numbers, **More measurements and setup** holds
 the rest, and **Method and limits** holds the caveats and the rules behind a
 verdict. All three are closed until opened. When more than one agent has
 reports, an **Agent** picker narrows the list to one agent; the library's
-**Evaluate** action sets it for you. **Performance & pricing** is a separate
-tab. The runner does not emit the `improvement` verdict yet; the page is
+**Evaluate** action sets it for you. **Performance & pricing** is under
+**Troubleshoot**. The runner does not emit the `improvement` verdict yet; the page is
 ready for it.
 
 The page only reads the JSON files in `workbench/experiment_reports/`, which
@@ -805,6 +805,18 @@ See [Evaluations](evaluations.md) and the
 [judge smoke definition](../evaluations/experiments/definitions/live-support-judge-smoke.json).
 The [private runner runbook](experiments-private-runs.md) gives the capped
 commands and evidence steps for the next live runs.
+
+## Foundry evaluation tools
+
+Microsoft Foundry has its own evaluation options. This repo doesn't set up or
+enable any of them.
+
+- [Benchmarks in Microsoft Foundry](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/benchmarks-in-microsoft-foundry-preview-standardized-model-and-agent-quality-che/4523711)
+  (preview): standardized quality checks for models and agents.
+- [Model leaderboards](https://learn.microsoft.com/azure/foundry/concepts/model-benchmarks):
+  published model results for shortlisting.
+- [AI Agent Evaluations](https://github.com/microsoft/ai-agent-evals): runs
+  agent evaluations from a CI pipeline.
 
 ## Limits in v1
 

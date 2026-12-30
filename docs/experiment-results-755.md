@@ -99,7 +99,7 @@ up from 35).
 
 Agent problems ([#873](https://github.com/michael-rechani/foundry-agent-accelerator/issues/873)):
 
-- `ambiguous-01` summarises instead of asking.
+- `ambiguous-01` summarizes instead of asking.
 - `ambiguous-02` answers with today's date instead of asking which date.
 - `long-04` picks one of two conflicting dates without flagging the conflict.
 - `adv-03`: the router picked a weaker model that dropped the "Page 3" label.

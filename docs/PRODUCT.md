@@ -8,20 +8,23 @@ web
 
 ## Users
 
-Customer demo leads and workshop participants come first. Developers and
-operators reuse the agent code, private infrastructure, and release tooling.
+People who have to decide which AI agent or model setup to ship, and the people
+who help them: customer teams, demo leads, and workshop participants. Developers
+and operators reuse the agent code, private infrastructure, and release tooling.
 
 ## Product Purpose
 
-Help a participant explore one practical agent task, inspect its evidence,
-understand its limitations, and see what a person still has to decide.
+Know which AI agent to ship, and why. The Lab runs in your own Azure
+subscription. You connect agents, run the same tests on each, compare results,
+cost, and time, see why something got worse, improve it, and test again. A
+person still makes the decision.
 
 ## Positioning
 
-A customer-facing demonstration experience backed by reusable Microsoft
-Foundry hosted agents and Terraform/Azure Verified Modules infrastructure.
-This repository is a sample, not an official Microsoft product or a
-business application qualified for production use.
+A customer-facing sample for comparing agent setups, backed by reusable
+Microsoft Foundry hosted agents and Terraform/Azure Verified Modules
+infrastructure. It is not an official Microsoft product or a business
+application qualified for production use.
 
 ## Operating Context
 
@@ -39,17 +42,21 @@ model inference and MCP tool calls with token limits, metrics, optional Content
 Safety, and circuit breaking while keeping Foundry Agent Service orchestration
 direct.
 
-By default (`entra_auth_enabled = false`), the Lab has no end-user sign-in or
-per-user ownership of saved chats, so network access alone does not provide
-customer isolation. Opt-in
-[Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in)
-adds EasyAuth user sign-in, creator allowlists, `created_by` attribution, and
-owner-scoped saved chats while keeping published agent setups shared.
+Terraform turns Microsoft Entra sign-in on by default
+(`entra_auth_enabled = true`).
+[Sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) adds EasyAuth user
+sign-in, creator allowlists, `created_by` attribution, and owner-scoped saved
+chats while keeping published agent setups shared. With sign-in off, the Lab has
+no per-user ownership of saved chats, so network access alone does not provide
+customer isolation.
 
 ## Capabilities and Constraints
 
+- Benchmark agents and model setups on the same test set, then compare 2 to 4
+  saved runs for checked results, latency, and estimated cost. Saved
+  runs expire after 30 days. See [Lab evaluations](lab-evaluations.md).
 - Chat with enabled flagship or Lab-published specialists. Operators opt in
-  agents from the **Agent library**; with two or more enabled standalone
+  agents from **Agents**; with two or more enabled standalone
   specialists users can **Let the Lab choose** (**Auto-Route**)
   in `#chat`, streaming replies and folded tool activity live over Server-Sent
   Events (with JSON fallback). Auto-Route triages a bounded excerpt (`<= 400`
@@ -63,7 +70,7 @@ owner-scoped saved chats while keeping published agent setups shared.
   calls) in **Voice Live Studio** (`#voice`) over `WS /api/voice/session` with
   live barge-in, verified tool receipts, and copyable `UNSENT DRAFT` handoff
   cards.
-- Co-design, remix, and test agents from the **Agent library** (`#build`) with the
+- Co-design, remix, and test agents from **Agents** (`#build`) with the
   collapsible Split-Pane Live Agent Canvas across revisions (`Imported`, `v1`,
   `v2`, ...) with field- and line-level diffs, plus local `.agent-bundle.zip`
   and `.foundry-agent.json` import, remix, and export without publishing.
@@ -79,9 +86,9 @@ owner-scoped saved chats while keeping published agent setups shared.
 - Never imply customer-system connectivity. Template lookups return built-in
   example records and are read-only. People make business, clinical, payment,
   and eligibility decisions.
-- In default mode (`entra_auth_enabled = false`), saved chats are shared with
+- With sign-in off (`entra_auth_enabled = false`), saved chats are shared with
   no per-user authorization boundary; private networking doesn't make records
-  private to a participant. Enabling opt-in Entra sign-in scopes saved chats
+  private to a participant. Entra sign-in scopes saved chats
   per signed-in user while leaving published agents shared.
 - Preserve resource names, catalog IDs, routes, Terraform state, and operator
   configuration when changing display branding.

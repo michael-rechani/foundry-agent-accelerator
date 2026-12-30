@@ -10,7 +10,7 @@ DB, and other platform dependencies private.
 > This repository does **not** deploy Application Gateway. The maintainers' Lab
 > uses Front Door Premium with Private Link and Microsoft Entra sign-in.
 > Front Door is off by default in Terraform. The implementation admits allow-listed
-> client IPs—or, when opt-in Microsoft Entra sign-in is enabled with
+> client IPs—or, when Microsoft Entra sign-in is enabled with
 > `front_door_allowed_cidrs = []`, gates the edge with rate limiting and
 > `Microsoft_DefaultRuleSet` `2.1` managed WAF rules
 > (see [Front Door settings and rollout](#front-door-settings-and-rollout)).
@@ -23,16 +23,16 @@ and calls the Lab's FastAPI routes; FastAPI uses managed identity to invoke the
 configured named agent. The browser receives no Azure keys or Foundry
 permissions.
 
-<img alt="How people reach the Lab: the default ingress rule allows the management subnet, while Azure Bastion and the jumpbox are optional and off by default. Path 1 shows an operator using those resources when enabled. Path 2 (design reference, not deployed) is an employee on an approved private network using Application Gateway WAF v2. Path 3 (optional draft, off by default) is Azure Front Door Premium with WAF and Private Link. Each path needs its own ingress rule. The Lab then calls Foundry privately with managed identity. By default (entra_auth_enabled = false), records are shared with no end-user sign-in; opt-in Entra sign-in adds user sign-in, creator allowlists, and owner-scoped saved history." src="images/lab-access-paths-dark.svg">
+<img alt="How people reach the Lab: the default ingress rule allows the management subnet, while Azure Bastion and the jumpbox are optional and off by default. Path 1 shows an operator using those resources when enabled. Path 2 (design reference, not deployed) is an employee on an approved private network using Application Gateway WAF v2. Path 3 (optional draft, off by default) is Azure Front Door Premium with WAF and Private Link. Each path needs its own ingress rule. The Lab then calls Foundry privately with managed identity. With sign-in off (entra_auth_enabled = false), records are shared with no end-user sign-in; Entra sign-in, the Terraform default, adds user sign-in, creator allowlists, and owner-scoped saved history." src="images/lab-access-paths-dark.svg">
 
-[View full size](images/lab-access-paths-dark.svg) · [Edit the SVG template](images/lab-access-paths.template.svg) · [Interactive Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+[View full size](images/lab-access-paths-dark.svg) · [Edit the SVG template](images/lab-access-paths.template.svg) · [Interactive Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/)
 
 > [!TIP]
 > Trace the Front Door Premium + WAF + Managed Private Link hop or the optional
 > Bastion + Jumpbox fallback interactively in Scenario **1. Edge → Private Link**
 > or **6. Private CI Deploy** in the
-> [Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-> (also in the Lab via primary sidebar **Troubleshoot** at `/#architecture`).
+> [Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/)
+> (also in the Lab under **Troubleshoot** at `/#architecture`).
 
 ## In this guide
 
@@ -87,10 +87,10 @@ terraform -chdir="workbench\infra" output -raw internal_ip
 ```
 
 > [!WARNING]
-> By default (`entra_auth_enabled = false`), the Lab has no end-user login and
-> shares saved records—use example data only. Enable opt-in
+> With sign-in off (`entra_auth_enabled = false`), the Lab has no end-user login and
+> shares saved records—use example data only. Keep
 > [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in)
-> (`entra_auth_enabled = true`) and verify tenant/record boundaries before
+> on (the default, `entra_auth_enabled = true`) and verify tenant/record boundaries before
 > onboarding independent users. A WAF, Private Link, or managed identity doesn't
 > enforce application authorization.
 
@@ -114,8 +114,8 @@ presenter-only decision is recorded in [#103](https://github.com/michael-rechani
 
 | Mode | Requirements |
 | --- | --- |
-| Private shared demonstration (default) | Trusted operators only, private routing/DNS/source rules, example inputs, shared-record notice (**Privacy & billing** in Chat). No end-user login or per-user isolation. |
-| Opt-in Microsoft Entra sign-in (`entra_auth_enabled = true`) | Container Apps EasyAuth (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats. Verified live in `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups stay shared. |
+| Private shared demonstration (`entra_auth_enabled = false`) | Trusted operators only, private routing/DNS/source rules, example inputs, shared-record notice (**Privacy & billing** in Chat). No end-user login or per-user isolation. |
+| Microsoft Entra sign-in (`entra_auth_enabled = true`, the Terraform default) | Container Apps EasyAuth (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats. Verified live in `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups stay shared. |
 | Confidential multi-user production | Adds per-agent least-privilege identities, tamper-evident auditing, and customer-data governance beyond the sample Lab. |
 
 > [!NOTE]
@@ -175,7 +175,7 @@ Pattern B via [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.i
 | What | How |
 | --- | --- |
 | Switches | Requires both `enable_front_door = true` and `approve_public_front_door = true` (because the endpoint name is publicly resolvable). |
-| Who gets in | Prevention-mode WAF. By default (mandatory when `entra_auth_enabled = false`), `BlockUnlistedClients` blocks any `SocketAddr` not in `front_door_allowed_cidrs` (up to 10 public `/32` or `/128` host entries; `SocketAddr` cannot be spoofed via `X-Forwarded-For`). When `entra_auth_enabled = true` (`bootstrap_only = false`) and `front_door_allowed_cidrs = []`, the IP block rule is automatically replaced by `RateLimitEntraClients` (600 req/min) plus `Microsoft_DefaultRuleSet` `2.1` (`Block`) managed WAF rules for users behind rotating corporate proxies. |
+| Who gets in | Prevention-mode WAF. When `front_door_allowed_cidrs` is set (mandatory when `entra_auth_enabled = false`), `BlockUnlistedClients` blocks any `SocketAddr` not in `front_door_allowed_cidrs` (up to 10 public `/32` or `/128` host entries; `SocketAddr` cannot be spoofed via `X-Forwarded-For`). When `entra_auth_enabled = true` (`bootstrap_only = false`) and `front_door_allowed_cidrs = []`, the IP block rule is automatically replaced by `RateLimitEntraClients` (600 req/min) plus `Microsoft_DefaultRuleSet` `2.1` (`Block`) managed WAF rules for users behind rotating corporate proxies. |
 | Path to Lab | Front Door Premium -> Private Link (`managedEnvironments`), `https_redirect_enabled = true`, Lab FQDN host header + TLS cert check, HTTPS `GET /healthz`, 200s origin-response timeout (covers the 180s review deadline). |
 | Lab settings | Adds the Front Door hostname to `WORKBENCH_ORIGINS`. Set `front_door_ingress_allow_cidrs` to Front Door's shared private Private Link range (see `front-door.tf` variable description)—otherwise probes get `403`. Accepts private CIDRs only. |
 | Region | Defaults to the environment region (`westus3`). Override `front_door_private_link_location` (e.g., `centralus`) if the Lab region lacks Front Door Private Link support. |

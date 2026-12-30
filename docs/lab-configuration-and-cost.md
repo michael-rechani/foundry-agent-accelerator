@@ -160,12 +160,17 @@ you budget.
 | [Cosmos DB](https://azure.microsoft.com/pricing/details/cosmos-db/autoscale-provisioned/), Lab container | 400 RU/s provisioned. | about 23 | Retail API: USD 0.008 per 100 RU/s-hour. Storage and backup are extra but small. |
 | Cosmos DB, Foundry agent state | Containers that Foundry's agent service creates in the same account. | about 52 | The repo's cost model assumes six containers at 100 RU/s autoscale at USD 0.012 per 100 RU/s-hour ([platform rates](../cost-comparison/platform-rates.md)). The container count and the rate weren't re-checked. |
 | [Private endpoints](https://azure.microsoft.com/pricing/details/private-link/) | About eight, for Foundry, Cosmos DB, storage, Search, the registry and monitoring. | about 58, plus USD 0.01 per GB processed | Retail API: USD 0.01 an hour each. The count is the repo's cost-model assumption. |
+| [Load Balancer](https://azure.microsoft.com/pricing/details/load-balancer/) | Azure creates it for the Lab's internal Container Apps environment. | about 18 | Measured in our dev Lab ([What the Lab costs](costs.md#typical-monthly-cost)), not calculated from rates. |
 | Storage, Log Analytics, private DNS zones, other small meters | State and agent storage, a Log Analytics workspace, private DNS zones. | about 13 | Measured in the reference month below, not calculated from rates. |
 | Foundry account, project and `model-router` deployment | Pay-as-you-go (`GlobalStandard`) deployment. | 0 when idle | Billed on tokens only. See [Model tokens](#model-tokens). |
 
-With Search on Basic, the lines above come to about **USD 280 to 310 a month
-before model tokens**. With Search on Standard they come to about **USD 450 to
-480**. The reference month below had matching lines (excluding tokens) of about
+**Budget with the figure in [What the Lab costs](costs.md#typical-monthly-cost):
+USD 345 to 430 a month** with Search on Basic, made of USD 320 to 365 of
+always-on services plus light model use. It comes from what our dev Lab
+measured. The list-price lines above are a cross-check: they come to about USD
+300 to 325 before model tokens, lower mainly because they assume a mostly idle
+Lab and don't price hosted agent runtime. With Search on Standard, add about USD
+170. The reference month below had matching lines (excluding tokens) of about
 USD 353, and its Container Apps line also included a hosted agent.
 
 **Off by default.** Each one needs an explicit Terraform switch, and most need an
@@ -430,7 +435,8 @@ How the Lab counts a model request:
   using `balanced` routing across 17 cost-controlled non-Preview models that require
   zero extra deployments (USD 0 idle cost) and stay at or below the `gpt-4.1` cost tier
   (`<= $2.00` input and `<= $10.00` output per 1M tokens), excluding
-  Preview models (including `DeepSeek-V4.1-Flash`, retiring `2026-12-15`, and
+  Preview models (including `DeepSeek-V4.1-Flash`, whose listed retirement date,
+  `2026-12-15`, has passed, and
   `grok-4.6`), higher-cost/superseded, Anthropic Claude, Fireworks, unentitled,
   and retired or retiring models by default. The optional six-model OpenAI triage subset
   (`model_router_triage_deployment`) routes GA `gpt-5.6-luna` and `gpt-6-luna`

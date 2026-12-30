@@ -28,7 +28,7 @@ per-agent metadata.
 > The sections below are a historical migration record. Their original issue
 > dependencies, duplication tables and proposed API sketches describe the
 > consolidation at the time. Use the linked source files above for current
-> APIs, and keep the recorded [behaviour boundaries](#what-would-change-behaviour)
+> APIs, and keep the recorded [behavior boundaries](#what-would-change-behavior)
 > when making further changes.
 
 <a id="the-order"></a>
@@ -38,7 +38,7 @@ per-agent metadata.
 Each step was scoped to one pull request. Steps with the same number could run
 in parallel because they touched different folders.
 
-| # | Pull request | Needs first | Changes behaviour? |
+| # | Pull request | Needs first | Changes behavior? |
 | --- | --- | --- | --- |
 | 1 | [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155): one source for the Lab module list | Nothing | No |
 | 1 | [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153): `request_id`, exception type and telemetry order in error handling | Nothing | Yes, on purpose |
@@ -68,7 +68,7 @@ depended on the timeout change in
 
 | Issue | Original overlap | Planned sequencing |
 | --- | --- | --- |
-| [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) | It changes the same `error` methods in `agent_creation.py` (and the now-retired structured-review router) that the admission helper replaces. | It lands first as a small in-place fix. The helper then copies the already-fixed shape, so the admission pull requests have no behaviour change to carry. |
+| [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) | It changes the same `error` methods in `agent_creation.py` (and the now-retired structured-review router) that the admission helper replaces. | It lands first as a small in-place fix. The helper then copies the already-fixed shape, so the admission pull requests have no behavior change to carry. |
 | [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155) | A new `workbench/` module has to be added to the `Dockerfile` COPY line, `.dockerignore`, `scripts/test-build.ps1`, `scripts/build.ps1` and CI. | Admission extends the existing `request_guard.py`, so it pays nothing. Only `workbench/library_rules.py` is new, so Validation A waits for it. This note doesn't touch the module-list problem. |
 | [#165](https://github.com/michael-rechani/foundry-agent-accelerator/issues/165) | It split `workbench/agent_templates.py` into the `workbench/agent_templates/` package and kept the catalog snapshot byte-identical. | The split has landed. The metadata step built on the package and kept the snapshot byte-identical ([#215](https://github.com/michael-rechani/foundry-agent-accelerator/issues/215)). |
 | [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166) | It fixes gaps in the same checks that Validation A consolidates, for example `identifier.lower()` on a non-string fixture ID in `library_checks.py`, and truthy strings accepted by `agent_scorecards.py`. | It lands first in the current files. Validation A then moves the stricter rules without loosening them. |
@@ -96,7 +96,7 @@ Smaller differences that the helper has to keep, or change on purpose:
 - The content-type test used to be `.split(";")[0].strip().lower()` in `app.py`
   and `agent_creation.py`, but `.split(";")[0]` with no strip or lowercase in
   `history.py`. All active routers now call `is_json`, which uses the
-  first rule (see [What would change behaviour](#what-would-change-behaviour)).
+  first rule (see [What would change behavior](#what-would-change-behavior)).
 - A wrong content type is 415 `json_required` in `app.py` and `history.py`, but
   a 400 `invalid_setup` in `agent_creation.py`.
 - Too much data is `conversation_too_large` in `history.py` and
@@ -322,7 +322,7 @@ coordinator package would have failed every export. Old bundles that lack
 be the smallest working hosted agent, one file you can read top to bottom, and its
 package stays at `main.py`, `requirements.txt` and `instructions.md`. Moving the
 start-up into a second file would cost that for a gain of about fifteen lines.
-`test_startup.py` still pins its behaviour to the same contract.
+`test_startup.py` still pins its behavior to the same contract.
 
 `workbench/agent_runtime/main.py` stays as it is. It is the runtime for agents
 created in the Lab and is a different codebase: it reads its settings through its
@@ -433,7 +433,7 @@ issue's checkbox to say so.
   `scripts/build.ps1` and `scripts/test-build.ps1`, and `test_image_context.py` fails if a library
   agent file isn't let into the image context or `scripts/build.ps1` stops staging it.
 
-## What would change behaviour
+## What would change behavior
 
 Ideally nothing. Every step above is a move with the existing tests passing
 unchanged, except for these, which are listed so none is a surprise:

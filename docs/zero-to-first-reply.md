@@ -3,8 +3,24 @@
 [Home](../README.md) / [Docs](README.md) / Zero to first reply
 
 Use this checklist to get a first agent reply from a private Lab in a new
-Azure subscription. [Deploy the Lab](lab-deployment.md#stage-order-on-a-fresh-clone)
+Azure subscription, then run your first comparison.
+[Deploy the Lab](lab-deployment.md#stage-order-on-a-fresh-clone)
 owns the commands, required settings, and troubleshooting.
+
+> [!IMPORTANT]
+> Comparing your own agents needs three settings that are **off by default**.
+> Set them in the Lab inputs (`workbench/infra`) before the Lab apply in step 6,
+> so you don't need a second rollout:
+>
+> ```hcl
+> lab_evaluations_enabled                = true # run benchmarks (model calls are billable)
+> lab_evaluation_durable_storage_enabled = true # keep runs and suites (about $23 a month)
+> benchmark_suites_enabled               = true # save your own questions; needs sign-in
+> ```
+>
+> Saved suites hold your test data, so get approval to store it. Your agents
+> must be in the Foundry project the Lab connects to.
+> [Settings](lab-evaluations.md#settings).
 
 > [!NOTE]
 > The stage order has offline test coverage, but this path hasn't been run
@@ -97,12 +113,13 @@ in your inputs.
 
 A first agent reply is a separate gate: publishing the agents and sending a
 test message are billable, so each needs its own approval
-([stage 7](#7-publish-agents-and-get-your-first-reply)).
+([stage 7](#7-publish-agents-and-get-your-first-reply)). Then
+[run your first comparison](#8-run-your-first-comparison).
 
 ## In this guide
 
 [The first 30 minutes](#the-first-30-minutes) · [To a signed-in Lab](#from-a-checked-subscription-to-a-signed-in-lab) · [Choose your path](#choose-your-path) · [The stages](#the-stages) ·
-[Common failures](#common-failures)
+[First comparison](#8-run-your-first-comparison) · [Common failures](#common-failures)
 
 ## Choose your path
 
@@ -169,6 +186,27 @@ test message are billable, so each needs its own approval
   dependencies, and send one separately approved billable test message.
   Authoring and broader demo readiness are separate
   gates. [Publication and verification procedure](lab-deployment.md#publish-the-agents-and-verify-a-first-reply).
+
+### 8. Run your first comparison
+
+Every benchmark question calls a model and is billable. Get approval first.
+This needs the [three settings above](#zero-to-your-first-agent-reply). If they
+were off at step 6, set them, then plan, approve, and apply the Lab again.
+
+- [ ] Have two agents, or two agent versions, in the Foundry project the Lab
+  connects to.
+- [ ] Open **Benchmarks** > **New benchmark** and pick the first agent.
+- [ ] Choose **Your own questions** > **Import CSV or JSONL**. The CSV needs a
+  `question` column; `expected_point` is an optional phrase the answer must
+  contain. Use at least 5 questions so Compare can give a verdict. Choose
+  **Save as suite** (up to 50 questions, kept 30 days by default).
+- [ ] Under **How to run it**, choose **Benchmark** (3 repeats by default).
+- [ ] Under **Compare with other targets**, add the second agent, and choose
+  which one is the baseline. Review the estimated cost and cap, then start.
+- [ ] Choose **Open in Compare** to see the verdict, latency, and estimated cost.
+
+See [Imported questions and saved suites](lab-evaluations.md#imported-questions-and-saved-suites)
+and [Compare](lab-evaluations.md#compare).
 
 ## Common failures
 

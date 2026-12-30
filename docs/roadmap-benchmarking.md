@@ -46,7 +46,7 @@ durable runs, live progress, comparison UX, export and multi-project identity. T
 
 ---
 
-## 2. Gap analysis (prioritised)
+## 2. Gap analysis (prioritized)
 
 Legend: ✅ exists · 🟡 needs improvement · ❌ missing. P0 = blocks the first end-to-end workflow; P1 = needed for a
 credible "Benchmark" level; P2 = Regression/enterprise depth.
@@ -71,7 +71,7 @@ credible "Benchmark" level; P2 = Regression/enterprise depth.
 | Latency depth | 🟡 | The runner reports request-duration p50/p95. It does not measure **streaming TTFT**, p99, or throughput. Streaming already exists in chat (`use-chat-submit.ts`, SSE) and could be reused by the runner. |
 | Reliability | 🟡 | Errors stop a run and blocks are recorded. There's no taxonomy of timeout / 429 / 5xx / content-filter with rates, no retry policy, and no per-run error budget. |
 | Consistency across repeats | 🟡 | Repeats exist in the CLI only. Consistency is shown as a pass-rate range, not a per-case agreement rate. |
-| Cost per successful task | ❌ | Cost per 100 conversations exists. Cost ÷ passed cases doesn't, and neither does judge/evaluator spend as its own labelled line in the Lab. |
+| Cost per successful task | ❌ | Cost per 100 conversations exists. Cost ÷ passed cases doesn't, and neither does judge/evaluator spend as its own labeled line in the Lab. |
 | Side-by-side compare | 🟡 | The CLI compares configs with paired stats. The Lab scorecard compares against a *reference setup* only. Lab runs have the single config `this-agent` with "no comparisons" (`docs/lab-evaluations.md`). There is no compare UI for two agents or versions run under equivalent conditions. |
 | Multi-turn | 🟡 | Supported for library follow-ups only. There's no generic conversation-case schema for customer suites. |
 | Report ownership | 🟡 | Run list and detail aren't owner-scoped (only Stop checks the caller). Fine for a shared demo Lab, wrong for a customer tenant with several teams. Make it a setting, defaulting to owner-scoped when Entra is on. |
@@ -81,13 +81,13 @@ credible "Benchmark" level; P2 = Regression/enterprise depth.
 
 | Area | Status | Evidence / critique |
 |---|---|---|
-| Multi-project / tenant discovery | ❌ | Single configured project via MI. No ARM discovery. **Challenge:** granting the Lab MI read access across the tenant would breach least privilege. Do it in two steps: (a) an operator-configured list of connected projects (MI gets Foundry User on each, reviewed in Terraform); (b) **delegated** discovery where the signed-in user's token lists only *their* authorised projects. (b) needs OBO with an MI-as-federated-credential, so no client secret. Easy Auth's token store is disabled today (`workbench/infra/entra-auth.tf:112–150`). |
+| Multi-project / tenant discovery | ❌ | Single configured project via MI. No ARM discovery. **Challenge:** granting the Lab MI read access across the tenant would breach least privilege. Do it in two steps: (a) an operator-configured list of connected projects (MI gets Foundry User on each, reviewed in Terraform); (b) **delegated** discovery where the signed-in user's token lists only *their* authorized projects. (b) needs OBO with an MI-as-federated-credential, so no client secret. Easy Auth's token store is disabled today (`workbench/infra/entra-auth.tf:112–150`). |
 | Model-deployment baselines | ❌ | You can't benchmark "agent vs raw model deployment" or list deployments. The CLI's `agent_folder` mode sends plain chat to a deployment, which is close but not exposed. |
 | Regression over versions | 🟡 | Trends exist (`evaluate_trends.py`, `TrendsView.tsx`) and correctly refuse to compare different custom test sets. But custom questions get a new test set every run because nothing is stored, so **regression on customer suites is impossible by design today**. A saved suite (P1) unblocks it. Scheduling should reuse Foundry continuous-eval rules (`continuous_evaluation.py`), not a new scheduler. |
 | AI-generated cases | 🟡 | `workbench/draft_cases.py` and `draft_revision.py` exist for agent design. Not wired to the benchmark suite flow with human approval. |
 | Customer-hosted API adapter | 🟡 | [#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896): opt-in adapter and API, offline tests only ([guide](customer-endpoints.md)). Picker, Terraform wiring and a live trial need approval ([#922](https://github.com/michael-rechani/foundry-agent-accelerator/issues/922)). |
 | Presentation mode | 🟡 | A top-bar presenter mode exists, but nothing is designed for benchmark storytelling (large scorecard, hide IDs, redaction toggle). |
-| Improve loop | 🟡 | `design_loop.py`, `optimizer_dataset.py` and `docs/agent-optimizer.md` exist but aren't linked from failures ("turn these 4 failures into an optimisation dataset"). |
+| Improve loop | 🟡 | `design_loop.py`, `optimizer_dataset.py` and `docs/agent-optimizer.md` exist but aren't linked from failures ("turn these 4 failures into an optimization dataset"). |
 | IA / landing | 🟡 | 14 hash views orchestrated by `ChatWorkspace.tsx` (40 KB). Evaluate, Experiments, Trends and Performance are four sibling tabs with overlapping purpose. Chat is the landing view. A benchmark-first product needs one **Benchmarks** area with a guided flow, and Chat, Voice, Library and Architecture moved to secondary navigation. |
 | Visualisations | 🟡 | Hand-built SVG charts (pass-rate trend, reply-time strip, results by kind). Missing: quality × latency × cost trade-off scatter, case × config failure heatmap, baseline delta chips with intervals. Keep hand-built SVG (no new dependency, theme-aware), but standardise a small chart kit first. |
 | Privacy defaults | ✅ | No text persisted, 30-day Cosmos TTL (`workbench/infra/lab-evaluations.tf:71–80`), private Cosmos with Entra only, MI, telemetry events free of content. Keep this as a non-negotiable. |
@@ -99,8 +99,8 @@ credible "Benchmark" level; P2 = Regression/enterprise depth.
 1. **Two engines.** Covered above. Consolidate before adding metrics, or every metric is built twice.
 2. **Release approval from a verdict.** A Quick Check describes only the cases tested. Use "Quick Check: 4 of 5 answered as expected (indicative only)". Reserve verdict language for Benchmark runs that pass the small-sample guards. ⛔ integrity.
 3. **Lab-wide singleton run.** Right for a $1 demo cap, wrong for self-service. Replace it with per-caller concurrency limits and a Cosmos lease.
-4. **MI for every Foundry call.** Fine for the Lab's own project. For "my authorised projects" the user's identity must be the authorisation boundary, or the Lab becomes a privilege-escalation path (any signed-in user can benchmark any project the MI can reach).
-5. **Substring as the only custom check.** Users read it as correctness. Offer "answer present", regex and must-not checks, plus a Foundry-evaluator judgement, each labelled by type.
+4. **MI for every Foundry call.** Fine for the Lab's own project. For "my authorized projects" the user's identity must be the authorization boundary, or the Lab becomes a privilege-escalation path (any signed-in user can benchmark any project the MI can reach).
+5. **Substring as the only custom check.** Users read it as correctness. Offer "answer present", regex and must-not checks, plus a Foundry-evaluator judgment, each labeled by type.
 6. **Evaluate / Experiments / Trends / Performance as four peers.** That's the engineering pipeline, not the user's job. Merge them into Benchmarks → Run, Results, Compare, History.
 
 ---
@@ -110,7 +110,7 @@ credible "Benchmark" level; P2 = Regression/enterprise depth.
 | Issue | Recommendation |
 |---|---|
 | **[#895](https://github.com/michael-rechani/foundry-agent-accelerator/issues/895)** (CLI: name + questions) | **Expand and re-scope** as "Quick Check an existing Foundry agent". Keep the CLI acceptance criteria, but deliver it on the shared core with the Lab GUI as the primary surface and the CLI as a thin wrapper. Drop "no frontend changes". Split it across slices S1 (Lab end to end), S2 (shared core) and S5 (CLI parity). |
-| **[#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896)** (customer endpoint adapter) | **Keep separate, sequence late (S17)**, labelled `needs-approval`. Reword it as "target adapter #2" on the shared core's `TargetAdapter` interface from S2, so the adapter becomes a plug-in rather than a fork. The Foundry Quick Check must gain no steps. |
+| **[#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896)** (customer endpoint adapter) | **Keep separate, sequence late (S17)**, labeled `needs-approval`. Reword it as "target adapter #2" on the shared core's `TargetAdapter` interface from S2, so the adapter becomes a plug-in rather than a fork. The Foundry Quick Check must gain no steps. |
 | **[#897](https://github.com/michael-rechani/foundry-agent-accelerator/issues/897)** (quality, latency and cost report + version compare) | **Expand** into the Benchmark-level scorecard: metric provenance (S3), Foundry evaluators (S8), reliability and TTFT (S9), compare (S10). Close it when S10 ships. Its "mark unsupported tool checks unavailable" requirement belongs in S3. |
 | **New** | Filed: tracking epic [#898](https://github.com/michael-rechani/foundry-agent-accelerator/issues/898) and one issue per slice (see the table at the top). [#895](https://github.com/michael-rechani/foundry-agent-accelerator/issues/895) is now S1, [#897](https://github.com/michael-rechani/foundry-agent-accelerator/issues/897) is S10 and [#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896) is S17. |
 | [#751](https://github.com/michael-rechani/foundry-agent-accelerator/issues/751) / [#731](https://github.com/michael-rechani/foundry-agent-accelerator/issues/731) / [#723](https://github.com/michael-rechani/foundry-agent-accelerator/issues/723) | Independent evidence and ops drills. Not on the critical path. [#731](https://github.com/michael-rechani/foundry-agent-accelerator/issues/731)'s measured costs would improve the cost-estimate copy in S1 and S6. |
@@ -141,7 +141,7 @@ browser check. There are no mobile checks, per repo policy.
 - **Status:** first step in progress. `workbench/benchmark_core/` now holds the single copy of the cases and prices, the case model, pricing, the failure taxonomy, the target interface and the result builder; both engines call it and the copied JSON files are gone. Still to do: a shared run loop and moving the CLI's target adapters onto the `Target` interface.
 - **Goal:** One package for `TargetAdapter` (library template, Lab-published, Foundry agent ref, imported blueprint; later endpoint/model), the case model (single and multi-turn, check types), the run loop (sequential, pluggable concurrency, cap hooks, cancel token, event callbacks), pricing and the report builder. `lab_evaluations.py` and `experiments_run.py` both call it. The image ships it, so `lab_evaluation_cases.json` and `lab_model_prices.json` copies are removed.
 - **Files:** new `evaluations/benchmark_core/**` (or top-level `benchmark_core/`); `evaluations/experiments_run.py`, `case_scoring.py` reuse; `workbench/lab_evaluations.py` (shrinks); `workbench/Dockerfile` and `.dockerignore`; tests in both suites; `workbench/tests/test_*copies*` removed.
-- **Backend / FE / infra:** yes / no / Dockerfile only (no Azure change). **Tests:** a golden test that renders the same report from both entry points; the existing 585 eval and ~900 workbench tests stay green. **Acceptance:** no behaviour change, identical committed reports, and `scorecards.py check` passes.
+- **Backend / FE / infra:** yes / no / Dockerfile only (no Azure change). **Tests:** a golden test that renders the same report from both entry points; the existing 585 eval and ~900 workbench tests stay green. **Acceptance:** no behavior change, identical committed reports, and `scorecards.py check` passes.
 - **Depends on:** S1 merged (to avoid conflicts in `lab_evaluations.py`); ⛔ integrity decisions on scoring (the core must embed the agreed scorer). **Risk:** medium–high (broad refactor). **Size:** L.
 
 **S3 ([#900](https://github.com/michael-rechani/foundry-agent-accelerator/issues/900)). Metric provenance and honest labels** ⛔
@@ -172,12 +172,12 @@ browser check. There are no mobile checks, per repo policy.
 ### Phase 2: Benchmark level
 
 **S7 ([#904](https://github.com/michael-rechani/foundry-agent-accelerator/issues/904)). Information architecture and benchmark-first shell** (FE)
-- **Goal:** A new top-level **Benchmarks** area with a stepper (Connect → Configure → Run → Analyse → Compare → Improve) and a landing dashboard. Evaluate, Experiments, Trends and Performance fold into Benchmarks/{Runs, Results, Compare, History, Pricing}, with legacy hashes redirected. Chat, Voice, Library, Build, Architecture and Developer tools move to a secondary "Workspace" nav group. Behind a setting until S10 ships, with the default landing configurable (`benchmarks` or `chat`).
+- **Goal:** A new top-level **Benchmarks** area with a stepper (Connect → Configure → Run → Analyze → Compare → Improve) and a landing dashboard. Evaluate, Experiments, Trends and Performance fold into Benchmarks/{Runs, Results, Compare, History, Pricing}, with legacy hashes redirected. Chat, Voice, Library, Build, Architecture and Developer tools move to a secondary "Workspace" nav group. Behind a setting until S10 ships, with the default landing configurable (`benchmarks` or `chat`).
 - **Files:** `navigation.ts`, `ChatWorkspace.tsx` (extract `AppShell.tsx` and `BenchmarksArea.tsx`), new `benchmarks/**`, tour app, tests, `docs/lab-pages-and-access.md`.
 - **FE only.** **Tests:** hash redirect unit tests; Playwright screenshots of nav, landing and each step (empty, loading, error). **Depends on:** none functionally, but it conflicts with S1, S4 and S6 FE files, so schedule it after S6 or coordinate file ownership. **Risk:** medium (large FE diff, tour republish). **Size:** L.
 
 **S8 ([#905](https://github.com/michael-rechani/foundry-agent-accelerator/issues/905)). Foundry evaluators in the run** (needs-approval for live validation)
-- **Goal:** An optional post-run quality pass using Foundry built-in evaluators: IntentResolution, TaskAdherence, Relevance, Coherence, plus Groundedness when context or citations are captured and ToolCallAccuracy when tool-call items are captured from Responses output. Evaluator spend appears as its own labelled line inside the cap. The judge deployment is chosen from the project's deployments.
+- **Goal:** An optional post-run quality pass using Foundry built-in evaluators: IntentResolution, TaskAdherence, Relevance, Coherence, plus Groundedness when context or citations are captured and ToolCallAccuracy when tool-call items are captured from Responses output. Evaluator spend appears as its own labeled line inside the cap. The judge deployment is chosen from the project's deployments.
 - **Files:** `evaluations/foundry_evaluators.py` merged into `benchmark_core/evaluators.py`; `experiments_judge.py`; capture tool-call output items in the Foundry adapter; Lab config `WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT`; FE results "Quality (Foundry evaluators)" panel.
 - **Status:** Backend, Terraform setting (`lab_evaluation_quality_scores_enabled`, default off) and Compare deltas are in the first PR; the Configure toggle and results and Compare panels follow. Role finding: Foundry User on the project covers creating evaluations, but the judge call needs Foundry User on the Foundry account, which `evaluation_caller_principal_ids` grants.
 - **Backend / FE / infra:** yes / yes / possibly a role (the evaluator run may need project data-plane permissions already covered by Foundry User, which needs verification). **Tests:** mocked evaluator API; missing-evidence turns into `unavailable`; spend accounting. **Depends on:** S2, S3. **Risk:** medium (preview APIs, retention of inline eval text, which `docs/evaluations.md` already warns about). **Size:** L.
@@ -208,7 +208,7 @@ browser check. There are no mobile checks, per repo policy.
 ### Phase 3: Regression and enterprise depth
 
 **S12 ([#908](https://github.com/michael-rechani/foundry-agent-accelerator/issues/908)). Delegated discovery (user-scoped, OBO)** (needs-approval: app registration and identity)
-- **Goal:** List *only* the projects, agents and deployments the signed-in user is authorised for, and invoke with the user's delegated token, so the Lab can never exceed the user's own rights. Uses an Entra app with `https://ai.azure.com/.default` and ARM `user_impersonation`, with **MI as federated credential** (no secret). Falls back to S11's connected list when Entra is off.
+- **Goal:** List *only* the projects, agents and deployments the signed-in user is authorized for, and invoke with the user's delegated token, so the Lab can never exceed the user's own rights. Uses an Entra app with `https://ai.azure.com/.default` and ARM `user_impersonation`, with **MI as federated credential** (no secret). Falls back to S11's connected list when Entra is off.
 - **Files:** `workbench/entra_auth.py`, a new `delegated_credentials.py`, `workbench/infra/entra-auth.tf` (token store or MSAL decision, FIC), `foundry_gateway.py`, docs `permissions.md`, `threat-model.md`.
 - **Backend / infra.** FE is a small change to Connect. **Risk:** high (token handling and consent, threat-model update). **Size:** L. **Depends on:** S11.
 
@@ -222,11 +222,11 @@ The initial slice adds browser-local baseline pins in Compare and an offline
 CLI gate. The Trends band and approved continuous evaluation remain follow-ups
 tracked in #911.
 
-**S16 ([#912](https://github.com/michael-rechani/foundry-agent-accelerator/issues/912)). AI-generated cases with approval**: generate candidate cases from the agent's instructions and tools by reusing `workbench/draft_cases.py` and `draft_revision.py`. Each case shows a reason, needs per-case approve/edit/reject, and generation spend is labelled. Depends on S14. Size M. **Built** (off by default behind `benchmark_drafting_enabled`): one billable model call, through the existing case-writer route, reuses the `draft_cases.py` case writer and `draft_revision.py`'s test-fact rule; only approved questions save as a suite version. Drafting spend is its own line, reserved at its worst case and settled on the server against each person's daily drafting allowance. See [Drafted questions with approval](lab-evaluations.md#drafted-questions-with-approval). Live check awaits approval.
+**S16 ([#912](https://github.com/michael-rechani/foundry-agent-accelerator/issues/912)). AI-generated cases with approval**: generate candidate cases from the agent's instructions and tools by reusing `workbench/draft_cases.py` and `draft_revision.py`. Each case shows a reason, needs per-case approve/edit/reject, and generation spend is labeled. Depends on S14. Size M. **Built** (off by default behind `benchmark_drafting_enabled`): one billable model call, through the existing case-writer route, reuses the `draft_cases.py` case writer and `draft_revision.py`'s test-fact rule; only approved questions save as a suite version. Drafting spend is its own line, reserved at its worst case and settled on the server against each person's daily drafting allowance. See [Drafted questions with approval](lab-evaluations.md#drafted-questions-with-approval). Live check awaits approval.
 
 **S17 ([#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896)). Customer endpoint adapter ([#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896))** (needs-approval): a Responses-compatible HTTPS `TargetAdapter` with runtime-supplied, destination-scoped credentials, a destination allowlist, and no Foundry token forwarding. Depends on S2. Size M–L.
 
-**S18 ([#913](https://github.com/michael-rechani/foundry-agent-accelerator/issues/913)). Presentation mode and Improve hand-off**: a benchmark presentation view (large type, redaction on, hidden IDs, step-through of scorecard → compare → heatmap). "Improve" turns failed cases into an optimisation dataset (`optimizer_dataset.py`) and opens the design loop with the failures attached. Depends on S10, S13. Size M.
+**S18 ([#913](https://github.com/michael-rechani/foundry-agent-accelerator/issues/913)). Presentation mode and Improve hand-off**: a benchmark presentation view (large type, redaction on, hidden IDs, step-through of scorecard → compare → heatmap). "Improve" turns failed cases into an optimization dataset (`optimizer_dataset.py`) and opens the design loop with the failures attached. Depends on S10, S13. Size M.
 
 In the Lab, open a finished run or recorded scorecard and select **Presenter
 view**. Use Left and Right Arrow to move between slides and Escape to exit.
@@ -251,7 +251,7 @@ Gate: integrity session fixes ──┐        PRs [#882](https://github.com/mic
 S1 ──► S2 ──┬──► S5 (CLI, evaluations/ only)          [parallel with S3/S4]
             ├──► S3 ──► S6 ──► S7 ──► S10 ──► S13 ──► S18
             ├──► S4 ───────────────┘ (S10 needs S4)
-            ├──► S8, S9 (after S3; backend parallel, FE parts serialise after S7)
+            ├──► S8, S9 (after S3; backend parallel, FE parts serialize after S7)
             └──► S17 (any time after S2, approval-gated)
 S11 (after S1+S7) ──► S12        S14 (after S2+S7) ──► S15, S16
 ```
@@ -259,7 +259,7 @@ S11 (after S1+S7) ──► S12        S14 (after S2+S7) ──► S15, S16
 | Can run in parallel without file conflicts | Why |
 |---|---|
 | S5 ‖ S3 ‖ S4 (backend part) | S5 touches only `evaluations/experiments.py` and examples. S3 owns the schema and renderer. S4 owns the run store and SSE. Agree the `benchmark_core` sub-module owner per slice (`report/` vs `run/` vs `cli`). |
-| S8 ‖ S9 backend | Separate core modules (`evaluators.py` vs `adapters/stats`). Their FE tiles serialise. |
+| S8 ‖ S9 backend | Separate core modules (`evaluators.py` vs `adapters/stats`). Their FE tiles serialize. |
 | S11 infra ‖ S10 | Terraform vs `benchmarks/compare/**`. Conflicts only in the Connect step, so land S11's FE after S10. |
 | S17 ‖ anything after S2 | New adapter file only. |
 | **Not parallel** | S1 → S2 → S4 (all rewrite `lab_evaluations.py`). All FE slices touching `ChatWorkspace.tsx`, `navigation.ts`, `EvaluateAgentView.tsx` or tour fixtures (S1, S4-FE, S6, S7, S10) should go **one at a time**. Each one republishes the Pages tour. |
@@ -291,7 +291,7 @@ S11 (after S1+S7) ──► S12        S14 (after S2+S7) ──► S15, S16
 
 ## 5. UX direction
 
-**Identity.** Keep the existing theme system (light/dark, accents) and an evidence-led voice. Aim for Fluent-level clarity (plain labels, consistent density), Linear-level polish (fast transitions, keyboard-first: `⌘K` to pick an agent, `R` to run, `C` to compare) and Grafana-level depth (drill from any number to the cases behind it). The look should stay original: data-ink-first cards, a single accent for "this run", neutral greys for baselines, and semantic colour only for pass/fail/blocked/unavailable with icons, never colour alone.
+**Identity.** Keep the existing theme system (light/dark, accents) and an evidence-led voice. Aim for Fluent-level clarity (plain labels, consistent density), Linear-level polish (fast transitions, keyboard-first: `⌘K` to pick an agent, `R` to run, `C` to compare) and Grafana-level depth (drill from any number to the cases behind it). The look should stay original: data-ink-first cards, a single accent for "this run", neutral grays for baselines, and semantic color only for pass/fail/blocked/unavailable with icons, never color alone.
 
 **Information architecture.**
 - Primary nav: **Benchmarks** (default landing when enabled) · **Agents** (Library, Build, Published) · **Chat** · **Voice** · **Architecture** · Developer tools (collapsed).
@@ -307,11 +307,11 @@ S11 (after S1+S7) ──► S12        S14 (after S2+S7) ──► S15, S16
 1. **Connect**: project picker (S11+) → agent list with name, kind (prompt/hosted), latest version, model, last benchmarked. A version dropdown. An access-denied state names the missing role.
 2. **Configure**: level toggle (Quick Check / Benchmark), questions (type, paste, import CSV, saved suite, ✨ generate → approve), check type per case, repeats, evaluators (each with "needs: context / tool calls"), and a live plan panel: calls, likely and worst-case $, cap, and what will be *unavailable* for this target.
 3. **Run**: a case strip (one cell per case × repeat filling in live), elapsed time and ETA, a spend meter against the cap, a live error-type counter, and Stop. Leaving the page is safe because the run is durable.
-4. **Analyse**: scorecard header (level-aware sentence; no ship claim at Quick Check), KPI tiles (quality, latency p50/p95/TTFT, cost per success, reliability) each with a provenance badge, failure heatmap, and the case drill-down drawer.
+4. **Analyze**: scorecard header (level-aware sentence; no ship claim at Quick Check), KPI tiles (quality, latency p50/p95/TTFT, cost per success, reliability) each with a provenance badge, failure heatmap, and the case drill-down drawer.
 5. **Compare**: 2–4 columns, a baseline selector, delta chips with interval and an "inconclusive" chip, the trade-off scatter (x = p95 latency, y = quality, bubble = cost per success), and a per-category bar.
-6. **Improve**: the failing-case list turns into "Create optimisation dataset", "Open in design loop" or "Re-run on new version". Export and Present are always in the header.
+6. **Improve**: the failing-case list turns into "Create optimization dataset", "Open in design loop" or "Re-run on new version". Export and Present are always in the header.
 
-**Key visualisations:** pass-rate ring with an n-label (always show n), latency strip (p50/p95/p99 ticks), trade-off scatter, case × config heatmap, baseline delta chips, cost waterfall (agent calls / evaluator / unknown-estimate), and a trend line with a baseline band. All hand-built SVG in a shared `charts/` kit with `<title>` and a tabular fallback for screen readers.
+**Key visualizations:** pass-rate ring with an n-label (always show n), latency strip (p50/p95/p99 ticks), trade-off scatter, case × config heatmap, baseline delta chips, cost waterfall (agent calls / evaluator / unknown-estimate), and a trend line with a baseline band. All hand-built SVG in a shared `charts/` kit with `<title>` and a tabular fallback for screen readers.
 
 **States:** skeletons per card, specific error copy (`no_list_price` → "This model has no list price, so the cap can't be enforced. Pick a priced model or ask your admin."), and a disabled-feature state that names the setting and who can change it.
 
