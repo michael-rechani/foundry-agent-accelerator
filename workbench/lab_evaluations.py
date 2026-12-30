@@ -917,7 +917,7 @@ class LabEvaluations:
                     return await gateway.list_project_agents()
                 return [{**{key: item[key] for key in ("version", "kind", "model")},
                          **assess_foundry_version(item, priced=self.priced(item)), **self.drafting_source(item)}
-                        for item in await gateway.list_agent_versions(agent)]
+                        for item in await self.listed_versions(gateway, agent)]
             except FoundryDiscoveryError as problem:
                 return self.discovery_error(request, problem)
         listed = []
@@ -926,6 +926,12 @@ class LabEvaluations:
             listed.append({"id": agent["id"], "label": agent["label"],
                            "kind": "own" if agent.get("own") else "library", "testSetIds": [item.id for item in sets]})
         return listed
+
+    async def listed_versions(self, gateway, agent):
+        # Instructions are read from Foundry only while question drafting is on.
+        if self.settings.benchmark_drafting_enabled:
+            return await gateway.list_agent_versions(agent, with_instructions=True)
+        return await gateway.list_agent_versions(agent)
 
     def drafting_source(self, version):
         """A prompt version's instructions, so question drafting can prefill them for the person to review. Only with

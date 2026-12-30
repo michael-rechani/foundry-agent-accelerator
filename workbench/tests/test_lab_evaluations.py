@@ -157,14 +157,16 @@ class FoundryQuickCheckTests(Harness):
         client = self.build(foundry_gateway=gateway)
         params = {"source": "foundry", "agent": "sample"}
         self.assertNotIn("instructions", (await client.get("/api/evaluate/agents", params=params)).json()[1])
+        gateway.list_agent_versions.assert_awaited_with("sample")
         self.evaluations.settings = replace(self.evaluations.settings, benchmark_drafting_enabled=True,
                                             benchmark_suites_enabled=True, entra_auth=EntraAuthSettings(enabled=True))
         listed = (await client.get("/api/evaluate/agents", params=params)).json()
         self.assertEqual([item.get("instructions") for item in listed],
                          [None, "Answer intake questions from the attached forms only.", None, None])
-        self.assertEqual(quick_check.describe_version(
-            {"version": "4", "definition": {"kind": "prompt", "model": "m", "instructions": "Be brief."}}
-        )["instructions"], "Be brief.")
+        gateway.list_agent_versions.assert_awaited_with("sample", with_instructions=True)
+        prompt = {"version": "4", "definition": {"kind": "prompt", "model": "m", "instructions": "Be brief."}}
+        self.assertNotIn("instructions", quick_check.describe_version(prompt))
+        self.assertEqual(quick_check.describe_version(prompt, with_instructions=True)["instructions"], "Be brief.")
 
     async def test_only_custom_checks_on_the_pinned_version_and_no_text_saved(self):
         gateway = self.gateway()
