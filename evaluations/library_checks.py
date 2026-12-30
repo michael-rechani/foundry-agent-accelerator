@@ -29,7 +29,7 @@ from library_rules import CATEGORIES  # noqa: E402
 
 def score_record(case, record):
     if not case.get("follow_ups"):
-        return score(case, record.get("text", ""), record.get("receipts"))
+        return score({**case, "input": case_input(case)}, record.get("text", ""), record.get("receipts"))
     turns = record.get("turns")
     expected = case_turns(case)
     if not isinstance(turns, list) or len(turns) != len(expected):
@@ -39,17 +39,20 @@ def score_record(case, record):
     ):
         return False, ["first conversation turn does not match the recorded answer"]
     failures = []
+    conversation = []
     for number, (turn_case, answer) in enumerate(zip(expected, turns, strict=True), 1):
         if not isinstance(answer, dict) or answer.get("input") != case_input(turn_case):
             failures.append(f"Turn {number}: recorded input does not match the case")
             continue
+        conversation.append(case_input(turn_case))
         if not isinstance(answer.get("receipts"), list) or any(
             not isinstance(receipt, dict) or not isinstance(receipt.get("tool"), str)
             or not receipt["tool"].strip() for receipt in answer.get("receipts", [])
         ):
             failures.append(f"Turn {number}: tool receipts were not supplied")
             continue
-        _, problems = score(turn_case, answer.get("text", ""), answer["receipts"])
+        _, problems = score({**turn_case, "input": "\n\n".join(conversation)}, answer.get("text", ""),
+                            answer["receipts"])
         failures.extend(f"Turn {number}: {problem}" for problem in problems)
     return not failures, failures
 

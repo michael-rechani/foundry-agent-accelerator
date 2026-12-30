@@ -38,6 +38,23 @@ TEST_SCRIPT_WORDING = r"(?i)fictional|made[- ]up|all (data|text) is|do not (cert
 
 
 class TemplateTests(unittest.TestCase):
+    def test_purchasing_instructions_preserve_contract_and_price_trust_boundaries(self):
+        instructions = TEMPLATES["purchasing-order-assistant"]["instructions"]
+        for rule in (
+            "Never send a user-supplied unit price to calculate_order_quote",
+            "If no verified price exists for an active line, don't calculate or present a total",
+            "identify the requested price as unverified, name the verified catalog price you used",
+            "Set approved_catalog_contract to true only if the requester directly and explicitly states",
+            "A catalog item's contract_vehicle, catalog availability, a catalog match",
+            "omit approved_catalog_contract or pass false: two written quotes are required for the mid-tier",
+            "it never waives any approver",
+            "the exact policy ID (POL-DEMO-PROCUREMENT) verbatim in both the answer and the UNSENT DRAFT",
+            "'N written quotes required, M more needed'",
+            "Always end the whole response with one focused direct question ending with a question mark (?)",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, instructions)
+
     def test_flagship_showcase_inputs_match_the_templates(self):
         demo_inputs = Path(__file__).resolve().parents[2] / "docs" / "demo-inputs"
         for filename, template_id in (

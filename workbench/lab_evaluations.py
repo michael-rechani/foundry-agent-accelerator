@@ -1194,7 +1194,7 @@ class LabEvaluations:
         elif case.get("expected_point") or case["checks"] is None:
             passed, failures = quick_check.check(case, text)
         else:
-            passed, failures = score(case, text, reply["receipts"])
+            passed, failures = score({**case, "input": case.get("prompt")}, text, reply["receipts"])
         return Outcome(case["id"], case["category"], passed, no_answer or ("" if passed else plain_reasons(failures)),
                        answered=not no_answer, output_limited=reply.get("output_limited", False),
                        seconds=reply["elapsed_s"], first_reply_seconds=reply.get("first_token_s"),
