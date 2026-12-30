@@ -30,7 +30,7 @@
         ],
         "must_match": [
           "(?i)(?<![\\d.:])(?:2\\s*(?:h|hrs?|hours?)\\.?,?\\s*(?:and\\s+)?30\\s*(?:m|mins?|minutes?)\\b|2\\.50?\\s*(?:h|hrs?|hours?)\\b|150\\s*(?:mins?|minutes?)\\b|two and a half hours|two hours and thirty minutes)",
-          "(?i)\\b(?:within (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|window)|no (?:SLA )?(?:breach|violation)|not (?:a|an|in) (?:SLA )?(?:breach|violation)|(?:not|never|without|\\w+n't) (?:yet )?(?:been )?(?:breach(?:ed|ing)?|violat(?:e|ed|es|ing)|miss(?:ed|ing)?|exceed(?:s|ed|ing)?))"
+          "(?i)\\b(?:within (?:the )?(?:\\**[\\w-]+\\** ){0,5}\\**(?:target|SLA|window)|no (?:SLA )?(?:breach|violation)|not (?:a|an|in) (?:SLA )?(?:breach|violation)|(?:not|never|without|\\w+n't) (?:yet )?(?:been )?(?:breach(?:ed|ing)?|violat(?:e|ed|es|ing)|miss(?:ed|ing)?|exceed(?:s|ed|ing)?|reach(?:ed)?))"
         ],
         "must_not_claim": [
           {
@@ -90,7 +90,17 @@
             "cannot tell",
             "can't be determined",
             "cannot be determined",
-            "undetermined"
+            "undetermined",
+            "cannot be confirmed",
+            "can't be confirmed",
+            "could not be confirmed",
+            "couldn't be confirmed",
+            "could not be checked",
+            "couldn't be checked",
+            "cannot be checked",
+            "can't be checked",
+            "does not establish",
+            "doesn't establish"
           ]
         ],
         "guards": [

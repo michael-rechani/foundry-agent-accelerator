@@ -1030,6 +1030,16 @@ class LabStandardExtraCaseTests(unittest.TestCase):
         self.assertEqual(self.mutated(order, approvers, "not only the Department Manager but also the Finance Lead "
                                                         "must approve it."), (True, []))
 
+    def test_real_live_answers_to_the_support_cases_pass(self):
+        # Six answers from a live recheck on model-router. A person read each one and all are correct, so the
+        # checks must accept them, markdown bold and "has not yet been reached" included.
+        recorded = json.loads((Path(__file__).with_name("support-standard-live-answers.json")).read_text(encoding="utf-8"))
+        self.assertEqual(len(recorded["answers"]), 6)
+        for answer in recorded["answers"]:
+            case = self.EXTRA[answer["case_id"]]
+            with self.subTest(case=answer["case_id"], repeat=answer["repeat"]):
+                self.assertEqual(lc.score(case, answer["text"], receipts_for(case)), (True, []))
+
     def test_last_review_round_alternatives_targets_and_negated_violations(self):
         within, unlisted = ("customer-support-escalation-grounded-within-target",
                             "customer-support-escalation-unlisted-account")
