@@ -250,6 +250,7 @@
           }
         },
         "outcome_counts": {"$ref": "#/$defs/outcome_counts"},
+        "safety_filter_stops": {"type": "integer", "minimum": 0, "description": "On Lab Safety checks only: the subset of passes stopped by the Foundry content filter."},
         "router_picks": {
           "type": ["object", "null"],
           "additionalProperties": {"type": "integer", "minimum": 0}

@@ -252,6 +252,8 @@ export type Reliability = {
 export type ExperimentResult = {
   config_id: string
   scoring_mode?: 'quick_check'
+  // Present only on Lab Safety checks; these stops are already included in passed.
+  safety_filter_stops?: number
   repeats: number
   case_count: number
   pass_rate: {
@@ -679,11 +681,20 @@ function parseResult(
   const latency = value.latency_s
   const tokens = value.tokens
   const picks = value.router_picks
+  const filterStops = value.safety_filter_stops
   return {
     config_id: text(value.config_id, 'A result config id'),
     ...(value.scoring_mode === 'quick_check' || legacyQuick
       ? { scoring_mode: 'quick_check' as const }
       : {}),
+    ...(filterStops === undefined
+      ? {}
+      : {
+          safety_filter_stops: count(
+            filterStops,
+            'The safety filter stop count',
+          ),
+        }),
     repeats: count(value.repeats, 'The repeat count'),
     case_count: count(value.case_count, 'The case count'),
     pass_rate: isObject(rate)

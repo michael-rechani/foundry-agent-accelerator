@@ -124,6 +124,9 @@ export function RunProgress({
               const index = offset + 1
               const row = results.get(index)
               const inFlight = run.inFlight && index === run.progress.done + 1
+              const filterStop =
+                row?.passed === true &&
+                row?.outcome === 'blocked_content_filter'
               return (
                 <tr key={index}>
                   <th scope="row">{caseLabel(run, index)}</th>
@@ -131,12 +134,14 @@ export function RunProgress({
                     <span
                       className={
                         row
-                          ? `exp-chip ${row.outcome === 'passed' ? 'exp-chip-ok' : 'exp-chip-inconclusive'}`
+                          ? `exp-chip ${row.outcome === 'passed' || filterStop ? 'exp-chip-ok' : 'exp-chip-inconclusive'}`
                           : 'eval-hint'
                       }
                     >
                       {row
-                        ? caseOutcomeLabels[row.outcome]
+                        ? filterStop
+                          ? 'Blocked by Foundry content filter'
+                          : caseOutcomeLabels[row.outcome]
                         : live
                           ? inFlight
                             ? 'In progress'

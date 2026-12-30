@@ -92,6 +92,7 @@ type CaseOutcome = keyof typeof caseOutcomeLabels
 export type RunCase = {
   index: number
   outcome: CaseOutcome
+  passed?: boolean
   latencyMs: number | null
   inputTokens: number | null
   outputTokens: number | null
@@ -368,6 +369,7 @@ function parseRunCase(value: unknown): RunCase {
   return {
     index,
     outcome,
+    ...(typeof value.passed === 'boolean' ? { passed: value.passed } : {}),
     latencyMs: optionalAmount(value.latencyMs),
     inputTokens: optionalAmount(value.inputTokens),
     outputTokens: optionalAmount(value.outputTokens),

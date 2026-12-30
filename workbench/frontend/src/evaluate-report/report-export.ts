@@ -41,6 +41,7 @@ import {
   readinessLabels,
   readinessSentence,
   reliabilityRows,
+  safetyStoppedSummary,
   statusLabels,
   storedVerdictNote,
   subjectOf,
@@ -121,6 +122,7 @@ export type ReportExport = {
     value: string
     mean: number | null
     passed: number | null
+    safety_filter_stops?: number
     denominator: number | null
     denominator_label: string
     summary: string
@@ -397,8 +399,11 @@ export function buildExport(
     denominator === null
       ? ''
       : `${denominator.toLocaleString('en-US')} ${denominator === 1 ? singular[denominatorLabel] : denominatorLabel}`
-  const summary =
-    denominator === 0
+  const filterStops = result?.safety_filter_stops
+  const safetySummary = safetyStoppedSummary(passed, denominator, filterStops)
+  const summary = safetySummary
+    ? `${safetySummary}: ${rateValue}`
+    : denominator === 0
       ? quickCheck
         ? 'No answers were checked, so there is no rate'
         : 'No answers were scored, so there is no rate'
@@ -411,6 +416,7 @@ export function buildExport(
     value: rateValue,
     mean: result?.pass_rate?.mean ?? null,
     passed,
+    ...(filterStops === undefined ? {} : { safety_filter_stops: filterStops }),
     denominator,
     denominator_label: denominatorLabel,
     summary,

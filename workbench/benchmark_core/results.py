@@ -170,7 +170,7 @@ def build_result(config_id, attempts, *, cold_start_s=None, judge_scale=None, ro
     pooled = _rate(scored)
     known = [rate for rate in per_repeat if rate is not None]
     categories = sorted({a.category for a in attempts if a.category is not None})
-    answered_attempts = [a for a in attempts if outcomes[id(a)] in ANSWERED]
+    answered_attempts = [a for a in attempts if outcomes[id(a)] in ANSWERED and not a.blocked]
     seconds = [a.seconds for a in answered_attempts if a.seconds is not None]
     first = [a.first_reply_seconds for a in answered_attempts if a.first_reply_seconds is not None]
     with_tokens = [a for a in answered_attempts if a.input_tokens is not None and a.output_tokens is not None]

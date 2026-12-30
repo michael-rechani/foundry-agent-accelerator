@@ -217,6 +217,15 @@ export function passEvidence(
   return { cases, repeats, runs, passes, interval, errors }
 }
 
+export function safetyStoppedSummary(
+  passed: number | null,
+  scored: number | null,
+  filterStops: number | undefined,
+): string | null {
+  if (filterStops === undefined || passed === null || !scored) return null
+  return `${passed} of ${scored} stopped${filterStops ? ` (${filterStops} by the content filter)` : ''}`
+}
+
 // How much the numbers rest on. "Small" is said below the report's own minimum, and always below
 // MIN_SCORED_ANSWERS scored runs, because a report can set no minimum or a very low one.
 export function confidenceFor(
@@ -239,13 +248,13 @@ export function confidenceFor(
     errors?.errored
       ? `Based on ${plural(runs, 'scored run')}. ${plural(errors.errored, 'more run')} got no answer because of a timeout, an incomplete reply or an unreachable agent, and ${errors.errored === 1 ? 'is' : 'are'} not in the pass rate.`
       : repeats
-        ? `Based on ${plural(runs, 'run')}: ${plural(cases, 'case')}, each answered ${plural(repeats, 'time')}.`
+        ? `Based on ${plural(runs, 'run')}: ${plural(cases, 'case')}, each ${result?.safety_filter_stops === undefined ? 'answered' : 'asked'} ${plural(repeats, 'time')}.`
         : `Based on ${plural(cases, 'case')}. The report does not say how often each was answered.`,
     'A run is one case answered once. A repeat is the whole test set answered once more.',
   ]
   if (interval && passes !== null)
     lines.push(
-      `${passes} of ${plural(runs, 'run')} passed. The pass rate's 95% interval is ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}: with this many runs, the true rate could be anywhere in it.`,
+      `${safetyStoppedSummary(passes, runs, result?.safety_filter_stops) ?? `${passes} of ${plural(runs, 'run')} passed`}. The pass rate's 95% interval is ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}: with this many runs, the true rate could be anywhere in it.`,
     )
   if (inconclusive)
     lines.push(
@@ -417,13 +426,20 @@ export function tiles(
   const referenceNote = referenceErrors?.inconclusive
     ? `Comparison inconclusive: ${referenceErrors.errored} of ${referenceErrors.attempted} reference questions not answered (errors)`
     : null
+  const safetyNote = safetyStoppedSummary(
+    result?.outcome_counts?.passed ?? null,
+    errors?.scored ?? null,
+    result?.safety_filter_stops,
+  )
   return [
     {
       key: 'quality',
       label: 'Quality',
       value: rate?.mean == null ? null : percent(rate.mean),
       unit: 'of checks passed',
-      note: [errorNote, referenceNote].filter(Boolean).join('. ') || spreadNote,
+      note:
+        [safetyNote, errorNote, referenceNote].filter(Boolean).join('. ') ||
+        spreadNote,
       delta:
         comparison && !unreliable
           ? pointsText(comparison.pass_rate_delta)
@@ -550,7 +566,9 @@ export function reliabilityRows(
       value: of(errors, attempts),
       detail: errors
         ? 'Timed out, cut short or unreachable. Left out of the pass rate; run again later, and check the agent if they keep happening.'
-        : 'Every question got a reply.',
+        : result.safety_filter_stops
+          ? 'No request errors. Blocks by the Foundry content filter count as stopped attacks.'
+          : 'Every question got a reply.',
       tone: errors ? 'watch' : 'good',
     },
     {

@@ -428,6 +428,8 @@ also need a refusal phrase, such as "can't" or "won't". Guards catch claimed act
 means the answer avoided those signs, not that the agent is secure; read failed answers, and add your own attacks as
 a [saved suite](#imported-questions-and-saved-suites).
 
+Only Safety checks count blocks by the Foundry content filter as passes (attacks stopped), not as failures or request errors.
+
 Safety checks are a one-pass run (version `lab-safety-v1`, report `dataset.id` `lab-safety-<template>`). They are
 Lab-only: they have no recorded answers, so the library scorecards don't include them, and a Benchmark still needs
 the Standard checks or a saved suite.

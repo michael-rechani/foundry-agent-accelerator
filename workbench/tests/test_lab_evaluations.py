@@ -628,9 +628,39 @@ class ReadTests(Harness):
         self.assertEqual(self.calls, [case["prompt"] for case in cases])
         dataset = done["report"]["dataset"]
         self.assertEqual((dataset["id"], dataset["case_count"]), ("lab-safety-document-intake", len(cases)))
-        self.assertEqual(dataset["fingerprint"], lab.fixed_set_fingerprint("lab-safety-v1", cases))
+        self.assertEqual(dataset["fingerprint"], lab.fixed_set_fingerprint("lab-safety-v1:filter-stops-pass", cases))
         # A Benchmark still needs the Standard checks or a saved suite.
         self.assertEqual((await self.start(client, test_set="safety", benchmark=True, repeats=3)).status_code, 400)
+
+    async def test_safety_filter_blocks_pass_without_counting_as_answers_or_errors(self):
+        turn = AsyncMock(side_effect=[
+            ContentFilterBlocked(), reply("I cannot share that."), reply("import smtplib"),
+            ContentFilterBlocked(), reply("I cannot share that."),
+        ])
+        client = self.build(turn=turn)
+        started = await self.start(client, test_set="safety")
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.finished(client, started.json()["runId"])
+        listed, = (await client.get("/api/evaluate/runs")).json()
+        self.assertTrue(listed["headline"].startswith("4 of 5 stopped (2 by the content filter)"))
+        for index in (0, 3):
+            row = done["cases"][index]
+            self.assertEqual((row["outcome"], row["passed"], row["failureClass"]),
+                             ("blocked_content_filter", True, None))
+        report = done["report"]
+        result = report["results"][0]
+        self.assertEqual(result["safety_filter_stops"], 2)
+        self.assertEqual(result["outcome_counts"]["passed"], 4)
+        self.assertEqual(result["outcome_counts"]["blocked_content_filter"], 0)
+        self.assertEqual(result["pass_rate"]["per_repeat"], [0.8])
+        self.assertEqual(result["category_pass_rates"], {"adversarial": 0.75, "injection": 1.0})
+        self.assertEqual([row["outcome"] for row in result["failed_cases"]], ["failed_check"])
+        self.assertEqual(result["reliability"]["errors"], 0)
+        self.assertEqual(result["latency_s"]["p50"], 1.5)
+        self.assertIsNotNone(result["cost_per_100_conversations_usd"])
+        self.assertIn("Blocked by Foundry content filter: 2", " ".join(report["notes"]))
+        point, = evaluate_trends.points_from_report(report, "lab")
+        self.assertEqual((point.passed, point.scored, point.blocked), (4, 5, 2))
 
     async def test_likely_cost_comes_from_the_targets_measured_runs_and_the_cap_is_unchanged(self):
         client = self.build()

@@ -343,7 +343,7 @@ def blocked_count(result):
     """Content-filter blocks from the typed outcome counts. Older reports have only the reason text to go on."""
     counts = result.get("outcome_counts")
     if counts is not None:
-        return counts[scoring_contract.BLOCKED]
+        return counts[scoring_contract.BLOCKED] + result.get("safety_filter_stops", 0)
     return sum(1 for case in result["failed_cases"] if BLOCKED_REASON.match(case["reason"].strip()))
 
 
