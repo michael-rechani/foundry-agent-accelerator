@@ -63,11 +63,62 @@ test('the Pages tour works at 1280px without sending any API requests', async ({
   expect(errors).toEqual([])
 })
 
-test('the Architecture Explorer still occupies the Pages root', async ({
-  page,
+test('the front page shows the recorded result without scripts', async ({
+  browser,
 }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false })
   await page.goto('/')
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Know which AI agent to ship, and why.',
+    }),
+  ).toBeVisible()
+  const result = page.getByRole('region', {
+    name: 'Both passed every run. Cost and reply time were far apart.',
+  })
+  await expect(result).toContainText('$0.19 per 100 conversations')
+  await expect(result).toContainText('$3.23 per 100 conversations')
+  await page.close()
+})
+
+test('the front page loads cleanly and links to the tour', async ({ page }) => {
+  const errors: string[] = []
+  const external: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('request', (request) => {
+    if (!request.url().startsWith('http://127.0.0.1:4175/'))
+      external.push(request.url())
+  })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
+  for (const image of await page.locator('.steps img').all()) {
+    await image.scrollIntoViewIfNeeded()
+    await expect(image).toHaveJSProperty('complete', true)
+    await expect(image).not.toHaveJSProperty('naturalWidth', 0)
+  }
+  await page.getByRole('link', { name: 'Open the tour' }).click()
+  await expect(page).toHaveURL(/\/lab-tour\/$/)
+  expect(external.filter((url) => !url.startsWith('data:'))).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('the Architecture Explorer has its own page', async ({ page }) => {
+  await page.goto('/architecture/')
   await expect(page).toHaveTitle(/Azure Private Infrastructure/)
+  await expect(
+    page.getByRole('heading', { name: 'Azure Infrastructure & Traffic Flow' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Foundry Agent Lab home' }).click()
+  await expect(page).toHaveTitle(/know which AI agent to ship/)
+})
+
+test('old explorer links at the root still work', async ({ page }) => {
+  await page.goto('/#architecture')
+  await expect(page).toHaveURL(/\/architecture\/#architecture$/)
   await expect(
     page.getByRole('heading', { name: 'Azure Infrastructure & Traffic Flow' }),
   ).toBeVisible()

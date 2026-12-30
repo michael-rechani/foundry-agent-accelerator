@@ -31,6 +31,9 @@ export function StandaloneArchitectureApp() {
 
   return (
     <main className="arch-standalone-root">
+      <a className="arch-home" href="../">
+        ← Foundry Agent Lab home
+      </a>
       <ArchitectureFlowView
         variant="standalone"
         theme={theme}

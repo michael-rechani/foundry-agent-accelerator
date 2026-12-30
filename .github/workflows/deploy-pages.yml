@@ -8,6 +8,7 @@ on:
       - "workbench/agent_templates/agents/**"
       - "workbench/agent_scorecards.json"
       - "workbench/recorded_answers.json"
+      - "evaluations/experiments/reports/router-pin-706-*.json"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 

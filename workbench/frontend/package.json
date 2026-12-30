@@ -13,6 +13,7 @@
     "test": "npm run build && playwright test",
     "test:e2e": "playwright test -c playwright.e2e.config.ts",
     "test:pages": "playwright test -c playwright.pages.config.ts",
+    "screenshots:front": "npm run build && playwright test -c playwright.front-screens.config.ts",
     "test:unit": "node --test \"unit/*.test.ts\"",
     "preview": "vite preview"
   },

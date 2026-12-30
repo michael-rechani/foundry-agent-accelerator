@@ -264,6 +264,7 @@ export function Tour() {
           Replies are pre-recorded. Create, voice, and deploy require a
           connected Lab.
         </span>
+        <a href="../">About the Lab</a>
         <a href={docs}>
           Deploy your own Lab <ArrowRight size={14} aria-hidden="true" />
         </a>
