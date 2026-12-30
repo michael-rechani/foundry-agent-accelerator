@@ -53,6 +53,28 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         await gateway.close()
         pool.aclose.assert_awaited_once()
 
+    async def test_model_deployments_read_the_sdk_models_wire_names(self):
+        from azure.ai.projects.models import ModelDeployment
+        deployment = ModelDeployment._deserialize({
+            "name": "gpt-5-mini", "type": "ModelDeployment", "modelName": "gpt-5-mini",
+            "modelVersion": "2025-08-07", "modelPublisher": "OpenAI", "capabilities": {"chatCompletion": "true"}}, [])
+
+        async def listed(**_):
+            yield deployment
+
+        async def read(load, **_):
+            return await load()
+
+        settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test",
+                            ("testserver",), ("https://testserver",))
+        gateway = FoundryGateway(settings)
+        project = MagicMock()
+        project.deployments.list = listed
+        with patch.object(gateway, "_review_project", return_value=project), patch.object(gateway, "_read", read):
+            self.assertEqual(await gateway.list_model_deployments(), [
+                {"name": "gpt-5-mini", "model": "gpt-5-mini", "version": "2025-08-07", "publisher": "OpenAI",
+                 "chat": True}])
+
     @staticmethod
     def check_gateway(token_error=None, read_error=None):
         credential, project = MagicMock(), MagicMock()
