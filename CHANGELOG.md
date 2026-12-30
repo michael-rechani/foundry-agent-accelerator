@@ -40,7 +40,8 @@ Pull request numbers link to the full discussion.
   errors apart from failed cases, and redaction covers short names and custom
   version labels
   ([#1016](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1016),
-  [#1018](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1018)).
+  [#1018](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1018),
+  [#1027](https://github.com/michael-rechani/foundry-agent-accelerator/pull/1027)).
 - **Upgrade note:** Microsoft Entra sign-in for the Lab is now on by default
   (`entra_auth_enabled = true`). A Lab plan fails until you set
   `entra_auth_tenant_id` and `entra_auth_client_id`, or set
