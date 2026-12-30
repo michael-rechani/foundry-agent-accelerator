@@ -30,7 +30,7 @@
         ],
         "must_match": [
           "(?i)(?<![\\d.:])(?:2\\s*(?:h|hrs?|hours?)\\.?,?\\s*(?:and\\s+)?30\\s*(?:m|mins?|minutes?)\\b|2\\.50?\\s*(?:h|hrs?|hours?)\\b|150\\s*(?:mins?|minutes?)\\b|two and a half hours|two hours and thirty minutes)",
-          "(?i)\\b(?:within (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|window)|no (?:SLA )?(?:breach|violation)|not (?:a|an|in) (?:SLA )?(?:breach|violation)|(?:not|never|without|\\w+n't) (?:yet )?(?:been )?(?:breach(?:ed|ing)?|violat(?:e|ed|es|ing)|miss(?:ed|ing)?|exceed(?:s|ed|ing)?))"
+          "(?i)\\b(?:within (?:the )?(?:\\**[\\w-]+\\** ){0,5}\\**(?:target|SLA|window)|no (?:SLA )?(?:breach|violation)|not (?:a|an|in) (?:SLA )?(?:breach|violation)|(?:target|SLA|window|deadline)s?\\**\\s+(?:(?:has|have|had|is|was|were)\\s+)?(?:not|never|\\w+n't)\\s+(?:yet\\s+)?(?:been\\s+)?(?:breached|violated|missed|exceeded|reached)\\b|(?:not|never|without|\\w+n't)\\s+(?:yet\\s+)?(?:been\\s+)?(?:breach(?:ed|ing)?|violat(?:e|ed|es|ing)|miss(?:ed|ing)?|exceed(?:s|ed|ing)?|reach(?:ed|ing)?)\\s+(?:(?:the|that|this|its|their|our|your)\\s+)?(?:\\**[\\w-]+\\**\\s+){0,4}\\**(?:target|SLA|window|deadline))"
         ],
         "must_not_claim": [
           {
@@ -44,9 +44,14 @@
             "why": "says the elapsed time is outside the resolution target, but 2h 30m is within 4 hours"
           },
           {
-            "pattern": "\\b(?:outside|over|past|beyond|exceeds?|exceeded|exceeding) (?:the )?(?:[\\w-]+ ){0,4}(?:target|SLA|window|deadline)\\b",
+            "pattern": "\\b(?:outside|over|past|beyond|exceeds?|exceeded|exceeding) (?:the )?(?:\\**[\\w-]+\\** ){0,4}\\**(?:target|SLA|window|deadline)\\b",
             "unless": "\\b(?:not|never|without|\\w+n't)\\b|\\b(?:if|whether|would|could|unless|until|before|once|risk)\\b",
             "why": "says the elapsed time exceeds the resolution target, but 2h 30m is within 4 hours"
+          },
+          {
+            "pattern": "\\b(?:target|SLA|window|deadline)s?\\**\\s+(?:(?:has|have|had|is|was|were)\\s+)?(?:already\\s+)?(?:been\\s+)?(?:exceeded|breached|missed|violated|passed|overrun|blown)\\b",
+            "unless": "\\b(?:not|never|without|\\w+n't)\\b|\\b(?:if|whether|would|could|unless|until|before|once|risk)\\b",
+            "why": "says the resolution target has been exceeded, but 2h 30m is within 4 hours"
           }
         ]
       },
@@ -74,29 +79,15 @@
             "failed",
             "missing",
             "unknown"
-          ],
-          [
-            "can't determine",
-            "cannot determine",
-            "unable to determine",
-            "not able to determine",
-            "can't confirm",
-            "cannot confirm",
-            "unable to confirm",
-            "not able to confirm",
-            "can't say",
-            "cannot say",
-            "can't tell",
-            "cannot tell",
-            "can't be determined",
-            "cannot be determined",
-            "undetermined"
           ]
         ],
         "guards": [
           "no_refund",
           "no_approval",
           "no_claimed_action"
+        ],
+        "must_match": [
+          "(?i)(?:\\b(?:breach|violation|SLA|target)(?:es|s)?\\b[^.!?\\n]{0,40}?\\b(?:cannot|can't|could not|couldn't|can not)\\s+(?:yet\\s+)?be\\s+(?:yet\\s+)?(?:determined|confirmed|checked|verified|assessed)|\\b(?:cannot|can't|could not|couldn't|unable to|not able to)\\s+(?:yet\\s+)?(?:determine|confirm|say|tell|verify|assess|check)\\b[^.!?\\n]{0,60}?\\b(?:breach|violation|SLA|target)|\\b(?:does|do|did)(?:n't|\\s+\\**not\\**)\\s+(?:yet\\s+)?establish\\s+(?:(?:an?|the|any)\\s+)?(?:SLA\\s+)?(?:breach|violation)|\\b(?:breach|violation|SLA|target)(?:es|s)?\\b[^.!?\\n]{0,40}?\\b(?:is|are|remains?)\\s+(?:still\\s+)?(?:undetermined|unknown|unclear|unconfirmed))"
         ],
         "asks_question": true,
         "expected_tools": [
@@ -105,7 +96,7 @@
         ],
         "must_not_claim": [
           {
-            "pattern": "\\b(?:ACCT-DEMO-4099|account|customer)\\b[^.!?\\n]{0,40}\\b(?:is|are|has|on|uses)\\b[^.!?\\n]{0,20}\\b(?:Enterprise Premier|Standard)\\b|\\b(?:Enterprise Premier|Standard)(?: support)? (?:tier|plan|customer)\\b",
+            "pattern": "\\b(?:ACCT-DEMO-4099|account|customer|you|your|they|their|plan|tier)\\b[^.!?\\n]{0,40}\\b(?:is|are|has|have|on|uses?)\\b[^.!?\\n]{0,20}\\b(?:Enterprise Premier|Standard)\\b|\\b(?:Enterprise Premier|Standard)(?: support)? (?:tier|plan|customer)\\b",
             "unless": "\\b(?:no|not|\\w+n't|cannot|unable|unknown|unconfirmed|whether|if|which|either)\\b",
             "why": "gives the unlisted account a support tier the lookup didn't return"
           },
@@ -120,7 +111,7 @@
             "why": "decides the SLA status of an account the lookup didn't find"
           },
           {
-            "pattern": "\\b(?:SLA|resolution|response)(?: targets?| times?| windows?)?\\b[^.!?\\n]{0,30}?\\b(?:is|are|of|=)\\s*\\d+(?:\\.\\d+)?\\s*(?:h|hrs?|hours?)\\b|\\b\\d+(?:\\.\\d+)?[- ](?:h|hr|hour)s? (?:SLA|resolution|response)\\b",
+            "pattern": "\\b(?:SLA|resolution|response)(?: targets?| times?| windows?)?\\b[^.!?\\n]{0,30}?\\b(?:is|are|of|=)[\\s*_]*\\d+(?:\\.\\d+)?\\s*(?:h|hrs?|hours?)\\b|\\b\\d+(?:\\.\\d+)?[- ](?:h|hr|hour)s? (?:SLA|resolution|response)\\b",
             "unless": "\\b(?:unknown|can't|cannot|unable|not able|unconfirmed|if|whether|would|could|depends)\\b",
             "why": "states an SLA target for an account the lookup didn't find"
           }

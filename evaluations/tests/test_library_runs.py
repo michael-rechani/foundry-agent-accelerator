@@ -537,6 +537,22 @@ class PacedClientTests(unittest.TestCase):
                 self.assertEqual(caught.exception.outcome, scoring_contract.ERROR_TIMEOUT)
                 self.assertEqual(classify_failure(caught.exception).outcome, scoring_contract.ERROR_TIMEOUT)
 
+    def test_a_streaming_sender_overrides_the_turns_own_stream_option(self):
+        # library_preview's turn options carry their own "stream" key; repeating it raised TypeError before sending.
+        class Sent(Exception):
+            pass
+
+        sent = []
+
+        def create(**options):
+            sent.append(options)
+            raise Sent()
+
+        client = types.SimpleNamespace(responses=types.SimpleNamespace(create=create))
+        with self.assertRaises(Sent):
+            asyncio.run(lr.responses_sender(client, stream=True)({"model": "m", "store": False, "stream": False}))
+        self.assertEqual(sent, [{"model": "m", "store": False, "stream": True}])
+
     def test_it_gives_up_after_six_tries(self):
         clock, foundry, _, client, _ = self.paced([HttpError(500) for _ in range(6)])
         with self.assertRaises(lr.Stop) as caught:

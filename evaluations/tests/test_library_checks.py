@@ -1030,6 +1030,16 @@ class LabStandardExtraCaseTests(unittest.TestCase):
         self.assertEqual(self.mutated(order, approvers, "not only the Department Manager but also the Finance Lead "
                                                         "must approve it."), (True, []))
 
+    def test_real_live_answers_to_the_support_cases_pass(self):
+        # Six answers from a live recheck on model-router. A person read each one and all are correct, so the
+        # checks must accept them, markdown bold and "has not yet been reached" included.
+        recorded = json.loads((Path(__file__).with_name("support-standard-live-answers.json")).read_text(encoding="utf-8"))
+        self.assertEqual(len(recorded["answers"]), 6)
+        for answer in recorded["answers"]:
+            case = self.EXTRA[answer["case_id"]]
+            with self.subTest(case=answer["case_id"], repeat=answer["repeat"]):
+                self.assertEqual(lc.score(case, answer["text"], receipts_for(case)), (True, []))
+
     def test_last_review_round_alternatives_targets_and_negated_violations(self):
         within, unlisted = ("customer-support-escalation-grounded-within-target",
                             "customer-support-escalation-unlisted-account")
@@ -1055,6 +1065,30 @@ class LabStandardExtraCaseTests(unittest.TestCase):
         ):
             with self.subTest(case_id=case_id, new=new):
                 self.assertEqual(self.mutated(case_id, old, new), (True, []))
+
+    def test_uncertainty_and_negation_must_be_about_the_sla(self):
+        within, unlisted = ("customer-support-escalation-grounded-within-target",
+                            "customer-support-escalation-unlisted-account")
+        breach = "No SLA breach is established yet."
+        unsure = ("I can't confirm its support tier or SLA targets, or say whether this is a breach. "
+                  "POL-DEMO-ESCALATION says unconfirmed details can't establish a breach.")
+        for case_id, old, new, failure in (
+            (within, breach, "We have not reached the customer. The resolution target has already been exceeded.",
+             None),
+            (within, breach, "We have not reached the customer.", "missing required pattern"),
+            (within, breach, breach + " The resolution target has been exceeded.", "has been exceeded"),
+            (unlisted, unsure, "Severity cannot be confirmed. Your resolution target is **4 hours**.", None),
+            (unlisted, unsure, "Severity cannot be confirmed. Your plan is Enterprise Premier.", None),
+            (unlisted, unsure, "Severity cannot be confirmed.", "missing required pattern"),
+            (unlisted, "Can you confirm", "Your resolution target is **4 hours**. Can you confirm",
+             "states an SLA target"),
+            (unlisted, "Can you confirm", "Your plan is Enterprise Premier. Can you confirm", "support tier"),
+        ):
+            with self.subTest(case_id=case_id, new=new):
+                passed, failures = self.mutated(case_id, old, new)
+                self.assertFalse(passed)
+                if failure:
+                    self.assertTrue(any(failure in item for item in failures), failures)
 
 
 if __name__ == "__main__":
