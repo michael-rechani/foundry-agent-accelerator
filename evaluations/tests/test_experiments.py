@@ -837,6 +837,8 @@ class ImportTests(unittest.TestCase):
             part["case_count"] = len(half)
             part["case_measurements"] = [row for row in part["case_measurements"] if row["case_id"] in half]
             part["failed_cases"] = [row for row in part["failed_cases"] if row["case_id"] in half]
+            for key in ("outcome_counts", "reliability", "case_agreement"):
+                part.pop(key, None)
             path = Path(directory) / f"half-{index}.json"
             path.write_text(json.dumps(report), encoding="utf-8")
             paths.append(path)
