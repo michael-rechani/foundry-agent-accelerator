@@ -993,6 +993,8 @@ const quickCheckLabels: Record<Outcome, string> = {
 
 export type QuickCheckOutcome = {
   item: CaseMeasurement
+  // "Question 2", or "Question 2, repeat 3" when each question was asked more than once.
+  label: string
   reason: string | undefined
   status: string
   // Only answers that came back are checked.
@@ -1002,10 +1004,19 @@ export type QuickCheckOutcome = {
 export function quickCheckOutcomes({
   result,
 }: Pick<Subject, 'result'>): QuickCheckOutcome[] {
+  const numbers = new Map<string, number>()
   return (result?.case_measurements ?? []).map((item) => {
-    const failure = result?.failed_cases.find(
+    const number = numbers.get(item.case_id) ?? numbers.size + 1
+    numbers.set(item.case_id, number)
+    const failures = (result?.failed_cases ?? []).filter(
       (failure) => failure.case_id === item.case_id,
     )
+    // A report can leave out which repeat failed. Then only an answer it records as passed is cleared.
+    const failure =
+      failures.find((failure) => failure.repeat === item.repeat) ??
+      (item.passed === true
+        ? undefined
+        : failures.find((failure) => failure.repeat === null))
     const outcome = failure ? failureOutcome(failure) : 'passed'
     const reason = failure?.reason
     const status =
@@ -1015,6 +1026,10 @@ export function quickCheckOutcomes({
         : quickCheckLabels[outcome]
     return {
       item,
+      label:
+        result && result.repeats > 1
+          ? `Question ${number}, repeat ${item.repeat}`
+          : `Question ${number}`,
       reason,
       status,
       checked: !excludedOutcomes('quick_check').includes(outcome),

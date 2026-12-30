@@ -506,7 +506,7 @@ function QuickCheckCases({ subject }: { subject: Subject }) {
       </p>
       {outcomes.length ? (
         <ol className="ev-cases">
-          {outcomes.map(({ item, reason, status, checked }, index) => {
+          {outcomes.map(({ item, label, reason, status, checked }) => {
             const measurements = [
               item.latency_s == null
                 ? 'Reply time unavailable'
@@ -520,10 +520,10 @@ function QuickCheckCases({ subject }: { subject: Subject }) {
                 ? 'Token counts unavailable'
                 : `Reported tokens: ${item.input_tokens.toLocaleString()} input, ${item.output_tokens.toLocaleString()} output`
             return (
-              <li key={item.case_id}>
+              <li key={label}>
                 <details className="ev-case">
                   <summary>
-                    <span className="ev-case-id">Question {index + 1}</span>
+                    <span className="ev-case-id">{label}</span>
                     <span className="ev-case-kind">{item.category}</span>
                     <span
                       className={`ev-status${status === 'Did not match' ? '' : ' ev-status-blocked'}`}

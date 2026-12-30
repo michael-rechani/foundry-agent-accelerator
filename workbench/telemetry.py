@@ -22,6 +22,8 @@ from typing import Any
 
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
+from foundry_reference import logged_agent_name
+
 LOGGER = logging.getLogger("uvicorn.error")
 
 SERVICE_NAME = "foundry-agent-lab"
@@ -87,6 +89,11 @@ def sanitize_agent_name(value: Any) -> str:
         if AGENT_NAME_PATTERN.fullmatch(cleaned):
             return cleaned
     return "unknown"
+
+
+def sanitize_evaluated_agent_name(value: Any) -> str:
+    """An evaluation run can also target a Foundry agent or a customer endpoint, whose ids carry a prefix."""
+    return logged_agent_name(value) or sanitize_agent_name(value)
 
 
 def sanitize_mcp_agent_name(value: Any) -> str:
@@ -742,7 +749,7 @@ class LabTelemetry:
         safe_run = sanitize_run_id(run_id)
         if not self._enabled or self._tracer is None or safe_run is None:
             return
-        safe_agent = sanitize_agent_name(agent)
+        safe_agent = sanitize_evaluated_agent_name(agent)
         safe_test_set = sanitize_test_set_id(test_set)
         safe_outcome = sanitize_run_outcome(outcome)
         values = {

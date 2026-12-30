@@ -5,6 +5,7 @@ import datetime
 import time
 import types
 import unittest
+from unittest.mock import patch
 
 import httpx
 import openai
@@ -502,7 +503,89 @@ class FakeFoundryEvals:
                                         results=[{"name": key, "score": 4, "passed": True} for key in keys])
 
 
+class NeverEndingEvals(FakeFoundryEvals):
+    """A Foundry run that keeps its status, recording what the Lab asked to cancel."""
+
+    def __init__(self, *, status="in_progress", cancel="works", slow_create=False):
+        super().__init__("none")
+        self.status, self.behavior, self.slow_create = status, cancel, slow_create
+        self.polled, self.canceled, self.creating = [], [], asyncio.Event()
+        self.all_polled = asyncio.Event()
+        self.evals.runs.cancel = self.cancel
+
+    async def run(self, eval_id, **body):
+        self.creating.set()
+        if self.slow_create:
+            await asyncio.sleep(0.02)
+        return await super().run(eval_id, **body)
+
+    async def retrieve(self, run_id, eval_id):
+        self.polled.append(run_id)
+        if len(set(self.polled)) == 3:
+            self.all_polled.set()
+        return types.SimpleNamespace(id=run_id, status=self.status, per_model_usage=[])
+
+    async def cancel(self, run_id, *, eval_id, **_):
+        self.canceled.append((run_id, eval_id))
+        if self.behavior == "hangs":
+            await asyncio.sleep(60)
+        if self.behavior == "fails":
+            raise RuntimeError("Foundry refused")
+
+
 class EvaluatorTests(unittest.TestCase):
+    ROWS = [evaluators.row("1:a", "Question?", "Answer.", items=[
+        {"type": "function_call", "call_id": "c1", "name": "lookup", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "c1", "output": "Policy 7 applies."}],
+        definitions=[{"type": "function", "name": "lookup"}])]
+
+    def test_a_stop_asks_foundry_to_cancel_every_run_it_started(self):
+        async def stopped():
+            fake = NeverEndingEvals()
+            task = asyncio.create_task(evaluators.score(
+                fake, name="t", judge="judge", rows=self.ROWS, evaluators=list(evaluators.CATALOG.values()),
+                metadata={}, sleep=lambda _: asyncio.sleep(0)))
+            await fake.all_polled.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            return fake
+
+        fake = asyncio.run(stopped())
+        self.assertEqual(sorted(fake.canceled), sorted((f"run-{eval_id}", eval_id) for eval_id in fake.bodies))
+        self.assertEqual(len(fake.canceled), 3)
+
+    def test_a_stop_while_the_run_is_being_created_still_cancels_it(self):
+        async def stopped():
+            fake = NeverEndingEvals(slow_create=True)
+            task = asyncio.create_task(self.relevance(fake))
+            await fake.creating.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            return fake
+
+        self.assertEqual(asyncio.run(stopped()).canceled, [("run-eval-0", "eval-0")])
+
+    def test_a_timeout_cancels_the_run_and_stays_a_timeout_whatever_the_cancel_does(self):
+        for behavior in ("works", "fails", "hangs"):
+            with self.subTest(cancel=behavior), patch.object(evaluators, "CANCEL_SECONDS", 0.05):
+                fake = NeverEndingEvals(cancel=behavior)
+                started = time.monotonic()
+                found = asyncio.run(self.relevance(fake, wait_seconds=0))
+                self.assertEqual(found.failed, {"relevance": "timeout"})
+                self.assertEqual(fake.canceled, [("run-eval-0", "eval-0")])
+                self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_run_that_finished_is_not_canceled(self):
+        fake = NeverEndingEvals(status="completed")
+        asyncio.run(self.relevance(fake))
+        self.assertEqual((len(fake.polled), fake.canceled), (1, []))
+
+    def relevance(self, fake, **options):
+        return evaluators.score(fake, name="t", judge="judge", rows=self.ROWS, metadata={},
+                                evaluators=[evaluators.CATALOG["relevance"]], sleep=lambda _: asyncio.sleep(0), **options)
+
     ITEMS = [{"type": "function_call", "call_id": "c1", "name": "lookup", "arguments": "{}"},
              {"type": "function_call_output", "call_id": "c1", "output": "Policy 7 applies. " * 20}]
 

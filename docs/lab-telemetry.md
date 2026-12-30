@@ -84,7 +84,7 @@ Each attribute is checked against a fixed shape or list before it is used. A val
 
 | Attribute | Values |
 | --- | --- |
-| `gen_ai.agent.name` | Agent name, letters, digits, `.`, `_`, `-`, up to 80 characters. |
+| `gen_ai.agent.name` | Agent name, letters, digits, `.`, `_`, `-`, up to 80 characters. On evaluation runs only, also a Foundry agent and version, such as `foundry:sample-travel@2`, or a customer endpoint as `endpoint-sha256:` and 12 hex digits. The digits are a short hash of the endpoint's id, because that id can name a customer. The hash is the same on every run, but someone who already knows an id can match it. |
 | `obs.agent.kind` | `hosted`, `prompt`, `preview`, `triage`, or `unknown`. |
 | `obs.routing.mode` | `direct`, `multi`, `clarify`, `fallback`, or `single`. Left out when unknown. |
 | `gen_ai.response.model`, `gen_ai.request.model` | Model name that matches a strict pattern. Left out when unknown. |

@@ -583,6 +583,8 @@ def stop_message(reason):
         "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
         "version_unverified": ("The Lab couldn't confirm that the pinned hosted version answered with its configured "
                                "model, so that answer was not scored and no further questions were sent."),
+        "internal_error": ("Something went wrong inside the Lab, so the run stopped. The report covers the questions "
+                           "answered so far."),
     }.get(reason)
 
 
@@ -1889,7 +1891,9 @@ class LabEvaluations:
             LOGGER.error(json.dumps({"event": "workbench_lab_evaluation_failed", "run_id": run.run_id,
                                      "error_type": type(problem).__name__}))
             run.state = "stopped" if run.outcomes else "failed"
-            if not run.outcomes:
+            if run.outcomes:
+                run.stop_reason = run.stop_reason or "internal_error"
+            else:
                 run.error = {"code": "run_failed", "message": "The run could not be completed. Try again later."}
         finally:
             run.execution = None
