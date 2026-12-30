@@ -22,7 +22,7 @@ import verdict_rules
 from agent_creation import CreationSettings
 from agent_runtime import demo_tools
 from app import Settings, create_app
-from benchmark_core import datasets, pricing, suites
+from benchmark_core import datasets, pricing, quick_check, suites
 from entra_auth import EntraAuthSettings
 from evaluation_text import KeptText
 from experiments_api import experiments_router, validate_report
@@ -148,6 +148,32 @@ class FoundryQuickCheckTests(Harness):
             "input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": "gpt-4.1-mini",
         }, None))
         return gateway
+
+    async def test_a_prompt_versions_instructions_are_listed_only_for_question_drafting(self):
+        gateway = self.gateway()
+        versions = gateway.list_agent_versions.return_value
+        versions[1]["instructions"] = "Answer intake questions from the attached forms only."
+        versions[2]["instructions"] = "A hosted agent never lists these."
+        client = self.build(foundry_gateway=gateway)
+        params = {"source": "foundry", "agent": "sample"}
+        self.assertNotIn("instructions", (await client.get("/api/evaluate/agents", params=params)).json()[1])
+        gateway.list_agent_versions.assert_awaited_with("sample")
+        self.evaluations.settings = replace(self.evaluations.settings, benchmark_drafting_enabled=True,
+                                            benchmark_suites_enabled=True, entra_auth=EntraAuthSettings(enabled=True))
+        # With drafting on, an anonymous caller still gets the metadata only, and nothing reads the instructions.
+        gateway.list_agent_versions.reset_mock()
+        anonymous = (await client.get("/api/evaluate/agents", params=params)).json()
+        self.assertTrue(anonymous)
+        self.assertFalse(any("instructions" in item for item in anonymous))
+        gateway.list_agent_versions.assert_awaited_once_with("sample")
+        client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
+        listed = (await client.get("/api/evaluate/agents", params=params)).json()
+        self.assertEqual([item.get("instructions") for item in listed],
+                         [None, "Answer intake questions from the attached forms only.", None, None])
+        gateway.list_agent_versions.assert_awaited_with("sample", with_instructions=True)
+        prompt = {"version": "4", "definition": {"kind": "prompt", "model": "m", "instructions": "Be brief."}}
+        self.assertNotIn("instructions", quick_check.describe_version(prompt))
+        self.assertEqual(quick_check.describe_version(prompt, with_instructions=True)["instructions"], "Be brief.")
 
     async def test_only_custom_checks_on_the_pinned_version_and_no_text_saved(self):
         gateway = self.gateway()
@@ -584,6 +610,29 @@ class ReadTests(Harness):
         self.assertEqual((await client.get("/api/evaluate/test-sets", params={"agent": "nope"})).status_code, 400)
         status = (await client.get("/api/evaluate/status")).json()
         self.assertEqual((status["enabled"], status["paused"], status["budget"]), (True, False, {"remainingTurns": 200}))
+
+    async def test_likely_cost_comes_from_the_targets_measured_runs_and_the_cap_is_unchanged(self):
+        client = self.build()
+        params = {"agent": "document-intake"}
+        before = {item["id"]: item for item in (await client.get("/api/evaluate/test-sets", params=params)).json()}
+        self.assertNotIn("likelyFromRuns", before["custom"])
+        started = await self.start(client, "document-intake", "custom", customQuestions=["One?", "Two?"])
+        done = await self.finished(client, started.json()["runId"])
+        after = {item["id"]: item for item in (await client.get("/api/evaluate/test-sets", params=params)).json()}
+        per_question = done["spentUsd"] / 2
+        self.assertEqual(after["custom"]["likelyFromRuns"], 1)
+        self.assertAlmostEqual(after["custom"]["perQuestion"]["usdLikely"], round(per_question, 4))
+        self.assertAlmostEqual(after["standard"]["estimate"]["usdLikely"], round(per_question * STANDARD_COUNT, 4))
+        for key in ("custom", "standard"):
+            self.assertEqual(after[key]["estimate"]["usdAtMost"], before[key]["estimate"]["usdAtMost"])
+        # Another target, or a run with an unpriced answer, never lends its cost.
+        made_up = (await client.get("/api/evaluate/test-sets", params={"agent": "made-up-agent"})).json()
+        self.assertNotIn("likelyFromRuns", made_up[0])
+        priced = {"agent": "a", "state": "done", "runId": "lab-run-2", "spentUsd": 0.003, "unknownCostQuestions": 0,
+                  "cases": [{}, {}, {}]}
+        self.assertEqual(lab.measured_cost_per_question([
+            priced, {**priced, "runId": "lab-run-3", "unknownCostQuestions": 1},
+            {**priced, "runId": "lab-run-4", "state": "running"}, {**priced, "agent": "b"}], "a"), (0.001, 1))
 
     async def test_status_says_why_running_is_off(self):
         off = (await self.build(enabled=False).get("/api/evaluate/status")).json()

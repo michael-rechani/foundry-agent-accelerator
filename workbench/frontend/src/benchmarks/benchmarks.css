@@ -688,3 +688,18 @@
   align-items: center;
   margin-top: 12px;
 }
+
+.benchmark-quiet {
+  color: var(--text-secondary);
+}
+
+.benchmark-failing-cases {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 20px;
+}
+
+.benchmark-failing-words {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+}

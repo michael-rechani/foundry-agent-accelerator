@@ -1,5 +1,13 @@
-import { isUnmeasured, percent, type ExperimentReport } from '../experiments.ts'
 import {
+  checkLabels,
+  isUnmeasured,
+  outcomeLabels,
+  percent,
+  type CheckName,
+  type ExperimentReport,
+} from '../experiments.ts'
+import {
+  failureOutcome,
   kindRows,
   subjectOf,
   type ReportOrigin,
@@ -96,7 +104,8 @@ export function improvementsFor(evidence: BenchmarkEvidence): Improvement[] {
             ? `${misses} answers did not pass their configured checks.`
             : 'The report lists cases that did not pass; it does not separate all outcome types.',
         ...kinds.map(
-          (kind) => `${kind.title}: ${kind.not_passed} cases not passed.`,
+          (kind) =>
+            `${kind.title}: ${kind.not_passed} ${kind.not_passed === 1 ? 'case' : 'cases'} not passed.`,
         ),
       ].join(' '),
       cases: view.cases
@@ -147,6 +156,76 @@ export function improvementsFor(evidence: BenchmarkEvidence): Improvement[] {
     })
   }
   return resultRows
+}
+
+export type FailingCase = {
+  caseId: string
+  repeat: number | null
+  // The outcome in plain words, such as "Did not pass a check".
+  outcome: string
+  // The checks this answer failed, in plain words. Empty when the report names none.
+  checks: string[]
+  // The answer did not contain the words to find (the "Answer contains" check).
+  answerContains: boolean
+  // The words to find, when this page knows them from the questions or saved suite the run asked.
+  missing?: string
+}
+
+const EXPECTED_POINT_REASON = /expected point was not found/i
+
+// Each answer that did not pass, in case and repeat order, with the checks it failed.
+export function failingCases(
+  evidence: BenchmarkEvidence,
+  wordsFor: (caseId: string) => string | undefined = () => undefined,
+): FailingCase[] {
+  const { result } = subjectOf(evidence.report, evidence.setupId)
+  if (!result) return []
+  return result.failed_cases
+    .map((failure) => {
+      const repeat = failure.repeat ?? (result.repeats === 1 ? 1 : null)
+      const failed = (
+        result.case_measurements?.find(
+          (item) =>
+            item.case_id === failure.case_id &&
+            item.category === failure.category &&
+            item.repeat === repeat,
+        )?.checks ?? []
+      )
+        .filter(({ passed }) => !passed)
+        .map(({ check }) => check)
+      const outcome = failureOutcome(failure)
+      const answerContains =
+        failed.includes('expected_point') ||
+        (!failed.length &&
+          outcome === 'failed_check' &&
+          EXPECTED_POINT_REASON.test(failure.reason))
+      const checks: CheckName[] =
+        failed.length || !answerContains ? failed : ['expected_point']
+      const words = answerContains
+        ? wordsFor(failure.case_id)?.trim()
+        : undefined
+      return {
+        caseId: failure.case_id,
+        repeat,
+        outcome: outcomeLabels[outcome],
+        checks: checks.map((check) => checkLabels[check]),
+        answerContains,
+        ...(words ? { missing: words } : {}),
+      }
+    })
+    .sort(
+      (left, right) =>
+        left.caseId.localeCompare(right.caseId, undefined, { numeric: true }) ||
+        (left.repeat ?? 0) - (right.repeat ?? 0),
+    )
+}
+
+// The words to find for each "your-question-N" case, from the questions asked in order.
+export function wordsByCase(points: string[]) {
+  return (caseId: string) => {
+    const match = /^your-question-(\d+)$/.exec(caseId)
+    return match ? points[Number(match[1]) - 1] : undefined
+  }
 }
 
 export function optimizerTasks(

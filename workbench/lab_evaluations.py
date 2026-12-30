@@ -90,6 +90,11 @@ RUN_FIELDS = field_paths(RUN_KEYS, {"customQuestions": quick_check.QUESTION_FIEL
 FOUNDRY_OUTPUT_TOKENS = quick_check.OUTPUT_TOKENS
 LIKELY_CALLS_WITH_TOOLS = quick_check.LIKELY_CALLS_WITH_TOOLS
 MAX_CALLS_PER_TURN = MAX_TOOL_ROUNDS + 1
+# A typical Quick Check call's (input, output) tokens, for "likely cost" when the target has no measured runs yet. The
+# cap reservation ("most it could cost") still uses the full call size and output limit.
+LIKELY_CALL_TOKENS = (1_500, 400)
+# "Likely cost" from this target's own spend: its most recent finished runs whose every answer was priced.
+MEASURED_RUNS = 5
 BUSY_RETRIES = 3
 MAX_BUSY_WAIT_SECONDS = 20
 MAX_UNREACHED_IN_A_ROW = 2
@@ -215,7 +220,19 @@ def estimate(prices, deployment, turns, uses_tools, *, foundry=False):
     return pricing.estimate(prices, deployment, turns,
                             likely_calls_per_turn=LIKELY_CALLS_WITH_TOOLS if uses_tools else 1,
                             max_calls_per_turn=MAX_CALLS_PER_TURN if uses_tools else 1,
-                            output_tokens=FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS)
+                            output_tokens=FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS,
+                            likely_tokens=LIKELY_CALL_TOKENS)
+
+
+def measured_cost_per_question(metas, target):
+    """(average dollars per question asked, runs used) from a target's recent finished runs, or None.
+
+    Only runs whose every answer was priced count, so an unknown cost never reads as cheap. Amounts only."""
+    runs = sorted((meta for meta in metas if meta.get("agent") == target and meta.get("state") in ("done", "stopped")
+                   and not meta.get("unknownCostQuestions") and isinstance(meta.get("spentUsd"), (int, float))
+                   and meta.get("cases")), key=lambda meta: meta["runId"], reverse=True)[:MEASURED_RUNS]
+    asked = sum(len(meta["cases"]) for meta in runs)
+    return (sum(meta["spentUsd"] for meta in runs) / asked, len(runs)) if asked else None
 
 @dataclass(frozen=True)
 class TestSet:
@@ -898,9 +915,11 @@ class LabEvaluations:
                 gateway = self.project_gateway()
                 if not agent:
                     return await gateway.list_project_agents()
+                readable = self.may_read_instructions(request)
                 return [{**{key: item[key] for key in ("version", "kind", "model")},
-                         **assess_foundry_version(item, priced=self.priced(item))}
-                        for item in await gateway.list_agent_versions(agent)]
+                         **assess_foundry_version(item, priced=self.priced(item)),
+                         **(self.drafting_source(item) if readable else {})}
+                        for item in await self.listed_versions(gateway, agent, with_instructions=readable)]
             except FoundryDiscoveryError as problem:
                 return self.discovery_error(request, problem)
         listed = []
@@ -909,6 +928,28 @@ class LabEvaluations:
             listed.append({"id": agent["id"], "label": agent["label"],
                            "kind": "own" if agent.get("own") else "library", "testSetIds": [item.id for item in sets]})
         return listed
+
+    def may_read_instructions(self, request):
+        """Prompt instructions are for question drafting only: drafting must be on and, as for the drafting endpoint,
+        the caller must be a signed-in Entra principal. Anyone else gets the metadata only."""
+        entra = self.settings.entra_auth
+        return (self.settings.benchmark_drafting_enabled and entra.enabled
+                and entra.authenticated_principal(request) is not None)
+
+    @staticmethod
+    async def listed_versions(gateway, agent, *, with_instructions):
+        # Instructions are read from Foundry only for a caller allowed to see them.
+        if with_instructions:
+            return await gateway.list_agent_versions(agent, with_instructions=True)
+        return await gateway.list_agent_versions(agent)
+
+    def drafting_source(self, version):
+        """A prompt version's instructions, so question drafting can prefill them for the person to review. Only with
+        drafting on: nothing else in the Lab needs them, and they're never stored or logged."""
+        instructions = version.get("instructions") if version.get("kind") == "prompt" else None
+        if not self.settings.benchmark_drafting_enabled or not instructions:
+            return {}
+        return {"instructions": instructions}
 
     async def resolve_target(self, identifier):
         if not identifier.startswith(FOUNDRY_PREFIX):
@@ -956,16 +997,35 @@ class LabEvaluations:
             return self.discovery_error(request, problem)
         if found is None:
             return self.fail(request, 400, "invalid")
+        measured = await self.measured_cost(found["id"])
         result = []
         for item in test_sets_for(found, self.cases_file):
             turns = MAX_CUSTOM_QUESTIONS if item.needs_questions else len(item.cases)
             entry = {"id": item.id, "label": item.label, "description": item.description,
-                     "caseCount": len(item.cases), "estimate": self.estimate_for(found, turns)}
+                     "caseCount": len(item.cases), "estimate": self.measured_likely(self.estimate_for(found, turns),
+                                                                                    measured, turns)}
             if item.needs_questions:
                 entry.update(maxQuestions=MAX_CUSTOM_QUESTIONS, maxQuestionCharacters=MAX_QUESTION_CHARACTERS,
-                             perQuestion=self.estimate_for(found, 1))
+                             perQuestion=self.measured_likely(self.estimate_for(found, 1), measured, 1))
+            if measured is not None:
+                entry["likelyFromRuns"] = measured[1]
             result.append(entry)
         return result
+
+    async def measured_cost(self, target):
+        """measured_cost_per_question over saved runs, or None when there are none or the store can't be read."""
+        try:
+            metas = await asyncio.to_thread(self.saved_metas) if self.durable_store is not None else self.saved_metas()
+        except (AzureError, EvaluationReportsUnavailable, OSError):
+            return None
+        return measured_cost_per_question(metas.values(), target)
+
+    @staticmethod
+    def measured_likely(estimated, measured, turns):
+        """An estimate whose likely dollars come from measured spend; the upper bound is never lowered."""
+        if measured is None or estimated["usdLikely"] is None:
+            return estimated
+        return {**estimated, "usdLikely": round(measured[0] * turns, 4)}
 
     # Start ------------------------------------------------------------------------------------------------------
 

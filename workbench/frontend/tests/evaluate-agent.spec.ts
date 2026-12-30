@@ -195,6 +195,16 @@ for (const mode of ['light', 'dark']) {
     await expect(
       picker.locator('optgroup[label="Your Foundry agents"]'),
     ).toHaveCount(1)
+    // Lab samples and Foundry agents are told apart, even when a sample is also deployed in Foundry.
+    await expect(
+      picker.locator('optgroup[label="Lab sample agents (run by the Lab)"]'),
+    ).toHaveCount(1)
+    await expect(
+      picker.locator('option[value="foundry:sample-hosted"]'),
+    ).toHaveText('sample-hosted · Foundry hosted agent')
+    await expect(
+      page.getByText(/so the same agent can appear in both lists/),
+    ).toBeVisible()
     await picker.selectOption('foundry:sample-travel')
     const version = page.getByLabel('Foundry version')
     await expect(version).toHaveValue('3')
@@ -1015,7 +1025,7 @@ test('agents you brought are listed apart from library agents', async ({
   const select = page.getByLabel('Agent', { exact: true })
   await expect(select.locator('optgroup')).toHaveCount(2)
   await expect(
-    select.locator('optgroup[label="Your agents"] option'),
+    select.locator('optgroup[label="Your Lab agents"] option'),
   ).toHaveText(['My own agent'])
   await select.selectOption('created-my-agent')
   await expect(

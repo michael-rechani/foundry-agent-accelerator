@@ -70,6 +70,14 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         ])
         self.project.agents.list_versions.assert_called_once_with(
             agent_name="travel", include_drafts=False, logging_enable=False)
+        # Question drafting asks for a prompt version's instructions; they are cached apart from the safe listing.
+        self.project.agents.list_versions.return_value = pages(
+            [version("3", model="gpt-4.1-mini", instructions="private instructions")],
+        )
+        self.assertEqual([item.get("instructions") for item in
+                          await self.gateway.list_agent_versions("travel", with_instructions=True)],
+                         ["private instructions"])
+        self.assertNotIn("instructions", (await self.gateway.list_agent_versions("travel"))[0])
 
     async def test_permission_failure_is_classified_redacted_and_not_cached(self):
         forbidden = HttpResponseError("sensitive upstream response")

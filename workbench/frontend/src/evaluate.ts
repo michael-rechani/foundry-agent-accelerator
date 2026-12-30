@@ -32,6 +32,8 @@ export type FoundryVersion = {
   runnable: boolean
   blocker: { reason: string; next: string } | null
   evidence: EvidenceItem[]
+  // A prompt version's own instructions, sent only when question drafting is on, to prefill it.
+  instructions?: string
 }
 
 export const foundryTarget = (name: string, version: string) =>
@@ -59,6 +61,8 @@ export type TestSet = {
   caseCount: number
   estimate: Estimate
   own: OwnQuestions | null
+  // How many of this agent's recent runs the likely cost was measured from, or 0 when it is assumed.
+  likelyFromRuns: number
 }
 
 export type RunState =
@@ -111,6 +115,27 @@ export type EvaluateRun = {
   repeats: number
   // A Benchmark: a fixed test set asked several times and scored the standard way, so it can be compared.
   benchmark: boolean
+  // The saved suite version the run asked, by reference (the Lab sends its id as suiteId). Absent otherwise.
+  suite?: RunSuite
+}
+
+export type RunSuite = { id: string; version: number; fingerprint: string }
+
+function runSuite(value: unknown): RunSuite | undefined {
+  if (
+    !isObject(value) ||
+    typeof value.suiteId !== 'string' ||
+    typeof value.fingerprint !== 'string' ||
+    typeof value.version !== 'number' ||
+    !Number.isInteger(value.version) ||
+    value.version < 1
+  )
+    return undefined
+  return {
+    id: value.suiteId,
+    version: value.version,
+    fingerprint: value.fingerprint,
+  }
 }
 
 export type SavedRun = {
@@ -256,6 +281,9 @@ export function parseFoundryVersions(value: unknown): FoundryVersion[] {
         typeof item.runnable === 'boolean' ? item.runnable : kind === 'prompt',
       blocker: blocker?.reason ? blocker : null,
       evidence: parseEvidence(item.evidence),
+      ...(kind === 'prompt' && typeof item.instructions === 'string'
+        ? { instructions: item.instructions }
+        : {}),
     }
   })
 }
@@ -282,6 +310,7 @@ export function parseTestSets(value: unknown): TestSet[] {
       description: optionalText(item.description),
       caseCount: Math.round(amount(item.caseCount, 'A test set size')),
       estimate: parseEstimate(item.estimate),
+      likelyFromRuns: Math.round(optionalAmount(item.likelyFromRuns) ?? 0),
       own:
         max === null || max < 1
           ? null
@@ -356,6 +385,7 @@ export function parseRun(value: unknown): EvaluateRun {
     keepText: value.keepText === true,
     repeats: runRepeats(value.repeats),
     benchmark: value.benchmark === true,
+    ...(runSuite(value.suite) ? { suite: runSuite(value.suite) } : {}),
   }
 }
 

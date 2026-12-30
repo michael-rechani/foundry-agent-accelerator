@@ -57,12 +57,15 @@ export function DraftPanel({
   agentId,
   needsInstructions,
   presetInstructions,
+  presetFrom,
   onSaved,
 }: {
   agentId: string
   // True when the Lab can't read the agent's instructions (an imported or Foundry agent), so the person supplies them.
   needsInstructions: boolean
   presetInstructions?: string
+  // Where the Lab read the preset instructions, such as a Foundry prompt agent's pinned version.
+  presetFrom?: string
   onSaved: (suite: SuiteChoice) => void
 }) {
   const instructionsId = useId()
@@ -219,10 +222,11 @@ export function DraftPanel({
                     onChange={(event) => setInstructions(event.target.value)}
                   />
                   <p id={instructionsHintId} className="eval-hint">
-                    The Lab can&apos;t read this agent&apos;s instructions, so
-                    paste them here (10 to {status.maxInstructionCharacters}{' '}
-                    characters). They are sent to the model for this draft only
-                    and are not saved.
+                    {presetFrom
+                      ? `Read from ${presetFrom}. Edit them if you like (10 to ${status.maxInstructionCharacters} characters).`
+                      : `The Lab can't read this agent's instructions, so paste them here (10 to ${status.maxInstructionCharacters} characters).`}{' '}
+                    They are sent to the model for this draft only and are not
+                    saved.
                   </p>
                 </div>
               )}

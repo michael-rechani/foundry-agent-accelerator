@@ -1317,6 +1317,11 @@ export default function ChatWorkspace() {
                 : undefined
             }
             foundryPortal={config?.foundry_portal}
+            suite={
+              evaluateRunId && labEvidence?.runId === evaluateRunId
+                ? labEvidence.suite
+                : undefined
+            }
             foundryAgent={
               benchmarkEvidence?.origin === 'lab' &&
               benchmarkDraft.agent.startsWith('foundry:')

@@ -99,6 +99,12 @@ test('drafted questions are reviewed, only approved ones are saved, and drafting
   await expect(
     page.getByText('Using saved suite “Drafted refunds”, version 1'),
   ).toBeVisible()
+  // The saved-suites list shows the new suite without a reload.
+  const savedList = page.getByRole('region', { name: 'Saved suites' })
+  await expect(savedList).not.toContainText('No saved suites yet')
+  await expect(
+    savedList.getByRole('button', { name: /^Use / }).first(),
+  ).toBeVisible()
   expect(suites.saves).toHaveLength(1)
   expect(suites.saves[0].name).toBe('Drafted refunds')
   const saved = (suites.saves[0].text ?? '')

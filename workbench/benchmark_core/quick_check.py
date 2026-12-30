@@ -69,8 +69,10 @@ def _field(value, name):
     return getter(name) if callable(getter) else getattr(value, name, None)
 
 
-def describe_version(version):
-    """{version, kind (prompt, hosted or unsupported), model, uses_tools} from an SDK agent version or a dict."""
+def describe_version(version, *, with_instructions=False):
+    """{version, kind (prompt, hosted or unsupported), model, uses_tools} from an SDK agent version or a dict. With
+    `with_instructions`, a prompt version also has its own `instructions` (or None), which only question drafting
+    shows to the person."""
     definition = _field(version, "definition")
     model = _field(definition, "model")
     kind = _field(definition, "kind")
@@ -83,6 +85,9 @@ def describe_version(version):
         "model": model if isinstance(model, str) and model else None,
         "uses_tools": bool(_field(definition, "tools")),
     }
+    if kind == "prompt" and with_instructions:
+        instructions = _field(definition, "instructions")
+        described["instructions"] = instructions if isinstance(instructions, str) and instructions.strip() else None
     if kind == "hosted":
         # Only a digest-shaped value of these keys is read; no other metadata leaves this function.
         metadata = _field(version, "metadata")

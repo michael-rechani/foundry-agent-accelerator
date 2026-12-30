@@ -329,7 +329,9 @@ class FoundryGateway:
 
         return await self._discover("", load)
 
-    async def list_agent_versions(self, name):
+    async def list_agent_versions(self, name, *, with_instructions=False):
+        """The agent's published versions as safe metadata. `with_instructions` adds each prompt version's own
+        instructions, for question drafting only; they are cached apart from the metadata-only listing."""
         if not PROJECT_AGENT_NAME.fullmatch(name):
             raise FoundryDiscoveryError("foundry_agent_missing")
 
@@ -339,7 +341,7 @@ class FoundryGateway:
             async for item in project.agents.list_versions(
                 agent_name=name, include_drafts=False, logging_enable=False,
             ):
-                version = _project_agent_version(item)
+                version = _project_agent_version(item, with_instructions=with_instructions)
                 if not _field(item, "draft") and PROJECT_AGENT_VERSION.fullmatch(version["version"]):
                     versions.append(version)
             if any(version["kind"] == "hosted" for version in versions):
@@ -349,7 +351,7 @@ class FoundryGateway:
                         version["endpoint_version"] = served
             return versions
 
-        return await self._discover(name, load)
+        return await self._discover(f"{name}#instructions" if with_instructions else name, load)
 
     async def hosted_endpoint_version(self, name):
         """A fresh read of the version a hosted endpoint serves, or None when it splits traffic."""

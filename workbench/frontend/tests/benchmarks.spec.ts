@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { docsScreenshot, guidedReview, screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { mockEvaluate, openStatus, run } from './helpers/evaluate-api'
+import { mockSuites, savedSuite } from './helpers/suites-api'
 import { benchmarkNav, revealAgentActions } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -472,6 +473,74 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(evaluation.starts).toHaveLength(0)
     })
   }
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`Improve lists failing cases with their missing words and links each to Analyze in ${colorScheme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.emulateMedia({ colorScheme })
+    await openWorkspace(page)
+    const suite = savedSuite()
+    const suites = await mockSuites(page, { suites: [suite] })
+    await mockEvaluate(page, {
+      ...discovered,
+      saved: [
+        {
+          runId: 'run-1',
+          agent: `foundry:${target}`,
+          label: target,
+          state: 'done',
+          finishedAt,
+        },
+      ],
+      polls: [
+        {
+          ...quickCheckResult,
+          suite: {
+            suiteId: suite.id,
+            version: suite.version,
+            fingerprint: suite.fingerprint,
+          },
+        },
+      ],
+    })
+    await page.goto('/#benchmarks')
+    await page.getByRole('button', { name: 'Open result' }).click()
+    await expect(
+      page.getByRole('region', { name: 'Failure heatmap' }),
+    ).toBeVisible()
+    await benchmarkNav(page).getByRole('link', { name: 'Improve' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Improve from evidence' }),
+    ).toBeFocused()
+    await expect(
+      page.getByText('Answer contains: 1 case not passed.', { exact: false }),
+    ).toBeVisible()
+    const list = page.getByRole('list', { name: 'Cases that did not pass' })
+    const item = list.getByRole('listitem')
+    await expect(item).toHaveCount(1)
+    await expect(item).toContainText(
+      'Failed: Answer contains the words to find',
+    )
+    await expect(item).toContainText('Words not found: “receipt”.')
+    expect(suites.details).toEqual([`/${suite.id}?version=${suite.version}`])
+    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
+    await screenshot(
+      page,
+      testInfo,
+      `benchmark-improve-cases-${colorScheme}.png`,
+    )
+    await item.getByRole('link', { name: /your-question-1 · repeat 1/ }).click()
+    await expect(page).toHaveURL(
+      /#benchmarks\/results\?case=your-question-1&repeat=1$/,
+    )
+    const drawer = page.getByRole('dialog', {
+      name: 'Case details: your-question-1',
+    })
+    await expect(drawer).toBeVisible()
+  })
 }
 
 for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {

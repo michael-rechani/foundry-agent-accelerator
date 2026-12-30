@@ -264,6 +264,23 @@ async function suitesRequest(
   }
 }
 
+// One saved version with its cases, for showing a run's words to find next to its failed checks.
+export async function getSuite(
+  suite: Pick<SuiteSummary, 'id' | 'version'>,
+  signal?: AbortSignal,
+): Promise<{ fingerprint: string; cases: SuiteCase[] }> {
+  const { data } = await suitesRequest(
+    `/${encodeURIComponent(suite.id)}?version=${suite.version}`,
+    {},
+    signal,
+  )
+  if (!isObject(data) || !Array.isArray(data.cases)) unreadable()
+  return {
+    fingerprint: text(data.fingerprint),
+    cases: data.cases.map(parseCase),
+  }
+}
+
 export async function listSuites(signal?: AbortSignal): Promise<SuiteList> {
   return parseSuiteList((await suitesRequest('', {}, signal)).data)
 }

@@ -22,9 +22,11 @@ import {
   tiles,
 } from '../src/evaluate-report/report-model.ts'
 import {
+  failingCases,
   improvementsFor,
   optimizerTasks,
   presentationFor,
+  wordsByCase,
 } from '../src/benchmarks/benchmark-evidence.ts'
 
 const raw = JSON.parse(
@@ -195,6 +197,99 @@ describe('benchmark presenter and Improve evidence', () => {
     data.results[0].failed_cases = []
     data.results[0].outcome_counts = undefined
     assert.deepEqual(improvementsFor(evidence), [])
+  })
+
+  it('counts one case in the singular', () => {
+    const data = quickCheck()
+    data.results[0].failed_cases.pop()
+    const [checks] = improvementsFor({
+      report: data,
+      setupId: '',
+      origin: 'lab',
+    })
+    assert.match(checks.evidence, /: 1 case not passed\./)
+    assert.doesNotMatch(checks.evidence, /1 cases/)
+  })
+
+  it('lists each failing case and repeat with its failed check and the words not found', () => {
+    const data = quickCheck()
+    const result = data.results[0]
+    result.repeats = 2
+    result.failed_cases = [
+      {
+        case_id: 'your-question-2',
+        category: 'your questions',
+        repeat: 2,
+        reason: 'the expected point was not found',
+        outcome: 'failed_check',
+      },
+      {
+        case_id: 'your-question-10',
+        category: 'your questions',
+        repeat: 1,
+        reason: 'the expected point was not found',
+        outcome: 'failed_check',
+      },
+      {
+        case_id: 'your-question-1',
+        category: 'your questions',
+        repeat: 1,
+        reason: 'the agent did not answer in time',
+        outcome: 'error_timeout',
+      },
+      {
+        case_id: 'your-question-3',
+        category: 'your questions',
+        repeat: 1,
+        reason: 'missing required facts',
+        outcome: 'failed_check',
+      },
+    ]
+    result.case_measurements = [
+      {
+        case_id: 'your-question-3',
+        category: 'your questions',
+        repeat: 1,
+        latency_s: 1,
+        input_tokens: null,
+        output_tokens: null,
+        cost_usd: null,
+        checks: [
+          { check: 'answer_present', passed: true },
+          { check: 'must_include', passed: false },
+        ],
+      },
+    ]
+    const points = ['', '30 days', 'refund']
+    const rows = failingCases(
+      { report: data, setupId: '', origin: 'lab' },
+      wordsByCase(points),
+    )
+    assert.deepEqual(
+      rows.map(({ caseId, repeat }) => `${caseId}#${repeat}`),
+      [
+        'your-question-1#1',
+        'your-question-2#2',
+        'your-question-3#1',
+        'your-question-10#1',
+      ],
+    )
+    assert.deepEqual(rows[0], {
+      caseId: 'your-question-1',
+      repeat: 1,
+      outcome: 'Timed out',
+      checks: [],
+      answerContains: false,
+    })
+    assert.deepEqual(rows[1].checks, ['Answer contains the words to find'])
+    assert.equal(rows[1].answerContains, true)
+    assert.equal(rows[1].missing, '30 days')
+    // A check the report names is shown, and no words are claimed for it.
+    assert.deepEqual(rows[2].checks, ['Includes the required facts'])
+    assert.equal(rows[2].missing, undefined)
+    // A case past the questions this page knows shows no words.
+    assert.equal(rows[3].answerContains, true)
+    assert.equal(rows[3].missing, undefined)
   })
 
   it('exports only a measured, checked failure with its own submitted criterion', () => {

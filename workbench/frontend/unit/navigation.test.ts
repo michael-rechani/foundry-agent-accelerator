@@ -3,6 +3,8 @@ import { describe, it } from 'node:test'
 import {
   activeNavItem,
   canonicalHash,
+  caseForHash,
+  caseHash,
   crumbs,
   traceIdForHash,
   viewForHash,
@@ -11,6 +13,24 @@ import {
 } from '../src/navigation.ts'
 
 describe('workspace links', () => {
+  it('links Improve to one case and repeat in Analyze', () => {
+    const hash = caseHash('your-question-2', 3)
+    assert.equal(viewForHash(hash), 'experiments')
+    assert.deepEqual(caseForHash(hash), {
+      caseId: 'your-question-2',
+      repeat: 3,
+    })
+    assert.deepEqual(caseForHash(caseHash('a b&c', null)), {
+      caseId: 'a b&c',
+      repeat: null,
+    })
+    assert.equal(caseForHash('#benchmarks/improve?case=x'), null)
+    assert.deepEqual(caseForHash('#benchmarks/results?case=x&repeat=0'), {
+      caseId: 'x',
+      repeat: null,
+    })
+  })
+
   it('round-trips every active workspace view', () => {
     for (const [view, hash] of Object.entries(viewHashes))
       assert.equal(viewForHash(hash), view)
