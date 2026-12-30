@@ -58,6 +58,7 @@ and makes billable model calls. Both use example data.
 | [Day 2 operations](day-2.md) | Run a live Lab: [upgrade a release](upgrading.md), [restore Cosmos DB](restore-cosmos.md), [remove the Lab](remove-the-lab.md), and [handle a model retirement or quota change](model-retirement-and-quota.md). |
 | [Lab releases and rollback](lab-release-and-rollback.md) | Roll out a new image, roll it back, or recover after a subscription suspension. |
 | [Lab configuration, storage, and cost](lab-configuration-and-cost.md) | Check what a deployment costs, then inspect Lab settings, Cosmos DB storage and model limits. |
+| [What the Lab costs](costs.md) | See typical monthly cost, what each run costs, optional add-ons and ways to save, from a real deployment. |
 | [Lab diagnostics, troubleshooting, and alerts](lab-diagnostics.md) | Use the symptom-to-fix table, live `/#architecture` map, logs, budget alerts, and cache checks. |
 | [Tool versions and upgrades](tool-versions.md) | Verify required Terraform, Python, and Node.js versions and upgrade safely. |
 
