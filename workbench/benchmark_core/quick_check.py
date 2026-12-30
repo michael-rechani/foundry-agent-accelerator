@@ -399,7 +399,9 @@ def report(*, run_id, label, model, cases, attempts, prices, created_at, origin_
         "mode": "live",
         "notes": notes,
         "dataset": {"id": dataset_id, "fingerprint": dataset_fingerprint, "case_count": asked,
-                    "categories": dict(Counter(attempt.category for attempt in attempts if attempt.repeat == 1))},
+                    "categories": dict(Counter(attempt.category for attempt in attempts if attempt.repeat == 1)),
+                    # What the run meant to ask, so Trends can tell a finished run from one stopped early (#946).
+                    "planned_case_count": len(cases), "planned_repeats": max(1, repeats)},
         "baseline_config_id": CONFIG_ID,
         "configs": [{
             "id": CONFIG_ID, "label": label, "agent": label, "model": model or "unknown", "router": None,

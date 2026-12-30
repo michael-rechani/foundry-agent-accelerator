@@ -455,12 +455,21 @@ def _price_table(entry, where):
 
 def _dataset(entry, where):
     entry = _object(entry, where)
-    return {
+    dataset = {
         "id": _text(entry.get("id"), f"{where}.id", 120),
         "fingerprint": _nullable(_text, entry.get("fingerprint"), f"{where}.fingerprint", 200, required=False),
         "case_count": _count(entry.get("case_count"), f"{where}.case_count"),
         "categories": _mapping(entry.get("categories", {}), f"{where}.categories", 50, 80, _count),
     }
+    # A Quick Check report's plan: how many questions, how many times each. Absent in older reports.
+    for key, high in (("planned_case_count", 1_000_000), ("planned_repeats", MAX_REPEATS)):
+        if key in entry:
+            if _count(entry[key], f"{where}.{key}", high) < 1:
+                raise ReportError(f"{where}.{key} must be at least 1")
+            dataset[key] = entry[key]
+    if dataset.get("planned_case_count", dataset["case_count"]) < dataset["case_count"]:
+        raise ReportError(f"{where}.planned_case_count can't be less than case_count")
+    return dataset
 
 
 def validate_report(data):
