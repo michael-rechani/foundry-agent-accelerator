@@ -383,6 +383,12 @@ Do not run Lab stages from that machine.
 ./deploy.ps1 -Subscription '<subscription-id>' -Stage platform -LocalState
 ```
 
+**Production egress (optional):** outbound internet access from the agent and
+Lab subnets is open by default. For production, turn on the optional Azure
+Firewall (`egress_firewall_mode = "create"`) before this apply, so the tier is
+chosen at install time. See
+[Production security for agents](agent-security.md).
+
 ### Establish and verify private access
 
 **Path A:** verify that Foundry and Cosmos resolve to private addresses from
@@ -767,4 +773,5 @@ These procedures are in the [release and rollback guide](lab-release-and-rollbac
 - [Lab diagnostics, alerts, and caching](lab-diagnostics.md)
 - [Private deployment runbook](private-deployment.md)
 - [Permissions reference](permissions.md)
+- [Production security for agents](agent-security.md)
 - [Documentation index](README.md)

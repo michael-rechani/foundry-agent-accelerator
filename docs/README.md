@@ -66,6 +66,7 @@ and makes billable model calls. Both use example data.
 | Guide | Use it to |
 | --- | --- |
 | [Threat model](threat-model.md) | See what the Lab protects, the main threats, the gaps that exist today, and the controls to add. |
+| [Production security for agents](agent-security.md) | Lock down agents for production: egress firewall, identity, prompt protections, monitoring and adversarial testing. |
 | [Credentials and protected state](credentials.md) | Keep secrets in Key Vault, scan commits, and protect Terraform state. |
 | [Permissions reference](permissions.md) | Review every Azure role Terraform assigns and every prerequisite role you grant. |
 | [Security policy](../SECURITY.md) | Report suspected vulnerabilities and handle exposed credentials. |

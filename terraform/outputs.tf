@@ -136,6 +136,26 @@ output "agent_subnet_id" {
   value       = azurerm_subnet.agent_services.id
 }
 
+output "egress_route_table_id" {
+  description = "Route table that sends internet-bound traffic through the egress firewall, or null when egress_firewall_mode = none. The Lab root attaches it to the Lab subnet."
+  value       = module.egress_firewall.route_table_id
+}
+
+output "egress_firewall_private_ip" {
+  description = "Private IP address of the egress firewall, or null when egress_firewall_mode = none."
+  value       = module.egress_firewall.firewall_private_ip
+}
+
+output "egress_firewall_name" {
+  description = "Name of the Azure Firewall created by egress_firewall_mode = create, or null."
+  value       = module.egress_firewall.firewall_name
+}
+
+output "egress_firewall_required_fqdns" {
+  description = "HTTPS destinations the Lab and agents need through the egress firewall."
+  value       = module.egress_firewall.required_fqdns
+}
+
 output "api_management_name" {
   description = "Name of the API Management service, or null when disabled."
   value       = try(module.api_management[0].name, null)
