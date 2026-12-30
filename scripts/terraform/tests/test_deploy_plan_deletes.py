@@ -17,7 +17,7 @@ import unittest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRUBBED_PREFIXES = ("TF_VAR_", "TF_CLI_ARGS", "ARM_", "AZURE_")
 SCRUBBED_EXACT = {"TF_DATA_DIR", "TF_INPUT"}
-SECRET = "do-not-print-this-value"
+UNPRINTED_MARKER = "marker-that-must-not-be-printed"
 
 HARNESS = r"""
 $ErrorActionPreference = 'Stop'
@@ -48,7 +48,7 @@ resource "terraform_data" "replaced_first" {
 resource "terraform_data" "removed" { for_each = toset(["it's"]) }
 """
 UPDATE_ONLY = BEFORE.replace('input = "one"', 'input = "two"') + 'resource "terraform_data" "added" {}\n'
-REPLACE = BEFORE.replace('triggers_replace = "one"', f'triggers_replace = sensitive("{SECRET}")')
+REPLACE = BEFORE.replace('triggers_replace = "one"', f'triggers_replace = sensitive("{UNPRINTED_MARKER}")')
 DELETE = "\n".join(line for line in BEFORE.splitlines() if '"removed"' not in line)
 
 REMOVED = """terraform_data.removed["it's"]"""
@@ -107,7 +107,7 @@ class DeployPlanDeleteTests(unittest.TestCase):
         )
         output = result.stdout + result.stderr
         self.assertIn("PLANCHECK RAN", output)
-        self.assertNotIn(SECRET, output)
+        self.assertNotIn(UNPRINTED_MARKER, output)
         leftovers = [path.name for path in self.scratch.rglob("*") if path.suffix in {".tfplan", ".json"}]
         self.assertEqual(leftovers, [], "the plan and its JSON must not stay on disk")
         return result.returncode, output
@@ -162,7 +162,7 @@ class DeployPlanDeleteTests(unittest.TestCase):
         head = '"format_version":"1.2","planned_values":{}'
         cases = {
             "show failed": ("{" + head + ',"resource_changes":[]}', 1),
-            "not JSON": (f'{{"value": {SECRET}', 0),
+            "not JSON": (f'{{"value": {UNPRINTED_MARKER}', 0),
             "not a plan": ('{"format_version":"1.0","values":{}}', 0),
             "no change list": ("{" + head + "}", 0),
             "unknown action": (
