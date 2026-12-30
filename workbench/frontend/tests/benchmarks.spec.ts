@@ -265,7 +265,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
     await benchmarkPage(page, 'Results').click()
     await expect(
-      page.getByRole('heading', { name: 'Analyze your run', exact: true }),
+      page.getByRole('heading', { name: 'Results from your run', exact: true }),
     ).toBeVisible()
     await expect(
       page.getByText(
@@ -371,7 +371,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     )
     await table.getByRole('button', { name: 'Open result' }).click()
     await expect(
-      page.getByRole('heading', { name: 'Analyze your run' }),
+      page.getByRole('heading', { name: 'Results from your run' }),
     ).toBeVisible()
     await page.getByRole('link', { name: 'Review configuration' }).click()
     await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
@@ -824,7 +824,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await screenshot(page, testInfo, `first-run-next-${colorScheme}.png`)
     await next.getByRole('button', { name: 'Open latest result' }).click()
     await expect(
-      page.getByRole('heading', { name: 'Analyze your run', exact: true }),
+      page.getByRole('heading', { name: 'Results from your run', exact: true }),
     ).toBeVisible()
   })
 }

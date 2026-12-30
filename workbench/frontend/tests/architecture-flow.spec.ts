@@ -232,7 +232,7 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   ).toContainText(/Troubleshoot\s*Live map/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: /^Troubleshoot/,
+      name: /^Live map/,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
@@ -248,7 +248,7 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   await expect(page).toHaveURL(/#architecture$/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: /^Troubleshoot/,
+      name: /^Live map/,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await followLink(page, '#chat')
@@ -644,7 +644,7 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
 
   // Navigate to Troubleshoot via primary nav (with alert badge for failed request / degraded probe)
   const troubleshootNav = workspaceNav(page).getByRole('button', {
-    name: /^Troubleshoot/,
+    name: /^Live map/,
   })
   await expect(troubleshootNav.locator('.nav-alert-badge')).toBeVisible()
   await troubleshootNav.click()
@@ -790,7 +790,7 @@ test('Live Troubleshooting Map reconciles healthy probes with earlier tab issues
   await expect(page.locator('.assistant-message')).toBeVisible()
 
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   const liveBar = page.locator('.arch-live-bar')
   await expect(liveBar).toHaveAttribute('data-health', 'warning')
@@ -899,7 +899,7 @@ test('Live Troubleshooting Map flags slow probes, diagnoses slow turns with per-
   await expect(page.locator('.assistant-message')).toBeVisible()
 
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
 
   const liveBar = page.locator('.arch-live-bar')
@@ -965,7 +965,7 @@ test('Live Troubleshooting Map ignores non-https observability_url values', asyn
     },
   })
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   await expect(
     page.getByRole('link', { name: /Open Observatory/ }),
@@ -981,7 +981,7 @@ test('Expired Entra sign-in surfaces a single Sign-in expired warning instead of
   })
 
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   const liveBar = page.locator('.arch-live-bar')
   await expect(liveBar).toHaveAttribute('data-health', 'warning')
@@ -1065,7 +1065,7 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   }
   await expect(devSwitch).not.toBeChecked()
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
   await expect(page.locator('header.chat-topbar')).toContainText('Troubleshoot')
   await expect(page.locator('header.chat-topbar')).toContainText('Live map')
@@ -1209,7 +1209,7 @@ test('Copy diagnostic report stays uncopied and shows an error-tone toast when c
 
   await openWorkspace(page, { config: autoConfig })
   await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
+    .getByRole('button', { name: /^Live map/ })
     .click()
 
   const copyBtn = page.getByRole('button', {

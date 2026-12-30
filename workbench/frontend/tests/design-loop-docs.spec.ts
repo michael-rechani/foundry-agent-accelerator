@@ -197,7 +197,9 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
   await revision.getByRole('button', { name: 'Accept revision' }).click()
   await expect(panel).toContainText('Revision accepted. Nothing is published')
   await card
-    .getByRole('button', { name: new RegExp(`Start from ${templateLabel}`) })
+    .getByRole('button', {
+      name: new RegExp(`Start from the ${templateLabel}`),
+    })
     .click()
   await expect(
     page.getByRole('heading', {

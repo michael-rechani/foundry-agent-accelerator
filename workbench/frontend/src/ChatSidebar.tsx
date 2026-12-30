@@ -380,7 +380,7 @@ export function ChatSidebar({
           <label className="hood-switch">
             <span>
               Developer tools
-              <small>{hood ? 'Overview, request log & history' : 'Off'}</small>
+              <small>{hood ? 'Operations & logs' : 'Off'}</small>
             </span>
             <input
               type="checkbox"

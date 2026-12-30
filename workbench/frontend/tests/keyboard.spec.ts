@@ -6,7 +6,7 @@ import { labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 import { openWorkspace } from './helpers/chat-lab'
 import { mockEvaluate } from './helpers/evaluate-api'
-import { workspaceNav } from './helpers/navigation'
+import { benchmarkPage, workspaceNav } from './helpers/navigation'
 
 test('existing navigation drawer excludes hidden controls and restores focus on close', async ({
   page,
@@ -60,9 +60,7 @@ test('existing navigation drawer excludes hidden controls and restores focus on 
   }
 
   await page.keyboard.press('Enter')
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Overview', exact: true })
-    .click()
+  await benchmarkPage(page, 'Overview').click()
   await expect(sidebar).toBeHidden()
   await expect(
     page.getByRole('heading', { level: 1, name: 'Benchmarks' }),

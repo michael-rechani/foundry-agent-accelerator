@@ -68,16 +68,16 @@ for (const width of [1000, 1440]) {
       })
       await editor.fill('Fictional follow-up kept while presenting')
       const presenter = page.getByRole('button', { name: 'Presenter view' })
-      const modes = page.getByRole('navigation', { name: 'Workspace' })
+      const app = page.locator('.chat-app')
 
       await presenter.focus()
       await page.keyboard.press('Enter')
       await expect(presenter).toHaveAttribute('aria-pressed', 'true')
-      await expect(modes).toBeHidden()
+      await expect(app).toHaveClass(/\bpresenter-view\b/)
       await expect(presenter).toBeFocused()
       await page.keyboard.press('Space')
       await expect(presenter).toHaveAttribute('aria-pressed', 'false')
-      await expect(modes).toBeVisible()
+      await expect(app).not.toHaveClass(/\bpresenter-view\b/)
       await expect(presenter).toBeFocused()
       await expect(page.locator('.assistant-message')).toHaveCount(1)
       await expect(page.locator('.assistant-message')).toContainText(
@@ -214,7 +214,7 @@ for (const width of [1000, 1440]) {
         },
       )
       await workspaceNav(page)
-        .getByRole('button', { name: /^Troubleshoot/ })
+        .getByRole('button', { name: /^Live map/ })
         .click()
       const toolbar = page.getByRole('toolbar', {
         name: 'Troubleshooting actions',
@@ -244,7 +244,7 @@ for (const width of [1000, 1440]) {
       await expect(run).toBeEnabled()
       expect(refreshes).toBe(2)
       await workspaceNav(page)
-        .getByRole('button', { name: 'Chat', exact: true })
+        .getByRole('button', { name: 'Conversation', exact: true })
         .click()
       await expect(editor).toHaveValue(
         'Fictional draft kept during dependency checks',

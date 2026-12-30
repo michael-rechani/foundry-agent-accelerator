@@ -104,7 +104,7 @@ test('retired hashes gracefully fall back to Chat', async ({ page }) => {
     await followLink(page, retired)
     await expect(
       workspaceNav(page).getByRole('button', {
-        name: 'Chat',
+        name: 'Conversation',
         exact: true,
       }),
     ).toHaveAttribute('aria-current', 'page')
@@ -121,7 +121,7 @@ test('a Lab without creation replaces an unavailable creation link', async ({
   await expect(page).toHaveURL(/#chat$/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Chat',
+      name: 'Conversation',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')

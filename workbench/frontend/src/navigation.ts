@@ -152,6 +152,6 @@ export const crumbs: Record<View, [string, string]> = {
   architecture: ['Troubleshoot', 'Live map'],
   infrastructure: ['Architecture', 'Infrastructure map'],
   history: ['Developer tools', 'Shared history'],
-  operations: ['Developer tools', 'Overview'],
+  operations: ['Developer tools', 'Operations'],
   log: ['Developer tools', 'Request log'],
 }
