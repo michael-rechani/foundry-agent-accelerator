@@ -85,6 +85,11 @@ resource "azurerm_public_ip" "firewall" {
   resource_group_name = var.resource_group_name
   sku                 = "Standard"
   tags                = var.tags
+
+  # Azure Firewall tags its public IPs (FirstPartyUsage); without this every apply replaces them.
+  lifecycle {
+    ignore_changes = [ip_tags]
+  }
 }
 
 resource "azurerm_public_ip" "firewall_management" {
@@ -96,6 +101,11 @@ resource "azurerm_public_ip" "firewall_management" {
   resource_group_name = var.resource_group_name
   sku                 = "Standard"
   tags                = var.tags
+
+  # Azure Firewall tags its public IPs (FirstPartyUsage); without this every apply replaces them.
+  lifecycle {
+    ignore_changes = [ip_tags]
+  }
 }
 
 # The policy tier must match the firewall tier, and Azure can't change a policy's tier,
