@@ -234,11 +234,12 @@ as a **Command-line Quick Check**, apart from reference and Lab runs, with a not
 read from the Lab's reports folder and was not recorded through the Lab. The runner is read only outside the
 committed `workbench/experiment_reports/` folder, so a committed report is always a reference
 report. On Trends, the **Command line** origin filter shows these runs. A command-line report
-records how many questions it asked but not how many were planned, so a run stopped at its cost
-cap can't be told from a finished one. Trends therefore lists these runs as
-**completion not recorded**, counts them as runs, and leaves them out of the charts, daily
-averages and comparisons. Recording the planned count is
-tracked in [#946](https://github.com/michael-rechani/foundry-agent-accelerator/issues/946).
+records how many questions it planned and how many times it meant to ask each one
+(`dataset.planned_case_count` and `dataset.planned_repeats`). Trends charts a run that asked all
+of its plan as complete, and lists a run stopped early, for example at its cost cap, as a partial
+run. An older report written before these fields existed can't be told apart from a finished
+one, so Trends lists it as **completion not recorded**, counts it as a run, and leaves it out of
+the charts, daily averages and comparisons.
 
 ## Settings
 

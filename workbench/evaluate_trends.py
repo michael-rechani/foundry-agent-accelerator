@@ -4,8 +4,9 @@ Points come from sources that share one small protocol (`TrendSource`):
 
 * the runs saved in this Lab (origin "lab") and the committed reference reports (origin "reference"). Both are
   read with the same checked reader the report pages use, so a number here is the number on the scorecard. A
-  command-line Quick Check report in an operator's reports folder has origin "cli" (experiments_api). It doesn't
-  record how many questions were planned, so its completion is "unknown", never "complete";
+  command-line Quick Check report in an operator's reports folder has origin "cli" (experiments_api). It is
+  "complete" only when it records its plan (`dataset.planned_case_count` and `planned_repeats`) and asked all of it,
+  and "partial" when it asked less. An older one without the plan is "unknown", never "complete";
 * optionally, the `evaluate.run.completed` events the Lab sends to telemetry (see telemetry.py), read back from a
   Log Analytics workspace. That reader is on only when WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID is set. It has
   a short timeout, and when it fails the answer falls back to the Lab's own runs and says so in `source`.
@@ -217,6 +218,17 @@ def run_completion(attempted, planned, outcome) -> Literal["complete", "partial"
     return "unknown"
 
 
+def cli_plan(report, result):
+    """(planned questions, outcome) of a command-line Quick Check result: (None, None) when the report predates the
+    plan fields. A run that finished fewer repeats than planned was stopped, even if it asked every question."""
+    dataset = report["dataset"]
+    planned = dataset.get("planned_case_count")
+    if planned is None:
+        return None, None
+    repeats = dataset.get("planned_repeats", 1)
+    return planned, "stopped" if result["repeats"] < repeats else "done"
+
+
 def measured_evidence(report, origin):
     """Whether a report's numbers were measured. Copied or made-up numbers, and a reference report that doesn't say,
     are never plotted. The Lab writes its own runs live, so a Lab report without a class is a measured one."""
@@ -239,6 +251,9 @@ def points_from_report(report, origin, *, agent=None, test_set=None, planned_cas
         spread, latency = result["pass_rate"], result["latency_s"]
         attempted = result["case_count"]
         planned = report["dataset"]["case_count"] if origin == "reference" else planned_cases
+        ended = "done" if origin == "reference" else outcome
+        if origin == "cli":
+            planned, ended = cli_plan(report, result)
         run_id = report["experiment_id"]
         if len(report["results"]) > 1:
             run_id = f"{run_id}:{result['config_id']}"
@@ -249,8 +264,8 @@ def points_from_report(report, origin, *, agent=None, test_set=None, planned_cas
             test_set=test_set or report["dataset"]["id"],
             origin=origin,
             cases=attempted,
-            planned_cases=planned if planned is not None else (attempted if outcome == "done" else None),
-            completion=run_completion(attempted, planned, "done" if origin == "reference" else outcome),
+            planned_cases=planned if planned is not None else (attempted if ended == "done" else None),
+            completion=run_completion(attempted, planned, ended),
             has_report=has_report,
             pass_rate=None if spread is None else spread["mean"],
             typical_reply_ms=milliseconds(None if latency is None else latency["p50"]),

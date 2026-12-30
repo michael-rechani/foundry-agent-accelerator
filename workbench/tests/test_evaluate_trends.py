@@ -220,6 +220,27 @@ class RouteTests(Harness):
         complete_only = await self.build(include_partial=False).get("/api/evaluate/trends")
         self.assertEqual(complete_only.json()["points"], [])
 
+    async def test_a_command_line_report_with_its_plan_is_complete_only_when_it_asked_all_of_it(self):
+        def cli(name, asked, planned, planned_repeats=None, repeats=1):
+            document = report(name, "2030-06-12T08:00:00+00:00", cases=asked)
+            document["provenance"] = {"runner": experiments_api.CLI_RUNNER}
+            document["dataset"]["planned_case_count"] = planned
+            document["results"][0]["repeats"] = repeats
+            if planned_repeats is not None:
+                document["dataset"]["planned_repeats"] = planned_repeats
+            write(self.reference_dir, f"{name}.json", document)
+
+        cli("finished", 5, 5, 1)
+        cli("stopped", 3, 5, 1)
+        cli("short-repeats", 5, 5, planned_repeats=3, repeats=2)
+        cli("no-repeat-field", 5, 5)
+        points = {p["runId"]: (p["completion"], p["plannedCases"])
+                  for p in (await self.build().get("/api/evaluate/trends")).json()["points"]}
+        self.assertEqual(points, {"finished": ("complete", 5), "stopped": ("partial", 5),
+                                  "short-repeats": ("partial", 5), "no-repeat-field": ("complete", 5)})
+        complete_only = (await self.build(include_partial=False).get("/api/evaluate/trends")).json()["points"]
+        self.assertEqual(sorted(p["runId"] for p in complete_only), ["finished", "no-repeat-field"])
+
     async def test_an_unreadable_report_is_left_out(self):
         self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00")
         (self.lab_dir / "reports" / "lab-run-20300612120000-badbad.json").write_text("{not json", encoding="utf-8")

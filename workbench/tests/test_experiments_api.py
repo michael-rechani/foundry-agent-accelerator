@@ -99,6 +99,18 @@ class ValidationTests(unittest.TestCase):
                 bad["comparisons"][0]["paired_pass_rate"]["bootstrap"][field] = invalid
                 validate_report(bad)
 
+    def test_a_quick_check_plan_is_optional_checked_and_kept(self):
+        self.assertNotIn("planned_case_count", validate_report(sample())["dataset"])
+        data = sample()
+        data["dataset"].update(planned_case_count=data["dataset"]["case_count"] + 2, planned_repeats=3)
+        checked = validate_report(data)["dataset"]
+        self.assertEqual((checked["planned_case_count"], checked["planned_repeats"]),
+                         (data["dataset"]["case_count"] + 2, 3))
+        for field, invalid in (("planned_case_count", 0), ("planned_case_count", data["dataset"]["case_count"] - 1),
+                               ("planned_repeats", True), ("planned_repeats", 0)):
+            with self.subTest(field=field, invalid=invalid), self.assertRaises(ReportError):
+                validate_report({**data, "dataset": {**data["dataset"], field: invalid}})
+
     def test_case_measurements_are_optional_checked_and_allowlisted(self):
         data = sample()
         self.assertNotIn("case_measurements", validate_report(data)["results"][0])

@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import evaluate_trends
 import experiments_api
 from benchmark_core import datasets, pricing
 from safety_errors import ContentFilterBlocked
@@ -217,6 +218,9 @@ class QuickCheckParityTests(lab_tests.Harness):
             result = report["results"][0]
             self.assertEqual((result["repeats"], result["case_count"], result["reliability"]["attempts"]), (1, 2, 2))
             self.assertIsNone(result["case_agreement"])
+            # The plan is recorded, so Trends counts the run as stopped, not complete (#946).
+            self.assertEqual((report["dataset"]["planned_case_count"], report["dataset"]["planned_repeats"]), (2, 2))
+            self.assertEqual(evaluate_trends.cli_plan(experiments_api.validate_report(report), result), (2, "stopped"))
             self.assertIn("2 of 2 questions were asked 1 of 2 planned times each, in a new conversation every time.",
                           report["notes"])
             self.assertIn("Repeat 2 stopped after 1 of 2 questions. That answer is left out of the scores so every "

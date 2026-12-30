@@ -395,7 +395,7 @@ export const completionLabel = (point: TrendPoint) => {
   return point.completion === 'partial'
     ? `Partial run: ${attempted}`
     : point.origin === 'cli'
-      ? // A command-line report records the questions it asked, not how many were planned.
+      ? // An older command-line report records the questions it asked, not how many were planned.
         `Command-line Quick Check, completion not recorded: ${attempted}`
       : `Completion unknown: ${attempted}`
 }

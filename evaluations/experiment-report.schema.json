@@ -41,7 +41,9 @@
         "id": {"type": "string", "minLength": 1},
         "fingerprint": {"type": ["string", "null"], "description": "sha256 of the dataset's cases, or null when unknown."},
         "case_count": {"type": "integer", "minimum": 1},
-        "categories": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+        "categories": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+        "planned_case_count": {"type": "integer", "minimum": 1, "description": "Quick Check reports: how many questions the run meant to ask. case_count is how many it asked."},
+        "planned_repeats": {"type": "integer", "minimum": 1, "description": "Quick Check reports: how many times the run meant to ask each question."}
       }
     },
     "baseline_config_id": {"type": "string", "minLength": 1},
