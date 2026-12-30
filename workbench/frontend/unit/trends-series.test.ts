@@ -54,6 +54,15 @@ describe('seriesLayout', () => {
     assert.equal(layout.series[0].area, '')
   })
 
+  it('fills under a line only when the axis starts at zero', () => {
+    const cut = seriesLayout(times, [line([1.2, 1.25, 1.22, 1.24])], box)
+    assert.ok(cut.domain[0] > 0)
+    assert.equal(cut.series[0].area, '')
+    const zero = seriesLayout(times, [line([0.1, 0.5, 0.9, 0.2])], box)
+    assert.equal(zero.domain[0], 0)
+    assert.match(zero.series[0].area, /Z$/)
+  })
+
   it('joins straight between neighbours and does not smooth', () => {
     const layout = seriesLayout(times, [line([1, 2, 3, 4])], box)
     assert.equal(layout.series[0].line.includes('C'), false)

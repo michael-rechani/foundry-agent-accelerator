@@ -248,7 +248,9 @@ test('the Overview links to setting up a Benchmark', async ({ page }) => {
   await page.goto('/#benchmarks')
   const link = page.getByRole('link', { name: 'Set up a Benchmark' })
   await expect(link).toHaveAttribute('href', '#benchmarks/configure')
+  const levels = page.locator('.benchmark-levels')
+  await expect(levels.getByText('Coming next')).toHaveCount(0)
   await expect(
-    page.locator('.benchmark-levels').getByText('Coming next'),
-  ).toHaveCount(1)
+    levels.getByRole('link', { name: 'Track regressions in Compare' }),
+  ).toHaveAttribute('href', '#benchmarks/compare')
 })

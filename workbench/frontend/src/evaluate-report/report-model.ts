@@ -22,6 +22,7 @@ import {
   INFRASTRUCTURE,
   isSafetyCategory,
   isUnmeasured,
+  outcomeLabels,
   percent,
   range,
   resultFor,
@@ -795,6 +796,11 @@ export function failureOutcome(
 
 export type HeatmapOutcome = Outcome | 'not_checked'
 
+export const heatmapLabels: Record<HeatmapOutcome, string> = {
+  ...outcomeLabels,
+  not_checked: 'Not checked / not recorded',
+}
+
 export type HeatmapCell = {
   outcome: HeatmapOutcome
   reason?: string
@@ -813,6 +819,27 @@ export type HeatmapRow = {
   caseId: string
   category: string
   cells: HeatmapCell[]
+}
+
+// Older reports measured attempts without saying which passed. One with no failure listed counts as passed only when
+// the failures or the passes add up to the recorded totals; otherwise the report may have left a failure out.
+function passesCanBeInferred(
+  report: ExperimentReport,
+  result: ExperimentResult,
+) {
+  const attempt = (item: CaseMeasurement | FailedCase) =>
+    JSON.stringify([
+      item.category,
+      item.case_id,
+      item.repeat ?? (result.repeats === 1 ? 1 : null),
+    ])
+  const { passes, cases, repeats } = passEvidence(report, result)
+  if (passes === null) return false
+  const failed = new Set(result.failed_cases.map(attempt))
+  const unfailed = (result.case_measurements ?? []).filter(
+    (item) => item.passed !== false && !failed.has(attempt(item)),
+  )
+  return failed.size === cases * repeats - passes || unfailed.length === passes
 }
 
 export function caseHeatmap(report: ExperimentReport) {
@@ -849,6 +876,7 @@ export function caseHeatmap(report: ExperimentReport) {
       })
       byRepeat.set(repeat, cells)
     }
+    const inferred = passesCanBeInferred(report, result)
     for (const measurement of result.case_measurements ?? []) {
       const key = remember(measurement)
       const cells = byRepeat.get(measurement.repeat)
@@ -858,7 +886,7 @@ export function caseHeatmap(report: ExperimentReport) {
         outcome:
           failure?.outcome ??
           (measurement.passed === true ||
-          (measurement.passed !== false && !unknownRepeats.has(key))
+          (inferred && measurement.passed !== false && !unknownRepeats.has(key))
             ? 'passed'
             : 'not_checked'),
         reason: failure?.reason,
@@ -993,19 +1021,49 @@ const quickCheckLabels: Record<Outcome, string> = {
 
 export type QuickCheckOutcome = {
   item: CaseMeasurement
+  // "Question 2", or "Question 2, repeat 3" when each question was asked more than once.
+  label: string
+  passed: boolean
   reason: string | undefined
   status: string
   // Only answers that came back are checked.
   checked: boolean
 }
 
+// The number of each question as it was asked. Reports list "your-question-10" before "your-question-2", so the
+// number comes from the id. A report with any other id numbers its questions in the order listed.
+function questionNumbers(measurements: CaseMeasurement[]): Map<string, number> {
+  const ids = [...new Set(measurements.map((item) => item.case_id))]
+  const asked = ids.map((id) => /^your-question-([1-9]\d*)$/.exec(id)?.[1])
+  return new Map(
+    ids.map((id, index) => [
+      id,
+      asked.every(Boolean) ? Number(asked[index]) : index + 1,
+    ]),
+  )
+}
+
 export function quickCheckOutcomes({
   result,
 }: Pick<Subject, 'result'>): QuickCheckOutcome[] {
-  return (result?.case_measurements ?? []).map((item) => {
-    const failure = result?.failed_cases.find(
+  const measurements = result?.case_measurements ?? []
+  const numbers = questionNumbers(measurements)
+  const numberOf = (item: CaseMeasurement) => numbers.get(item.case_id) ?? 0
+  const ordered = [...measurements].sort(
+    (left, right) =>
+      left.repeat - right.repeat || numberOf(left) - numberOf(right),
+  )
+  return ordered.map((item) => {
+    const number = numberOf(item)
+    const failures = (result?.failed_cases ?? []).filter(
       (failure) => failure.case_id === item.case_id,
     )
+    // A report can leave out which repeat failed. Then only an answer it records as passed is cleared.
+    const failure =
+      failures.find((failure) => failure.repeat === item.repeat) ??
+      (item.passed === true
+        ? undefined
+        : failures.find((failure) => failure.repeat === null))
     const outcome = failure ? failureOutcome(failure) : 'passed'
     const reason = failure?.reason
     const status =
@@ -1015,6 +1073,11 @@ export function quickCheckOutcomes({
         : quickCheckLabels[outcome]
     return {
       item,
+      label:
+        result && result.repeats > 1
+          ? `Question ${number}, repeat ${item.repeat}`
+          : `Question ${number}`,
+      passed: outcome === 'passed',
       reason,
       status,
       checked: !excludedOutcomes('quick_check').includes(outcome),
@@ -1040,7 +1103,7 @@ export function quickCheckTally(
       unchecked.set(outcome.status, (unchecked.get(outcome.status) ?? 0) + 1)
   }
   return {
-    passed: checked.filter((outcome) => !outcome.reason).length,
+    passed: checked.filter((outcome) => outcome.passed).length,
     checked: checked.length,
     uncheckedNote: Array.from(
       unchecked,

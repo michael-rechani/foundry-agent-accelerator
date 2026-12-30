@@ -2,7 +2,12 @@ import { expect, test, type Page } from '@playwright/test'
 import { screenshot } from './fixtures'
 import { labConfig, modeFor } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
-import { openExperiments, waitForLab, workspaceNav } from './helpers/navigation'
+import {
+  benchmarkPage,
+  openExperiments,
+  waitForLab,
+  workspaceNav,
+} from './helpers/navigation'
 import {
   fixturePoints,
   fixtureTrends,
@@ -67,8 +72,6 @@ async function openTrends(
   return state
 }
 
-const tabs = (page: Page) =>
-  page.getByRole('navigation', { name: 'Benchmarks' })
 const tile = (page: Page, name: string) =>
   page
     .locator('.ev-tile')
@@ -93,13 +96,14 @@ const twoAgents = () =>
   ])
 
 test.describe('Trends', () => {
-  test('is a tab next to Experiments and shows the charts', async ({
+  test('is listed under Benchmarks and shows the charts', async ({
     page,
   }, testInfo) => {
     await openTrends(page, { body: fixtureTrends() })
-    await expect(
-      tabs(page).getByRole('link', { name: 'Trends' }),
-    ).toHaveAttribute('aria-current', 'page')
+    await expect(benchmarkPage(page, 'Trends')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
     await expect(tile(page, 'Pass rate')).toBeVisible()
     await expect(tile(page, 'Typical reply')).toBeVisible()
     await expect(tile(page, 'Estimated cost')).toBeVisible()
@@ -188,14 +192,24 @@ test.describe('Trends', () => {
     ).toBe(true)
   })
 
-  test('can be reached from the Evaluate tabs', async ({ page }) => {
+  test('can be reached from Results', async ({ page }) => {
     await openTrends(page, { body: fixtureTrends() })
     await openExperiments(page)
     await expect(page).toHaveURL(/#benchmarks\/results$/)
-    await tabs(page).getByRole('link', { name: 'Trends' }).click()
+    await benchmarkPage(page, 'Trends').click()
     await expect(page).toHaveURL(/#benchmarks\/history$/)
     await expect(workspaceNav(page)).toBeVisible()
     await expect(tile(page, 'Runs')).toBeVisible()
+  })
+
+  test('marks an axis that does not start at zero and leaves it unfilled', async ({
+    page,
+  }) => {
+    await openTrends(page, { body: fixtureTrends() })
+    const quality = chart(page, 'Pass rate')
+    await expect(quality).toContainText(/axis starts at [\d.]+%, not zero/)
+    await expect(quality.locator('.ev-lc-break')).toHaveCount(1)
+    await expect(quality.locator('.ev-lc-area')).toHaveCount(0)
   })
 
   test('says so plainly when no run has been recorded', async ({ page }) => {
@@ -232,44 +246,10 @@ test.describe('Trends', () => {
     await expect(chart(page, 'Pass rate').locator('.ev-lc-line')).toHaveCount(0)
     await expect(page.locator('.ev-lowdata-value').first()).toBeVisible()
     await expect(
-      page.getByText('A trend needs at least 3 measured runs').first(),
+      page.getByText('Run again to see a trend').first(),
     ).toBeVisible()
+    await expect(page.locator('.ev-strip-svg')).toHaveCount(0)
   })
-
-  for (const width of [1000, 1440, 1790]) {
-    test(`the few-points strip fills its card at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 })
-      await openTrends(page, {
-        body: fixtureTrends(fixturePoints({ runs: 2, spanDays: 5 })),
-      })
-      const quality = page.locator('.ev-lowdata[aria-label="Pass rate"]')
-      await expect(quality.locator('.ev-strip-svg')).toBeVisible()
-      await expect
-        .poll(async () => {
-          const holder = await quality.locator('.ev-strip-holder').boundingBox()
-          const svg = await quality.locator('.ev-strip-svg').boundingBox()
-          return holder && svg ? svg.width / holder.width : 0
-        })
-        .toBeGreaterThanOrEqual(0.9)
-      await expect
-        .poll(async () => {
-          const svg = await quality.locator('.ev-strip-svg').boundingBox()
-          const limit = await quality.locator('.ev-lc-limit text').boundingBox()
-          const label = await quality
-            .locator('.ev-strip-dot text')
-            .first()
-            .boundingBox()
-          if (!svg || !limit || !label) return 'missing'
-          const inside = limit.x + limit.width <= svg.x + svg.width + 1
-          const rightHalf = limit.x > svg.x + svg.width / 2
-          const clear = label.y >= svg.y - 1
-          return inside && rightHalf && clear
-        })
-        .toBe(true)
-    })
-  }
 
   test('leaves gaps for runs that measured nothing', async ({ page }) => {
     await openTrends(page, {

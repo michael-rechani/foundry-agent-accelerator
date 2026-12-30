@@ -155,7 +155,7 @@ async function openEvaluate(page: Page, options: Options = {}) {
   await page.goto('/#experiments')
   await waitForLab(page)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Results' }),
   ).toBeVisible()
   if (!options.stayOnDefault && !options.empty && !options.failList) {
     await expect(scorecard(page)).toBeVisible()
@@ -241,7 +241,7 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
   const state = await openEvaluate(page, { preview: true })
   await expect(page).toHaveURL(/#benchmarks\/results$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Benchmarks' }),
+    workspaceNav(page).getByRole('button', { name: 'Results', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
 
   await expect(scorecard(page).getByRole('heading', { level: 2 })).toBeVisible()
@@ -629,7 +629,7 @@ test('Evaluate with no reports says so, and a direct link opens the page', async
   await page.reload()
   await expect(page).toHaveURL(/#benchmarks\/results$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Results' }),
   ).toBeVisible()
 })
 

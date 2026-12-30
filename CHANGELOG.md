@@ -20,9 +20,21 @@ Pull request numbers link to the full discussion.
   Router quota. `workbench/infra/minimal.tfvars.example` shows the smallest
   set of Lab inputs, and the deploy docs gain a prerequisites table, a
   sign-in registration section and a "first 30 minutes" path.
+- `deploy.ps1` refuses any Terraform plan that deletes or replaces a resource,
+  and lists the addresses, with `-PlanOnly` too. Typing `apply` doesn't override
+  it. To accept a reviewed deletion, run that one stage again with
+  `-ApproveDelete` and each exact address
+  ([details](docs/upgrading.md#plans-that-delete-or-replace-resources)).
 
 ### Changed
 
+- Lab navigation is simpler. The sidebar has one group per job (Benchmarks,
+  Agents, Chat, Troubleshoot and Developer tools) and one **New benchmark**
+  button, numbered steps appear only while you set one up, the infrastructure
+  map has its own page, and each page has one name ("Agent library" is now
+  **Browse agents**, "Analyze" and "Experiments" are now **Results**). Old
+  links and bookmarks keep working.
+  ([#1025](https://github.com/michael-rechani/foundry-agent-accelerator/pull/1025))
 - **Upgrade note:** Microsoft Entra sign-in for the Lab is now on by default
   (`entra_auth_enabled = true`). A Lab plan fails until you set
   `entra_auth_tenant_id` and `entra_auth_client_id`, or set
@@ -30,6 +42,12 @@ Pull request numbers link to the full discussion.
   input writer takes `-EntraTenantId` and `-EntraClientId`, or `-NoSignIn`.
   `deploy.ps1 -Stage verify` checks a Lab with sign-in without signing in and
   refuses `-IncludeAgentCall` for it.
+- `scripts/prepare-fresh-install.ps1 -Location` now also sets
+  `jumpbox_location` and `api_management_location`, so the management network and
+  API Management land in the region you chose. Before, both stayed in `westus3`.
+  Don't change these values on an existing install: that replaces the resources.
+- The upgrade guide no longer says Foundry and all private endpoints have
+  `prevent_destroy`. It now lists what Terraform guards and what it doesn't.
 - The Front Door web firewall no longer inspects the free text in saved
   benchmark suites and imports, Quick Check custom questions, imported agent
   instructions, and saved chat sources and routing labels. A test now fails when

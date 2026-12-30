@@ -71,19 +71,3 @@ export function allPassedTotal(result: ExperimentResult | null): number | null {
     return null
   return result.case_count * result.repeats
 }
-
-export type ReplyStrip = {
-  typicalMs: number | null
-  slowMs: number | null
-}
-
-// The typical reply time and the slow one (1 reply in 20 takes longer), for the whole run.
-export function replyStrip(result: ExperimentResult | null): ReplyStrip | null {
-  const typical = result?.latency_s?.p50
-  const slow = result?.latency_s?.p95
-  if (typical == null && slow == null) return null
-  return {
-    typicalMs: typical == null ? null : typical * 1000,
-    slowMs: slow == null ? null : slow * 1000,
-  }
-}

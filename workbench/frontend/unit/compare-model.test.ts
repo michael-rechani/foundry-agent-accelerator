@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
-  caseFlips,
   compareNextStep,
+  completionNotes,
+  otherRegressions,
   costPerSuccess,
   deltaRows,
   latestTrackedRun,
@@ -204,17 +205,35 @@ describe('compare results', () => {
     )
     assert.equal(rows[0].verdictLabel, 'Within limits')
     assert.equal(rows[0].paired?.adjustedFor, 2)
+    // The next step is about the run on screen; another run's regression is named apart from it.
     assert.match(
-      compareNextStep(rows, 'v1'),
-      /^Support agent v3 shows a regression/,
+      compareNextStep(rows[0], 'v1'),
+      /not proof that one is better.*v1 to Support agent v2/,
     )
-    const ok = deltaRows(matched('matched').report, {})
-    assert.match(compareNextStep(ok, 'v1'), /not proof that one is better/)
+    assert.doesNotMatch(compareNextStep(rows[0], 'v1'), /v3/)
+    assert.match(
+      otherRegressions(rows, rows[0].id)!,
+      /Support agent v3 shows a regression/,
+    )
+    assert.match(compareNextStep(rows[1], 'v1'), /^Keep v1 for now/)
+    assert.equal(otherRegressions(rows, rows[1].id), null)
     const unsure = matched('inconclusive')
     assert.match(
-      compareNextStep(deltaRows(unsure.report, unsure.paired), 'v1'),
+      compareNextStep(deltaRows(unsure.report, unsure.paired)[0], 'v1'),
       /^No verdict yet/,
     )
+  })
+
+  it('names the runs that stopped early, or that may have', () => {
+    const { runs } = matched('three')
+    assert.deepEqual(completionNotes(runs), [])
+    const notes = completionNotes([
+      runs[0],
+      { ...runs[1], completion: 'partial' },
+      { ...runs[2], completion: 'unknown' },
+    ]).map(({ note }) => note)
+    assert.match(notes[0], /v2 stopped before it finished/)
+    assert.match(notes[1], /doesn’t say whether Support agent v3 finished/)
   })
 
   it('shows unmeasured evidence as inconclusive whatever was stored', () => {
@@ -224,75 +243,6 @@ describe('compare results', () => {
       paired,
     )
     assert.equal(rows[0].verdict, 'inconclusive')
-  })
-
-  it('lists the cases that flipped between the baseline and a run', () => {
-    const { report } = matched('matched')
-    const { flips, unclear } = caseFlips(
-      report,
-      'lab-run-support-v1',
-      'lab-run-support-v2',
-    )
-    assert.deepEqual(
-      flips.map((flip) => [flip.row.caseId, flip.kind]),
-      [
-        ['case-1', 'regressed'],
-        ['case-5', 'fixed'],
-      ],
-    )
-    assert.equal(unclear, 0)
-    const regressed = flips[0]
-    assert.equal(
-      regressed.row.cells[regressed.baselineColumn].outcome,
-      'passed',
-    )
-    assert.equal(
-      regressed.row.cells[regressed.candidateColumn].outcome,
-      'failed_check',
-    )
-  })
-
-  it('shows a scored failure, never an error, as a flip’s evidence', () => {
-    const data = structuredClone(fixture.matched)
-    const result = data.report.results[1]
-    result.failed_cases = result.failed_cases.map(
-      (item: { case_id: string; repeat: number; outcome: string }) =>
-        item.case_id === 'case-1' && item.repeat === 1
-          ? { ...item, outcome: 'error_timeout' }
-          : item,
-    )
-    result.outcome_counts = {
-      ...result.outcome_counts,
-      failed_check: result.outcome_counts.failed_check - 1,
-      error_timeout: 1,
-    }
-    const { report } = parseCompareResponse(data) as ReturnType<typeof matched>
-    const flip = caseFlips(
-      report,
-      'lab-run-support-v1',
-      'lab-run-support-v2',
-    ).flips.find((item) => item.row.caseId === 'case-1')
-    assert.equal(flip?.kind, 'regressed')
-    assert.equal(flip?.row.cells[flip.candidateColumn].outcome, 'failed_check')
-  })
-
-  it('counts cases with only errors apart instead of calling them flips', () => {
-    const data = structuredClone(fixture.inconclusive)
-    const result = data.report.results[1]
-    result.failed_cases = result.failed_cases.map(
-      (item: { case_id: string; outcome: string }) =>
-        item.case_id === 'case-1'
-          ? { ...item, outcome: 'error_timeout' }
-          : item,
-    )
-    const { report } = parseCompareResponse(data) as ReturnType<typeof matched>
-    const { flips, unclear } = caseFlips(
-      report,
-      'lab-run-support-v1',
-      'lab-run-support-mini',
-    )
-    assert.equal(unclear, 1)
-    assert.ok(!flips.some((flip) => flip.row.caseId === 'case-1'))
   })
 
   it('reads a mismatch with its reasons and no report', () => {

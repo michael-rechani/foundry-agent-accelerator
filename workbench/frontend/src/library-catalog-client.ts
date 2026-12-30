@@ -26,7 +26,7 @@ export function useLibraryCatalog(needed: boolean): LibraryCatalogState {
           setError(
             problem instanceof Error && problem.name !== 'AbortError'
               ? problem.message
-              : 'The agent library did not load.',
+              : 'The agent list did not load.',
           )
       })
     return () => abort.abort()

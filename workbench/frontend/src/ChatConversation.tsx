@@ -404,7 +404,7 @@ export function ChatConversation({
         {availabilityNotice}
       </p>
       <button type="button" className="inline-link" onClick={onOpenLibrary}>
-        Open Agent library
+        Browse agents
       </button>
     </div>
   )

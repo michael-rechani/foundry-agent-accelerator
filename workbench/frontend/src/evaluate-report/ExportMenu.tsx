@@ -38,12 +38,50 @@ export function ExportMenu({
   origin: ReportOrigin | null
   agentLabels: Record<string, string>
 }) {
+  return (
+    <ExportControls
+      title="Share this report"
+      build={(includeNames) => {
+        const doc = buildExport(report, setupId, {
+          includeNames,
+          origin,
+          agentLabels,
+        })
+        return {
+          fileName: (extension) => exportFileName(doc, extension),
+          article: () => toHtmlArticle(doc),
+          html: (css) => toHtml(doc, css),
+          markdown: () => toMarkdown(doc),
+          json: () => toJson(doc),
+        }
+      }}
+    />
+  )
+}
+
+// One shareable copy, rendered only in the format someone asks for.
+export type ExportCopy = {
+  fileName: (extension: string) => string
+  article: () => string
+  html: (css: string) => string
+  markdown: () => string
+  json: () => string
+}
+
+export function ExportControls({
+  title,
+  scope = '',
+  build,
+}: {
+  title: string
+  // What the copy covers, when that isn't plain from the page.
+  scope?: string
+  build: (includeNames: boolean) => ExportCopy
+}) {
   const namesId = useId()
   const hintId = useId()
   const [includeNames, setIncludeNames] = useState(false)
   const [printing, setPrinting] = useState(false)
-  const make = () =>
-    buildExport(report, setupId, { includeNames, origin, agentLabels })
 
   useEffect(() => {
     if (!printing) return
@@ -58,19 +96,20 @@ export function ExportMenu({
   }, [printing])
 
   const save = (format: 'html' | 'md' | 'json') => {
-    const doc = make()
+    const copy = build(includeNames)
     if (format === 'html')
-      download(exportFileName(doc, 'html'), 'text/html', toHtml(doc, printCss))
+      download(copy.fileName('html'), 'text/html', copy.html(printCss))
     else if (format === 'md')
-      download(exportFileName(doc, 'md'), 'text/markdown', toMarkdown(doc))
-    else download(exportFileName(doc, 'json'), 'application/json', toJson(doc))
+      download(copy.fileName('md'), 'text/markdown', copy.markdown())
+    else download(copy.fileName('json'), 'application/json', copy.json())
   }
 
   return (
     <section className="ev-export" aria-labelledby={`${hintId}-title`}>
       <div className="ev-export-text">
-        <h3 id={`${hintId}-title`}>Share this report</h3>
+        <h3 id={`${hintId}-title`}>{title}</h3>
         <p id={hintId} className="ev-quiet">
+          {scope && `${scope} `}
           {includeNames
             ? 'Names, notes and limits are included as written. Question and answer text is never included.'
             : 'Redacted: names, links and IDs are hidden, and the report’s own notes and limits are left out. Question and answer text is never included.'}
@@ -125,8 +164,8 @@ export function ExportMenu({
           <div
             className="rx-print-root"
             data-testid="report-print-view"
-            // The article is built from escaped text by toHtmlArticle, the same markup as the HTML download.
-            dangerouslySetInnerHTML={{ __html: toHtmlArticle(make()) }}
+            // The article is built from escaped text by the export code, the same markup as the HTML download.
+            dangerouslySetInnerHTML={{ __html: build(includeNames).article() }}
           />,
           document.body,
         )}

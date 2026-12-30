@@ -6,15 +6,12 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
-import { deleteKeptText, readKeptText, type KeptText } from '../evaluate-client'
 import {
   categoryTitles,
-  checkLabels,
   dollars,
   evidenceWords,
   NOT_MEASURED,
   OUTCOMES,
-  outcomeLabels,
   seconds,
   whole,
   type ExperimentReport,
@@ -24,6 +21,7 @@ import { useModalDialog } from '../use-modal-dialog'
 import {
   caseHeatmap,
   failureClass,
+  heatmapLabels,
   heatmapNextStep,
   heatmapRollup,
   isHeatmapError,
@@ -33,144 +31,21 @@ import {
   type HeatmapRow,
   type ReportOrigin,
 } from './report-model'
+import {
+  CaseChecks,
+  KeptCaseText,
+  Mark,
+  RecordedCaseText,
+} from './CaseEvidence'
+import { useKeptText, type Kept } from './kept-text'
 import './failure-heatmap.css'
 
 const outcomes = [...OUTCOMES, 'not_checked'] as const
-const labels = { ...outcomeLabels, not_checked: 'Not checked / not recorded' }
-const symbols: Record<HeatmapOutcome, string> = {
-  passed: '✓',
-  failed_check: '×',
-  blocked_content_filter: '■',
-  unanswered: '○',
-  error_timeout: 'T',
-  error_incomplete: 'I',
-  error_unreachable: 'U',
-  not_checked: '–',
-}
 const categoryLabel = (category: string) => categoryTitles[category] ?? category
 const repeatLabel = (repeat: number | null) =>
   repeat === null ? 'Repeat not recorded' : `Repeat ${repeat}`
 const columnLabel = (column: HeatmapColumn) =>
   `${column.config.label}, ${repeatLabel(column.repeat)}`
-
-export function Mark({ outcome }: { outcome: HeatmapOutcome }) {
-  return (
-    <span className={`ev-heat-mark ev-heat-${outcome}`} aria-hidden="true">
-      {symbols[outcome]}
-    </span>
-  )
-}
-
-type Kept =
-  | { state: 'loading' }
-  | { state: 'ready'; text: KeptText }
-  | { state: 'gone' }
-  | { state: 'deleted' }
-  | { state: 'error' }
-
-// The run owner's kept question and answer text. Nobody else gets it from the Lab, and it never enters the report.
-// It leaves this page's memory at its expiry, like it does on the server.
-const keptExpired = (text: KeptText) =>
-  !(Date.parse(text.expiresAt) > Date.now())
-
-function useKeptText(runId: string) {
-  const [kept, setKept] = useState<Kept>({ state: 'loading' })
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    if (!runId) return
-    const abort = new AbortController()
-    readKeptText(runId, abort.signal)
-      .then((text) =>
-        setKept(
-          text && !keptExpired(text)
-            ? { state: 'ready', text }
-            : { state: 'gone' },
-        ),
-      )
-      .catch(() => {
-        if (!abort.signal.aborted) setKept({ state: 'error' })
-      })
-    return () => abort.abort()
-  }, [runId, attempt])
-  const expiresAt = kept.state === 'ready' ? kept.text.expiresAt : ''
-  useEffect(() => {
-    if (!expiresAt) return
-    const timer = window.setTimeout(
-      () => setKept({ state: 'gone' }),
-      Math.max(0, Date.parse(expiresAt) - Date.now()),
-    )
-    return () => window.clearTimeout(timer)
-  }, [expiresAt])
-  const retry = () => {
-    setKept({ state: 'loading' })
-    setAttempt((value) => value + 1)
-  }
-  // Checked again on every render, so a reopened drawer never shows text past its expiry.
-  const current: Kept =
-    kept.state === 'ready' && keptExpired(kept.text) ? { state: 'gone' } : kept
-  return { kept: current, setKept, retry }
-}
-
-function KeptCaseText({
-  caseId,
-  repeat,
-  kept,
-  onDelete,
-  onRetry,
-}: {
-  caseId: string
-  repeat: number | null
-  kept: Kept
-  onDelete: () => void
-  onRetry: () => void
-}) {
-  if (kept.state === 'loading')
-    return <p className="ev-quiet">Loading your kept text…</p>
-  if (kept.state === 'error')
-    return (
-      <p className="ev-quiet">
-        Your kept text did not load.{' '}
-        <button type="button" className="ev-button" onClick={onRetry}>
-          Try again
-        </button>
-      </p>
-    )
-  if (kept.state === 'deleted')
-    return <p className="ev-quiet">You deleted the kept text for this run.</p>
-  if (kept.state === 'gone')
-    return (
-      <p className="ev-quiet">
-        Text not available. Kept text is shown only to the person who ran the
-        check, and is dropped when it expires, is deleted or the Lab restarts.
-      </p>
-    )
-  // With repeats, each cell is one attempt: match its repeat as well as its case.
-  const found = kept.text.cases.find(
-    (item) => item.caseId === caseId && item.repeat === (repeat ?? 1),
-  )
-  const until = new Date(kept.text.expiresAt).toLocaleString()
-  return (
-    <>
-      {found ? (
-        <dl className="ev-heat-evidence">
-          <dt>Question</dt>
-          <dd>{found.question ?? 'No question text was kept'}</dd>
-          <dt>Answer</dt>
-          <dd>{found.answer ?? 'No answer came back'}</dd>
-        </dl>
-      ) : (
-        <p className="ev-quiet">No text was kept for this case.</p>
-      )}
-      <p className="ev-quiet ev-heat-kept-note">
-        Only you can see this text. It is kept in memory until {until} and is
-        never saved, exported or shown in presentations.
-      </p>
-      <button type="button" className="ev-button" onClick={onDelete}>
-        Delete kept text
-      </button>
-    </>
-  )
-}
 
 export function CaseDrawer({
   row,
@@ -198,7 +73,6 @@ export function CaseDrawer({
   useModalDialog(dialog)
   const { outcome, measurement } = cell
   const failure = failureClass(outcome)
-  const text = origin === 'reference' ? measurement?.recordedText : undefined
   return (
     <dialog
       className="ev-heat-drawer"
@@ -223,7 +97,7 @@ export function CaseDrawer({
       <dl>
         <dt>Outcome</dt>
         <dd>
-          <Mark outcome={outcome} /> {labels[outcome]}
+          <Mark outcome={outcome} /> {heatmapLabels[outcome]}
         </dd>
         <dt>Failure class</dt>
         <dd>
@@ -260,27 +134,7 @@ export function CaseDrawer({
         </dd>
       </dl>
       <h4>Checks</h4>
-      {cell.reason && <p className="ev-heat-reason">{cell.reason}</p>}
-      {measurement?.checks ? (
-        <ul className="ev-heat-checks">
-          {measurement.checks.map((item) => (
-            <li key={item.check}>
-              <Mark outcome={item.passed ? 'passed' : 'failed_check'} />{' '}
-              {checkLabels[item.check]}:{' '}
-              {item.passed ? 'passed' : 'did not pass'}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="ev-quiet">
-          {outcome === 'passed'
-            ? 'Passed the recorded checks. Individual check results were not recorded.'
-            : 'Individual check results were not recorded.'}
-        </p>
-      )}
-      {measurement?.output_limited && (
-        <p>The reply reached the output limit.</p>
-      )}
+      <CaseChecks cell={cell} />
       <h4>Question and answer</h4>
       {kept ? (
         <KeptCaseText
@@ -290,19 +144,8 @@ export function CaseDrawer({
           onDelete={onDeleteKept}
           onRetry={onRetryKept}
         />
-      ) : text ? (
-        <dl className="ev-heat-evidence">
-          <dt>Question</dt>
-          <dd>{text.question ?? 'Question text not in this report'}</dd>
-          <dt>Answer</dt>
-          <dd>{text.answer ?? 'Answer text not in this report'}</dd>
-        </dl>
       ) : (
-        <p className="ev-quiet">
-          {origin === 'lab'
-            ? 'Text not stored for privacy'
-            : 'Question and answer text are not in this report.'}
-        </p>
+        <RecordedCaseText cell={cell} origin={origin} />
       )}
     </dialog>
   )
@@ -347,11 +190,6 @@ export function FailureHeatmap({
   keptTextRunId?: string
 }) {
   const kept = useKeptText(keptTextRunId)
-  const deleteKept = () => {
-    void deleteKeptText(keptTextRunId)
-      .then(() => kept.setKept({ state: 'deleted' }))
-      .catch(() => kept.setKept({ state: 'error' }))
-  }
   const title = useId()
   const instructions = useId()
   const categoryId = useId()
@@ -475,7 +313,7 @@ export function FailureHeatmap({
                 <option value="errors">All request errors</option>
                 {outcomes.map((outcome) => (
                   <option key={outcome} value={outcome}>
-                    {labels[outcome]}
+                    {heatmapLabels[outcome]}
                   </option>
                 ))}
               </select>
@@ -484,7 +322,7 @@ export function FailureHeatmap({
           <ul className="ev-heat-legend" aria-label="Outcome key">
             {outcomes.map((outcome) => (
               <li key={outcome}>
-                <Mark outcome={outcome} /> {labels[outcome]}
+                <Mark outcome={outcome} /> {heatmapLabels[outcome]}
               </li>
             ))}
           </ul>
@@ -523,7 +361,7 @@ export function FailureHeatmap({
                               data-heat-cell={`${r}:${c}`}
                               className={`ev-heat-cell ev-heat-${cell.outcome}`}
                               aria-haspopup="dialog"
-                              aria-label={`${row.caseId}, ${categoryLabel(row.category)}, ${columnLabel(columns[c])}: ${labels[cell.outcome]}`}
+                              aria-label={`${row.caseId}, ${categoryLabel(row.category)}, ${columnLabel(columns[c])}: ${heatmapLabels[cell.outcome]}`}
                               tabIndex={
                                 r === focusRow && c === tabbable ? 0 : -1
                               }
@@ -568,7 +406,7 @@ export function FailureHeatmap({
                       .filter((outcome) => counts[outcome])
                       .map((outcome) => (
                         <li key={outcome}>
-                          <Mark outcome={outcome} /> {labels[outcome]}:{' '}
+                          <Mark outcome={outcome} /> {heatmapLabels[outcome]}:{' '}
                           {counts[outcome]}
                         </li>
                       ))}
@@ -587,7 +425,7 @@ export function FailureHeatmap({
           report={report}
           origin={origin}
           kept={keptTextRunId ? kept.kept : null}
-          onDeleteKept={deleteKept}
+          onDeleteKept={kept.remove}
           onRetryKept={kept.retry}
           onClose={() => setSelection(null)}
         />

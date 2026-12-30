@@ -86,8 +86,8 @@ export function CreatedAgentList({
         <h2>No published agents yet</h2>
         <p>
           {canCreate
-            ? 'Agents you create from a library template appear here, with their status. Once one is ready, it also shows up in the Agent library.'
-            : 'Agents created in this Lab appear here with their status. Once one is ready, it also shows up in the Agent library.'}
+            ? 'Agents you create from a template appear here, with their status. Once one is ready, it also shows up under Browse agents.'
+            : 'Agents created in this Lab appear here with their status. Once one is ready, it also shows up under Browse agents.'}
         </p>
         {canCreate && (
           <button className="creation-primary" onClick={onCreate}>
@@ -162,7 +162,7 @@ export function CreatedAgentDetail({
             }}
           >
             <ArrowRight size={16} />
-            {chatEnabled ? 'Try in Chat' : 'Open Agent library'}
+            {chatEnabled ? 'Try in Chat' : 'Browse agents'}
           </button>
         )}
       </div>
@@ -183,7 +183,7 @@ export function CreatedAgentDetail({
           Foundry reported an active runtime and the route was checked.{' '}
           {chatEnabled
             ? 'Try it in Chat to test its responses.'
-            : 'Enable it in the Agent library to try it in Chat.'}
+            : 'Enable it under Browse agents to try it in Chat.'}
         </p>
       )}
       <dl className="creation-runtime">

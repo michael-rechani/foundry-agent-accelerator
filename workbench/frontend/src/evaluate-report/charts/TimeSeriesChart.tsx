@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { fitBox, statusWords, type LineBox, type Threshold } from './geometry'
+import {
+  axisNote,
+  fitBox,
+  startsAtZero,
+  statusWords,
+  type LineBox,
+  type Threshold,
+} from './geometry'
 import {
   MIN_SERIES_POINTS,
   axisLabel,
@@ -9,7 +16,8 @@ import {
   type TimeMoment,
   type TimeSeries,
 } from './timeseries'
-import { ChartLowData } from './LineChart'
+import { AxisBreak } from './AxisBreak'
+import { LowDataValues } from './LineChart'
 import { LimitLine } from './LimitLine'
 
 export type TimeSeriesChartProps = {
@@ -106,17 +114,24 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
       ),
     )
     return (
-      <ChartLowData
-        title={title}
-        points={points}
-        format={format}
-        note={note}
-        explain={props.lowDataText}
-        emptyText={props.emptyText}
-        threshold={threshold}
-        clamp={clamp}
-        tone={series[0]?.tone}
-      />
+      <div className="ev-chart ev-lowdata" role="group" aria-label={title}>
+        <LowDataValues
+          points={points}
+          format={format}
+          tone={series[0]?.tone}
+          explain={
+            props.lowDataText ??
+            `A trend needs at least ${MIN_SERIES_POINTS} measured values.`
+          }
+          emptyText={props.emptyText}
+          notes={[
+            points.length > 0 &&
+              threshold &&
+              `${threshold.label}: ${format(threshold.value)}.`,
+            note,
+          ]}
+        />
+      </div>
     )
   }
 
@@ -128,7 +143,13 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
   const floor = BOX.height - BOX.bottom
   const right = BOX.width - BOX.right
   const span = Math.max(...times) - Math.min(...times)
-  const summary = seriesSummary(title, moments, series, format, threshold)
+  const shortened = axisNote(layout.domain, format)
+  const summary = [
+    seriesSummary(title, moments, series, format, threshold),
+    shortened,
+  ]
+    .filter(Boolean)
+    .join(' ')
   const several = series.length > 1
   const dense = moments.length > 30
 
@@ -246,27 +267,29 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
         role="group"
         aria-label={summary}
       >
-        <defs>
-          {series.map((item) => (
-            <linearGradient
-              key={item.id}
-              id={`${gradientBase}-${item.id}`}
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="1"
-            >
-              <stop
-                className={`ev-lc-stop-top ev-tone-${item.tone}`}
-                offset="0%"
-              />
-              <stop
-                className={`ev-lc-stop-bottom ev-tone-${item.tone}`}
-                offset="100%"
-              />
-            </linearGradient>
-          ))}
-        </defs>
+        {startsAtZero(layout.domain) && (
+          <defs>
+            {series.map((item) => (
+              <linearGradient
+                key={item.id}
+                id={`${gradientBase}-${item.id}`}
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="1"
+              >
+                <stop
+                  className={`ev-lc-stop-top ev-tone-${item.tone}`}
+                  offset="0%"
+                />
+                <stop
+                  className={`ev-lc-stop-bottom ev-tone-${item.tone}`}
+                  offset="100%"
+                />
+              </linearGradient>
+            ))}
+          </defs>
+        )}
         {layout.ticks.map((tick) => (
           <g key={tick.value}>
             <line
@@ -286,6 +309,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
             </text>
           </g>
         ))}
+        {shortened && <AxisBreak x={BOX.left} floor={floor} />}
         {layout.timeTicks.map((tick, index, all) => (
           <text
             key={tick.time}
@@ -498,7 +522,11 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
           ))}
         </tbody>
       </table>
-      {note && <figcaption className="ev-quiet">{note}</figcaption>}
+      {(shortened || note) && (
+        <figcaption className="ev-quiet">
+          {[shortened, note].filter(Boolean).join(' ')}
+        </figcaption>
+      )}
     </figure>
   )
 }

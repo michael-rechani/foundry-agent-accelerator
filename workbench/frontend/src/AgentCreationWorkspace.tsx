@@ -391,7 +391,7 @@ export function AgentCreationWorkspace({
             {view === 'create'
               ? 'Pick a ready template or describe your job. You’ll review the name, instructions, and cost before creating in Foundry.'
               : canChat
-                ? 'Inspect agents published in this Lab. Enable them for Chat in the Agent library.'
+                ? 'Inspect agents published in this Lab. Enable them for Chat under Browse agents.'
                 : 'Real Microsoft Foundry agents published in this Lab. Open any ready agent in chat or inspect its setup.'}
           </p>
         </div>

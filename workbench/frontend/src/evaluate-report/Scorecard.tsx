@@ -24,6 +24,7 @@ import {
   Sparkline,
   StackedBar,
   statusAgainst,
+  type DeltaTone,
 } from './charts'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { CaseRow } from './CaseTrace'
@@ -179,6 +180,10 @@ function Header({
   )
 }
 
+// A change the evidence can't confirm keeps its value but is not colored as good or bad.
+const provenTone = (subject: Subject, tone: DeltaTone): DeltaTone =>
+  subject.comparison?.verdict === 'inconclusive' ? 'neutral' : tone
+
 function Tiles({
   subject,
   quickCheck,
@@ -264,7 +269,7 @@ function Tiles({
               item.pill && (
                 <DeltaPill
                   text={item.pill.text}
-                  tone={item.pill.tone}
+                  tone={provenTone(subject, item.pill.tone)}
                   direction={item.pill.direction}
                   srContext="compared with the reference setup"
                 />
@@ -423,10 +428,12 @@ function ModelsAnswered({ subject }: { subject: Subject }) {
 }
 
 function Kinds({
+  subject,
   rows,
   compared,
   wide,
 }: {
+  subject: Subject
   rows: KindRow[]
   compared: boolean
   wide: boolean
@@ -478,7 +485,7 @@ function Kinds({
           trailing: row.pill && (
             <DeltaPill
               text={row.pill.text}
-              tone={row.pill.tone}
+              tone={provenTone(subject, row.pill.tone)}
               direction={row.pill.direction}
               srContext="compared with the reference setup"
             />
@@ -506,7 +513,7 @@ function QuickCheckCases({ subject }: { subject: Subject }) {
       </p>
       {outcomes.length ? (
         <ol className="ev-cases">
-          {outcomes.map(({ item, reason, status, checked }, index) => {
+          {outcomes.map(({ item, label, reason, status, checked }) => {
             const measurements = [
               item.latency_s == null
                 ? 'Reply time unavailable'
@@ -520,10 +527,10 @@ function QuickCheckCases({ subject }: { subject: Subject }) {
                 ? 'Token counts unavailable'
                 : `Reported tokens: ${item.input_tokens.toLocaleString()} input, ${item.output_tokens.toLocaleString()} output`
             return (
-              <li key={item.case_id}>
+              <li key={label}>
                 <details className="ev-case">
                   <summary>
-                    <span className="ev-case-id">Question {index + 1}</span>
+                    <span className="ev-case-id">{label}</span>
                     <span className="ev-case-kind">{item.category}</span>
                     <span
                       className={`ev-status${status === 'Did not match' ? '' : ' ev-status-blocked'}`}
@@ -696,6 +703,7 @@ export function Scorecard({
             <PassRateTrend report={report} subject={subject} />
             <ReplyTime subject={subject} />
             <Kinds
+              subject={subject}
               rows={kinds}
               compared={subject.comparison !== null}
               wide={!hasModels}

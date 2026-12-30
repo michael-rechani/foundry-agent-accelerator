@@ -43,7 +43,8 @@ sequence below and run `agents` separately (`verify` runs before `agents`
 when both are requested together). Each Terraform
 stage prints its plan and applies only after you type `apply`; `-PlanOnly`
 stops at the first stage with changes and skips image builds, runtime checks,
-and agent publication. Use an authorized private host for stages that access
+and agent publication. A plan that deletes or replaces a resource is
+[refused](upgrading.md#plans-that-delete-or-replace-resources). Use an authorized private host for stages that access
 remote state; the initial local-state platform apply below is a reviewed
 exception. For an existing Lab or a manual image rollout, skip to
 [Confirm prerequisites and state ownership](#1-confirm-prerequisites-and-state-ownership).
