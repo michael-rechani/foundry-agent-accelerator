@@ -9,18 +9,22 @@ owns the commands, required settings, and troubleshooting.
 
 > [!IMPORTANT]
 > Comparing your own agents needs three settings that are **off by default**.
-> Set them in the Lab inputs (`workbench/infra`) before the Lab apply in step 6,
-> so you don't need a second rollout:
+> Set them in the Lab inputs (`workbench/infra`) **after the first Lab
+> deployment**, then plan, approve, and apply the Lab again. Setting them before
+> step 6 fails, because the foundation pass of a first deployment rejects
+> `benchmark_suites_enabled`.
 >
 > ```hcl
 > lab_evaluations_enabled                = true # run benchmarks (model calls are billable)
 > lab_evaluation_durable_storage_enabled = true # keep runs and suites (about $23 a month)
 > benchmark_suites_enabled               = true # save your own questions; needs sign-in
+> lab_evaluation_cap_usd                 = 10   # most one run may cost; default is 1
 > ```
 >
-> Saved suites hold your test data, so get approval to store it. Your agents
-> must be in the Foundry project the Lab connects to.
-> [Settings](lab-evaluations.md#settings).
+> The default $1 cap can be too low for a two-agent Benchmark on Model Router.
+> Get approval for the cap you set. Saved suites hold your test data, so get
+> approval to store it. Your agents must be in the Foundry project the Lab
+> connects to. [Settings](lab-evaluations.md#settings).
 
 > [!NOTE]
 > The stage order has offline test coverage, but this path hasn't been run
@@ -190,8 +194,8 @@ test message are billable, so each needs its own approval
 ### 8. Run your first comparison
 
 Every benchmark question calls a model and is billable. Get approval first.
-This needs the [three settings above](#zero-to-your-first-agent-reply). If they
-were off at step 6, set them, then plan, approve, and apply the Lab again.
+This needs the [settings above](#zero-to-your-first-agent-reply): set them now,
+then plan, approve, and apply the Lab again.
 
 - [ ] Have two agents, or two agent versions, in the Foundry project the Lab
   connects to.
@@ -202,7 +206,8 @@ were off at step 6, set them, then plan, approve, and apply the Lab again.
   **Save as suite** (up to 50 questions, kept 30 days by default).
 - [ ] Under **How to run it**, choose **Benchmark** (3 repeats by default).
 - [ ] Under **Compare with other targets**, add the second agent, and choose
-  which one is the baseline. Review the estimated cost and cap, then start.
+  which one is the baseline. Review the estimated cost and cap, then start. A
+  run whose upper estimate is over `lab_evaluation_cap_usd` won't start.
 - [ ] Choose **Open in Compare** to see the verdict, latency, and estimated cost.
 
 See [Imported questions and saved suites](lab-evaluations.md#imported-questions-and-saved-suites)

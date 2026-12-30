@@ -19,7 +19,8 @@ limits, and configuration loading behave.
 
 ## Conversations
 
-The Lab opens on **Chat** (`/#chat`), including a bare URL or empty hash.
+The Lab opens on **Benchmarks**, including a bare URL or empty hash. A build
+with `VITE_LAB_LANDING=chat` opens on **Chat** (`/#chat`) instead.
 Explicit `/#evaluate` and legacy `/#start` links open **Benchmarks**.
 Bookmark `/#benchmarks/results` for **Benchmarks** > **Results**,
 `/#benchmarks/pricing` for **Troubleshoot** > **Performance & pricing**,
@@ -123,7 +124,7 @@ reverified.
 
 | UI label | What it does |
 | --- | --- |
-| **Try a sample agent** | On the empty Chat start screen, opens **Agents**. Each ready-made agent there has **Chat**, **Try example**, **Voice**, **Evaluate** and **Customize** actions. |
+| **Try a sample agent** | On the empty Chat start screen, opens **Agents**. Each ready-made agent there shows the actions it supports, such as **Chat**, **Try example**, **Voice**, **Evaluate** and **Customize**. |
 | **Import an agent** | On the empty Chat start screen (when the designer is on), opens the file chooser for an exported `.agent-bundle.zip` or `.foundry-agent.json` and loads it into the **Live Agent Canvas** to review and remix. Nothing is published and nothing in the file runs. |
 | **Try example** | On **Agents**, opens a new chat and fills the composer with that agent's sample input without submitting. |
 | **Help me get started** | Asks what to supply and what the selected agent will do. It doesn't explain how to create an agent. |

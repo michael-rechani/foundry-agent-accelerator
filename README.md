@@ -79,13 +79,14 @@ rights to register a sign-in app, and a private host.
 through it. The [runbook](docs/lab-deployment.md) has the commands.
 
 To compare your own agents, set these in the Lab's Terraform
-(`workbench/infra`). Entra sign-in (`entra_auth_enabled`) is already on by
-default and must stay on.
+(`workbench/infra`) after the first deployment, then apply again. Entra sign-in
+(`entra_auth_enabled`) is already on by default and must stay on.
 
 ```hcl
 lab_evaluations_enabled                = true # allow billable runs
 lab_evaluation_durable_storage_enabled = true # keep saved runs, about $23 a month
 benchmark_suites_enabled               = true # save your questions as suites
+lab_evaluation_cap_usd                 = 10   # most one run may cost; default is 1
 ```
 
 ## What it costs
