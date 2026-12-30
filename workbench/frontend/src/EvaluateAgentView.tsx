@@ -876,7 +876,7 @@ export function EvaluateAgentView({
                                 >
                                   {agentDisplayName(item.name)} ·{' '}
                                   {place(
-                                    `foundry:${item.name}@${item.latestVersion}`,
+                                    `foundry:${item.name}@${(item.name === foundryName && version?.version) || item.latestVersion}`,
                                   ) ??
                                     `Foundry ${
                                       item.kind === 'prompt'

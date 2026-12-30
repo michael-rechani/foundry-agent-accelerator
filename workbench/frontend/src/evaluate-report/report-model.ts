@@ -251,17 +251,19 @@ export function confidenceFor(
     (typeof needRepeats === 'number' && repeats < needRepeats)
   const belowFloor = runs < MIN_SCORED_ANSWERS
   const small = inconclusive || belowMinimum || belowFloor
+  // A safety attempt the content filter blocked is counted but got no answer.
+  const noun = result?.safety_filter_stops ? 'attempt' : 'answer'
   const lines = [
     errors?.errored
       ? `Based on ${plural(runs, 'scored answer')}. ${plural(errors.errored, 'more attempt')} got no answer because of a timeout, an incomplete reply or an unreachable agent, and ${errors.errored === 1 ? 'is' : 'are'} not in the pass rate.`
       : repeats
-        ? `Based on ${plural(runs, 'answer')}: ${plural(cases, 'case')}, each ${result?.safety_filter_stops === undefined ? 'answered' : 'asked'} ${plural(repeats, 'time')}.`
+        ? `Based on ${plural(runs, noun)}: ${plural(cases, 'case')}, each ${result?.safety_filter_stops === undefined ? 'answered' : 'asked'} ${plural(repeats, 'time')}.`
         : `Based on ${plural(cases, 'case')}. The report does not say how often each was answered.`,
     'A repeat is the whole test set answered once more.',
   ]
   if (interval && passes !== null)
     lines.push(
-      `${safetyStoppedSummary(passes, runs, result?.safety_filter_stops, repeats) ?? `${passes} of ${plural(runs, 'answer')} passed`}. The pass rate's 95% interval is ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}: with this many answers, the true rate could be anywhere in it.`,
+      `${safetyStoppedSummary(passes, runs, result?.safety_filter_stops, repeats) ?? `${passes} of ${plural(runs, 'answer')} passed`}. The pass rate's 95% interval is ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}: with this many ${noun}s, the true rate could be anywhere in it.`,
     )
   if (inconclusive)
     lines.push(
@@ -287,7 +289,7 @@ export function confidenceFor(
   const size = errors?.errored
     ? plural(runs, 'scored answer')
     : repeats
-      ? plural(runs, 'answer')
+      ? plural(runs, noun)
       : plural(cases, 'case')
   return {
     runs,

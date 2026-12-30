@@ -507,10 +507,12 @@ function Kinds({
   )
 }
 
-function passedDetail(total: number) {
+function passedDetail(total: number, filterStops: number | null | undefined) {
+  // A safety attempt the content filter blocked passes without an answer.
+  const noun = filterStops ? 'attempt' : 'answer'
   return total === 1
-    ? 'The 1 answer passed.'
-    : `All ${total.toLocaleString('en-US')} answers passed.`
+    ? `The 1 ${noun} passed.`
+    : `All ${total.toLocaleString('en-US')} ${noun}s passed.`
 }
 
 function QuickCheckCases({ subject }: { subject: Subject }) {
@@ -607,7 +609,9 @@ function Cases({ subject }: { subject: Subject }) {
             <CircleCheck size={18} aria-hidden="true" />
             <div>
               <strong>Every case passed</strong>
-              <p>{passedDetail(passedTotal)}</p>
+              <p>
+                {passedDetail(passedTotal, subject.result?.safety_filter_stops)}
+              </p>
             </div>
           </div>
         ) : subject.result ? (

@@ -14,6 +14,7 @@ import {
   toMarkdown,
 } from '../src/evaluate-report/report-export.ts'
 import {
+  confidenceFor,
   latencyRows,
   passEvidence,
   quickCheckOutcomes,
@@ -93,6 +94,12 @@ it('counts filter stops once in Analyze, Compare, and the redacted export', () =
   )
   assert.ok(toMarkdown(exported).includes(summary))
   assert.ok(toHtml(exported, '').includes(summary))
+  // A blocked attempt is not an answer, and a named copy keeps the raw test set id.
+  assert.equal(confidenceFor(parsed, safety).badge, '6 attempts, small sample')
+  const named = buildExport(parsed, parsed.baseline_config_id, {
+    includeNames: true,
+  })
+  assert.ok(toJson(named).includes('lab-safety-document-intake'))
 })
 
 const SECRETS = {

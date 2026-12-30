@@ -710,7 +710,7 @@ export function buildExport(
     modeMeanings[report.mode],
     quickCheck
       ? `Quick Check asked the pinned agent version ${plural(cases_count, 'question')}, ${asked}, live.`
-      : `Test set ${includeNames ? (builtInSetName(report.dataset.id) ?? report.dataset.id) : '(name hidden)'}: ${plural(cases_count, 'case')}${repeats ? `, each answered ${plural(repeats, 'time')}` : ''}.`,
+      : `Test set ${includeNames ? [builtInSetName(report.dataset.id), report.dataset.id].filter(Boolean).join(', ID ') : '(name hidden)'}: ${plural(cases_count, 'case')}${repeats ? `, each answered ${plural(repeats, 'time')}` : ''}.`,
     quickCheck
       ? 'Answer present checks for a reply. Answer contains checks for literal text, not correctness. Only returned answers are checked.'
       : 'Answers are scored by the checks in the test set.',
