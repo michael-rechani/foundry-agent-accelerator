@@ -378,9 +378,11 @@ function SetupTable({ rows }: { rows: SetupMetrics[] }) {
               <td>
                 {percent(row.passRate)}
                 <small>
-                  {row.passes !== null
-                    ? `${row.passes} of ${row.scored} scored · `
-                    : ''}
+                  {row.safetySummary
+                    ? `${row.safetySummary} · `
+                    : row.passes !== null
+                      ? `${row.passes} of ${row.scored} scored · `
+                      : ''}
                   {interval(row)}
                 </small>
                 {row.errored > 0 && (

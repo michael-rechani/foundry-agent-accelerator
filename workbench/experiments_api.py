@@ -387,6 +387,12 @@ def _result(entry, where, config_ids, legacy_quick_check=False):
         result["outcome_counts"] = _outcome_counts(entry["outcome_counts"], f"{where}.outcome_counts",
                                                    result["repeats"] * result["case_count"], result["failed_cases"],
                                                    result["pass_rate"], result.get("scoring_mode"))
+    if "safety_filter_stops" in entry:
+        counts = result.get("outcome_counts")
+        if counts is None:
+            raise ReportError(f"{where}.safety_filter_stops requires outcome_counts")
+        result["safety_filter_stops"] = _count(entry["safety_filter_stops"], f"{where}.safety_filter_stops",
+                                               counts[scoring_contract.PASSED])
     if "cost_per_successful_task_usd" in entry:
         result["cost_per_successful_task_usd"] = _nullable(
             _number, entry["cost_per_successful_task_usd"], f"{where}.cost_per_successful_task_usd")

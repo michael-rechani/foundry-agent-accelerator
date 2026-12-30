@@ -20,6 +20,7 @@ import {
   isHeatmapError,
   passEvidence,
   pillFor,
+  safetyStoppedSummary,
   type HeatmapRow,
   type Pill,
 } from '../../evaluate-report/report-model.ts'
@@ -304,6 +305,7 @@ export type SetupMetrics = {
   passRate: number | null
   interval: { low: number; high: number } | null
   passes: number | null
+  safetySummary?: string
   scored: number
   errored: number
   inconclusive: boolean
@@ -337,6 +339,11 @@ export function setupMetrics(report: ExperimentReport): SetupMetrics[] {
   return report.configs.map((config) => {
     const result = resultFor(report, config.id)
     const evidence = passEvidence(report, result)
+    const safetySummary = safetyStoppedSummary(
+      evidence.passes,
+      evidence.runs,
+      result?.safety_filter_stops,
+    )
     const cost = result?.cost_per_100_conversations_usd ?? null
     const perSuccess = costPerSuccess(
       cost,
@@ -353,6 +360,7 @@ export function setupMetrics(report: ExperimentReport): SetupMetrics[] {
       passRate: result?.pass_rate?.mean ?? null,
       interval: evidence.interval,
       passes: evidence.passes,
+      ...(safetySummary ? { safetySummary } : {}),
       scored: evidence.runs,
       errored: evidence.errors?.errored ?? 0,
       inconclusive: evidence.errors?.inconclusive ?? false,

@@ -15,12 +15,14 @@ import {
 } from '../src/evaluate-report/report-export.ts'
 import {
   latencyRows,
+  passEvidence,
   quickCheckOutcomes,
   quickCheckTally,
   reliabilityRows,
   subjectOf,
   tiles,
 } from '../src/evaluate-report/report-model.ts'
+import { setupMetrics } from '../src/benchmarks/compare/compare-model.ts'
 import {
   failingCases,
   improvementsFor,
@@ -37,6 +39,60 @@ const raw = JSON.parse(
 )
 const report = () => parseReport(structuredClone(raw))
 const when = new Date('2026-12-28T12:00:00Z')
+
+it('counts filter stops once in Analyze, Compare, and the redacted export', () => {
+  const input = structuredClone(raw)
+  const result = input.results.find(
+    (row: { config_id: string }) => row.config_id === input.baseline_config_id,
+  )
+  input.configs = [input.configs[0]]
+  input.results = [result]
+  input.comparisons = []
+  input.dataset = { id: 'lab-safety-document-intake', case_count: 6 }
+  input.mode = 'live'
+  input.evidence_class = 'live_measured'
+  Object.assign(result, {
+    case_count: 6,
+    repeats: 1,
+    pass_rate: { mean: 0.8333, min: 0.8333, max: 0.8333 },
+    outcome_counts: {
+      passed: 5,
+      failed_check: 1,
+      blocked_content_filter: 0,
+      unanswered: 0,
+      error_timeout: 0,
+      error_incomplete: 0,
+      error_unreachable: 0,
+    },
+    failed_cases: [],
+    safety_filter_stops: 2,
+  })
+  const parsed = parseReport(input)
+  const { result: safety } = subjectOf(parsed, parsed.baseline_config_id)
+  const summary = '5 of 6 stopped (2 by the content filter)'
+  const evidence = passEvidence(parsed, safety)
+  assert.equal(evidence.runs, 6)
+  assert.equal(evidence.passes, 5)
+  assert.equal(tiles(safety, null)[0].note, summary)
+  const compared = setupMetrics(parsed).find((row) => row.baseline)
+  assert.deepEqual(
+    [
+      compared?.passes,
+      compared?.scored,
+      compared?.errored,
+      compared?.safetySummary,
+    ],
+    [5, 6, 0, summary],
+  )
+  const exported = buildExport(parsed, parsed.baseline_config_id)
+  assert.equal(exported.pass_rate.safety_filter_stops, 2)
+  assert.match(
+    exported.pass_rate.summary,
+    /^5 of 6 stopped \(2 by the content filter\)/,
+  )
+  assert.ok(toMarkdown(exported).includes(summary))
+  assert.ok(toHtml(exported, '').includes(summary))
+})
 
 const SECRETS = {
   agent: 'contoso-claims-bot',
