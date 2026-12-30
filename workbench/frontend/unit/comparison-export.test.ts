@@ -86,6 +86,77 @@ describe('comparison export', () => {
     assert.ok(numbers.size > 1)
   })
 
+  it('hides short agent names and version suffixes that are not numbers', () => {
+    const raw = structuredClone(fixtures.three)
+    const [base, second, third] = raw.report.configs
+    base.agent = 'HR'
+    second.agent = 'IT'
+    third.agent = 'support@private-name'
+    const slice = '+0.0 percentage points over 6 paired distinct cases.'
+    const drop =
+      'injection pass rate fell by 10.0 points (separate safety signal; 3 repeats).'
+    raw.report.comparisons[0].reasons = [
+      `Overall: ${slice}`,
+      `IT vs HR: ${slice}`,
+      `IT vs HR: ${drop}`,
+    ]
+    // The rules name a run by its id here, and an id can be short too.
+    const unanswered =
+      '3 of 6 answers got no reply because of an error, too many to judge.'
+    base.id = 'v1'
+    raw.report.baseline_config_id = 'v1'
+    raw.report.results[0].config_id = 'v1'
+    for (const item of raw.report.comparisons) item.vs = 'v1'
+    raw.report.comparisons[1].reasons = [
+      `QA: ${slice}`,
+      `HR: ${slice}`,
+      `v1: ${unanswered}`,
+    ]
+    const { doc, markdown, html, json } = copy(false, raw)
+    for (const text of [markdown, html, json])
+      assert.doesNotMatch(text, /\b(IT|HR|QA|v1)\b|private-name/)
+    assert.deepEqual(doc.compared[0].verdict.notes, [
+      `Overall: ${slice}`,
+      `Compared run 1 vs Baseline run: ${slice}`,
+      `Compared run 1 vs Baseline run: ${drop}`,
+    ])
+    assert.deepEqual(doc.compared[1].verdict.notes, [
+      `Agent group 1: ${slice}`,
+      `Agent group 2: ${slice}`,
+      `Baseline run: ${unanswered}`,
+    ])
+    assert.equal(doc.compared[1].version, null)
+    third.agent = 'support@12'
+    assert.equal(copy(false, raw).doc.compared[1].version, '12')
+    assert.ok(copy(true, raw).markdown.includes(`IT vs HR: ${slice}`))
+  })
+
+  it('keeps errors apart from failed checks', () => {
+    const raw = structuredClone(fixtures.three)
+    const result = raw.report.results[1]
+    result.failed_cases = [1, 2, 3].map((repeat) => ({
+      case_id: 'case-1',
+      category: 'grounded',
+      repeat,
+      reason: 'the agent did not answer in time',
+      outcome: 'error_timeout',
+    }))
+    const timedOut = copy(true, raw).doc.compared[0]
+    assert.deepEqual(
+      timedOut.cases.map((row) => row.status),
+      ['Not scored: Timed out'],
+    )
+    assert.ok(timedOut.kinds.every((kind) => kind.not_passed === 0))
+
+    result.failed_cases[0].outcome = 'failed_check'
+    const mixed = copy(true, raw).doc.compared[0]
+    assert.equal(mixed.cases[0].status, 'Failed; Not scored: Timed out')
+    assert.equal(
+      mixed.kinds.reduce((sum, kind) => sum + kind.not_passed, 0),
+      1,
+    )
+  })
+
   it('says whose method it is when runs were asked a different number of times', () => {
     const raw = structuredClone(fixtures.three)
     raw.report.results[2].repeats = 5

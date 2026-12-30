@@ -1061,6 +1061,30 @@ test('shows metrics as loading until the run arrives', async ({ page }) => {
   await expect(table.getByRole('cell', { name: /^Loading…/ })).toHaveCount(0)
 })
 
+test('shows metrics as pending while a run is still going', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, {
+    ...discovered,
+    saved: [
+      {
+        runId: 'run-1',
+        agent: 'foundry:support-agent@2',
+        label: 'Support agent',
+        state: 'running',
+        finishedAt: null,
+        headline: '',
+      },
+    ],
+    polls: [{ ...quickCheckResult, state: 'running', report: null }],
+  })
+  await page.goto('/#benchmarks')
+  const table = page.getByRole('table', { name: 'Recent Lab runs' })
+  await expect(table.getByRole('cell', { name: /^Pending/ })).toHaveCount(3)
+  await expect(table.getByText('Not measured')).toHaveCount(0)
+})
+
 test('empty Analyze and Improve offer a way to start', async ({ page }) => {
   await openWorkspace(page)
   await mockEvaluate(page, discovered)

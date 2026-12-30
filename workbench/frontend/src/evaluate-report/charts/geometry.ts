@@ -123,6 +123,15 @@ export type LineLayout = {
 export const startsAtZero = (domain: readonly [number, number]) =>
   domain[0] === 0
 
+// Where an axis starts, in words. A start too small for the format would read as zero, so it is not quoted.
+export const axisStart = (
+  domain: readonly [number, number],
+  format: (value: number) => string,
+) =>
+  format(domain[0]) === format(0)
+    ? 'does not start at zero'
+    : `starts at ${format(domain[0])}, not zero`
+
 // The small print under a chart whose axis starts somewhere else, so a small change is not read as a large one.
 export const axisNote = (
   domain: readonly [number, number],
@@ -130,7 +139,7 @@ export const axisNote = (
 ) =>
   startsAtZero(domain)
     ? null
-    : `The vertical axis starts at ${format(domain[0])}, not zero, so small changes look larger.`
+    : `The vertical axis ${axisStart(domain, format)}, so small changes look larger.`
 
 const path = (dots: { x: number; y: number }[]) =>
   dots

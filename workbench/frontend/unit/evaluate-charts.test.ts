@@ -85,6 +85,11 @@ describe('line layout', () => {
     assert.equal(zero.domain[0], 0)
     assert.match(zero.area, /Z$/)
     assert.equal(axisNote(zero.domain, percent), null)
+    // A start that would round to zero is not quoted as "$0.000, not zero".
+    assert.match(
+      axisNote([0.0004, 0.06], (value) => `$${value.toFixed(3)}`) ?? '',
+      /^The vertical axis does not start at zero,/,
+    )
   })
 
   it('draws the threshold on the same scale as the points', () => {

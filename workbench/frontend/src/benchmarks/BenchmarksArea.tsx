@@ -84,8 +84,14 @@ function OverviewRun({
   const rate = result?.pass_rate?.mean
   const latency = result?.latency_s?.p50
   const cost = result?.cost_per_100_conversations_usd
-  // A metric is only "Not measured" once the run has loaded without it.
-  const missing = run ? 'Not measured' : error ? 'Not loaded' : 'Loading…'
+  // A metric is only "Not measured" once a finished run has loaded without it.
+  const missing = run
+    ? isFinal(run.state)
+      ? 'Not measured'
+      : 'Pending'
+    : error
+      ? 'Not loaded'
+      : 'Loading…'
   return (
     <tr>
       <th scope="row">

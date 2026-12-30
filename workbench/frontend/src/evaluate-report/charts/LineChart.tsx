@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import {
   MIN_TREND_POINTS,
   axisNote,
+  axisStart,
   fitBox,
   isTrend,
   labelIndexes,
@@ -222,7 +223,7 @@ export function ChartLowData({
         notes={[
           layout &&
             !startsAtZero(layout.domain) &&
-            `The dots sit on a scale that starts at ${format(layout.domain[0])}, not zero.`,
+            `The dots sit on a scale that ${axisStart(layout.domain, format)}.`,
           note,
         ]}
       />
