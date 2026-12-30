@@ -647,6 +647,27 @@ describe('report export numbers', () => {
     assert.deepEqual(failed(repeated), ['Question 2, repeat 3'])
   })
 
+  it('numbers and lists questions as they were asked, not as the report sorts them', () => {
+    const value = repeatedCheck()
+    const result = value.results[0]
+    const [row] = result.case_measurements!
+    result.case_measurements = [1, 10, 2].map((number) => ({
+      ...row,
+      case_id: `your-question-${number}`,
+    }))
+    assert.deepEqual(
+      quickCheckOutcomes(subjectOf(value, '')).map((entry) => entry.label),
+      ['Question 1, repeat 1', 'Question 2, repeat 1', 'Question 10, repeat 1'],
+    )
+  })
+
+  it('counts a failure that has no reason text as a failure', () => {
+    const value = repeatedCheck()
+    value.results[0].failed_cases[0].reason = ''
+    const tally = quickCheckTally(quickCheckOutcomes(subjectOf(value, '')))
+    assert.deepEqual([tally.passed, tally.checked], [9, 10])
+  })
+
   it('includes the reliability panel in every format, saying what was not measured', () => {
     const value = quickCheck()
     value.results[0].reliability = {

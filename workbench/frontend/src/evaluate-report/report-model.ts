@@ -995,19 +995,38 @@ export type QuickCheckOutcome = {
   item: CaseMeasurement
   // "Question 2", or "Question 2, repeat 3" when each question was asked more than once.
   label: string
+  passed: boolean
   reason: string | undefined
   status: string
   // Only answers that came back are checked.
   checked: boolean
 }
 
+// The number of each question as it was asked. Reports list "your-question-10" before "your-question-2", so the
+// number comes from the id. A report with any other id numbers its questions in the order listed.
+function questionNumbers(measurements: CaseMeasurement[]): Map<string, number> {
+  const ids = [...new Set(measurements.map((item) => item.case_id))]
+  const asked = ids.map((id) => /^your-question-([1-9]\d*)$/.exec(id)?.[1])
+  return new Map(
+    ids.map((id, index) => [
+      id,
+      asked.every(Boolean) ? Number(asked[index]) : index + 1,
+    ]),
+  )
+}
+
 export function quickCheckOutcomes({
   result,
 }: Pick<Subject, 'result'>): QuickCheckOutcome[] {
-  const numbers = new Map<string, number>()
-  return (result?.case_measurements ?? []).map((item) => {
-    const number = numbers.get(item.case_id) ?? numbers.size + 1
-    numbers.set(item.case_id, number)
+  const measurements = result?.case_measurements ?? []
+  const numbers = questionNumbers(measurements)
+  const numberOf = (item: CaseMeasurement) => numbers.get(item.case_id) ?? 0
+  const ordered = [...measurements].sort(
+    (left, right) =>
+      left.repeat - right.repeat || numberOf(left) - numberOf(right),
+  )
+  return ordered.map((item) => {
+    const number = numberOf(item)
     const failures = (result?.failed_cases ?? []).filter(
       (failure) => failure.case_id === item.case_id,
     )
@@ -1030,6 +1049,7 @@ export function quickCheckOutcomes({
         result && result.repeats > 1
           ? `Question ${number}, repeat ${item.repeat}`
           : `Question ${number}`,
+      passed: outcome === 'passed',
       reason,
       status,
       checked: !excludedOutcomes('quick_check').includes(outcome),
@@ -1055,7 +1075,7 @@ export function quickCheckTally(
       unchecked.set(outcome.status, (unchecked.get(outcome.status) ?? 0) + 1)
   }
   return {
-    passed: checked.filter((outcome) => !outcome.reason).length,
+    passed: checked.filter((outcome) => outcome.passed).length,
     checked: checked.length,
     uncheckedNote: Array.from(
       unchecked,

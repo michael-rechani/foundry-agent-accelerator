@@ -400,7 +400,8 @@ async def _cancel_run(client, eval_id, creating):
     task = asyncio.create_task(ask())
     _canceling.add(task)
     task.add_done_callback(_canceling.discard)
-    await asyncio.shield(task)
+    # Its own limit: the request can be slow to give up when `ask` runs out of time. `wait` never cancels the task.
+    await asyncio.wait({task}, timeout=CANCEL_SECONDS)
 
 
 async def _run_group(client, *, name, judge, chosen, eligible, metadata, clock, sleep, wait_seconds, poll):

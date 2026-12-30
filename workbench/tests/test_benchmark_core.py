@@ -529,6 +529,11 @@ class NeverEndingEvals(FakeFoundryEvals):
         self.canceled.append((run_id, eval_id))
         if self.behavior == "hangs":
             await asyncio.sleep(60)
+        if self.behavior == "slow to give up":
+            try:
+                await asyncio.sleep(60)
+            finally:
+                await asyncio.sleep(0.5)
         if self.behavior == "fails":
             raise RuntimeError("Foundry refused")
 
@@ -568,19 +573,22 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(asyncio.run(stopped()).canceled, [("run-eval-0", "eval-0")])
 
     def test_a_timeout_cancels_the_run_and_stays_a_timeout_whatever_the_cancel_does(self):
-        for behavior in ("works", "fails", "hangs"):
+        for behavior in ("works", "fails", "hangs", "slow to give up"):
             with self.subTest(cancel=behavior), patch.object(evaluators, "CANCEL_SECONDS", 0.05):
                 fake = NeverEndingEvals(cancel=behavior)
-                started = time.monotonic()
-                found = asyncio.run(self.relevance(fake, wait_seconds=0))
+                found, seconds = asyncio.run(self.timed(self.relevance(fake, wait_seconds=0)))
                 self.assertEqual(found.failed, {"relevance": "timeout"})
                 self.assertEqual(fake.canceled, [("run-eval-0", "eval-0")])
-                self.assertLess(time.monotonic() - started, 5)
+                self.assertLess(seconds, 0.4)
 
     def test_a_run_that_finished_is_not_canceled(self):
         fake = NeverEndingEvals(status="completed")
         asyncio.run(self.relevance(fake))
         self.assertEqual((len(fake.polled), fake.canceled), (1, []))
+
+    async def timed(self, work):
+        started = time.monotonic()
+        return await work, time.monotonic() - started
 
     def relevance(self, fake, **options):
         return evaluators.score(fake, name="t", judge="judge", rows=self.ROWS, metadata={},
