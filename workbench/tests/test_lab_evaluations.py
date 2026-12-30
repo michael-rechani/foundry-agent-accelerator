@@ -947,6 +947,15 @@ class RunTests(Harness):
         self.assertEqual(self.evaluations.active_runs(), [])
         turn.assert_awaited_once()
 
+    async def test_an_internal_error_partway_keeps_the_answers_and_says_why_the_run_stopped(self):
+        client = self.build(turn=AsyncMock(side_effect=[reply("an answer"), {"unexpected": MARKER}]))
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertEqual((body["state"], body["stopReason"], body["progress"]["done"]), ("stopped", "internal_error", 1))
+        self.assertIn("inside the Lab", body["message"])
+        self.assertIn(body["message"], " ".join(body["report"]["notes"]))
+        self.assertNotIn(MARKER, json.dumps(body) + saved_text(self.folder.name))
+        self.assertNotIn("Error", body["message"])
+
     async def test_a_run_finishes_and_saves_a_valid_report_the_evaluate_page_serves(self):
         client = self.build()
         response = await self.start(client)

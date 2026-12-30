@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import statistics
 import time
 from dataclasses import dataclass, field
 
 from benchmark_core import pricing
+
+log = logging.getLogger("uvicorn.error")
 
 SCALE = "1-5"
 BINARY_SCALE = "pass/fail"
@@ -41,6 +44,8 @@ OUTPUT_TOKENS = 2_000
 TIMEOUT_SECONDS = 600
 POLL_SECONDS = 5
 MAX_ROWS = 200
+# How long giving up on a Foundry run may wait for Foundry to take the request to cancel it.
+CANCEL_SECONDS = 5
 
 
 @dataclass(frozen=True)
@@ -376,25 +381,56 @@ def failure_code(problem):
     return "error"
 
 
+_canceling = set()
+
+
+async def _cancel_run(client, eval_id, creating):
+    """Ask Foundry to stop a run nobody will read, so the judge stops spending. Best effort: it takes at most
+    CANCEL_SECONDS and never raises a problem of its own. A Stop while it waits is passed on, and the request goes on
+    in the background. `creating` is the request that made the run: a Stop can come before its id is known."""
+    async def ask():
+        try:
+            async with asyncio.timeout(CANCEL_SECONDS):
+                run = await creating
+                await client.evals.runs.cancel(run.id, eval_id=eval_id, timeout=CANCEL_SECONDS)
+        except Exception as problem:  # noqa: BLE001 - the caller's own reason for giving up is the one to report
+            log.warning("A Foundry evaluation run could not be canceled (%s); it may still finish.",
+                        type(problem).__name__)
+
+    task = asyncio.create_task(ask())
+    _canceling.add(task)
+    task.add_done_callback(_canceling.discard)
+    # Its own limit: the request can be slow to give up when `ask` runs out of time. `wait` never cancels the task.
+    await asyncio.wait({task}, timeout=CANCEL_SECONDS)
+
+
 async def _run_group(client, *, name, judge, chosen, eligible, metadata, clock, sleep, wait_seconds, poll):
     evaluation = await client.evals.create(
         name=name, metadata=metadata,
         data_source_config={"type": "custom", "item_schema": ITEM_SCHEMA, "include_sample_schema": False},
         testing_criteria=criteria(chosen, judge))
-    run = await client.evals.runs.create(
+    creating = asyncio.ensure_future(client.evals.runs.create(
         eval_id=evaluation.id, name=name, metadata=metadata,
         data_source={"type": "jsonl", "source": {"type": "file_content",
-                                                 "content": [{"item": row.item} for row in eligible]}})
-    deadline = clock() + wait_seconds
-    while True:
-        run = await client.evals.runs.retrieve(eval_id=evaluation.id, run_id=run.id)
-        if run.status == "completed":
-            break
-        if run.status not in ("queued", "in_progress"):
-            raise EvaluationFailed("ended", None)
-        if clock() + poll > deadline:
-            raise EvaluationFailed("timeout")
-        await sleep(poll)
+                                                 "content": [{"item": row.item} for row in eligible]}}))
+    ended = False
+    try:
+        run = await asyncio.shield(creating)
+        deadline = clock() + wait_seconds
+        while True:
+            run = await client.evals.runs.retrieve(eval_id=evaluation.id, run_id=run.id)
+            ended = run.status not in ("queued", "in_progress")
+            if run.status == "completed":
+                break
+            if ended:
+                raise EvaluationFailed("ended", None)
+            if clock() + poll > deadline:
+                raise EvaluationFailed("timeout")
+            await sleep(poll)
+    except (asyncio.CancelledError, Exception):
+        if not ended:
+            await _cancel_run(client, evaluation.id, creating)
+        raise
     usage = [_dump(entry) for entry in getattr(run, "per_model_usage", None) or ()]
     items = [item async for item in client.evals.runs.output_items.list(eval_id=evaluation.id, run_id=run.id)]
     return evaluation.id, run.id, usage, read_results(items, chosen)
@@ -404,7 +440,8 @@ async def score(client, *, name, judge, rows, evaluators, metadata=None, clock=t
                 wait_seconds=TIMEOUT_SECONDS, poll=POLL_SECONDS):
     """Run `evaluators` over `rows` in the Foundry project behind the async OpenAI `client`, with the `judge`
     deployment. One evaluation and run per evidence group, run at the same time. A group that fails is recorded in
-    `failed` and its usage is unknown; the others still count. Cancelling cancels every group."""
+    `failed` and its usage is unknown; the others still count. Canceling, or running out of time, also asks Foundry to
+    cancel the run, waiting at most CANCEL_SECONDS."""
     rows = list(rows)
     metadata = {"purpose": "advisory quality scores", **(metadata or {})}
     found = Scored()
@@ -435,7 +472,13 @@ async def score(client, *, name, judge, rows, evaluators, metadata=None, clock=t
             for evaluator in chosen:
                 scores[evaluator.key] = score_of(results.get(entry.row_id, {}).get(evaluator.key), evaluator)
 
-    await asyncio.gather(*(one(*group) for group in plan))
+    tasks = [asyncio.ensure_future(one(*group)) for group in plan]
+    try:
+        await asyncio.gather(*tasks)
+    except asyncio.CancelledError:
+        # gather returns at the first canceled group; the others are still asking Foundry to stop.
+        await asyncio.wait(tasks)
+        raise
     return found
 
 
@@ -443,7 +486,8 @@ FAILURE_TEXT = {
     "permission": ("Foundry could not call the judge deployment as the Lab's identity. It needs the Foundry User "
                    "role on the Foundry account, not only the project."),
     "busy": "The judge deployment was too busy.",
-    "timeout": "The evaluation did not finish in time. It may still finish in the Foundry project.",
+    "timeout": ("The evaluation did not finish in time. The Lab asked Foundry to stop it, but it may still finish in the "
+                "Foundry project."),
     "ended": "The evaluation ended without results.",
     "error": "Foundry returned an error.",
     "cancelled": "Scoring was stopped before it finished.",

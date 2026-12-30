@@ -22,11 +22,12 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 import scoring_contract
 from experiments_api import UNMEASURED_EVIDENCE
+from foundry_reference import FOUNDRY_AGENT_ID, LOGGED_ENDPOINT, logged_agent_name
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -34,7 +35,7 @@ WORKSPACE_ENV = "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
 COMPONENT_ENV = "WORKBENCH_TRENDS_APPLICATION_INSIGHTS_RESOURCE_ID"
 EVENT_NAME = "evaluate.run.completed"
 DEFAULT_DAYS, MAX_DAYS = 30, 365
-MAX_AGENT_CHARACTERS = 120
+MAX_AGENT_CHARACTERS = 128  # The longest Foundry agent id (foundry_reference.FOUNDRY_AGENT_ID).
 LOG_TIMEOUT_SECONDS = 8
 LOG_CACHE_SECONDS = 60
 MAX_LOGGED_RUNS = 1000
@@ -389,11 +390,16 @@ def _count(value):
     return None if number is None or number != int(number) else int(number)
 
 
+def _logged_agent(value):
+    return isinstance(value, str) and any(
+        pattern.fullmatch(value) for pattern in (AGENT_ID, FOUNDRY_AGENT_ID, LOGGED_ENDPOINT))
+
+
 def logged_point(row):
     """A point from one log row, or None when the row is not a well-formed event. The log is not trusted."""
     run_id, agent, test_set = row.get("RunId"), row.get("Agent"), row.get("TestSet")
-    if not (isinstance(run_id, str) and RUN_ID.fullmatch(run_id) and isinstance(agent, str)
-            and AGENT_ID.fullmatch(agent) and isinstance(test_set, str) and TEST_SET_ID.fullmatch(test_set)):
+    if not (isinstance(run_id, str) and RUN_ID.fullmatch(run_id) and _logged_agent(agent)
+            and isinstance(test_set, str) and TEST_SET_ID.fullmatch(test_set)):
         return None
     try:
         finished = aware(row.get("FinishedAt"))
@@ -561,8 +567,11 @@ class TrendService:
             else:
                 source = "telemetry"
                 telemetry_status = "connected"
+                # The log holds a hash for a customer endpoint. Use the id the Lab's own runs show, so its runs stay
+                # one series.
+                names = {logged_agent_name(point.agent): point.agent for point in by_run.values()}
                 for point in logged:
-                    by_run.setdefault(point.run_id, point)
+                    by_run.setdefault(point.run_id, replace(point, agent=names.get(point.agent, point.agent)))
         points = [point for point in (*by_run.values(), *self.reference.points(days)) if point.finished_at >= since
                   and (include_partial or point.completion == "complete")]
         agents = sorted({point.agent for point in points})

@@ -559,8 +559,8 @@ export function buildExport(
 
   // Case IDs and outcomes only. The reason text can quote an expected answer, so it is never exported.
   const cases = quickCheck
-    ? qcOutcomes.map((outcome, index) => ({
-        id: `Question ${index + 1}`,
+    ? qcOutcomes.map((outcome) => ({
+        id: outcome.label,
         kind: scrub(
           includeNames
             ? outcome.item.category
@@ -576,10 +576,11 @@ export function buildExport(
 
   const cases_count = result?.case_count || report.dataset.case_count
   const repeats = result?.repeats ?? 0
+  const asked = repeats > 1 ? `${plural(repeats, 'time')} each` : 'once each'
   const method = [
     modeMeanings[report.mode],
     quickCheck
-      ? `Quick Check asked the pinned agent version ${plural(cases_count, 'question')}, once each, live.`
+      ? `Quick Check asked the pinned agent version ${plural(cases_count, 'question')}, ${asked}, live.`
       : `Test set ${includeNames ? report.dataset.id : '(name hidden)'}: ${plural(cases_count, 'case')}${repeats ? `, each answered ${plural(repeats, 'time')}` : ''}.`,
     quickCheck
       ? 'Answer present checks for a reply. Answer contains checks for literal text, not correctness. Only returned answers are checked.'
@@ -617,7 +618,7 @@ export function buildExport(
     : [
         ...(quickCheck
           ? [
-              'A Quick Check asks a few questions once each. Treat it as a first look, not a release decision.',
+              `A Quick Check asks a few questions, here ${asked}. Treat it as a first look, not a release decision.`,
             ]
           : []),
         'A small test set can hide or exaggerate a gap of a few points.',

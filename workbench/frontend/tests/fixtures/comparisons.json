@@ -276,7 +276,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -285,7 +286,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -294,7 +296,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -303,7 +306,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -312,7 +316,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -321,7 +326,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -330,7 +336,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -339,7 +346,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -348,7 +356,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -357,7 +366,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -366,7 +376,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -375,7 +386,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -384,7 +396,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -393,7 +406,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -402,7 +416,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -411,7 +426,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -420,7 +436,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -429,7 +446,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             }
           ],
           "outcome_counts": {
@@ -523,7 +541,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -532,7 +551,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -541,7 +561,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -550,7 +571,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -559,7 +581,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-6",
@@ -568,7 +591,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -577,7 +601,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -586,7 +611,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -595,7 +621,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -604,7 +631,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -613,7 +641,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-6",
@@ -622,7 +651,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -631,7 +661,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -640,7 +671,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -649,7 +681,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -658,7 +691,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -667,7 +701,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-6",
@@ -676,7 +711,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             }
           ],
           "outcome_counts": {
@@ -934,7 +970,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -943,7 +980,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -952,7 +990,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -961,7 +1000,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -970,7 +1010,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -979,7 +1020,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -988,7 +1030,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -997,7 +1040,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1006,7 +1050,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1015,7 +1060,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1024,7 +1070,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -1033,7 +1080,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -1042,7 +1090,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -1051,7 +1100,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1060,7 +1110,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1069,7 +1120,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1078,7 +1130,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -1087,7 +1140,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             }
           ],
           "outcome_counts": {
@@ -1172,7 +1226,8 @@
               "latency_s": 0.8,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0004
+              "cost_usd": 0.0004,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -1181,7 +1236,8 @@
               "latency_s": 0.8,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0004
+              "cost_usd": 0.0004,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1190,7 +1246,8 @@
               "latency_s": 0.8,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0004
+              "cost_usd": 0.0004,
+              "passed": false
             },
             {
               "case_id": "case-4",
@@ -1199,7 +1256,8 @@
               "latency_s": 0.8,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0004
+              "cost_usd": 0.0004,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1208,7 +1266,8 @@
               "latency_s": 0.8,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0004
+              "cost_usd": 0.0004,
+              "passed": true
             },
             {
               "case_id": "case-6",
@@ -1217,7 +1276,8 @@
               "latency_s": 0.8,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0004
+              "cost_usd": 0.0004,
+              "passed": true
             }
           ],
           "outcome_counts": {
@@ -1513,7 +1573,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -1522,7 +1583,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1531,7 +1593,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1540,7 +1603,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1549,7 +1613,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -1558,7 +1623,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -1567,7 +1633,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -1576,7 +1643,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1585,7 +1653,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1594,7 +1663,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1603,7 +1673,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -1612,7 +1683,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -1621,7 +1693,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-2",
@@ -1630,7 +1703,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1639,7 +1713,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1648,7 +1723,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1657,7 +1733,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -1666,7 +1743,8 @@
               "latency_s": 1.2,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0012
+              "cost_usd": 0.0012,
+              "passed": true
             }
           ],
           "outcome_counts": {
@@ -1760,7 +1838,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -1769,7 +1848,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1778,7 +1858,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1787,7 +1868,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1796,7 +1878,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-6",
@@ -1805,7 +1888,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -1814,7 +1898,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -1823,7 +1908,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1832,7 +1918,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1841,7 +1928,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1850,7 +1938,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-6",
@@ -1859,7 +1948,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -1868,7 +1958,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -1877,7 +1968,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -1886,7 +1978,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-4",
@@ -1895,7 +1988,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -1904,7 +1998,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             },
             {
               "case_id": "case-6",
@@ -1913,7 +2008,8 @@
               "latency_s": 1.3,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.0009
+              "cost_usd": 0.0009,
+              "passed": true
             }
           ],
           "outcome_counts": {
@@ -2049,7 +2145,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -2058,7 +2155,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -2067,7 +2165,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-4",
@@ -2076,7 +2175,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -2085,7 +2185,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -2094,7 +2195,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -2103,7 +2205,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -2112,7 +2215,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -2121,7 +2225,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-4",
@@ -2130,7 +2235,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -2139,7 +2245,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -2148,7 +2255,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-1",
@@ -2157,7 +2265,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-2",
@@ -2166,7 +2275,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-3",
@@ -2175,7 +2285,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-4",
@@ -2184,7 +2295,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             },
             {
               "case_id": "case-5",
@@ -2193,7 +2305,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": false
             },
             {
               "case_id": "case-6",
@@ -2202,7 +2315,8 @@
               "latency_s": 1.9,
               "input_tokens": 100,
               "output_tokens": 20,
-              "cost_usd": 0.001
+              "cost_usd": 0.001,
+              "passed": true
             }
           ],
           "outcome_counts": {

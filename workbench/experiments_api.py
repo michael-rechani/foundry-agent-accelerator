@@ -324,6 +324,9 @@ def _case_measurements(entries, where, repeats, case_count):
             "output_tokens": _nullable(_count, entry.get("output_tokens"), f"{spot}.output_tokens", 1_000_000_000),
             "cost_usd": _nullable(_number, entry.get("cost_usd"), f"{spot}.cost_usd"),
         }
+        # Kept only when it is a real yes or no, so an older report still loads.
+        if isinstance(entry.get("passed"), bool):
+            measurement["passed"] = entry["passed"]
         if "output_limited" in entry:
             if not isinstance(entry["output_limited"], bool):
                 raise ReportError(f"{spot}.output_limited must be a boolean")
