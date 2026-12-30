@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
-import { creationRequest } from '../../agent-creation-client'
+import { CreationError, creationRequest } from '../../agent-creation-client'
 import { dateLabel, percent, verdictLabels } from '../../experiments'
 import { experimentProblem } from '../../experiments-client'
 import { viewHashes } from '../../navigation'
@@ -23,6 +23,7 @@ import {
   type TestSetNames,
 } from './compare-model'
 import { comparedRun, firstView, type CompareView } from './compare-tests'
+import { readCompareLink, type CompareLink } from './compare-link'
 import { focusInPane, type HeadingRef } from './focus-in-pane'
 import { ResultViews } from './ResultViews'
 import { listSuites } from '../suites'
@@ -62,7 +63,12 @@ function useComparison(query: Query | null) {
     key: string
     value: CompareResponse
   } | null>(null)
-  const [error, setError] = useState<{ key: string; text: string } | null>(null)
+  const [error, setError] = useState<{
+    key: string
+    text: string
+    // A run in it isn't there for this person.
+    gone: boolean
+  } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const key = query ? `${query.ids.join(',')}|${query.baseline}` : ''
   useEffect(() => {
@@ -82,6 +88,9 @@ function useComparison(query: Query | null) {
           setError({
             key,
             text: experimentProblem(problem, 'The comparison did not load.'),
+            gone:
+              problem instanceof CreationError &&
+              problem.code === 'experiment_not_found',
           })
       })
     return () => abort.abort()
@@ -89,6 +98,7 @@ function useComparison(query: Query | null) {
   return {
     value: found?.key === key ? found.value : null,
     error: error?.key === key ? error.text : '',
+    gone: error?.key === key && error.gone,
     retry: () => {
       setError(null)
       setAttempt((value) => value + 1)
@@ -313,6 +323,13 @@ export type CompareSelection = {
   view?: CompareView
 }
 
+// What a link opens. Nothing for one that can't be used, so no other comparison stands in for it.
+function fromLink(link: CompareLink): CompareSelection | null {
+  if ('problem' in link) return null
+  const { ids, baseline, view } = link
+  return { picked: ids, baseline, query: { ids, baseline }, view }
+}
+
 const trackedBaselinesKey = 'ai-foundry-lab-tracked-baselines'
 
 function TrackedRun({
@@ -500,17 +517,41 @@ export function ComparePage({
 }) {
   const list = useCompareRuns()
   const names = useTestSetNames()
-  const [picked, setPicked] = useState<string[]>(saved?.picked ?? [])
-  const [baseline, setBaseline] = useState(saved?.baseline ?? '')
-  const [query, setQuery] = useState<Query | null>(saved?.query ?? null)
-  const [view, setView] = useState<CompareView>(saved?.view ?? firstView)
+  // A link in the address wins over what this session last looked at.
+  const [arrived] = useState(() => readCompareLink(window.location.hash))
+  const start: CompareSelection | null | undefined =
+    arrived === null ? saved : fromLink(arrived)
+  const [picked, setPicked] = useState<string[]>(start?.picked ?? [])
+  const [baseline, setBaseline] = useState(start?.baseline ?? '')
+  const [query, setQuery] = useState<Query | null>(start?.query ?? null)
+  const [view, setView] = useState<CompareView>(start?.view ?? firstView)
+  const [linkProblem, setLinkProblem] = useState(
+    arrived && 'problem' in arrived ? arrived.problem : '',
+  )
   useEffect(() => {
     onSave?.({ picked, baseline, query, view })
   }, [picked, baseline, query, view, onSave])
   const comparison = useComparison(query)
   const resultHeading = useRef<HTMLHeadingElement>(null)
-  // Set when someone selects Compare, so a restored comparison or a baseline change never takes the focus.
-  const showResult = useRef(false)
+  // Set when someone selects Compare or opens a link, so a restored comparison or a baseline change never takes the
+  // focus.
+  const showResult = useRef(arrived !== null)
+  // Another link typed or pasted into the address while Compare is open.
+  useEffect(() => {
+    const follow = () => {
+      const link = readCompareLink(window.location.hash)
+      if (!link) return
+      const next = fromLink(link)
+      showResult.current = true
+      setLinkProblem('problem' in link ? link.problem : '')
+      setPicked(next?.picked ?? [])
+      setBaseline(next?.baseline ?? '')
+      setQuery(next?.query ?? null)
+      setView(next?.view ?? firstView)
+    }
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [])
   const { value: result, error: failure } = comparison
   useEffect(() => {
     if (!showResult.current || !query || !result || failure) return
@@ -522,9 +563,13 @@ export function ComparePage({
     focusInPane(heading, results ? 16 : 0, results)
   }, [query, result, failure])
   const runs = list.runs
-  const chosenBaseline = picked.includes(baseline)
+  // A link can name runs that aren't in this list; they can't be picked.
+  const selected = runs
+    ? picked.filter((id) => runs.some((run) => run.id === id))
+    : picked
+  const chosenBaseline = selected.includes(baseline)
     ? baseline
-    : ([...picked].sort((a, b) => {
+    : ([...selected].sort((a, b) => {
         const when = (id: string) =>
           runs?.find((run) => run.id === id)?.createdAt ?? ''
         return when(a).localeCompare(when(b))
@@ -567,6 +612,11 @@ export function ComparePage({
         <p role="status" className="visually-hidden">
           {announcement}
         </p>
+        {linkProblem && (
+          <p role="alert" className="ev-problem">
+            {linkProblem}
+          </p>
+        )}
         {runs && (
           <TrackedBaselines
             runs={runs}
@@ -594,15 +644,15 @@ export function ComparePage({
         ) : (
           <Picker
             runs={runs}
-            picked={picked}
+            picked={selected}
             baseline={chosenBaseline}
             onToggle={(id) =>
-              setPicked((list) =>
-                list.includes(id)
-                  ? list.filter((item) => item !== id)
-                  : list.length < MAX_RUNS
-                    ? [...list, id]
-                    : list,
+              setPicked(
+                selected.includes(id)
+                  ? selected.filter((item) => item !== id)
+                  : selected.length < MAX_RUNS
+                    ? [...selected, id]
+                    : selected,
               )
             }
             onBaseline={(id) => {
@@ -610,15 +660,22 @@ export function ComparePage({
               showResult.current = false
               if (
                 query &&
-                query.ids.length === picked.length &&
-                picked.every((item) => query.ids.includes(item))
+                query.ids.length === selected.length &&
+                selected.every((item) => query.ids.includes(item))
               )
                 setQuery({ ids: query.ids, baseline: id })
             }}
             onCompare={() => {
               showResult.current = true
               setView(firstView)
-              setQuery({ ids: [...picked], baseline: chosenBaseline })
+              setLinkProblem('')
+              // Drop an earlier link until this comparison has one of its own.
+              window.history.replaceState(
+                window.history.state,
+                '',
+                viewHashes.compare,
+              )
+              setQuery({ ids: [...selected], baseline: chosenBaseline })
             }}
             names={names}
           />
@@ -626,7 +683,11 @@ export function ComparePage({
         {query &&
           (comparison.error ? (
             <div role="alert" className="ev-problem">
-              <p>{comparison.error}</p>
+              <p>
+                {comparison.gone && view.linked
+                  ? 'This link includes a run that isn’t available to you. It may have been removed, or you may not have access to it.'
+                  : comparison.error}
+              </p>
               <button
                 type="button"
                 className="ev-button"

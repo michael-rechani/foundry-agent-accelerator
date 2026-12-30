@@ -11,12 +11,15 @@ import {
   comparedRun,
   compareTests,
   filterTests,
+  firstView,
   fitFilters,
   missedBy,
   noFilters,
   sortTests,
+  type Column,
   type CompareView,
 } from './compare-tests'
+import { compareLink } from './compare-link'
 import {
   buildComparisonExport,
   comparisonFileName,
@@ -25,6 +28,7 @@ import {
   comparisonToJson,
   comparisonToMarkdown,
 } from './comparison-export'
+import { CopyLink } from './CopyLink'
 import { focusInPane, type HeadingRef } from './focus-in-pane'
 import { SideBySide } from './SideBySide'
 import { SummaryView } from './SummaryView'
@@ -66,7 +70,10 @@ export function ResultViews({
   )
   const panel = useRef<HTMLDivElement>(null)
   // Where the focus goes after a click that swaps the view: its heading, or the row someone came from.
-  const focusNext = useRef<{ row?: string } | null>(null)
+  // A link to the Table or Side by side starts on its heading.
+  const focusNext = useRef<{ row?: string } | null>(
+    view.linked && view.view !== 'summary' ? {} : null,
+  )
   useEffect(() => {
     const target = focusNext.current
     focusNext.current = null
@@ -97,10 +104,39 @@ export function ResultViews({
     )
   const filters = fitFilters(view.filters, tests.rows)
   const shown = sortTests(filterTests(tests.rows, filters), view.sort)
+  // A link's filter these tests don't have was left off, which has to be said.
+  const unused = view.linked
+    ? [
+        ...new Set([
+          ...view.linked,
+          ...(filters.category !== view.filters.category
+            ? ['the category filter']
+            : []),
+          ...(filters.check !== view.filters.check
+            ? ['the failed check filter']
+            : []),
+        ]),
+      ]
+    : []
+  const link = compareLink(
+    report.configs.map((config) => config.id),
+    report.baseline_config_id,
+    {
+      ...view,
+      compared: comparedId,
+      filters,
+      // The test on screen, or the one a link asked for when it isn't here.
+      test:
+        view.linked && view.test
+          ? view.test
+          : ((shown.find((row) => row.key === view.test) ?? shown[0])?.key ??
+            ''),
+    },
+  )
 
   const change = (next: Partial<CompareView>, focus?: { row?: string }) => {
     if (focus) focusNext.current = focus
-    onView({ ...view, filters, ...next })
+    onView({ ...view, filters, linked: undefined, ...next })
   }
   const arrow = (event: KeyboardEvent<HTMLButtonElement>) => {
     const from = tabs.findIndex((tab) => tab.id === view.view)
@@ -122,6 +158,12 @@ export function ResultViews({
 
   return (
     <div className="cmp-results">
+      {unused.length > 0 && (
+        <p role="alert" className="ev-problem">
+          Part of this link couldn’t be used: {unused.join(', ')}. Everything
+          else is shown as linked.
+        </p>
+      )}
       <div className="cmp-bar-top">
         <p className="cmp-context">
           {metrics.length} runs of{' '}
@@ -149,22 +191,33 @@ export function ResultViews({
             </div>
           </fieldset>
         )}
-        <div className="cmp-tabs" role="tablist" aria-label="Comparison views">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              id={`cmp-tab-${tab.id}`}
-              aria-selected={view.view === tab.id}
-              aria-controls="cmp-view-panel"
-              tabIndex={view.view === tab.id ? 0 : -1}
-              onClick={() => change({ view: tab.id })}
-              onKeyDown={arrow}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="cmp-tabs-row">
+          <div
+            className="cmp-tabs"
+            role="tablist"
+            aria-label="Comparison views"
+          >
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`cmp-tab-${tab.id}`}
+                aria-selected={view.view === tab.id}
+                aria-controls="cmp-view-panel"
+                tabIndex={view.view === tab.id ? 0 : -1}
+                onClick={() => view.view !== tab.id && change({ view: tab.id })}
+                onKeyDown={arrow}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <CopyLink
+            hash={link.hash}
+            leftOut={link.leftOut}
+            opened={view.linked !== undefined}
+          />
         </div>
       </div>
       <div
@@ -212,11 +265,21 @@ export function ResultViews({
             shown={shown}
             filters={filters}
             sort={view.sort}
+            hidden={view.hidden}
             baselineLabel={baseline.label}
             comparedLabel={compared.label}
             onFilters={(filters) => change({ filters })}
             onClear={() => change({ filters: noFilters }, {})}
             onSort={(sort) => change({ sort })}
+            onColumns={(hidden) =>
+              // A hidden column can't stay the sorted one.
+              change({
+                hidden,
+                sort: hidden.includes(view.sort.by as Column)
+                  ? firstView.sort
+                  : view.sort,
+              })
+            }
             onOpen={(test) =>
               change({ view: 'side', test, repeat: undefined }, {})
             }
@@ -234,8 +297,10 @@ export function ResultViews({
             compared={compared}
             onTest={(test) => change({ test, repeat: undefined })}
             onRepeat={(repeat) => change({ repeat })}
-            onTable={(row) => change({ view: 'table' }, { row })}
             onClear={() => change({ filters: noFilters }, {})}
+            onTable={(row) => change({ view: 'table' }, { row })}
+            linked={view.linked !== undefined}
+            onShow={(test) => change({ test, repeat: undefined }, {})}
           />
         )}
       </div>

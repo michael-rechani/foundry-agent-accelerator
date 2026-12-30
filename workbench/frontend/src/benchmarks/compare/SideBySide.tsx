@@ -145,6 +145,8 @@ export function SideBySide({
   onRepeat,
   onTable,
   onClear,
+  linked,
+  onShow,
 }: {
   report: ExperimentReport
   origin: ReportOrigin
@@ -159,11 +161,13 @@ export function SideBySide({
   onRepeat: (repeat: number | null) => void
   onTable: (test?: string) => void
   onClear: () => void
+  // The test and repeat came from a link, so another one must never stand in for them.
+  linked: boolean
+  // Leaves the link behind and opens this test.
+  onShow: (test: string) => void
 }) {
-  const at = Math.max(
-    0,
-    shown.findIndex((row) => row.key === test),
-  )
+  const found = shown.findIndex((row) => row.key === test)
+  const at = Math.max(0, found)
   const row = shown[at]
   if (!row)
     return (
@@ -187,6 +191,30 @@ export function SideBySide({
     )
 
   const repeats = repeatsOf(row)
+  const lostTest = test !== '' && found < 0
+  const lostRepeat = repeat !== undefined && !repeats.includes(repeat)
+  if (linked && (lostTest || lostRepeat))
+    return (
+      <section className="cmp-section" aria-labelledby="cmp-side-title">
+        <h2 id="cmp-side-title" tabIndex={-1}>
+          {lostTest
+            ? 'The test in this link isn’t here'
+            : `The repeat in this link isn’t recorded for ${row.caseId}`}
+        </h2>
+        <p>
+          {lostTest
+            ? 'It isn’t in this comparison, or the link’s filters leave it out.'
+            : 'The test is in this comparison, but not that repeat of it.'}
+        </p>
+        <button
+          type="button"
+          className="ev-button"
+          onClick={() => onShow(row.key)}
+        >
+          {lostTest ? 'Show the first test' : 'Show this test'}
+        </button>
+      </section>
+    )
   const chosen =
     repeat !== undefined && repeats.includes(repeat)
       ? repeat

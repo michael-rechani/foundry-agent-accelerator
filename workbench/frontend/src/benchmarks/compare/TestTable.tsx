@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown } from 'lucide-react'
+import { useRef } from 'react'
 import {
   categoryTitles,
   checkLabels,
@@ -17,6 +18,7 @@ import {
   sideResult,
   smallDollars,
   type CheckFilter,
+  type Column,
   type Side,
   type SortKey,
   type TestFilters,
@@ -30,6 +32,74 @@ import { Missing } from './SummaryView'
 const categoryName = (category: string) => categoryTitles[category] ?? category
 
 const stateSymbols = { passed: '✓', failed: '×', mixed: '~', unknown: '–' }
+
+const sides: Side[] = ['baseline', 'compared']
+const sideLabel = { baseline: 'Baseline', compared: 'Compared' }
+const columnGroups = [
+  { field: 'result', title: 'Result' },
+  { field: 'time', title: 'Typical reply time' },
+  { field: 'cost', title: 'Est. cost per answer' },
+] as const
+
+function ColumnPicker({
+  hidden,
+  onColumns,
+}: {
+  hidden: Column[]
+  onColumns: (hidden: Column[]) => void
+}) {
+  const summary = useRef<HTMLElement>(null)
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape bubbles up from the summary and checkboxes inside this disclosure.
+    <details
+      className="cmp-columns"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !event.currentTarget.open) return
+        event.stopPropagation()
+        event.currentTarget.open = false
+        summary.current?.focus()
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          event.currentTarget.open = false
+      }}
+    >
+      <summary ref={summary} className="ev-button">
+        Columns{hidden.length > 0 && ` · ${hidden.length} hidden`}
+        <ChevronDown size={14} aria-hidden="true" />
+      </summary>
+      {/* Focusable, so a click on a label doesn't count as leaving the list. */}
+      <div className="cmp-columns-panel" tabIndex={-1}>
+        {columnGroups.map(({ field, title }) => (
+          <fieldset key={field}>
+            <legend>{title}</legend>
+            {sides.map((side) => {
+              const column: Column = `${side}-${field}`
+              return (
+                <label key={side}>
+                  <input
+                    type="checkbox"
+                    aria-label={`${sideLabel[side]} ${title.toLowerCase()}`}
+                    checked={!hidden.includes(column)}
+                    onChange={(event) =>
+                      onColumns(
+                        event.target.checked
+                          ? hidden.filter((item) => item !== column)
+                          : [...hidden, column],
+                      )
+                    }
+                  />
+                  {sideLabel[side]}
+                </label>
+              )
+            })}
+          </fieldset>
+        ))}
+        <p>Test and Change are always shown.</p>
+      </div>
+    </details>
+  )
+}
 
 function Result({ side }: { side: TestSide }) {
   const checks = [
@@ -99,11 +169,13 @@ export function TestTable({
   shown,
   filters,
   sort,
+  hidden,
   baselineLabel,
   comparedLabel,
   onFilters,
   onClear,
   onSort,
+  onColumns,
   onOpen,
 }: {
   report: ExperimentReport
@@ -114,11 +186,13 @@ export function TestTable({
   shown: TestRow[]
   filters: TestFilters
   sort: TestSort
+  hidden: Column[]
   baselineLabel: string
   comparedLabel: string
   onFilters: (filters: TestFilters) => void
   onClear: () => void
   onSort: (sort: TestSort) => void
+  onColumns: (hidden: Column[]) => void
   onOpen: (test: string) => void
 }) {
   const active = activeFilterCount(filters)
@@ -139,8 +213,12 @@ export function TestTable({
     )
   const slowest = longest('time')
   const dearest = longest('cost')
-  const sides: Side[] = ['baseline', 'compared']
-  const sideLabel = { baseline: 'Baseline', compared: 'Compared' }
+  const groups = columnGroups
+    .map((group) => ({
+      ...group,
+      sides: sides.filter((side) => !hidden.includes(`${side}-${group.field}`)),
+    }))
+    .filter((group) => group.sides.length > 0)
   return (
     <>
       <section className="cmp-section" aria-labelledby="cmp-tests-title">
@@ -242,6 +320,7 @@ export function TestTable({
               Clear
             </button>
           )}
+          <ColumnPicker hidden={hidden} onColumns={onColumns} />
         </div>
         {missing > 0 && <Missing rows={tests.length} missing={missing} />}
         {shown.length === 0 ? (
@@ -268,15 +347,15 @@ export function TestTable({
                   <th scope="colgroup" colSpan={2}>
                     <span className="visually-hidden">Test and change</span>
                   </th>
-                  <th scope="colgroup" colSpan={2}>
-                    Result
-                  </th>
-                  <th scope="colgroup" colSpan={2}>
-                    Typical reply time
-                  </th>
-                  <th scope="colgroup" colSpan={2}>
-                    Est. cost per answer
-                  </th>
+                  {groups.map((group) => (
+                    <th
+                      key={group.field}
+                      scope="colgroup"
+                      colSpan={group.sides.length}
+                    >
+                      {group.title}
+                    </th>
+                  ))}
                 </tr>
                 <tr>
                   <SortHeader
@@ -287,22 +366,23 @@ export function TestTable({
                     onSort={onSort}
                   />
                   <th scope="col">Change</th>
-                  {sides.map((side) => (
-                    <th key={side} scope="col">
-                      {sideLabel[side]}
-                    </th>
-                  ))}
-                  {(['time', 'cost'] as const).flatMap((field) =>
-                    sides.map((side) => (
-                      <SortHeader
-                        key={`${side}-${field}`}
-                        by={`${side}-${field}`}
-                        label={sideLabel[side]}
-                        name={`${sideLabel[side].toLowerCase()} ${field}`}
-                        sort={sort}
-                        onSort={onSort}
-                      />
-                    )),
+                  {groups.flatMap(({ field, sides }) =>
+                    sides.map((side) =>
+                      field === 'result' ? (
+                        <th key={`${side}-result`} scope="col">
+                          {sideLabel[side]}
+                        </th>
+                      ) : (
+                        <SortHeader
+                          key={`${side}-${field}`}
+                          by={`${side}-${field}`}
+                          label={sideLabel[side]}
+                          name={`${sideLabel[side].toLowerCase()} ${field}`}
+                          sort={sort}
+                          onSort={onSort}
+                        />
+                      ),
+                    ),
                   )}
                 </tr>
               </thead>
@@ -325,27 +405,28 @@ export function TestTable({
                       <ChangeBadge change={row.change} />
                       {row.reason && <small>{row.reason}</small>}
                     </td>
-                    {sides.map((side) => (
-                      <td key={side}>
-                        <Result side={row[side]} />
-                      </td>
-                    ))}
-                    {sides.map((side) => (
-                      <td key={`${side}-time`}>
-                        {row[side].time === null
-                          ? 'Not recorded'
-                          : seconds(row[side].time)}
-                        <Bar value={row[side].time} max={slowest} tone={side} />
-                      </td>
-                    ))}
-                    {sides.map((side) => (
-                      <td key={`${side}-cost`}>
-                        {row[side].cost === null
-                          ? 'Not recorded'
-                          : smallDollars(row[side].cost)}
-                        <Bar value={row[side].cost} max={dearest} tone={side} />
-                      </td>
-                    ))}
+                    {groups.flatMap(({ field, sides }) =>
+                      sides.map((side) => (
+                        <td key={`${side}-${field}`}>
+                          {field === 'result' ? (
+                            <Result side={row[side]} />
+                          ) : (
+                            <>
+                              {row[side][field] === null
+                                ? 'Not recorded'
+                                : field === 'time'
+                                  ? seconds(row[side].time)
+                                  : smallDollars(row[side].cost)}
+                              <Bar
+                                value={row[side][field]}
+                                max={field === 'time' ? slowest : dearest}
+                                tone={side}
+                              />
+                            </>
+                          )}
+                        </td>
+                      )),
+                    )}
                   </tr>
                 ))}
               </tbody>
