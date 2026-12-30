@@ -303,7 +303,7 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
   signed in with Microsoft Entra can choose it. A start that asks for it without sign-in is refused with
   `403 entra_signin_required`, and with `409 text_retention_off` when the Lab setting is off.
 - **Owner only.** Only the person who started the run can read or delete its text, in the case details of the
-  failure heatmap on the Run page. Anyone else, and anyone not signed in, gets the same answer as for a run with no
+  failure heatmap on the Run page and in Compare's Side by side view. Anyone else, and anyone not signed in, gets the same answer as for a run with no
   kept text.
 - **Memory only.** The text stays in the memory of the Lab replica that ran the check. It is never written to local
   files, Cosmos DB, reports, Trends, telemetry or logs, so it never appears in exports, presentation mode or the
@@ -831,12 +831,22 @@ refused comparison says why (for example, different test sets, or different vers
   Benchmark instead.
 - Reports whose numbers weren't measured from individual answers.
 
-A comparison shows:
+A comparison opens in **Summary**, with two more views of the same runs, **Table** and **Side by side**. Compared
+with more than one run, the baseline is shown against one of them at a time: pick it above the views.
 
+**Summary** shows:
+
+- **The conclusion.** The verdict in one sentence, the numbers behind it, what the verdict does and doesn't prove, and
+  what to do next, with a link to Improve. Sample size, what the cost includes, request errors and how strong the
+  evidence is stay next to the numbers.
 - **Results by run.** The pass rate with its 95% Wilson interval (request errors are left out, as on the scorecard),
   reply time p50 and p95, estimated cost per 100 conversations, and estimated cost per passed task. Cost per passed
   task is the one the report recorded; for reports saved before it was recorded, it's rebuilt as the cost of the
-  answered conversations divided by the ones that passed.
+  answered conversations divided by the ones that passed. The bars in a column share one scale that starts at zero.
+- **What changed, test by test.** How many tests are worse, better, unchanged, and unclear or mixed, and how many
+  tests each run missed for each check. A test is worse or better only when every scored attempt passed on one side
+  and none did on the other. It's unclear or mixed when only some repeats passed, a side has nothing but request
+  errors, or a repeat wasn't recorded. Every count opens Table with that filter set.
 - **Changes against the baseline.** Delta chips for pass rate, reply time and cost, and the verdict: **Within limits**
   (no regression was found, which is not proof that a run is better), **Regression** or **Inconclusive**. The paired
   case-bootstrap interval is shown when the case rows can be paired, and it is widened (Bonferroni) when more than one
@@ -844,14 +854,25 @@ A comparison shows:
   5 cases).
 - **Quality, speed and cost.** Pass rate against typical reply time, one shape per run with its interval and cost,
   plus a text list of the same values.
-- **Cases that changed.** Cases that passed every scored attempt on one side and none on the other. Either side opens
-  the heatmap's case drawer. Cases with only request errors on one side are counted apart, never called flips.
-- The **Failure heatmap** across every run, and **Share this comparison**. Every format holds the baseline and every
-  compared run with its verdict, pass rate, reasons and measures, with the same redaction as a scorecard. A redacted
-  copy names the runs **Baseline run**, **Compared run 1**, **Compared run 2** and so on, and a hidden case keeps the
-  same number in every run. The JSON has its own `schema`, `foundry-agent-lab/benchmark-comparison-export`, with
-  `schema_version` 1 ([`comparison-export.ts`](../workbench/frontend/src/benchmarks/compare/comparison-export.ts)).
-  Presenter view steps through the comparison with names hidden.
+
+**Table** lists every test with both runs' result, missed checks, median reply time and average estimated cost. Filter
+by changed result, category, failed check, or the run that missed the test, and sort by time or cost. The active
+filters are counted, and **Clear** removes them all. A cost is shown only when every answered attempt has one, and
+missing values sort last. Reports saved before individual results were recorded name only the tests that didn't pass,
+so Table says how many it can't list. The **Failure heatmap** across every run is below the table.
+
+**Side by side** opens one test for both runs: outcome, checks, time, cost, tokens, recorded steps, and the question
+and answer. **Previous test** and **Next test** follow Table's filters and order. When a test ran more than once, pick
+the repeat. Each run did its repeats separately, so two attempts with the same number aren't a matched pair. The
+question and answer appear only when the person who ran the check [kept them](#keep-question-and-answer-text) (off by default), only for that
+person, and until they expire. Otherwise the view says the text isn't available and still shows everything else.
+
+**Share this comparison** is below every view. Every format holds the baseline and every
+compared run with its verdict, pass rate, reasons and measures, with the same redaction as a scorecard. A redacted
+copy names the runs **Baseline run**, **Compared run 1**, **Compared run 2** and so on, and a hidden case keeps the
+same number in every run. The JSON has its own `schema`, `foundry-agent-lab/benchmark-comparison-export`, with
+`schema_version` 1 ([`comparison-export.ts`](../workbench/frontend/src/benchmarks/compare/comparison-export.ts)).
+Presenter view steps through the comparison with names hidden.
 
 `GET /api/comparisons/runs` returns every saved report the picker can show:
 `{runs: [{id, title, label, agent, model, created_at, origin, mode, evidence_class, dataset_id, fingerprint,

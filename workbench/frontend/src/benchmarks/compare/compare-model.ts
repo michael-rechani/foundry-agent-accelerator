@@ -16,12 +16,9 @@ import {
   type Verdict,
 } from '../../experiments.ts'
 import {
-  caseHeatmap,
-  isHeatmapError,
   passEvidence,
   pillFor,
   safetyStoppedSummary,
-  type HeatmapRow,
   type Pill,
 } from '../../evaluate-report/report-model.ts'
 import { parseQualityDeltas, type QualityDelta } from '../../quality-scores.ts'
@@ -448,71 +445,4 @@ export function compareNextStep(rows: DeltaRow[], baselineLabel: string) {
   if (inconclusive.length)
     return `${names(inconclusive)} ${inconclusive.length === 1 ? 'is' : 'are'} inconclusive. The others stay within the limits against ${baselineLabel}: no regression was found, which is not proof that one is better.`
   return `Every run stays within the limits against ${baselineLabel}. No regression was found, which is not proof that one is better, so weigh speed and cost before switching.`
-}
-
-export type CaseState = 'passed' | 'failed' | 'mixed' | 'unknown'
-
-export type CaseFlip = {
-  row: HeatmapRow
-  kind: 'regressed' | 'fixed'
-  // The heatmap columns to open in the case drawer for each side.
-  baselineColumn: number
-  candidateColumn: number
-}
-
-function caseState(row: HeatmapRow, columns: number[]): CaseState {
-  const scored = columns
-    .map((index) => row.cells[index].outcome)
-    .filter((outcome) => outcome !== 'not_checked' && !isHeatmapError(outcome))
-  if (!scored.length) return 'unknown'
-  const passed = scored.filter((outcome) => outcome === 'passed').length
-  return passed === scored.length ? 'passed' : passed ? 'mixed' : 'failed'
-}
-
-// The cases that passed every scored run on one side and none on the other. Cases with only errors or
-// unrecorded outcomes on either side can't flip; they are counted apart so nothing is hidden.
-export function caseFlips(
-  report: ExperimentReport,
-  baselineId: string,
-  candidateId: string,
-) {
-  const { columns, rows } = caseHeatmap(report)
-  const indexes = (id: string) =>
-    columns.flatMap((column, index) => (column.config.id === id ? [index] : []))
-  const before = indexes(baselineId)
-  const after = indexes(candidateId)
-  const flips: CaseFlip[] = []
-  let unclear = 0
-  let mixed = 0
-  for (const row of rows) {
-    const from = caseState(row, before)
-    const to = caseState(row, after)
-    if (from === 'unknown' || to === 'unknown') {
-      unclear++
-      continue
-    }
-    if (from === 'mixed' || to === 'mixed') {
-      if (from !== to) mixed++
-      continue
-    }
-    if (from === to) continue
-    const kind = from === 'passed' ? 'regressed' : 'fixed'
-    // Show a scored attempt on each side; never an error or unchecked attempt as the evidence.
-    const pick = (list: number[], passed: boolean) =>
-      list.find((index) => {
-        const outcome = row.cells[index].outcome
-        return (
-          outcome !== 'not_checked' &&
-          !isHeatmapError(outcome) &&
-          (outcome === 'passed') === passed
-        )
-      }) ?? list[0]
-    flips.push({
-      row,
-      kind,
-      baselineColumn: pick(before, kind === 'regressed'),
-      candidateColumn: pick(after, kind === 'fixed'),
-    })
-  }
-  return { columns, flips, unclear, mixed }
 }

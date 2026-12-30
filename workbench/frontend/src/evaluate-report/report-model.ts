@@ -22,6 +22,7 @@ import {
   INFRASTRUCTURE,
   isSafetyCategory,
   isUnmeasured,
+  outcomeLabels,
   percent,
   range,
   resultFor,
@@ -794,6 +795,11 @@ export function failureOutcome(
 }
 
 export type HeatmapOutcome = Outcome | 'not_checked'
+
+export const heatmapLabels: Record<HeatmapOutcome, string> = {
+  ...outcomeLabels,
+  not_checked: 'Not checked / not recorded',
+}
 
 export type HeatmapCell = {
   outcome: HeatmapOutcome

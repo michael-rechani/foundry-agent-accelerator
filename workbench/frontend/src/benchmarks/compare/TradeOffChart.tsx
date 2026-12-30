@@ -6,6 +6,7 @@ import {
   valueDomain,
 } from '../../evaluate-report/charts/geometry'
 import type { SetupMetrics } from './compare-model'
+import type { Tone } from './parts'
 
 const WIDTH = 640
 const HEIGHT = 300
@@ -53,38 +54,60 @@ function LegendShape({ shape }: { shape: Shape }) {
   )
 }
 
-const LABEL_WIDTH = 190
 const LABEL_HEIGHT = 34
+const MARK = 10
 
-// Each point's two-line label goes to the side with room, and moves down when it would cover another label.
-function placeLabels(points: { x: number; y: number }[]) {
-  const placed: { side: 'left' | 'right'; y: number; left: number }[] = []
-  const overlaps = (left: number, top: number) =>
-    placed.some(
-      (other) =>
-        Math.abs(other.left - left) < LABEL_WIDTH &&
-        Math.abs(other.y - top) < LABEL_HEIGHT,
-    )
-  for (const point of points) {
-    const room = point.x + 14 + LABEL_WIDTH <= WIDTH - 4
-    const sides: ('left' | 'right')[] = room
-      ? ['right', 'left']
-      : ['left', 'right']
-    const start = (side: 'left' | 'right') =>
-      side === 'right' ? point.x + 14 : point.x - 14 - LABEL_WIDTH
-    let side =
-      sides.find((option) => !overlaps(start(option), point.y)) ?? sides[0]
-    let top = point.y
-    while (overlaps(start(side), top) && top < HEIGHT) top += LABEL_HEIGHT
-    if (start(side) < 0) side = 'right'
-    placed.push({ side, y: top, left: start(side) })
-  }
-  return placed
+const shortLabel = (label: string) =>
+  label.length > 28 ? `${label.slice(0, 27)}…` : label
+const costNote = (row: SetupMetrics) =>
+  `${dollars(row.costPer100)} / 100${row.baseline ? ' · baseline' : ''}`
+
+// Each point's two-line label goes beside it, on the side and height where it covers no other mark or label.
+function placeLabels(points: { x: number; y: number; width: number }[]) {
+  const placed: { left: number; y: number; width: number }[] = []
+  return points.map((point) => {
+    const start = (right: boolean) =>
+      right ? point.x + 14 : point.x - 14 - point.width
+    const free = (left: number, y: number) =>
+      left >= 0 &&
+      left + point.width <= WIDTH &&
+      y >= PAD.top &&
+      y <= HEIGHT - PAD.bottom &&
+      placed.every(
+        (other) =>
+          left >= other.left + other.width ||
+          other.left >= left + point.width ||
+          Math.abs(other.y - y) >= LABEL_HEIGHT,
+      ) &&
+      points.every(
+        (other) =>
+          other === point ||
+          other.x + MARK <= left ||
+          other.x - MARK >= left + point.width ||
+          Math.abs(other.y - y) >= LABEL_HEIGHT / 2 + MARK,
+      )
+    for (const step of [0, 1, -1, 2, -2, 3, -3])
+      for (const right of [true, false]) {
+        const y = point.y + step * LABEL_HEIGHT
+        if (!free(start(right), y)) continue
+        placed.push({ left: start(right), y, width: point.width })
+        return { right, y }
+      }
+    return { right: start(false) < 0, y: point.y }
+  })
 }
 
 // Pass rate against typical reply time, one shape per run, with the pass rate's 95% interval as a
 // vertical bar. Cost is written beside each point. The list under the chart holds the same values.
-export function TradeOffChart({ rows }: { rows: SetupMetrics[] }) {
+export function TradeOffChart({
+  rows,
+  comparedId,
+}: {
+  rows: SetupMetrics[]
+  comparedId: string
+}) {
+  const tone = (row: SetupMetrics): Tone =>
+    row.baseline ? 'baseline' : row.id === comparedId ? 'compared' : 'other'
   const titleId = useId()
   const descId = useId()
   const plotted = rows
@@ -108,6 +131,8 @@ export function TradeOffChart({ rows }: { rows: SetupMetrics[] }) {
   const y = (value: number) =>
     scaleLinear(value, yDomain, [HEIGHT - PAD.bottom, PAD.top])
   const xTicks = niceTicks(xDomain[0], xDomain[1], 5)
+  // Close reply times round to the same tenth, so the axis needs the hundredths to tell its marks apart.
+  const fine = new Set(xTicks.map(seconds)).size < xTicks.length
   const yTicks = niceTicks(yDomain[0], yDomain[1], 4)
   const describe = (row: SetupMetrics) =>
     `${row.label}${row.baseline ? ' (baseline)' : ''}: ${percent(row.passRate)} passed${
@@ -160,7 +185,7 @@ export function TradeOffChart({ rows }: { rows: SetupMetrics[] }) {
               y={HEIGHT - PAD.bottom + 18}
               textAnchor="middle"
             >
-              {seconds(tick)}
+              {fine ? `${tick.toFixed(2)} s` : seconds(tick)}
             </text>
           ))}
           <text
@@ -171,21 +196,12 @@ export function TradeOffChart({ rows }: { rows: SetupMetrics[] }) {
           >
             Typical reply time (p50)
           </text>
-          {placeLabels(
-            plotted.map(({ row }) => ({
-              x: x(row.p50 ?? 0),
-              y: y(row.passRate ?? 0),
-            })),
-          ).map((label, index) => {
-            const { row, shape } = plotted[index]
+          {plotted.map(({ row, shape }) => {
             const cx = x(row.p50 ?? 0)
-            const cy = y(row.passRate ?? 0)
-            const right = label.side === 'right'
-            const tx = right ? cx + 14 : cx - 14
             return (
               <g
                 key={row.id}
-                className={`cmp-point cmp-point-${shapes.indexOf(shape)}${row.baseline ? ' cmp-point-baseline' : ''}`}
+                className={`cmp-point cmp-tone-${tone(row)}${row.baseline ? ' cmp-point-baseline' : ''}`}
               >
                 {row.interval && (
                   <line
@@ -196,24 +212,31 @@ export function TradeOffChart({ rows }: { rows: SetupMetrics[] }) {
                     className="cmp-interval"
                   />
                 )}
-                <ShapeMark shape={shape} x={cx} y={cy} />
-                <text
-                  x={tx}
-                  y={label.y - 4}
-                  textAnchor={right ? 'start' : 'end'}
-                >
-                  {row.label.length > 28
-                    ? `${row.label.slice(0, 27)}…`
-                    : row.label}
+                <ShapeMark shape={shape} x={cx} y={y(row.passRate ?? 0)} />
+              </g>
+            )
+          })}
+          {placeLabels(
+            plotted.map(({ row }) => ({
+              x: x(row.p50 ?? 0),
+              y: y(row.passRate ?? 0),
+              width:
+                Math.max(shortLabel(row.label).length, costNote(row).length) *
+                7,
+            })),
+          ).map((label, index) => {
+            const { row } = plotted[index]
+            const place = {
+              x: x(row.p50 ?? 0) + (label.right ? 14 : -14),
+              textAnchor: label.right ? 'start' : 'end',
+            } as const
+            return (
+              <g key={row.id} className="cmp-point">
+                <text {...place} y={label.y - 4}>
+                  {shortLabel(row.label)}
                 </text>
-                <text
-                  x={tx}
-                  y={label.y + 12}
-                  textAnchor={right ? 'start' : 'end'}
-                  className="cmp-point-note"
-                >
-                  {dollars(row.costPer100)} / 100
-                  {row.baseline ? ' · baseline' : ''}
+                <text {...place} y={label.y + 12} className="cmp-point-note">
+                  {costNote(row)}
                 </text>
               </g>
             )
@@ -223,7 +246,7 @@ export function TradeOffChart({ rows }: { rows: SetupMetrics[] }) {
       <figcaption>
         <ul className="cmp-tradeoff-key">
           {plotted.map(({ row, shape }) => (
-            <li key={row.id} className={`cmp-point-${shapes.indexOf(shape)}`}>
+            <li key={row.id} className={`cmp-tone-${tone(row)}`}>
               <LegendShape shape={shape} /> {describe(row)}
             </li>
           ))}
