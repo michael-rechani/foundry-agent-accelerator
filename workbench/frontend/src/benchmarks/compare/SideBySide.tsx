@@ -135,6 +135,7 @@ function Measures({
 export function SideBySide({
   report,
   origin,
+  all,
   shown,
   filters,
   test,
@@ -145,9 +146,13 @@ export function SideBySide({
   onRepeat,
   onTable,
   onClear,
+  linked,
+  onShow,
 }: {
   report: ExperimentReport
   origin: ReportOrigin
+  // Every test of these two runs, filtered out or not.
+  all: TestRow[]
   // The Table's tests in the Table's order, so previous and next follow what was on screen.
   shown: TestRow[]
   filters: TestFilters
@@ -159,12 +164,38 @@ export function SideBySide({
   onRepeat: (repeat: number | null) => void
   onTable: (test?: string) => void
   onClear: () => void
+  // The test and repeat came from a link, so another one must never stand in for them.
+  linked: boolean
+  // Leaves the link behind and opens this test, clearing the filters if asked.
+  onShow: (test: string, clear: boolean) => void
 }) {
-  const at = Math.max(
-    0,
-    shown.findIndex((row) => row.key === test),
-  )
+  const found = shown.findIndex((row) => row.key === test)
+  const at = Math.max(0, found)
   const row = shown[at]
+  const first = row ?? all[0]
+  if (linked && test !== '' && found < 0 && first) {
+    // In the comparison, but left out by the link's filters.
+    const filtered = all.find((item) => item.key === test)
+    return (
+      <section className="cmp-section" aria-labelledby="cmp-side-title">
+        <h2 id="cmp-side-title" tabIndex={-1}>
+          The test in this link isn’t here
+        </h2>
+        <p>
+          {filtered
+            ? 'The link’s filters leave it out.'
+            : 'The link doesn’t match any test in this comparison.'}
+        </p>
+        <button
+          type="button"
+          className="ev-button"
+          onClick={() => onShow((filtered ?? first).key, !!filtered || !row)}
+        >
+          {filtered ? 'Show it without the filters' : 'Show the first test'}
+        </button>
+      </section>
+    )
+  }
   if (!row)
     return (
       <section className="cmp-section" aria-labelledby="cmp-side-title">
@@ -187,6 +218,22 @@ export function SideBySide({
     )
 
   const repeats = repeatsOf(row)
+  if (linked && repeat !== undefined && !repeats.includes(repeat))
+    return (
+      <section className="cmp-section" aria-labelledby="cmp-side-title">
+        <h2 id="cmp-side-title" tabIndex={-1}>
+          The repeat in this link isn’t recorded for {row.caseId}
+        </h2>
+        <p>The test is in this comparison, but not that repeat of it.</p>
+        <button
+          type="button"
+          className="ev-button"
+          onClick={() => onShow(row.key, false)}
+        >
+          Show this test
+        </button>
+      </section>
+    )
   const chosen =
     repeat !== undefined && repeats.includes(repeat)
       ? repeat

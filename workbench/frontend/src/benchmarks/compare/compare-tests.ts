@@ -229,6 +229,17 @@ export type SortKey =
   'test' | 'baseline-time' | 'compared-time' | 'baseline-cost' | 'compared-cost'
 export type TestSort = { by: SortKey; descending: boolean }
 
+// The Table's columns that can be hidden. Test and Change always stay.
+export const columns = [
+  'baseline-result',
+  'compared-result',
+  'baseline-time',
+  'compared-time',
+  'baseline-cost',
+  'compared-cost',
+] as const
+export type Column = (typeof columns)[number]
+
 // What someone is looking at in Compare, in one plain object so it can be kept, restored or put in a link.
 export type CompareView = {
   view: 'summary' | 'table' | 'side'
@@ -238,6 +249,9 @@ export type CompareView = {
   // The open test's row key, and its repeat: undefined picks the most telling one, null is an unnumbered attempt.
   test: string
   repeat?: number | null
+  hidden: Column[]
+  // Set while the view is still what a link asked for, naming the parts of the link that couldn't be used.
+  linked?: string[]
 }
 
 export const firstView: CompareView = {
@@ -246,6 +260,7 @@ export const firstView: CompareView = {
   filters: noFilters,
   sort: { by: 'test', descending: false },
   test: '',
+  hidden: [],
 }
 
 // The run to show against the baseline: the one asked for, or the first when it isn't in this comparison.
