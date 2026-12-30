@@ -8,7 +8,8 @@ resource "github_repository_environment" "deploy" {
   }
 }
 
-# Only main may sign in as the deploy identity, so pull request code never reaches the runner.
+# Only main may use this environment, so jobs on other branches can't sign in as the deploy identity.
+# This doesn't protect the self-hosted runner: a job that doesn't name this environment can still target it.
 resource "github_repository_environment_deployment_policy" "deploy" {
   repository     = local.github_name
   environment    = github_repository_environment.deploy.environment

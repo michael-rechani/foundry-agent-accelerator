@@ -15,6 +15,10 @@ Terraform stage shows its plan and applies only after you type "apply". Nothing 
 without an approved plan. Public exposure needs separate, specific approval; reviewing a
 deployment plan does not authorize public resources.
 
+A plan that deletes or replaces any resource is refused, with -PlanOnly too, and the addresses
+are listed. Typing "apply" doesn't override that. After reviewing the plan, run that one stage
+again with -ApproveDelete and the exact address of every resource you accept losing.
+
 Terraform defaults supply the Lab's title and visible agents. Ignored input files hold your
 subscription, platform naming, and the Lab's platform-state connection.
 
@@ -39,6 +43,9 @@ there, starting with preflight. Once the prepared JSON inputs exist, this script
 
 .EXAMPLE
 ./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -StateAccount <name> -StateContainer <name> -ApproveBackendInitialization -Stage lab-foundation, image, lab, verify
+
+.EXAMPLE
+./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -StateAccount <name> -StateContainer <name> -ApproveBackendInitialization -Stage platform -ApproveDelete 'azurerm_private_endpoint.cosmosdb'
 #>
 [CmdletBinding()]
 param(
@@ -68,6 +75,8 @@ param(
     [string[]]$StateBackendPrivateEndpointIps,
     [switch]$ApproveSharedEgress,
     [switch]$PlanOnly,
+    # Exact Terraform addresses the selected stage may delete or replace. Any other delete is still refused.
+    [string[]]$ApproveDelete,
     [switch]$LocalState,
     [switch]$IncludeAgentCall,
     [string]$TerraformCommand = 'terraform'
@@ -189,6 +198,53 @@ function Confirm-Apply([string]$Label) {
     (Read-Host "Review the plan above. Type 'apply' to apply $Label") -ceq 'apply'
 }
 
+$unreadablePlan = "Could not read the saved plan as JSON, so deletes can't be ruled out. Nothing was applied."
+
+function Read-SavedPlan([string]$Directory, [string]$Plan) {
+    # The JSON holds sensitive values in clear text: keep it in memory and never put it, or a parser error that quotes it, in a message.
+    try { Get-Native $TerraformCommand @("-chdir=$Directory", 'show', '-json', $Plan) | ConvertFrom-Json -AsHashtable -NoEnumerate }
+    catch { throw $unreadablePlan }
+}
+
+function Get-PlannedDeletes([string]$Directory, [string]$Plan) {
+    $planJson = Read-SavedPlan $Directory $Plan
+    if ($planJson -isnot [System.Collections.IDictionary] -or $planJson.format_version -notmatch '^1\.' -or
+        $planJson.planned_values -isnot [System.Collections.IDictionary]) { throw $unreadablePlan }
+    if (-not $planJson.Contains('resource_changes')) {
+        # Terraform leaves the list out when only outputs change.
+        if ($planJson.output_changes -is [System.Collections.IDictionary] -and $planJson.output_changes.Count) { return }
+        throw $unreadablePlan
+    }
+    if ($planJson.resource_changes -isnot [array]) { throw $unreadablePlan }
+    foreach ($resource in $planJson.resource_changes) {
+        if ($resource -isnot [System.Collections.IDictionary] -or $resource.address -isnot [string] -or -not $resource.address -or
+            $resource.change -isnot [System.Collections.IDictionary]) { throw $unreadablePlan }
+        $actions = $resource.change.actions
+        if ($actions -isnot [array] -or -not $actions.Count -or @($actions | Where-Object { $_ -isnot [string] -or $_ -cnotin @('no-op', 'create', 'read', 'update', 'delete', 'forget') }).Count) { throw $unreadablePlan }
+        if ($actions -ccontains 'delete') {
+            [pscustomobject]@{ Address = $resource.address; Kind = if ($actions -ccontains 'create') { 'replace' } else { 'delete' } }
+        }
+    }
+}
+
+function Assert-PlanDeletesApproved([string]$Directory, [string]$Label, [string]$Plan) {
+    $deletes = @(Get-PlannedDeletes $Directory $Plan)
+    if (-not $deletes.Count) { return }
+    # Ordinal: -ccontains treats some different Unicode strings as equal, so one approval could cover two addresses.
+    $approved = [System.Collections.Generic.HashSet[string]]::new([string[]]@($ApproveDelete), [StringComparer]::Ordinal)
+    Write-Host "`nThe $Label plan deletes or replaces $($deletes.Count) resource(s):"
+    foreach ($item in $deletes) {
+        $mark = if ($approved.Contains($item.Address)) { ' (approved with -ApproveDelete)' } else { '' }
+        Write-Host "  $($item.Kind): $($item.Address)$mark"
+    }
+    $blocked = @($deletes | Where-Object { -not $approved.Contains($_.Address) })
+    if (-not $blocked.Count) { return }
+    $addresses = [System.Collections.Generic.HashSet[string]]::new([string[]]@($deletes | ForEach-Object { $_.Address }), [StringComparer]::Ordinal)
+    $list = @($addresses | ForEach-Object { "'$($_.Replace("'", "''"))'" }) -join ', '
+    throw ("Refused: the $Label plan deletes or replaces resources that weren't approved. A replacement also deletes the original resource and any data in it. " +
+        "Find out why before going further. If you accept losing every resource listed, run this one stage again with: -ApproveDelete $list")
+}
+
 function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$PlanArguments = @(), [scriptblock]$PlanCheck = $null) {
     $plan = Join-Path ([IO.Path]::GetTempPath()) ("deploy-$Label-" + [guid]::NewGuid().ToString('N') + '.tfplan')
     try {
@@ -199,6 +255,7 @@ function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$Pla
             default { throw "The $Label plan failed." }
         }
         if ($PlanCheck) { & $PlanCheck $Directory $plan }
+        Assert-PlanDeletesApproved $Directory $Label $plan
         if ($PlanOnly) {
             Write-Host "PlanOnly: stopped before applying $Label. Later stages need it applied first."
             $script:PlanOnlyStopped = $true
@@ -264,7 +321,7 @@ function Initialize-Backend([string]$Directory, [string]$Key) {
 
 function Assert-PlatformPlanKeepsExistingGroup([string]$Directory, [string]$Plan) {
     # A missing backend.tf or wrong key silently gives empty state, so the plan would recreate everything.
-    $planJson = Get-Native $TerraformCommand @("-chdir=$Directory", 'show', '-json', $Plan) | ConvertFrom-Json
+    $planJson = Read-SavedPlan $Directory $Plan
     $group = @($planJson.resource_changes | Where-Object { $_.address -eq 'azurerm_resource_group.this' -and $_.change.actions -contains 'create' }) | Select-Object -First 1
     if (-not $group) { return }
     $name = $group.change.after.name
@@ -1336,6 +1393,9 @@ if ($PSBoundParameters.ContainsKey('ModelCapacity') -or $PSBoundParameters.Conta
 }
 
 $selected = Get-StageOrder $Stage
+if ($ApproveDelete -and @($selected).Count -ne 1) {
+    throw '-ApproveDelete needs exactly one -Stage, because two stages can use the same resource address.'
+}
 Assert-StageSelection $selected
 foreach ($name in $selected) {
     if ($script:PlanOnlyStopped) { break }

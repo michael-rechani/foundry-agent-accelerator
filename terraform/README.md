@@ -152,7 +152,9 @@ The Lab's ingress still admits only the management subnet; see
 
 Preserve existing names via `cosmosdb_account_name` and
 `agent_storage_account_name` before adopting an installation; stop if any plan
-proposes recreating existing services.
+proposes recreating existing services. `deploy.ps1` refuses a plan that deletes or
+replaces anything, including the expected cases below, until you
+[name each address](../docs/upgrading.md#plans-that-delete-or-replace-resources).
 
 - **Deployer Key Vault role:** Earlier releases granted Key Vault Secrets Officer on the Agent Service Key Vault by default; set `deployer_key_vault_secrets_officer = true` to keep it, or leave `false` to remove only the role assignment ([permissions](../docs/permissions.md#deployer-key-vault-access)).
 - **Deployer principal:** `deployment_principal_id` is required for a full platform plan, including fresh installs. It controls `azurerm_role_assignment.deployer_foundry_user` and the opt-in Key Vault role. The Foundry User grant no longer falls back to the caller. For an existing deployment, look up the current `principal_id` with `terraform -chdir=terraform state show azurerm_role_assignment.deployer_foundry_user` and pin that ID in your private inputs. If the matching ID is already pinned, switching callers does not change the grant. Change the pin only for an intentional grant transfer and review the replacement in the plan before applying.

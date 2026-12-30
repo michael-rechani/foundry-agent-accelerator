@@ -20,6 +20,11 @@ Pull request numbers link to the full discussion.
   Router quota. `workbench/infra/minimal.tfvars.example` shows the smallest
   set of Lab inputs, and the deploy docs gain a prerequisites table, a
   sign-in registration section and a "first 30 minutes" path.
+- `deploy.ps1` refuses any Terraform plan that deletes or replaces a resource,
+  and lists the addresses, with `-PlanOnly` too. Typing `apply` doesn't override
+  it. To accept a reviewed deletion, run that one stage again with
+  `-ApproveDelete` and each exact address
+  ([details](docs/upgrading.md#plans-that-delete-or-replace-resources)).
 
 ### Changed
 
@@ -30,6 +35,12 @@ Pull request numbers link to the full discussion.
   input writer takes `-EntraTenantId` and `-EntraClientId`, or `-NoSignIn`.
   `deploy.ps1 -Stage verify` checks a Lab with sign-in without signing in and
   refuses `-IncludeAgentCall` for it.
+- `scripts/prepare-fresh-install.ps1 -Location` now also sets
+  `jumpbox_location` and `api_management_location`, so the management network and
+  API Management land in the region you chose. Before, both stayed in `westus3`.
+  Don't change these values on an existing install: that replaces the resources.
+- The upgrade guide no longer says Foundry and all private endpoints have
+  `prevent_destroy`. It now lists what Terraform guards and what it doesn't.
 - The Front Door web firewall no longer inspects the free text in saved
   benchmark suites and imports, Quick Check custom questions, imported agent
   instructions, and saved chat sources and routing labels. A test now fails when
