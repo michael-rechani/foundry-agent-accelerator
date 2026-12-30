@@ -49,11 +49,17 @@ export type BenchmarkEvidence = {
 
 export type SubmittedQuestion = { question: string; expectedPoint: string }
 
-// The plain headline for several compared runs. It counts verdicts and never names a winner.
+// The plain headline for the compared runs. It counts verdicts and never names a winner.
 export function comparisonHeadline(verdicts: Verdict[]) {
   const all = verdicts.length
   const worse = verdicts.filter((verdict) => verdict === 'regression').length
   const open = verdicts.filter((verdict) => verdict === 'inconclusive').length
+  if (all === 1) {
+    if (worse) return 'The compared run shows a regression'
+    return open
+      ? 'No verdict yet for the compared run'
+      : 'No regression found in the compared run'
+  }
   if (worse)
     return `${worse} of ${all} compared runs ${worse === 1 ? 'shows' : 'show'} a regression`
   if (open === all) return 'No verdict yet for any compared run'
@@ -62,14 +68,14 @@ export function comparisonHeadline(verdicts: Verdict[]) {
   return 'No compared run shows a regression'
 }
 
-// Every run of a Compare result with three or four runs, under the names a redacted export gives them.
-// Null for two runs or a single report, which keep the one-setup view.
+// Every run of a Compare result, under the names a redacted export gives them.
+// Null for a single report.
 export function comparisonPresentationFor({
   report,
   origin,
   comparison,
 }: BenchmarkEvidence) {
-  if (!comparison || report.configs.length < 3) return null
+  if (!comparison || report.configs.length < 2) return null
   const exported = buildComparisonExport(report, comparison.paired, { origin })
   const rows = deltaRows(report, comparison.paired)
   const figures = setupMetrics(report)
@@ -115,7 +121,10 @@ export function comparisonPresentationFor({
       const { name, rest } = conclusion(
         row,
         { ...baselineFigures, label: 'the baseline' },
-        { ...figures.find((item) => item.id === row.id)!, label: run.name },
+        {
+          ...figures.find((item) => item.id === row.id)!,
+          label: rows.length === 1 ? 'The compared run' : run.name,
+        },
       )
       return {
         ...run,

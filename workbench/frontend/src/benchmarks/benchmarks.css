@@ -528,6 +528,10 @@
   text-wrap: balance;
 }
 
+.presenter-multi .presenter-lede {
+  margin-top: 28px;
+}
+
 .presenter-slide .presenter-verdicts {
   margin: 0 0 24px;
   padding: 0;

@@ -1,4 +1,4 @@
-// Presenter slides for a comparison with three or four runs: every run, its verdict and its numbers.
+// Presenter slides for a comparison: the verdicts that open it and, with three or four runs, every run's numbers.
 import type { ReactNode } from 'react'
 import { metricStatusLabels } from '../../evaluate-report/report-export'
 import type { ComparisonPresentation } from '../benchmark-evidence'
@@ -11,6 +11,39 @@ type Side = ComparisonPresentation['baseline']
 const metricOf = (side: Side, key: string) =>
   side.metrics.find((metric) => metric.key === key)
 
+// The opening slide: each compared run's verdict, then the sample size and what the caller adds.
+export function VerdictSummary({
+  view,
+  children,
+}: {
+  view: ComparisonPresentation
+  children: ReactNode
+}) {
+  return (
+    <>
+      <ul
+        className="presenter-verdicts"
+        aria-label="Verdict for each compared run"
+      >
+        {view.runs.map((run) => (
+          <li key={run.name}>
+            <VerdictBadge verdict={run.verdict.key} label={run.verdict.label} />
+            <div>
+              <p>{run.headline}</p>
+              <p>{run.verdict.meaning}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p>{view.sample}</p>
+      {children}
+      {view.notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+    </>
+  )
+}
+
 export function ComparisonSlides({
   view,
   slide,
@@ -22,33 +55,14 @@ export function ComparisonSlides({
 }) {
   const { baseline, runs } = view
   const sides: Side[] = [baseline, ...runs]
-  const caveat = `${view.evidence}. The results apply to the tested cases and conditions, not to production readiness.`
   if (slide === 0)
     return (
-      <>
-        <ul
-          className="presenter-verdicts"
-          aria-label="Verdict for each compared run"
-        >
-          {runs.map((run) => (
-            <li key={run.name}>
-              <VerdictBadge
-                verdict={run.verdict.key}
-                label={run.verdict.label}
-              />
-              <div>
-                <p>{run.headline}</p>
-                <p>{run.verdict.meaning}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <p>{view.sample}</p>
-        <p>{caveat}</p>
-        {view.notes.map((note) => (
-          <p key={note}>{note}</p>
-        ))}
-      </>
+      <VerdictSummary view={view}>
+        <p>
+          {view.evidence}. The results apply to the tested cases and conditions,
+          not to production readiness.
+        </p>
+      </VerdictSummary>
     )
   if (slide === 1) {
     const outcomes = [

@@ -35,12 +35,13 @@ Pull request numbers link to the full discussion.
   **Browse agents**, "Analyze" and "Experiments" are now **Results**). Old
   links and bookmarks keep working.
   ([#1025](https://github.com/michael-rechani/foundry-agent-accelerator/pull/1025))
-- Presenter view shows every compared run with its verdict under a plain
-  headline, instead of only the first one. Exports list timeouts and other
-  errors apart from failed cases, and redaction covers short names and custom
-  version labels
+- Presenter view opens a comparison with its verdict under a plain headline,
+  and shows every compared run instead of only the first one. Exports list
+  timeouts and other errors apart from failed cases, and redaction covers short
+  names and custom version labels
   ([#1016](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1016),
   [#1018](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1018),
+  [#1029](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1029),
   [#1027](https://github.com/michael-rechani/foundry-agent-accelerator/pull/1027)).
 - **Upgrade note:** Microsoft Entra sign-in for the Lab is now on by default
   (`entra_auth_enabled = true`). A Lab plan fails until you set

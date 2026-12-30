@@ -81,11 +81,31 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   })
 
-  test(`presenter keeps the two-run comparison in ${colorScheme}`, async ({
+  test(`presenter opens a two-run comparison with its verdict in ${colorScheme}`, async ({
     page,
   }, testInfo) => {
     await page.emulateMedia({ colorScheme })
     await present(page, ['Support agent v1', 'Support agent v2'])
+    const slide = page.locator('.presenter-slide')
+    await expect(slide.getByRole('heading', { level: 1 })).toHaveText(
+      'No regression found in the compared run',
+    )
+    const verdicts = page.getByRole('list', {
+      name: 'Verdict for each compared run',
+    })
+    await expect(verdicts.getByRole('listitem')).toHaveCount(1)
+    await expect(verdicts).toContainText('Within limits')
+    await expect(verdicts).toContainText(
+      'The compared run stays within the limits against the baseline.',
+    )
+    await expect(verdicts).toContainText('not proof that it is better')
+    await expect(slide).toContainText('6 tests × 3 repeats per run')
+    await expect(slide).toContainText('What was tested')
+    await expect(slide).toContainText('not to production readiness')
+    await expect(slide).not.toContainText(
+      /lab-run|Support agent|winner|wins|best/i,
+    )
+    await fits(page)
     for (const [index, name] of [
       'headline',
       'scorecard',
