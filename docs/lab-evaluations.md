@@ -864,11 +864,25 @@ sort last. A report that measured attempts without saying which passed counts on
 passes add up to its totals. Otherwise it's not recorded. Reports saved before individual results were recorded name only the tests that didn't pass,
 so Table says how many it can't list. The **Failure heatmap** across every run is below the table.
 
+**Columns** above the table shows or hides each run's result, typical reply time and estimated cost. It works from
+the keyboard, **Test** and **Change** always stay, and hiding the sorted column goes back to name order. The choice
+lasts while the comparison is open and is part of its link.
+
 **Side by side** opens one test for both runs: outcome, checks, time, cost, tokens, recorded steps, and the question
 and answer. **Previous test** and **Next test** follow Table's filters and order. When a test ran more than once, pick
 the repeat. Each run did its repeats separately, so two attempts with the same number aren't a matched pair. The
 question and answer appear only when the person who ran the check [kept them](#keep-question-and-answer-text) (off by default), only for that
 person, and until they expire. Otherwise the view says the text isn't available and still shows everything else.
+
+**Copy link**, beside the view tabs, copies a link to what's on screen. The address bar holds the same link and is
+updated in place, so filtering adds no steps to Back. The link names the runs, the baseline and compared run, the
+view, filters, sort, hidden columns and, in Side by side, the open test and repeat. It holds run ids and test ids,
+never question or answer text. A test id containing spaces, or a category written like a sentence, is left out (the Lab
+says so when you copy). Opening a
+link gives no access: the reader signs in as usual and needs access to every run in it, and kept text still shows only
+to the person who ran the check. If a run isn't available, or the test or repeat isn't there, the page says so and
+doesn't show another one in its place. Parts of a link the Lab can't use are named above the results. A plain
+`#benchmarks/compare` address opens the run picker.
 
 **Share this comparison** is below every view. Every format holds the baseline and every
 compared run with its verdict, pass rate, reasons and measures, with the same redaction as a scorecard. A redacted
