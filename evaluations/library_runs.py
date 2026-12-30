@@ -949,7 +949,8 @@ def responses_sender(client, *, stream=False):
         if not stream:
             return client.responses.create(**options)
         started = streaming.CLOCK()
-        return streaming.read_stream_sync(client.responses.create(**options, stream=True), started=started)
+        # The template's turn options already say whether to stream, so override that key rather than repeat it.
+        return streaming.read_stream_sync(client.responses.create(**{**options, "stream": True}), started=started)
 
     async def send(options):
         return await asyncio.to_thread(call, options)
