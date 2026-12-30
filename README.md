@@ -220,14 +220,13 @@ See the [flagship agent lineup](docs/flagship-agent-lineup.md) for who decides w
 | --- | --- |
 | PowerShell 7 | Run `deploy.ps1` with `pwsh`. Windows PowerShell 5.1 isn't supported. |
 | Azure sign-in | `az login` to the target tenant, then `az account set --subscription <subscription-id>` to the same subscription you pass as `-Subscription`. |
-| Subscription check | `./scripts/check-subscription.ps1 -Subscription <subscription-id>` reports your roles, app-registration rights, region, providers and Model Router quota. It's read-only. |
-| Azure roles | Contributor and User Access Administrator on the subscription. See [permissions](docs/permissions.md). |
-| Resource providers | See the [fresh-install prerequisite checks](docs/lab-deployment.md#fresh-install-prerequisites). |
-| Model quota | Preflight checks quota for the models in your inputs. |
-| Docker | Only for the `image` stage. |
+| Subscription check | `./scripts/check-subscription.ps1 -Subscription '<subscription-id>' -Location westus3` reports roles, app-registration rights, provider registration, regional service availability, and default Model Router quota. It's read-only. |
+| Azure roles | Owner, or Contributor plus User Access Administrator or Role Based Access Control Administrator, on the subscription. The private state backend and registry also need data access. See the [prerequisite checks](docs/lab-deployment.md#fresh-install-prerequisites). |
+| Model quota | The default Model Router needs 250 free `GlobalStandard` capacity units in the chosen region. Preflight checks the actual model inputs after bootstrap. |
+| Docker | The `image` stage needs a Linux `amd64` build and access to the private registry. |
 | GitHub access | Only for the `identity` stage: `gh auth login` (or `GITHUB_TOKEN`) with admin rights on the repository. |
 | Tool versions | See [tool versions](docs/tool-versions.md) for what to install and how to check it. |
-| A private host | Required for private state and runtime access. The runbook covers the reviewed local-state exception for the initial platform apply when no host exists yet. |
+| A private host | Required for remote-state plans and applies, private image pushes, and Lab access. The runbook covers the reviewed local-state exception for the initial platform apply when no host exists yet. |
 
 The stage order matters. Start with [Zero to first reply](docs/zero-to-first-reply.md),
 which links each step to the [deployment runbook](docs/lab-deployment.md).
@@ -242,7 +241,7 @@ authoring. More: [Terraform roots](terraform/README.md#at-a-glance) ·
 
 1. **State backend:** [`terraform/bootstrap/`](terraform/bootstrap/README.md) provisions private state storage (run once, first).
 2. **Platform (Foundry):** [`terraform/`](terraform/README.md) deploys Foundry, models and Agent Service.
-3. **The Lab:** deploy [`workbench/`](docs/lab-deployment.md) (separate state). Later merges can roll out images with GitHub Actions.
+3. **The Lab:** deploy [`workbench/`](docs/lab-deployment.md) (separate state). Use the private-host path for your first install. The maintainers' image workflow is manual and [does not run as-is in a fork](docs/lab-release-and-rollback.md#using-your-own-fork-or-tenant).
 4. **Prebuilt agents:** publish and verify from [`hosted-agents/`](hosted-agents/README.md).
 5. **Optional roots:** [private CI runner](terraform/runner/README.md), [deploy identity](terraform/identity/README.md), [monitoring](terraform/monitoring/README.md), [agent creation](docs/agent-creation.md#enable-publication) or [Bastion](terraform/bastion/README.md).
 6. **Verify:** run one end-to-end scenario from the [demo guide](docs/demos.md) before presenting.

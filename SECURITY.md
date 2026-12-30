@@ -40,12 +40,11 @@ Rewriting history doesn't revoke a value that was already pushed. Then follow
 
 These documented design limits aren't vulnerabilities on their own:
 
-- By default (`entra_auth_enabled = false`), the Lab has no sign-in and the
-  private network controls access; everyone with network access shares the same
-  saved records. Opt-in
-  [Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in)
-  adds per-user sign-in, creator allowlists, and owner-scoped saved history
-  while keeping created-agent setups shared.
+- The Lab requires [Microsoft Entra sign-in](docs/lab-deployment.md#create-the-sign-in-app-registration)
+  by default. Saved chats are scoped to each signed-in user; created-agent
+  setups remain shared. If you explicitly disable sign-in
+  (`entra_auth_enabled = false`), the private network controls access and
+  anyone who can reach the Lab shares the same saved chats.
 - Template lookup tools return built-in, read-only example records.
 
 See the [agent governance and risk map](docs/governance.md) for the full list

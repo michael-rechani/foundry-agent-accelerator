@@ -999,7 +999,9 @@ function Invoke-BootstrapStage {
     Invoke-Native $TerraformCommand @("-chdir=$bootstrapDir", 'init', '-input=false')
     Invoke-ReviewedApply $bootstrapDir 'bootstrap' @('-var-file=dev.tfvars')
     if (-not $script:PlanOnlyStopped) {
-        Write-Host "State backend ready. Next: record the zone ID with 'terraform -chdir=terraform/bootstrap output -raw blob_private_dns_zone_id', then run scripts/prepare-fresh-install.ps1 in a clean checkout and ./deploy.ps1 -Stage preflight there (docs/zero-to-first-reply.md). Continue only from an approved private host (peered_virtual_network_ids in terraform/bootstrap/dev.tfvars). Any local-state exception or migration requires separate ownership review."
+        Write-Host ("State backend ready. Record the zone ID with 'terraform -chdir=terraform/bootstrap output -raw blob_private_dns_zone_id'. " +
+            "Prepare inputs in a separate clean checkout, then run ./deploy.ps1 -Subscription '<subscription-id>' -Location '<region>' -Stage preflight there. " +
+            "Use an approved private host for remote-state plans and applies. The initial local-state platform exception and migration require separate approval (docs/zero-to-first-reply.md).")
     }
 }
 

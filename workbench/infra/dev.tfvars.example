@@ -52,11 +52,15 @@ default_agent        = "customer-support-escalation"
 # Optional: billable in-Lab evaluation runs, still subject to daily limits.
 # Durable storage independently adds a billable container to the existing private Cosmos DB account.
 # lab_evaluations_enabled                 = true
-# lab_evaluation_cap_usd                  = 1
+# lab_evaluation_cap_usd                  = 1 # Per evaluation run; also the per-user daily allowance if drafting is enabled.
 # lab_evaluation_durable_storage_enabled  = true
 # Owner-only question and answer text, held in memory and dropped after the TTL. Needs entra_auth_enabled.
 # lab_evaluation_text_retention_enabled   = true
 # lab_evaluation_text_ttl_hours           = 24
+# Saved suites need durable evaluation storage, Entra sign-in, and a full deployment (not lab-foundation).
+# benchmark_suites_enabled                = true
+# Drafting adds billable model calls and requires both saved suites and evaluations. See docs/lab-evaluations.md.
+# benchmark_drafting_enabled              = true
 
 # Optional: Azure Front Door Premium in front of the Lab, limited to your own public IP. Off by default, public, and
 # billed per profile (see docs/lab-configuration-and-cost.md). Keep your real address in ignored deployment inputs.

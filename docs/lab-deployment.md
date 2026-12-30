@@ -38,7 +38,9 @@ or [Day 2 operations](day-2.md).
 foundation, private image build, Lab rollout, and verification. With no
 `-Stage`, it runs `preflight`, `platform`, `lab-foundation`, `image`, `lab` and
 `verify`. `bootstrap`, `runner`, `identity` and `agents` run only when you name
-them. Each Terraform
+them. Don't use the default stage list for a first install; follow the
+sequence below and run `agents` separately (`verify` runs before `agents`
+when both are requested together). Each Terraform
 stage prints its plan and applies only after you type `apply`; `-PlanOnly`
 stops at the first stage with changes and skips image builds, runtime checks,
 and agent publication. Use an authorized private host for stages that access
@@ -68,36 +70,29 @@ been exercised end to end on a fresh Azure subscription.
 7. [Publish agents and verify a first reply](#publish-the-agents-and-verify-a-first-reply).
 
 `-StateResourceGroup` defaults to `rg-tfstate`, the resource group that
-`terraform/bootstrap` creates. Pass it only if you changed `resource_group_name`
-there. The stages that use the state backend also need `-StateAccount` and
-`-StateContainer`.
+`terraform/bootstrap` creates. If you choose a different group, pass the same
+`-StateResourceGroup` to bootstrap, input preparation, and every stage that
+uses the backend. Those stages also need `-StateAccount` and `-StateContainer`.
+The examples use the default region (`westus3`), base name (`aifnd`), and
+environment (`dev`). If you change them, pass the same `-Location` to the
+subscription check and input writer, and keep `-Location`, `-BaseName`, and
+`-Environment` consistent with the prepared inputs when invoking `deploy.ps1`.
 
 The helper creates missing ignored input files (`backend.hcl`, `terraform.tfvars`,
 `dev.tfvars`) without overwriting existing ones. New non-`dev` registry names
 include a subscription+environment hash (`dev` preserves its original name).
-Before initializing, the helper verifies via ARM that the state account disables
-public and shared-key access, the container exists with anonymous access off,
-private DNS is in place, and no conflicting `backend.hcl` or local state exists.
+Before initializing, the helper checks backend settings via Azure Resource
+Manager (ARM), rejects conflicting backend files or local state, and resolves
+the blob hostname to a private address. DNS resolution alone does not prove
+the host can connect or the selected identity can access blobs.
 Confirm unused state keys separately; `-ApproveBackendInitialization` only
 acknowledges state access.
 
 The GitHub runner is the default state writer. Document any approved
-non-runner exception; never use a public backend fallback. The `runner` and
-`identity` stages are optional:
-
-```powershell
-# Runner needs explicit backend flags plus reviewed NAT and RFC1918 endpoint allowlists.
-./deploy.ps1 -Subscription '<subscription-id>' -Stage runner -ApproveSharedEgress `
-  -RunnerNatGatewayName '<existing-approved-nat>' `
-  -RegistryPrivateEndpointIps '<registry-ip>', '<registry-data-ip>' `
-  -FoundryPrivateEndpointIps '<foundry-ip>' `
-  -StateBackendPrivateEndpointIps '<backend-ip>'
-./deploy.ps1 -Subscription '<subscription-id>' -Stage identity             # Entra apps, roles, GitHub env
-```
-
-`runner` requires `-RunnerSshPublicKeyPath` (public key only). `identity` needs
-Entra app/RBAC rights and `GITHUB_TOKEN` or signed-in `gh` repo admin. `verify`
-skips billable model calls unless `-IncludeAgentCall` is passed.
+non-runner exception, including an initial install without a runner. Never use
+a public backend fallback. The optional [runner](../terraform/runner/README.md)
+and [deploy identity](../terraform/identity/README.md) stages are not needed
+for this install and do not replace the Lab's sign-in app registration.
 
 ### Fresh-install prerequisites
 
@@ -110,12 +105,14 @@ needs; Owner covers all the Azure ones.
 | Application Developer, or a tenant that lets users register apps | Microsoft Entra tenant | Create the Lab's [sign-in app registration](#create-the-sign-in-app-registration). |
 | Cloud Application Administrator or Application Administrator, or someone who holds it | Microsoft Entra tenant | Grant admin consent and assign users to the sign-in app. |
 | Network Contributor | The private host's VNet (Path A only) | Peer the host VNet and link private DNS zones. |
+| Storage Blob Data Contributor (or equivalent blob and lease permissions) | Private state account or container | Read, lock, and write remote state. Bootstrap grants this to its operator by default; a different writer needs its own grant. Subscription-level management roles alone don't grant blob access. |
+| Registry push and pull | Lab registry, once `lab-foundation` creates it | The identity running `image` must be able to push and pull for the digest check. The Lab's pull identity is separate. |
 | Your Microsoft Entra object ID (`az ad signed-in-user show --query id -o tsv`) | Microsoft Entra tenant | The platform requires `deployment_principal_id`. Terraform grants that person **Foundry User** on the project (`deployer_foundry_user` in [`terraform/agent-access.tf`](../terraform/agent-access.tf)), so the deployer can publish the flagship agents. Pass it to the input writer as `-DeploymentPrincipalId`. |
 | Foundry User for anyone else who publishes | The Foundry project, after the platform exists | Other people, or a private runner, that publish agents need their own grant. This repository doesn't assign those; see [permissions](permissions.md#not-assigned-by-this-repository). |
 | Admin on the GitHub repository | Your fork | Only for the optional `identity` and `runner` stages. |
 | Model Router quota: 250 units of `GlobalStandard` | Subscription and region | The default model deployment. |
 | A supported region: `westus3` (default), `westus`, `northcentralus` or `southcentralus` | Subscription | Terraform rejects other regions. |
-| A private host with Docker, PowerShell 7, Terraform, Azure CLI and Python | Path A or Path B | Stages after `platform` reach private endpoints only. |
+| A private host with Docker, PowerShell 7, Terraform, Azure CLI and Python | Path A or Path B | Path A needs it before the platform plan. Both paths use it for the Lab. Allow approved outbound access for sign-in and for downloading providers, build inputs, and Python dependencies. |
 
 Azure Policy can still deny an action these roles allow, for example a policy
 that blocks private endpoints or requires tags.
@@ -125,7 +122,8 @@ Azure Resource Manager. It needs no inputs and changes nothing:
 
 ```powershell
 ./scripts/install-tools.ps1 -Check
-az login
+az login --tenant '<tenant-id>'
+az account set --subscription '<subscription-id>'
 ./scripts/check-subscription.ps1 -Subscription '<subscription-id>' -Location westus3
 ```
 
@@ -137,7 +135,8 @@ provider registrations (including `Microsoft.Consumption` for the budget
 alert), service availability in the region and the Model Router quota. It
 exits with code 1 on any FAIL. Add `-Json` for a machine-readable report or
 `-NoSignIn` if you'll deploy a Lab without sign-in. It doesn't check Azure
-Policy or AI Search, Cosmos DB and Container Apps capacity.
+Policy or live capacity for AI Search, Cosmos DB, Container Apps, or routed
+models.
 
 To check the same things by hand, check the [tool versions](tool-versions.md),
 permissions and Azure subscription:
@@ -152,7 +151,8 @@ az role assignment list --assignee $me --include-inherited --include-groups `
   --subscription '<subscription-id>' --query '[].roleDefinitionName' --output tsv
 ```
 
-Activate Owner, or both Contributor and User Access Administrator. Azure
+Activate Owner, or both Contributor and one of User Access Administrator and
+Role Based Access Control Administrator. Azure
 Policy can still deny an action those roles allow. Publishing also needs
 Foundry User on the project. Terraform grants it to the deployer you name in
 `deployment_principal_id`; [anyone else who publishes](permissions.md#not-assigned-by-this-repository)
@@ -196,8 +196,9 @@ before applying.
 ### Bootstrap the private state backend
 
 From a **retained working copy**, after backend approval, run bootstrap without
-preflight. ARM access suffices. Use a globally unique storage account name of
-3–24 lowercase letters and digits and a container name without `--`.
+preflight. The initial local-state bootstrap needs ARM access, not blob data
+access. Use a globally unique storage account name of 3–24 lowercase letters
+and digits and a container name without `--`.
 
 ```powershell
 ./deploy.ps1 -Subscription '<subscription-id>' -StateAccount '<approved-account>' `
@@ -209,9 +210,9 @@ Record the zone ID for the next step. Protect `terraform/bootstrap/dev.tfvars`
 and bootstrap's local state; don't copy them to the clean checkout, Git,
 issues, or chat.
 
-**Path A (existing private host):** add the reviewed VNet ID to the ignored
-bootstrap inputs and rerun the bootstrap command. Verify peering and the
-shared blob DNS link in the plan before applying:
+**Path A (existing private host):** add the reviewed VNet ID to
+`terraform/bootstrap/dev.tfvars` in the retained copy and rerun the bootstrap
+command. Verify peering and the shared blob DNS link in the plan before applying:
 
 ```hcl
 peered_virtual_network_ids = {
@@ -229,11 +230,15 @@ The Lab turns on Microsoft Entra sign-in by default. Create its app
 registration before you write the inputs. You add the redirect URI later,
 because the Lab's address exists only after the `lab` stage.
 
+Run these commands in the selected subscription's tenant. Stop if any
+command fails or the assignment check doesn't print `true`.
+
 ```powershell
 $app = az ad app create --display-name 'Foundry Agent Lab' `
   --sign-in-audience AzureADMyOrg --enable-id-token-issuance true | ConvertFrom-Json
 az ad sp create --id $app.appId
 az ad sp update --id $app.appId --set appRoleAssignmentRequired=true
+az ad sp show --id $app.appId --query appRoleAssignmentRequired --output tsv
 az account show --query tenantId --output tsv   # the tenant ID
 $app.appId                                      # the client ID
 ```
@@ -247,10 +252,12 @@ $url = terraform -chdir=workbench/infra output -raw private_url
 az ad app update --id '<client-id>' --web-redirect-uris "$url/.auth/login/aad/callback"
 ```
 
-Assign people or groups under **Enterprise applications** > the app >
-**Users and groups**. With **Assignment required?** set to **Yes**, nobody
-else can sign in. See [Turn on Entra sign-in](lab-pages-and-access.md#turn-on-entra-sign-in)
-for the full settings.
+Use the exact HTTPS URL from the output, not the private IP. Assign users
+under **Enterprise applications** > the app > **Users and groups**. Confirm
+**Assignment required?** is **Yes** and ask the tenant administrator to
+grant consent. Use a regular assigned test user to verify sign-in; Global
+Administrators are exempt from the assignment requirement. See
+[Turn on Entra sign-in](lab-pages-and-access.md#turn-on-entra-sign-in).
 
 To deploy without sign-in, skip this section and pass `-NoSignIn` to the
 input writer. Everyone who can reach that Lab shares its saved chats, so use
@@ -276,18 +283,22 @@ the private host:
   -Subscription '<subscription-id>' -StateAccount '<approved-account>' `
   -StateContainer '<approved-container>' -StateResourceGroup '<approved-group>' `
   -BlobPrivateDnsZoneId '<reviewed-bootstrap-owned-zone-resource-id>' `
-  -MonthlyBudget <operator-amount-in-billing-currency> `
+  -MonthlyBudget 100 `
   -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>' `
   -EntraTenantId '<tenant-id>' -EntraClientId '<client-id>' `
   -DeploymentPrincipalId (az ad signed-in-user show --query id --output tsv)
 ```
 
-The writer needs both sign-in IDs, or `-NoSignIn` for a Lab without sign-in.
+Replace `100` with your approved monthly alert amount in the subscription's
+billing currency. The writer needs both sign-in IDs, or `-NoSignIn` for a Lab
+without sign-in.
 It also needs `-DeploymentPrincipalId`: the deployer's Entra object ID, which
 Terraform grants Foundry User on the project. Without it, the platform plan
 fails. It rejects the all-zero placeholder GUID for any of these IDs.
 [`workbench/infra/minimal.tfvars.example`](../workbench/infra/minimal.tfvars.example)
-shows the smallest set of Lab inputs, with a comment on each value.
+shows the smallest set of Lab inputs for a manual setup. Don't copy it to
+`dev.tfvars` if you used the input writer: `deploy.ps1` refuses both formats
+in the same checkout.
 
 Never run `-Stage bootstrap` in this checkout: `deploy.ps1` refuses it
 whenever the prepared JSON inputs exist.
@@ -320,9 +331,10 @@ and platform services still incur fixed costs.
 The platform adds workload-VNet peering and links the other platform private
 DNS zones. The Lab stages use the same host list for the Lab registry and
 Container Apps DNS zones. The host key can contain up to 30 lowercase letters,
-digits or hyphens. The VNet must not overlap the workload VNet (default
-`10.42.0.0/16`); the platform operator needs Network Contributor on the host
-VNet. If the host already routes to the workload VNet, set
+digits or hyphens, starting with a letter or digit. The host network must
+not overlap the networks it peers with: state (`10.44.0.0/24` by default)
+and workload (`10.42.0.0/16` by default). The platform operator needs Network
+Contributor on the host VNet. If the host already routes to the workload VNet, set
 `"create_peering": false` next to `id` to create only DNS links. For custom
 DNS, link the zones to the resolver VNet or forward the `privatelink.*` names
 and Container Apps domain to a resolver that can answer them.
@@ -335,12 +347,12 @@ In the clean checkout, run preflight after writing the inputs:
 ./deploy.ps1 -Subscription '<subscription-id>' -Stage preflight
 ```
 
-Fix any errors before applying. The script also checks Docker when `image`
-is selected, Python for `verify` and `agents`, and GitHub CLI authentication
-or `GITHUB_TOKEN` for `identity`. It warns, without failing, when
-`Microsoft.Consumption` isn't registered. Only the optional monthly budget
-alert (`lab_budget`) needs that provider, and the warning prints the
-registration command.
+Fix any errors before applying. A standalone `preflight` doesn't check
+stage-specific tools, so check Docker and Python on the private host before
+you need them. Preflight warns, without failing, when `Microsoft.Consumption`
+isn't registered. The generated inputs set `lab_budget`, so register that
+provider before applying the Lab unless you have deliberately removed the
+alert from the reviewed inputs.
 
 Quota preflight evaluates effective JSON inputs (`terraform/terraform.tfvars.json`,
 including default `model-router` and any `model_router_triage_deployment`) and
@@ -349,10 +361,11 @@ fails closed on missing/insufficient quota, HCL/env overrides (`TF_VAR_*`,
 
 ### Apply the platform
 
-**Path A:** confirm that the state account resolves privately from your host
-(`nslookup <account>.blob.core.windows.net`) and that your Microsoft Entra
-sign-in can read the state container. After verifying ownership and that
-`ai-foundry/<environment>.tfstate` is unused, review the plan:
+**Path A:** from the private host, confirm private DNS
+(`nslookup '<account>.blob.core.windows.net'`), HTTPS reachability, and Entra
+blob access. Approve the state writer, including permission to lock state
+during a plan. Verify that `ai-foundry/<environment>.tfstate` is unused, then
+review the plan:
 
 ```powershell
 ./deploy.ps1 -Subscription '<subscription-id>' -StateAccount '<account>' `
@@ -376,25 +389,26 @@ Do not run Lab stages from that machine.
 the approved host:
 
 ```powershell
-nslookup <foundry-account>.services.ai.azure.com
-nslookup <cosmos-account>.documents.azure.com
+nslookup '<foundry-account>.services.ai.azure.com'
+nslookup '<cosmos-account>.documents.azure.com'
 ```
 
 If the DNS links are missing, review the host VNet inputs and rerun the
 platform plan. The Lab registry and Container Apps names get their DNS zones
 during the next stage. Separately approve the Lab ingress source range, then
-use the same host key in the ignored **Lab** tfvars:
+use the same host key in `workbench/infra/dev.tfvars.json`. Add these
+properties inside the existing JSON object:
 
-```hcl
-approve_private_host_ingress = true
-private_host_ingress_cidrs   = { host = ["10.52.0.10/32"] }
+```json
+"approve_private_host_ingress": true,
+"private_host_ingress_cidrs": { "host": ["10.52.0.10/32"] }
 ```
 
 Use your approved RFC 1918 IPv4 subnet or `/32` inside that VNet. The Lab
 reads host VNet IDs from platform state; supply `private_host_virtual_network_ids`
-if not using platform state. These rules don't open the internal Container
-Apps environment to the internet. Also migrate bootstrap's own state as
-described in Path B step 3.
+if not using platform state. These rules don't open the internal Container Apps environment to the
+internet. To move bootstrap's own state to the private backend, use the
+same reviewed procedure as in Path B step 4.
 
 **Path B:** follow the
 [staged private access sequence](../terraform/bootstrap/README.md#fresh-subscription-staged-private-access).
@@ -410,65 +424,88 @@ After the initial platform apply:
    are off by default. A jumpbox, Bastion, runner, public IP, admin account,
    and shared egress each need their own applicable approval; there is no
    public fallback for state access.
-3. Transfer the retained bootstrap state and inputs over a secure channel.
+3. Before either migration, confirm the state account, agent storage, and
+   Azure Monitor blob names resolve privately from the approved host.
+   Verify HTTPS reachability and Entra access to the state container.
+4. Transfer the retained bootstrap state and inputs over a secure channel.
    [Migrate bootstrap's state](../terraform/bootstrap/README.md#move-this-roots-own-state-into-the-container).
-4. Follow [Migrate fresh-install platform state](../terraform/README.md#migrate-fresh-install-platform-state)
+5. Follow [Migrate fresh-install platform state](../terraform/README.md#migrate-fresh-install-platform-state)
    for the reviewed migration and temporary state-writer approval.
    `deploy.ps1` never migrates state automatically. Don't continue until the
    remote state is verified.
-5. Confirm the state account, agent storage, and Azure Monitor blob names
-   resolve privately and your Entra sign-in can read the state container.
-6. Rerun the platform stage from the private host with backend approval and
-   **without** `-LocalState`. Review the plan before applying.
+   The migration procedure includes a private-host platform plan **without**
+   `-LocalState`; stop if it proposes unexpected changes or recreation.
 
 ### Deploy the Lab from the private host
 
-From the clean checkout on the private host, review and approve each Lab
-plan and the private image push. Use a Docker engine that can build Linux
-`amd64` and reach the private registry:
+From the prepared checkout on the private host, verify that
+`ai-foundry/workbench-<environment>.tfstate` is unused. Review and approve the
+foundation plan first:
 
 ```powershell
-./deploy.ps1 -Subscription '<subscription-id>' `
-  -StateAccount '<account>' -StateContainer '<container>' `
-  -ApproveBackendInitialization -Stage lab-foundation, image, lab
+$deploy = @{
+  Subscription = '<subscription-id>'
+  StateAccount = '<account>'
+  StateContainer = '<container>'
+  ApproveBackendInitialization = $true
+}
+./deploy.ps1 @deploy -Stage lab-foundation
 ```
 
-`lab-foundation` creates the private registry before the image exists and
-skips if the app already exists. `image` builds and pushes to that registry.
-`lab` rolls out the recorded digest; it doesn't build the image itself.
+Carry forward any nondefault state group, environment, base name, or region
+in `$deploy`. `lab-foundation` creates the private registry before the image
+exists and skips if the app already exists. Before approving the image
+push, confirm the registry login and regional data endpoint names resolve
+privately, the Docker engine can reach them, and your identity can push and
+pull. The `image` stage doesn't prompt before the push. Run it only after
+approval, then review and apply the Lab plan:
+
+```powershell
+./deploy.ps1 @deploy -Stage image
+./deploy.ps1 @deploy -Stage lab
+```
+
+`image` records the immutable digest in ignored `workbench/infra/image.auto.tfvars`.
+It reuses an existing digest unless you pass `-Tag` to build a new image.
+`lab` deploys the recorded digest; it doesn't build the image itself.
 
 ### Publish the agents and verify a first reply
 
-After separate publication approval, run the `agents` stage from the private
-host. It asks for confirmation for each of the four flagships and reads the
+For the default signed-in Lab, finish the [sign-in registration](#create-the-sign-in-app-registration)
+now. Then run the signed-out check from the private host with the same
+backend flags:
+
+```powershell
+./deploy.ps1 @deploy -Stage verify
+terraform -chdir=workbench/infra output -raw private_url
+```
+
+This checks `/healthz` and that `/api/config` requires sign-in. It doesn't
+check an authenticated session or call a model. Open the output URL on the
+approved private network and sign in to confirm browser access.
+
+After separate publication approval, run `agents` from the private host as
+the deployer granted Foundry User (or another approved publisher). The stage
+asks for confirmation for each of the four flagships and reads the
 Foundry project and model deployment from platform outputs. Use `-AgentModel
 '<deployment>'` only to override the model deliberately. To publish a
 different set, see [Private deployment](private-deployment.md).
 
 ```powershell
-./deploy.ps1 -Subscription '<subscription-id>' `
-  -StateAccount '<account>' -StateContainer '<container>' `
-  -ApproveBackendInitialization -Stage agents -Agent flagship
+./deploy.ps1 @deploy -Stage agents -Agent flagship
 ```
 
-Verify dependencies and routes. By default `verify` makes no model call.
-When the Lab has sign-in (the default), `verify` checks that the Lab is
-healthy and that it rejects or redirects a request without sign-in, then
-asks you to sign in with a browser for the rest. It refuses
-`-IncludeAgentCall` for a Lab with sign-in. For a Lab without sign-in, after
-explicit approval for a billable test reply, add `-IncludeAgentCall`; this
-sends one sample request to the default agent and requires a completed reply:
+Verify dependencies and routes after publication. For a signed-in Lab, send
+one approved sample message in the browser and follow the
+[signed-in verification guidance](#7-verify-the-deployed-application).
+`verify` refuses `-IncludeAgentCall` when sign-in is enabled. For a Lab
+without sign-in, run `verify` after publication; it checks dependencies and
+storage without calling a model by default. After separate approval for a
+test reply, add `-IncludeAgentCall` to send one sample to the default agent:
 
 ```powershell
-./deploy.ps1 -Subscription '<subscription-id>' `
-  -StateAccount '<account>' -StateContainer '<container>' `
-  -ApproveBackendInitialization -Stage verify -IncludeAgentCall
-terraform -chdir=workbench/infra output -raw private_url
+./deploy.ps1 @deploy -Stage verify -IncludeAgentCall
 ```
-
-Open that address from the approved private host. After you add the redirect
-URI and assign yourself, sign in and send a first message. For a Lab with
-Entra sign-in, follow the [signed-in verification guidance](#7-verify-the-deployed-application).
 
 ### Fresh-install approval and acceptance gates
 
@@ -479,10 +516,10 @@ publication, and billable checks separately.
 Platform defaults omit the jumpbox (no `nat-jumpbox`). The `runner` stage
 requires an already-provisioned NAT gateway (verified via ARM), shared-egress
 approval, and nonempty RFC1918 endpoint allowlists (outbound HTTPS only; no
-data access). For zero-jumpbox fresh installs where `runner` runs before
-`lab-foundation`, apply `lab-foundation` first to collect the Lab ACR `registry`
-and `data` private endpoint IPs, update `registry_private_endpoint_ips` in
-`terraform/runner/dev.tfvars`, and re-apply `runner` before `-Stage image`.
+data access). If using the optional runner for the image build, run
+`lab-foundation` from an already approved private host with state access
+first. Collect the Lab registry's `registry` and `data` private endpoint IPs
+for the runner allowlist before running `image` there.
 
 Track readiness across distinct gates:
 
@@ -683,19 +720,20 @@ sign-in; use example inputs only.
 
 ```powershell
 terraform -chdir=workbench/infra output -raw private_url
-./workbench/scripts/test-private.ps1 -BaseUrl '<verified-private-url>'   # billable sample + Cosmos CRUD; add -SkipAgentCall to skip model call
-python workbench/verify_private.py --base-url '<verified-private-url>'   # read-only config & cached dependency check
+./workbench/scripts/test-private.ps1 -BaseUrl '<verified-private-url>' -SignedOut
 ```
 
 When `entra_auth_enabled = true`, EasyAuth redirects unauthenticated calls
-(except `/healthz`). `python workbench/verify_private.py --base-url '<url>' --signed-out`
-(or `test-private.ps1 -SignedOut`) checks only that `/healthz` is ready and
-`/api/config` requires sign-in. Verify the rest via a signed-in browser on the approved ingress
-path or run `verify_private.py --loopback` inside the container via approved
-console access (remove the temporary helper afterward; loopback does not verify
-browser ingress). Successful private HTTPS, agent execution (with specialist
-receipts when configured), and Cosmos CRUD are all required; offline browser
-tests do not replace live verification.
+(except `/healthz`). The signed-out command above checks only that `/healthz`
+is ready and `/api/config` requires sign-in. Use a signed-in browser on the
+approved ingress path to verify the rest. After the approved model call, save,
+reopen, and delete an example chat to check storage. If you deliberately
+disabled sign-in, use `test-private.ps1 -BaseUrl '<verified-private-url>'
+-SkipAgentCall` instead to check dependencies and storage without a model call.
+For an internal diagnostic, `verify_private.py --loopback` can run inside the
+container with approved console access; it does not verify browser ingress or
+Microsoft Entra sign-in.
+Offline browser tests do not replace live verification.
 
 Terraform owns runtime environment settings (`WORKBENCH_*`, allowlists,
 endpoints, managed identity) and Cosmos data-plane resources; the runtime never
