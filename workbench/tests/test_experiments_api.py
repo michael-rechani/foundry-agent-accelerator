@@ -119,6 +119,9 @@ class ValidationTests(unittest.TestCase):
         result = data["results"][0]
         result["case_measurements"] = [dict(row, prompt="do not serve", reply="private")]
         self.assertEqual(validate_report(data)["results"][0]["case_measurements"], [row])
+        for passed, served in ((True, {"passed": True}), (False, {"passed": False}), ("yes", {}), (None, {})):
+            result["case_measurements"] = [row | {"passed": passed}]
+            self.assertEqual(validate_report(data)["results"][0]["case_measurements"], [row | served])
         for invalid in ({"repeat": 0}, {"repeat": result["repeats"] + 1}, {"latency_s": -1},
                         {"input_tokens": True}, {"output_tokens": 1.5}, {"cost_usd": float("inf")}):
             result["case_measurements"] = [row | invalid]

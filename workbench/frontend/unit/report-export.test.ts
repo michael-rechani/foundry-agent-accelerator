@@ -214,6 +214,24 @@ function quickCheck(): ExperimentReport {
   })
 }
 
+// Two questions, five times each; only the second question's third repeat failed.
+function repeatedCheck(): ExperimentReport {
+  const value = quickCheck()
+  const result = value.results[0]
+  const measured = result.case_measurements!
+  result.repeats = 5
+  result.pass_rate = { mean: 0.9, min: 0.5, max: 1 }
+  result.case_measurements = [1, 2, 3, 4, 5].flatMap((repeat) =>
+    measured.slice(0, 2).map((entry, index) => ({
+      ...entry,
+      repeat,
+      passed: !(index === 1 && repeat === 3),
+    })),
+  )
+  result.failed_cases = [{ ...result.failed_cases[0], repeat: 3 }]
+  return value
+}
+
 const everyFormat = (doc: ReturnType<typeof buildExport>) => [
   toMarkdown(doc),
   toJson(doc),
@@ -593,6 +611,61 @@ describe('report export numbers', () => {
     )
     for (const text of [toMarkdown(doc), toHtml(doc, '')])
       assert.doesNotMatch(text, /ready to ship/i)
+  })
+
+  it('counts and names each repeat of a repeated Quick Check on its own', () => {
+    const doc = buildExport(repeatedCheck(), '', { generatedAt: when })
+    assert.equal(doc.pass_rate.summary, '9 of 10 answers checked passed: 90%')
+    const markdown = toMarkdown(doc)
+    assert.match(markdown, /5 times each/)
+    assert.doesNotMatch(markdown, /once each/)
+    assert.match(toMarkdown(buildExport(quickCheck(), '')), /once each/)
+    const rows = quickCheckOutcomes(subjectOf(repeatedCheck(), ''))
+    assert.deepEqual(
+      rows.filter((row) => row.reason !== undefined).map((row) => row.label),
+      ['Question 2, repeat 3'],
+    )
+    assert.equal(rows[0].label, 'Question 1, repeat 1')
+    assert.ok(markdown.includes('Question 2, repeat 3'))
+    assert.ok(!markdown.includes('Question 10'))
+    assert.deepEqual(
+      quickCheckOutcomes(subjectOf(quickCheck(), '')).map((row) => row.label),
+      ['Question 1', 'Question 2', 'Question 3'],
+    )
+  })
+
+  it('still marks the failure of an older report that did not save its repeat', () => {
+    const failed = (value: ExperimentReport) =>
+      quickCheckOutcomes(subjectOf(value, ''))
+        .filter((row) => row.reason !== undefined)
+        .map((row) => row.label)
+    const once = quickCheck()
+    for (const entry of once.results[0].failed_cases) entry.repeat = null
+    assert.deepEqual(failed(once), ['Question 2', 'Question 3'])
+    const repeated = repeatedCheck()
+    repeated.results[0].failed_cases[0].repeat = null
+    assert.deepEqual(failed(repeated), ['Question 2, repeat 3'])
+  })
+
+  it('numbers and lists questions as they were asked, not as the report sorts them', () => {
+    const value = repeatedCheck()
+    const result = value.results[0]
+    const [row] = result.case_measurements!
+    result.case_measurements = [1, 10, 2].map((number) => ({
+      ...row,
+      case_id: `your-question-${number}`,
+    }))
+    assert.deepEqual(
+      quickCheckOutcomes(subjectOf(value, '')).map((entry) => entry.label),
+      ['Question 1, repeat 1', 'Question 2, repeat 1', 'Question 10, repeat 1'],
+    )
+  })
+
+  it('counts a failure that has no reason text as a failure', () => {
+    const value = repeatedCheck()
+    value.results[0].failed_cases[0].reason = ''
+    const tally = quickCheckTally(quickCheckOutcomes(subjectOf(value, '')))
+    assert.deepEqual([tally.passed, tally.checked], [9, 10])
   })
 
   it('includes the reliability panel in every format, saying what was not measured', () => {

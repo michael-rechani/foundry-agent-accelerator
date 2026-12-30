@@ -130,7 +130,7 @@ class RouteTests(Harness):
     async def test_bad_parameters_are_refused_in_the_usual_error_shape(self):
         client = self.build()
         for params in ({"days": "0"}, {"days": "366"}, {"days": "-3"}, {"days": "abc"}, {"days": "1.5"}, {"days": ""},
-                       {"agent": "x" * 121}, {"agent": "bad\nname"}):
+                       {"agent": "x" * 129}, {"agent": "bad\nname"}):
             response = await client.get("/api/evaluate/trends", params=params)
             self.assertEqual(response.status_code, 400, params)
             self.assertEqual(response.json()["error"]["code"], "invalid")
@@ -444,6 +444,15 @@ class MergeTests(Harness):
             (run_id("0611", "000004"), 0.9), (run_id("0613"), 0.6), (run_id("0615", "000009"), 0.8)])
         self.assertEqual(body["agents"], ["document-intake", "older-agent"])
 
+    async def test_an_endpoint_logged_under_its_hash_joins_the_runs_the_lab_saved(self):
+        saved, log_only = run_id("0613"), run_id("0611", "000004")
+        self.add_lab_run(saved, "2030-06-13T12:00:00+00:00", agent="endpoint:contoso-claims")
+        source = FakeLogSource([logged(log_only, "2030-06-11T12:00:00+00:00",
+                                       agent=trends.logged_agent_name("endpoint:contoso-claims"))])
+        body = (await self.build(trend_log=source).get("/api/evaluate/trends")).json()
+        self.assertEqual([point["runId"] for point in body["points"]], [log_only, saved])
+        self.assertEqual(body["agents"], ["endpoint:contoso-claims"])
+
     async def test_a_failing_log_falls_back_to_the_lab_and_is_not_asked_again_at_once(self):
         self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00")
         source = FakeLogSource(error=trends.TrendSourceUnavailable("the log query timed out"))
@@ -686,6 +695,33 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "TestSet": fields["evaluate.test_set.id"],
             "FinishedAt": fields["evaluate.finished_at"],
         }))
+
+    def recorded_agent(self, agent):
+        """The agent name the log holds for a run, and the one Trends reads back from it (None when it refuses it)."""
+        self.exporter.clear()
+        self.telemetry.record_evaluation_run(
+            run_id=run_id("0613"), agent=agent, test_set="standard", cases=1, pass_rate=1.0, typical_reply_ms=1.0,
+            slow_reply_ms=1.0, cost_per_100=1.0, blocked=0, finished_at="2030-06-13T12:00:00Z", outcome="done")
+        fields = self.exporter.get_finished_spans()[0].attributes
+        point = trends.logged_point({
+            "RunId": fields["evaluate.run.id"], "Agent": fields["gen_ai.agent.name"],
+            "TestSet": fields["evaluate.test_set.id"], "FinishedAt": fields["evaluate.finished_at"]})
+        return fields["gen_ai.agent.name"], point and point.agent
+
+    def test_foundry_agents_and_endpoints_stay_apart_in_the_log_and_in_trends(self):
+        longest = f"foundry:{'n' * 64}@{'1' * 55}"
+        for agent in ("foundry:sample-travel@2", "foundry:sample-travel@3", longest):
+            with self.subTest(agent=agent):
+                self.assertEqual(self.recorded_agent(agent), (agent, agent))
+        first, second = (self.recorded_agent(f"endpoint:{name}") for name in ("contoso-claims", "fabrikam"))
+        self.assertRegex(first[0], r"\Aendpoint-sha256:[0-9a-f]{12}\Z")
+        self.assertEqual(first[0], first[1])
+        self.assertNotEqual(first, second)
+        self.assertEqual(first, self.recorded_agent("endpoint:contoso-claims"))
+        for agent in ("foundry:sample-travel", "foundry:Jane Doe@2", "foundry:a@b@c", "foundry:sample@2\n",
+                      "endpoint:Why is the sky blue?", "endpoint:Contoso", "person:jane"):
+            with self.subTest(agent=agent):
+                self.assertEqual(self.recorded_agent(agent)[0], "unknown")
 
     async def test_nothing_is_sent_when_telemetry_is_off(self):
         await self.run_to_the_end(LabTelemetry.disabled())
