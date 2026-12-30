@@ -75,10 +75,16 @@ test('the front page shows the recorded result without scripts', async ({
     }),
   ).toBeVisible()
   const result = page.getByRole('region', {
-    name: 'Both passed every run. Cost and reply time were far apart.',
+    name: 'Both passed every run. Cost and time were far apart.',
   })
   await expect(result).toContainText('$0.19 per 100 conversations')
   await expect(result).toContainText('$3.23 per 100 conversations')
+  const replay = page.getByRole('figure', {
+    name: 'Same agent, two model setups',
+  })
+  await expect(replay).toContainText('3:37')
+  await expect(replay).toContainText('9:55')
+  await expect(replay).toContainText('25 of 25 passed')
   await page.close()
 })
 

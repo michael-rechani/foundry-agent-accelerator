@@ -58,24 +58,27 @@
     </header>
     <main id="main" tabindex="-1">
       <div class="hero">
-        <p class="eyebrow">
-          Open-source sample for Microsoft Foundry · Not an official Microsoft
-          product
-        </p>
-        <h1>Know which AI agent to ship, <em>and why.</em></h1>
-        <p class="lede">
-          Run your agents through the same tests, compare quality, cost and
-          reply time, and see what changed. The Lab runs privately in your own
-          Azure.
-        </p>
-        <p class="actions">
-          <a class="button" href="./lab-tour/">Open the recorded tour</a>
-          <a
-            class="button quiet"
-            href="https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/zero-to-first-reply.md"
-            >Deploy it in your Azure</a
-          >
-        </p>
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span>Open-source sample for Microsoft Foundry ·</span>
+            <span>Not an official Microsoft product</span>
+          </p>
+          <h1>Know which AI agent to ship, <em>and why.</em></h1>
+          <p class="lede">
+            Run your agents through the same tests, compare quality, cost and
+            reply time, and see what changed. The Lab runs privately in your own
+            Azure.
+          </p>
+          <p class="actions">
+            <a class="button" href="./lab-tour/">Open the recorded tour</a>
+            <a
+              class="button quiet"
+              href="https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/zero-to-first-reply.md"
+              >Deploy it in your Azure</a
+            >
+          </p>
+        </div>
+        <!--front:replay-->
       </div>
 
       <!--front:result-->
@@ -100,8 +103,8 @@
                 <img
                   src="./front/screens/connect-light.png"
                   alt="The Lab screen for connecting a Foundry agent, with an agent and version selected."
-                  width="788"
-                  height="562"
+                  width="752"
+                  height="375"
                   loading="lazy"
                 />
               </picture>
@@ -124,8 +127,8 @@
                 <img
                   src="./front/screens/test-light.png"
                   alt="The Lab form with two test questions and the words one answer must contain."
-                  width="514"
-                  height="542"
+                  width="752"
+                  height="506"
                   loading="lazy"
                 />
               </picture>
@@ -148,7 +151,7 @@
                 <img
                   src="./front/screens/compare-light.png"
                   alt="The Lab comparing two versions of an agent: no change in pass rate, slower replies and lower estimated cost than the baseline."
-                  width="876"
+                  width="752"
                   height="332"
                   loading="lazy"
                 />
@@ -161,8 +164,8 @@
                 <img
                   src="./front/screens/cases-light.png"
                   alt="The Lab listing the cases that changed: one that no longer passes and one that now passes."
-                  width="876"
-                  height="222"
+                  width="752"
+                  height="268"
                   loading="lazy"
                 />
               </picture>
@@ -206,8 +209,13 @@
           <li>Your approved network</li>
           <li>The Lab on Container Apps</li>
           <li>Foundry agents and models</li>
-          <li>Records in Cosmos DB</li>
+          <li>Reply back to your browser</li>
         </ol>
+        <p>
+          Saving to Cosmos DB is a separate step: chats are saved only when you
+          ask, while review records and details of the agents you create are
+          saved by the server.
+        </p>
         <p><a href="./architecture/">Explore the architecture</a></p>
       </section>
 

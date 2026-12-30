@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { architectureTarget } from '../front/client/legacy-link.ts'
 import { loadEvidence, modelName } from '../front/evidence.ts'
-import { renderResult } from '../front/render.ts'
+import { renderReplay, renderResult } from '../front/render.ts'
 
 test('the front page numbers come from the recorded reports', () => {
   const evidence = loadEvidence()
@@ -16,8 +16,9 @@ test('the front page numbers come from the recorded reports', () => {
     evidence.agents.map((agent) => agent.label),
     ['Customer support agent', 'Finance contract agent'],
   )
-  const html = renderResult(evidence)
+  const html = renderReplay(evidence) + renderResult(evidence)
   assert.match(html, /25 of 25/)
+  assert.match(html, />3:37<[^]*>9:55</)
   assert.doesNotMatch(html, /purchas/i)
 })
 
@@ -32,8 +33,11 @@ test('old explorer links move to the architecture page', () => {
     architectureTarget('', '#architecture'),
     'architecture/#architecture',
   )
-  assert.equal(architectureTarget('?view=flow', ''), 'architecture/?view=flow')
+  assert.equal(
+    architectureTarget('?ref=post', '#troubleshoot'),
+    'architecture/?ref=post#troubleshoot',
+  )
   assert.equal(architectureTarget('', ''), null)
-  assert.equal(architectureTarget('', '#how'), null)
-  assert.equal(architectureTarget('?utm_source=post', '#result'), null)
+  assert.equal(architectureTarget('?ref=github', '#how'), null)
+  assert.equal(architectureTarget('', '#result-title'), null)
 })

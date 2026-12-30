@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { loadEvidence } from './front/evidence.ts'
-import { renderResult } from './front/render.ts'
+import { renderReplay, renderResult } from './front/render.ts'
 
 const rootDir = dirname(fileURLToPath(import.meta.url))
 const outDir = resolve(rootDir, 'dist-pages')
@@ -15,9 +15,10 @@ function renderFrontPage(): Plugin {
   return {
     name: 'render-front-page',
     transformIndexHtml(html) {
-      return html.replace('<!--front:result-->', () =>
-        renderResult(loadEvidence()),
-      )
+      const evidence = loadEvidence()
+      return html
+        .replace('<!--front:replay-->', () => renderReplay(evidence))
+        .replace('<!--front:result-->', () => renderResult(evidence))
     },
   }
 }

@@ -1,6 +1,6 @@
 // Captures the Lab screens shown on the public front page, with sample data.
 // Run with: npm run screenshots:front
-import { test, type Page } from '@playwright/test'
+import { test, type Locator, type Page } from '@playwright/test'
 import { openWorkspace } from '../helpers/chat-lab'
 import { mockComparisons } from '../helpers/compare-api'
 import { mockEvaluate } from '../helpers/evaluate-api'
@@ -21,35 +21,47 @@ const discovered = {
   foundryVersions: [{ ...version, version: '3' }, version],
 }
 
-async function prepare(page: Page) {
+// Every step shows one card at the width the front page displays it.
+async function captureCard(page: Page, card: Locator, name: string) {
   await page.evaluate(() => {
-    document.documentElement.dataset.look = 'aurora'
+    document.documentElement.dataset.look = 'classic'
     ;(document.activeElement as HTMLElement | null)?.blur()
   })
   await page.mouse.move(0, 0)
-}
-
-async function captureConnect(page: Page, name: string) {
-  await prepare(page)
-  const main = (await page.getByRole('main').boundingBox())!
-  await page.screenshot({
+  await card.evaluate((element) => {
+    // Hide neighbouring panels so none of them overlaps the widened card.
+    for (let node = element; node.parentElement; node = node.parentElement)
+      for (const other of node.parentElement.children)
+        if (other !== node && other instanceof HTMLElement) {
+          other.style.visibility = 'hidden'
+          other.dataset.captureHidden = ''
+        }
+    element.style.boxSizing = 'border-box'
+    element.style.width = '752px'
+    element.style.maxWidth = 'none'
+    element.style.margin = '0'
+  })
+  await card.screenshot({
     path: `front/screens/${name}.png`,
     animations: 'disabled',
-    clip: { x: main.x + 8, y: main.y + 28, width: 788, height: 562 },
+  })
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll<HTMLElement>(
+      '[data-capture-hidden]',
+    )) {
+      element.style.visibility = ''
+      delete element.dataset.captureHidden
+    }
   })
 }
 
 // One section of a longer results page, found by its heading.
-async function captureSection(page: Page, name: string, title: string) {
-  await prepare(page)
-  const heading = page.getByRole('heading', { name: title })
-  await page
-    .locator('section', { has: heading })
-    .last()
-    .screenshot({
-      path: `front/screens/${name}.png`,
-      animations: 'disabled',
+function section(page: Page, title: string) {
+  return page
+    .locator('section', {
+      has: page.getByRole('heading', { name: title }),
     })
+    .last()
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -65,7 +77,11 @@ for (const theme of ['light', 'dark'] as const) {
     await page
       .getByRole('combobox', { name: 'Pinned version', exact: true })
       .selectOption('2')
-    await captureConnect(page, `connect-${theme}`)
+    await captureCard(
+      page,
+      page.getByRole('region', { name: 'Connected Foundry project' }),
+      `connect-${theme}`,
+    )
 
     await page.getByRole('button', { name: 'Continue to Configure' }).click()
     await page
@@ -74,7 +90,11 @@ for (const theme of ['light', 'dark'] as const) {
     await page
       .getByLabel('Words the answer must contain for question 1 (optional)')
       .fill('Refunds require a receipt.')
-    await captureSection(page, `test-${theme}`, 'Write your questions')
+    await captureCard(
+      page,
+      section(page, 'Write your questions'),
+      `test-${theme}`,
+    )
 
     await mockComparisons(page)
     await benchmarkNav(page)
@@ -85,11 +105,15 @@ for (const theme of ['light', 'dark'] as const) {
         .getByRole('checkbox', { name: new RegExp(`^Pick ${label} Jun`) })
         .check()
     await page.getByRole('button', { name: 'Compare 2 runs' }).click()
-    await captureSection(
+    await captureCard(
       page,
+      section(page, 'Changes against the baseline'),
       `compare-${theme}`,
-      'Changes against the baseline',
     )
-    await captureSection(page, `cases-${theme}`, 'Cases that changed')
+    await captureCard(
+      page,
+      section(page, 'Cases that changed'),
+      `cases-${theme}`,
+    )
   })
 }

@@ -52,7 +52,7 @@ for index, (name, result, color) in enumerate(lanes):
     d.text((72, y), name, font=font("segoeuib", 30), fill=TEXT)
     stats = (
         f"{passed}/{runs} passed   {result['latency_s']['p50']:.1f} s median   "
-        f"${result['cost_per_100_conversations_usd']:.2f} per 100 conversations"
+        f"est. ${result['cost_per_100_conversations_usd']:.2f} per 100 conversations"
     )
     d.text((W - 72, y + 6), stats, font=font("segoeui", 25), fill=TEXT, anchor="ra")
     d.rounded_rectangle((72, y + 50, W - 72, y + 62), 6, fill=SURFACE)
@@ -62,7 +62,7 @@ for index, (name, result, color) in enumerate(lanes):
 small = font("segoeui", 20)
 d.text(
     (72, 530),
-    f"Bars: total time for {runs} answers, "
+    f"Bars: total time for {runs} runs, "
     + " and ".join(f"{seconds[name]:.0f} s" for name, _, _ in lanes)
     + ".",
     font=small,

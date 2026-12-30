@@ -183,7 +183,16 @@ footer {
 /* Hero */
 
 .hero {
-  padding-block: 56px 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 29rem) minmax(0, 1fr);
+  gap: 48px;
+  align-items: center;
+  padding-block: 28px 64px;
+}
+
+.hero .button {
+  padding-inline: 18px;
+  white-space: nowrap;
 }
 
 .eyebrow {
@@ -192,10 +201,14 @@ footer {
   font-weight: 600;
 }
 
+.eyebrow span {
+  display: inline-block;
+}
+
 h1 {
   margin-block: 16px 20px;
-  font-size: 4.25rem;
-  line-height: 1.04;
+  font-size: 3.5rem;
+  line-height: 1.06;
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
@@ -207,10 +220,231 @@ h1 em {
 }
 
 .lede {
-  max-width: 56ch;
   margin-bottom: 28px;
   color: var(--text-secondary);
+  font-size: 1.1875rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Replay panel: one dark instrument in both themes. */
+
+/* The build resolves light-dark() tokens at the root, so the panel repeats
+   the dark values it uses. */
+.race {
+  --bg: #0f131b;
+  --surface: #161b25;
+  --surface-sunken: #0a0d13;
+  --surface-hover: #252c3d;
+  --text: #ffffff;
+  --muted: #a3acbf;
+  --line: #232a39;
+  --line-strong: #4a546b;
+  --accent: #479ef5;
+  --plum: #d486c9;
+  color-scheme: dark;
+  padding: 24px 28px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--surface), var(--bg));
+  color: var(--text);
+  box-shadow:
+    inset 0 1px 0 #ffffff14,
+    0 2px 4px #0000001f,
+    0 24px 48px -20px #00000066;
+  font-variant-numeric: tabular-nums;
+}
+
+.race-stamp {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+.race-title {
+  margin-top: 6px;
   font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.race-sub {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.lane {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.lane-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 16px;
+  align-items: center;
+}
+
+.lane-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.lane-note {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.clock {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-family: var(--mono);
+  font-size: 2.25rem;
+  line-height: 1;
+}
+
+.bars {
+  margin-block: 10px;
+  padding: 5px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  box-shadow:
+    inset 0 1px 3px #000000a6,
+    0 1px 0 #ffffff0d;
+}
+
+.bars-track {
+  position: relative;
+  display: grid;
+  height: 30px;
+}
+
+.bars svg {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  fill: var(--side);
+}
+
+.bars .ghost {
+  opacity: 0.16;
+}
+
+.bars .glint {
+  fill: #ffffff;
+  opacity: 0.45;
+}
+
+.cursor {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  left: calc(var(--t, 1) * 100%);
+  width: 2px;
+  margin-left: -1px;
+  background: #ffffff;
+  box-shadow: 0 0 6px var(--side);
+  opacity: 0;
+}
+
+.lane.running .fill {
+  clip-path: inset(0 calc((1 - var(--t)) * 100%) 0 0);
+}
+
+.lane.running .cursor {
+  opacity: 0.9;
+}
+
+.lane-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.passed {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.lane-cost {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  transition: opacity 0.3s;
+}
+
+.lane-cost strong {
+  margin-right: 4px;
+  color: var(--side);
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+.lane.running .lane-cost {
+  opacity: 0.2;
+}
+
+.ruler {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 14px;
+  padding-inline: 5px;
+  fill: var(--line-strong);
+}
+
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 5px 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+}
+
+.replay-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.replay {
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.replay:hover {
+  background: var(--surface-hover);
+}
+
+.replay[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .replay-note .replay {
+    display: none;
+  }
 }
 
 /* Recorded result */
@@ -239,12 +473,12 @@ h1 em {
 }
 
 .side-a,
-.track-a {
+.lane-a {
   --side: var(--accent);
 }
 
 .side-b,
-.track-b {
+.lane-b {
   --side: var(--plum);
 }
 
@@ -305,118 +539,6 @@ h1 em {
 .facts dd {
   font-size: 1.5rem;
   font-weight: 600;
-}
-
-/* Timeline of every run */
-
-.timeline figcaption {
-  margin-bottom: 12px;
-  color: var(--text-secondary);
-}
-
-.track,
-.axis,
-.replay-note {
-  display: grid;
-  grid-template-columns: 112px 1fr 112px;
-  column-gap: 16px;
-  align-items: center;
-}
-
-.track {
-  margin-bottom: 8px;
-}
-
-.track-name {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.bars {
-  display: grid;
-  height: 40px;
-}
-
-.bars svg {
-  grid-area: 1 / 1;
-  width: 100%;
-  height: 100%;
-  fill: var(--side);
-}
-
-.bars .ghost {
-  opacity: 0.18;
-}
-
-.track-total {
-  display: flex;
-  flex-direction: column;
-  font-size: 0.875rem;
-  line-height: 1.35;
-}
-
-.track-total span {
-  color: var(--muted);
-}
-
-.ticks {
-  grid-column: 2;
-  display: flex;
-  justify-content: space-between;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.replay-note {
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.replay-note span {
-  grid-column: 2 / -1;
-}
-
-.replay {
-  grid-column: 1;
-  justify-self: start;
-  padding: 4px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.replay:hover {
-  background: var(--surface-hover);
-}
-
-.replay[hidden] {
-  display: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .bars .fill {
-    animation: replay 6s linear both;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .replay-note .replay {
-    display: none;
-  }
-}
-
-@keyframes replay {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-
-  to {
-    clip-path: inset(0);
-  }
 }
 
 /* Limits and details */
