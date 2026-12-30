@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { dateLabel, isUnmeasured, type ReportSummary } from '../experiments'
+import { agentDisplayName } from '../agent-names'
 import { StackedBar } from './charts'
 import {
   listReadiness,
@@ -37,7 +38,10 @@ const matches = (
 ) => {
   const needle = query.trim().toLowerCase()
   if (!needle) return true
-  const hay = [item.title, ...item.agents.map((slug) => labels[slug] ?? slug)]
+  const hay = [
+    item.title,
+    ...item.agents.map((slug) => agentDisplayName(labels[slug] ?? slug)),
+  ]
   return hay.some((text) => text.toLowerCase().includes(needle))
 }
 
@@ -84,7 +88,7 @@ export function ReportList({
             <option value="">All agents</option>
             {agents.map((slug) => (
               <option key={slug} value={slug}>
-                {agentLabels[slug] ?? slug}
+                {agentDisplayName(agentLabels[slug] ?? slug)}
               </option>
             ))}
           </select>
@@ -105,7 +109,9 @@ export function ReportList({
       {shown.length ? (
         <ul className="ev-cards">
           {shown.map((item) => {
-            const names = item.agents.map((slug) => agentLabels[slug] ?? slug)
+            const names = item.agents.map((slug) =>
+              agentDisplayName(agentLabels[slug] ?? slug),
+            )
             const selected = item.id === selectedId
             return (
               <li key={item.id}>

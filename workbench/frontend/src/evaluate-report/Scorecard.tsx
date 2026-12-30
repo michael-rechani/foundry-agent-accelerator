@@ -1,5 +1,6 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { CircleCheck } from 'lucide-react'
+import { builtInSetName, withAgentNames } from '../agent-names'
 import {
   NOT_MEASURED,
   dateLabel,
@@ -100,9 +101,7 @@ function Header({
     <header className="ev-header">
       <div className="ev-title">
         <h2 id="ev-scorecard-title">
-          {quickCheck
-            ? setup.label
-            : agentName(setup, agentLabels, report.title)}
+          {agentName(setup, agentLabels, report.title)}
         </h2>
         {sub && <p className="ev-sub">{sub}</p>}
         <p className="ev-meta">
@@ -110,7 +109,14 @@ function Header({
             `${cases} ${cases === 1 ? 'question' : 'questions'} attempted`
           ) : (
             <>
-              Test set <code>{report.dataset.id}</code>
+              Test set{' '}
+              {builtInSetName(report.dataset.id) ? (
+                <span title={report.dataset.id}>
+                  {builtInSetName(report.dataset.id)}
+                </span>
+              ) : (
+                <code>{report.dataset.id}</code>
+              )}
               {` \u00b7 ${cases} ${cases === 1 ? 'case' : 'cases'}`}
               {repeats > 0 &&
                 ` \u00d7 ${repeats} ${repeats === 1 ? 'repeat' : 'repeats'}`}
@@ -153,7 +159,7 @@ function Header({
       </div>
       {quickCheck ? (
         <div className="ev-readiness">
-          <p className="ev-readiness-label">Quick Check — indicative</p>
+          <p className="ev-readiness-label">Indicative result</p>
           <p className="ev-readiness-text">
             A small live check, not a release decision. Review the outcomes
             below. Investigate missing answers before changing the agent.
@@ -501,8 +507,12 @@ function Kinds({
   )
 }
 
-function passedDetail(total: number) {
-  return `${total.toLocaleString('en-US')} ${total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
+function passedDetail(total: number, filterStops: number | null | undefined) {
+  // A safety attempt the content filter blocked passes without an answer.
+  const noun = filterStops ? 'attempt' : 'answer'
+  return total === 1
+    ? `The 1 ${noun} passed.`
+    : `All ${total.toLocaleString('en-US')} ${noun}s passed.`
 }
 
 function QuickCheckCases({ subject }: { subject: Subject }) {
@@ -599,7 +609,9 @@ function Cases({ subject }: { subject: Subject }) {
             <CircleCheck size={18} aria-hidden="true" />
             <div>
               <strong>Every case passed</strong>
-              <p>{passedDetail(passedTotal)}</p>
+              <p>
+                {passedDetail(passedTotal, subject.result?.safety_filter_stops)}
+              </p>
             </div>
           </div>
         ) : subject.result ? (
@@ -655,7 +667,7 @@ function Cases({ subject }: { subject: Subject }) {
 
 // The scorecard of one agent setup: readiness, the three numbers, the cases that did not pass, results by kind of test and the closed panels.
 export function Scorecard({
-  report,
+  report: recorded,
   setupId = '',
   origin,
   originNote,
@@ -674,6 +686,7 @@ export function Scorecard({
   keptTextRunId?: string
   quality?: RunQuality
 }) {
+  const report = useMemo(() => withAgentNames(recorded), [recorded])
   const subject = subjectOf(report, setupId)
   const quickCheck = isQuickCheck(report)
   const setups = report.configs.filter(
@@ -698,7 +711,7 @@ export function Scorecard({
         onSetup={onSetup}
       />
       <ExportMenu
-        report={report}
+        report={recorded}
         setupId={subject.setup.id}
         origin={origin}
         agentLabels={agentLabels}

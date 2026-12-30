@@ -51,9 +51,17 @@ import {
   unmeasuredVerdictNote,
   type ReportOrigin,
 } from './report-model.ts'
+import { builtInSetName } from '../agent-names.ts'
 
 export const EXPORT_SCHEMA = 'foundry-agent-lab/benchmark-report-export'
 export const EXPORT_SCHEMA_VERSION = 1
+
+// The JSON keeps "Not stated"; a printed copy just leaves the row out.
+export const evidenceFact = (run: {
+  evidence: string
+  evidence_class: unknown
+}): [string, string][] =>
+  run.evidence_class ? [['Evidence', run.evidence]] : []
 
 export type ExportOptions = {
   // Off by default: agent, model, test set, tool and person names are hidden.
@@ -504,19 +512,24 @@ export function buildExport(
     ? 'answers checked'
     : errors
       ? 'scored answers'
-      : 'runs'
+      : 'answers'
   const rateValue = quality.value ?? 'Not measured'
   const singular: Record<string, string> = {
     'answers checked': 'answer checked',
     'scored answers': 'scored answer',
-    runs: 'run',
+    answers: 'answer',
   }
   const counted =
     denominator === null
       ? ''
       : `${denominator.toLocaleString('en-US')} ${denominator === 1 ? singular[denominatorLabel] : denominatorLabel}`
   const filterStops = result?.safety_filter_stops
-  const safetySummary = safetyStoppedSummary(passed, denominator, filterStops)
+  const safetySummary = safetyStoppedSummary(
+    passed,
+    denominator,
+    filterStops,
+    confidence.repeats,
+  )
   const summary = safetySummary
     ? `${safetySummary}: ${rateValue}`
     : denominator === 0
@@ -697,7 +710,7 @@ export function buildExport(
     modeMeanings[report.mode],
     quickCheck
       ? `Quick Check asked the pinned agent version ${plural(cases_count, 'question')}, ${asked}, live.`
-      : `Test set ${includeNames ? report.dataset.id : '(name hidden)'}: ${plural(cases_count, 'case')}${repeats ? `, each answered ${plural(repeats, 'time')}` : ''}.`,
+      : `Test set ${includeNames ? [builtInSetName(report.dataset.id), report.dataset.id].filter(Boolean).join(', ID ') : '(name hidden)'}: ${plural(cases_count, 'case')}${repeats ? `, each answered ${plural(repeats, 'time')}` : ''}.`,
     quickCheck
       ? 'Answer present checks for a reply. Answer contains checks for literal text, not correctness. Only returned answers are checked.'
       : 'Answers are scored by the checks in the test set.',
@@ -922,7 +935,7 @@ export function toMarkdown(doc: ReportExport) {
             ]
           : []),
         ['Run date', doc.run.date],
-        ['Evidence', doc.run.evidence],
+        ...evidenceFact(doc.run),
         ['Mode', doc.run.mode],
         ...(doc.run.origin ? [['Source', doc.run.origin]] : []),
         ['Redacted', doc.redacted ? 'Yes' : 'No'],
@@ -1077,7 +1090,7 @@ export function toHtmlArticle(doc: ReportExport) {
         ] as [string, string][])
       : []),
     ['Run date', doc.run.date],
-    ['Evidence', doc.run.evidence],
+    ...evidenceFact(doc.run),
     ['Mode', doc.run.mode],
     ...(doc.run.origin
       ? ([['Source', doc.run.origin]] as [string, string][])

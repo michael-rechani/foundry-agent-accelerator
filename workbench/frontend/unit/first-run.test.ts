@@ -102,10 +102,7 @@ describe('first-run checklist', () => {
       'choose:done',
       'run:next',
     ])
-    assert.equal(
-      firstRunSteps(chosen)[2].detail,
-      'Chosen: support-agent · version 3.',
-    )
+    assert.equal(firstRunSteps(chosen)[2].detail, 'Chosen: support-agent v3.')
     // A choice without a version is not a pin.
     assert.equal(
       firstRunSteps({
@@ -139,7 +136,7 @@ describe('first-run checklist', () => {
     assert.equal(blocked.state, 'next')
     assert.equal(
       blocked.detail,
-      'Quick Check can’t run support-agent · version 2. Choose another version.',
+      'Quick Check can’t run support-agent v2. Choose another version.',
     )
     // An earlier run doesn't make an unusable pin count.
     assert.equal(

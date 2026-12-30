@@ -94,7 +94,7 @@ describe('compare picker', () => {
     )
     assert.equal(
       testSetName(`${suite}-v1`, names),
-      'Document intake sample · version 1',
+      'Document Assistant sample · version 1',
     )
     assert.equal(
       testSetName('lab-standard-document-intake', names),
@@ -108,6 +108,18 @@ describe('compare picker', () => {
     assert.equal(
       testSetName('lab-standard-customer-support', unnamed),
       'Standard checks · Customer support',
+    )
+    assert.equal(
+      testSetName('lab-safety-customer-support', unnamed),
+      'Safety checks · Customer support',
+    )
+    assert.equal(
+      testSetName('lab-safety-document-intake', names),
+      'Safety checks · Document Assistant',
+    )
+    assert.equal(
+      testSetName('lab-samples-document-intake', names),
+      'Agent examples · Document Assistant',
     )
     assert.equal(
       testSetName('a-very-long-imported-dataset-identifier', unnamed),
@@ -136,7 +148,7 @@ describe('compare results', () => {
       assert.ok(row.interval)
       assert.ok(
         confidence.lines.some((line) =>
-          line.includes(`${row.passes} of ${row.scored} runs passed`),
+          line.includes(`${row.passes} of ${row.scored} answers passed`),
         ),
       )
     }
@@ -220,7 +232,7 @@ describe('compare results', () => {
     const unsure = matched('inconclusive')
     assert.match(
       compareNextStep(deltaRows(unsure.report, unsure.paired)[0], 'v1'),
-      /^No verdict yet/,
+      /^Rerun the same test set/,
     )
   })
 

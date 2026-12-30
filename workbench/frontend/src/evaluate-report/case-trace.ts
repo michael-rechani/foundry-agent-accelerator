@@ -15,6 +15,7 @@ import {
   type ExperimentResult,
 } from '../experiments.ts'
 import {
+  caseName,
   heatmapLabels,
   isBlockedReason,
   isError,
@@ -72,7 +73,7 @@ function failedMeasurement(
 const checkLabels = {
   failed: 'Did not pass',
   blocked: 'Blocked by content filter',
-  both: 'Did not pass, and blocked in some runs',
+  both: 'Did not pass, and blocked in some repeats',
   error: 'Not scored',
 } as const
 
@@ -253,7 +254,7 @@ export function buildCaseTrace(
       : 'The report gives no reason.'
   const steps = caseSteps({
     name: repeat ? `Test case · Repeat ${repeat}` : 'Test case',
-    detail: `${outcome.caseId} · ${context.kindTitle}`,
+    detail: `${caseName(outcome.caseId)} · ${context.kindTitle}`,
     durationMs,
     basis,
     status,
@@ -336,7 +337,7 @@ export function buildAttemptTrace(
         attempt.repeat === null
           ? 'Test case · Repeat not recorded'
           : `Test case · Repeat ${attempt.repeat}`,
-      detail: `${attempt.caseId} · ${attempt.kindTitle}`,
+      detail: `${caseName(attempt.caseId)} · ${attempt.kindTitle}`,
       durationMs,
       basis: durationMs === null ? 'none' : 'measured',
       status,

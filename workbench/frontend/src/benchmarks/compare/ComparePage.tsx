@@ -22,6 +22,7 @@ import {
   type CompareRun,
   type TestSetNames,
 } from './compare-model'
+import { placeTags } from '../../agent-names'
 import { comparedRun, firstView, type CompareView } from './compare-tests'
 import { readCompareLink, type CompareLink } from './compare-link'
 import { focusInPane, type HeadingRef } from './focus-in-pane'
@@ -162,15 +163,52 @@ function Picker({
   const groups = testSetGroups(runs)
   const unavailable = runs.filter((run) => run.unavailable)
   const byId = new Map(runs.map((run) => [run.id, run]))
+  const tagFor = placeTags(runs.map((run) => run.agent ?? run.label))
   const full = picked.length >= MAX_RUNS
   const ready = picked.length >= MIN_RUNS
+  const comparable = groups.filter((group) => group.runs.length >= MIN_RUNS)
+  const singles = groups.filter((group) => group.runs.length < MIN_RUNS)
+  const [showSingles, setShowSingles] = useState(false)
+  const singlesOpen =
+    showSingles ||
+    comparable.length === 0 ||
+    singles.some((group) => picked.includes(group.runs[0].id))
+  const runRow = (run: CompareRun, extra?: string[], title?: string) => {
+    const checked = picked.includes(run.id)
+    return (
+      <li key={run.id}>
+        <label className="cmp-run" title={title}>
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={!checked && full}
+            onChange={() => onToggle(run.id)}
+          />
+          <span className="visually-hidden">Pick </span>
+          <span>
+            <strong>{run.label}</strong>
+            <small>
+              {[
+                runWhen(run),
+                tagFor(run.agent ?? run.label),
+                ...(extra ?? []),
+                runDetail(run),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </span>
+        </label>
+      </li>
+    )
+  }
   return (
     <section className="cmp-picker" aria-labelledby="cmp-picker-title">
       <h2 id="cmp-picker-title">Pick runs to compare</h2>
       <p id={hintId}>
         Pick {MIN_RUNS} to {MAX_RUNS} saved runs. Runs are grouped by test set:
-        only runs that asked the same questions, with the same fingerprint, can
-        be judged against each other.
+        only runs that asked the same questions can be judged against each
+        other.
       </p>
       {groups.length === 0 ? (
         <div className="benchmark-empty">
@@ -186,48 +224,51 @@ function Picker({
           </a>
         </div>
       ) : (
-        groups.map((group) => (
-          <fieldset key={group.key} className="cmp-group">
-            <legend>
-              {testSetName(group.datasetId, names)}
-              <span>
-                {' · '}
-                {group.runs.length} {group.runs.length === 1 ? 'run' : 'runs'} ·
-                fingerprint <code>{group.fingerprint.slice(0, 12)}</code>
-              </span>
-            </legend>
-            {group.runs.length < MIN_RUNS && (
+        <>
+          <h3 className="cmp-ready">
+            {comparable.length
+              ? 'Ready to compare'
+              : 'No test set has two runs yet'}
+          </h3>
+          {comparable.map((group) => (
+            <fieldset key={group.key} className="cmp-group">
+              <legend title={`Fingerprint ${group.fingerprint}`}>
+                {testSetName(group.datasetId, names)}
+                <span>
+                  {' · '}
+                  {group.runs.length} runs
+                </span>
+              </legend>
+              <ul>{group.runs.map((run) => runRow(run))}</ul>
+            </fieldset>
+          ))}
+          {singles.length > 0 && (
+            <details
+              className="cmp-singles"
+              open={singlesOpen}
+              onToggle={(event) => setShowSingles(event.currentTarget.open)}
+            >
+              <summary>
+                {singles.length}{' '}
+                {singles.length === 1
+                  ? 'test set has only one run'
+                  : 'test sets have only one run'}
+              </summary>
               <p className="cmp-quiet">
-                Only one run of this test set. Run this suite again as a
-                Benchmark to compare.
+                To compare one, run the same test set again as a Benchmark.
               </p>
-            )}
-            <ul>
-              {group.runs.map((run) => {
-                const checked = picked.includes(run.id)
-                return (
-                  <li key={run.id}>
-                    <label className="cmp-run">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!checked && full}
-                        onChange={() => onToggle(run.id)}
-                      />
-                      <span className="visually-hidden">Pick </span>
-                      <span>
-                        <strong>{run.label}</strong>
-                        <small>
-                          {runWhen(run)} · {runDetail(run)}
-                        </small>
-                      </span>
-                    </label>
-                  </li>
-                )
-              })}
-            </ul>
-          </fieldset>
-        ))
+              <ul>
+                {singles.map((group) =>
+                  runRow(
+                    group.runs[0],
+                    [testSetName(group.datasetId, names)],
+                    `Fingerprint ${group.fingerprint}`,
+                  ),
+                )}
+              </ul>
+            </details>
+          )}
+        </>
       )}
       {unavailable.length > 0 && (
         <details className="cmp-unavailable">
@@ -442,7 +483,7 @@ function TrackedBaselines({
       <h2 id="cmp-tracking-title">Track regressions</h2>
       <p>
         {testSetGroups(runs).length > 0
-          ? 'Pick a run below to pin it as a baseline in this browser.'
+          ? 'Pick a run above to pin it as a baseline in this browser.'
           : 'Once you have a Benchmark run, you can pin it here as a baseline in this browser.'}{' '}
         When you open Compare, the Lab checks the newest later run for the same
         agent and test set. No new runs start.
@@ -476,9 +517,8 @@ function TrackedBaselines({
             <h3>{label}</h3>
             {baseline ? (
               <>
-                <p>
-                  {testSetName(baseline.datasetId, names)} · {runWhen(baseline)}{' '}
-                  · fingerprint <code>{baseline.fingerprint}</code>
+                <p title={`Fingerprint ${baseline.fingerprint}`}>
+                  {testSetName(baseline.datasetId, names)} · {runWhen(baseline)}
                 </p>
                 {baseline.unavailable ? (
                   <p role="status">{baseline.unavailable}</p>
@@ -534,6 +574,8 @@ export function ComparePage({
     onSave?.({ picked, baseline, query, view })
   }, [picked, baseline, query, view, onSave])
   const comparison = useComparison(query)
+  // Whether "Change runs" is open while a comparison is on screen.
+  const [changing, setChanging] = useState(false)
   const resultHeading = useRef<HTMLHeadingElement>(null)
   // Set when someone selects Compare or opens a link, so a restored comparison or a baseline change never takes the
   // focus.
@@ -616,6 +658,113 @@ export function ComparePage({
           ? 'These runs can’t be compared'
           : 'Comparison ready'
 
+  // With a comparison on screen the verdict comes first and the picker waits under "Change runs".
+  const comparing =
+    query !== null &&
+    !comparison.error &&
+    comparison.value?.status !== 'mismatch'
+
+  const picker = list.error ? (
+    <div role="alert" className="ev-problem">
+      <p>{list.error}</p>
+      <button type="button" className="ev-button" onClick={list.retry}>
+        Try again
+      </button>
+    </div>
+  ) : !runs ? (
+    <div
+      className="ev-skeleton"
+      aria-busy="true"
+      aria-label="Loading saved runs"
+    >
+      <span className="ev-skeleton-line ev-skeleton-wide" />
+      <span className="ev-skeleton-line" />
+      <span className="ev-skeleton-line" />
+    </div>
+  ) : (
+    <Picker
+      runs={runs}
+      picked={selected}
+      baseline={chosenBaseline}
+      onToggle={(id) =>
+        setPicked(
+          selected.includes(id)
+            ? selected.filter((item) => item !== id)
+            : selected.length < MAX_RUNS
+              ? [...selected, id]
+              : selected,
+        )
+      }
+      onBaseline={(id) => {
+        setBaseline(id)
+        showResult.current = false
+        if (
+          query &&
+          query.ids.length === selected.length &&
+          selected.every((item) => query.ids.includes(item))
+        ) {
+          // The view is no longer the one a link asked for.
+          setView((before) => ({ ...before, linked: undefined }))
+          setQuery({ ids: query.ids, baseline: id })
+        }
+      }}
+      onCompare={() => {
+        showResult.current = true
+        setChanging(false)
+        setView(firstView)
+        setLinkProblem('')
+        const next = { ids: [...selected], baseline: chosenBaseline }
+        // Drop another comparison's link until this one has its own.
+        if (JSON.stringify(next) !== JSON.stringify(query))
+          window.history.replaceState(
+            window.history.state,
+            '',
+            viewHashes.compare,
+          )
+        setQuery(next)
+      }}
+      names={names}
+    />
+  )
+
+  const outcome =
+    query &&
+    (comparison.error ? (
+      <div role="alert" className="ev-problem">
+        <p>
+          {comparison.gone && view.linked
+            ? 'This link includes a run that isn’t available to you. It may have been removed, or you may not have access to it.'
+            : comparison.error}
+        </p>
+        <button type="button" className="ev-button" onClick={comparison.retry}>
+          Try again
+        </button>
+      </div>
+    ) : !comparison.value ? (
+      <div
+        className="ev-skeleton cmp-loading"
+        aria-busy="true"
+        aria-label="Comparing runs"
+      >
+        <span className="ev-skeleton-line ev-skeleton-wide" />
+        <div className="ev-skeleton-tiles">
+          <span className="ev-skeleton-block" />
+          <span className="ev-skeleton-block" />
+          <span className="ev-skeleton-block" />
+        </div>
+      </div>
+    ) : comparison.value.status === 'mismatch' ? (
+      <Mismatch reasons={comparison.value.reasons} headingRef={resultHeading} />
+    ) : (
+      <ResultViews
+        response={comparison.value}
+        names={names}
+        headingRef={resultHeading}
+        view={view}
+        onView={setView}
+      />
+    ))
+
   return (
     <main className="secondary-view benchmark-page cmp-page">
       <div className="benchmark-width">
@@ -623,8 +772,7 @@ export function ComparePage({
         <p className="benchmark-lede">
           Put saved runs side by side to decide whether to switch. Each run is
           judged against a baseline you choose, with the same rules as Results.
-          A run can be worse or inconclusive; the Lab never names a winner the
-          evidence doesn’t support.
+          The Lab never names a winner the evidence doesn’t support.
         </p>
         <p role="status" className="visually-hidden">
           {announcement}
@@ -634,6 +782,20 @@ export function ComparePage({
             {linkProblem}
           </p>
         )}
+        {comparing && outcome}
+        {comparing && runs ? (
+          <details
+            className="cmp-change"
+            open={changing}
+            onToggle={(event) => setChanging(event.currentTarget.open)}
+          >
+            <summary>Change runs</summary>
+            {picker}
+          </details>
+        ) : (
+          picker
+        )}
+        {!comparing && outcome}
         {runs && (
           <TrackedBaselines
             runs={runs}
@@ -641,110 +803,6 @@ export function ComparePage({
             names={names}
           />
         )}
-        {list.error ? (
-          <div role="alert" className="ev-problem">
-            <p>{list.error}</p>
-            <button type="button" className="ev-button" onClick={list.retry}>
-              Try again
-            </button>
-          </div>
-        ) : !runs ? (
-          <div
-            className="ev-skeleton"
-            aria-busy="true"
-            aria-label="Loading saved runs"
-          >
-            <span className="ev-skeleton-line ev-skeleton-wide" />
-            <span className="ev-skeleton-line" />
-            <span className="ev-skeleton-line" />
-          </div>
-        ) : (
-          <Picker
-            runs={runs}
-            picked={selected}
-            baseline={chosenBaseline}
-            onToggle={(id) =>
-              setPicked(
-                selected.includes(id)
-                  ? selected.filter((item) => item !== id)
-                  : selected.length < MAX_RUNS
-                    ? [...selected, id]
-                    : selected,
-              )
-            }
-            onBaseline={(id) => {
-              setBaseline(id)
-              showResult.current = false
-              if (
-                query &&
-                query.ids.length === selected.length &&
-                selected.every((item) => query.ids.includes(item))
-              ) {
-                // The view is no longer the one a link asked for.
-                setView((before) => ({ ...before, linked: undefined }))
-                setQuery({ ids: query.ids, baseline: id })
-              }
-            }}
-            onCompare={() => {
-              showResult.current = true
-              setView(firstView)
-              setLinkProblem('')
-              const next = { ids: [...selected], baseline: chosenBaseline }
-              // Drop another comparison's link until this one has its own.
-              if (JSON.stringify(next) !== JSON.stringify(query))
-                window.history.replaceState(
-                  window.history.state,
-                  '',
-                  viewHashes.compare,
-                )
-              setQuery(next)
-            }}
-            names={names}
-          />
-        )}
-        {query &&
-          (comparison.error ? (
-            <div role="alert" className="ev-problem">
-              <p>
-                {comparison.gone && view.linked
-                  ? 'This link includes a run that isn’t available to you. It may have been removed, or you may not have access to it.'
-                  : comparison.error}
-              </p>
-              <button
-                type="button"
-                className="ev-button"
-                onClick={comparison.retry}
-              >
-                Try again
-              </button>
-            </div>
-          ) : !comparison.value ? (
-            <div
-              className="ev-skeleton cmp-loading"
-              aria-busy="true"
-              aria-label="Comparing runs"
-            >
-              <span className="ev-skeleton-line ev-skeleton-wide" />
-              <div className="ev-skeleton-tiles">
-                <span className="ev-skeleton-block" />
-                <span className="ev-skeleton-block" />
-                <span className="ev-skeleton-block" />
-              </div>
-            </div>
-          ) : comparison.value.status === 'mismatch' ? (
-            <Mismatch
-              reasons={comparison.value.reasons}
-              headingRef={resultHeading}
-            />
-          ) : (
-            <ResultViews
-              response={comparison.value}
-              names={names}
-              headingRef={resultHeading}
-              view={view}
-              onView={setView}
-            />
-          ))}
       </div>
     </main>
   )

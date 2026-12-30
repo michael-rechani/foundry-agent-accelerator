@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RunSuite } from '../evaluate'
 import { foundryAgentUrl } from '../foundry-links'
+import { agentDisplayName } from '../agent-names'
 import { caseHash, viewHashes } from '../navigation'
 import { subjectOf } from '../evaluate-report/report-model'
+import { CaseId } from '../evaluate-report/CaseId'
 import { getSuite } from './suites'
 import {
   failingCases,
@@ -42,7 +44,7 @@ function useSuitePoints(suite: RunSuite | undefined) {
 function CaseName({ item }: { item: FailingCase }) {
   return (
     <>
-      <code>{item.caseId}</code>
+      <CaseId id={item.caseId} />
       {item.repeat !== null && <> · repeat {item.repeat}</>}
     </>
   )
@@ -178,8 +180,9 @@ export function BenchmarkImprove({
           <>
             {fromCompare && (
               <p className="benchmark-from-compare">
-                From your comparison: <strong>{subject?.setup.label}</strong>{' '}
-                against {subject?.reference.label}.{' '}
+                From your comparison:{' '}
+                <strong>{agentDisplayName(subject?.setup.label ?? '')}</strong>{' '}
+                against {agentDisplayName(subject?.reference.label ?? '')}.{' '}
                 <a href={viewHashes.compare}>Back to Compare</a>
               </p>
             )}

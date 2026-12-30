@@ -204,6 +204,7 @@ test('keeps a link honest while the comparison changes', async ({ page }) => {
   await expect(page.locator('.cmp-results [role=alert]')).toBeFocused()
 
   // A new baseline leaves the link behind, so the address is written afresh.
+  await page.getByText('Change runs').click()
   await page.locator('.cmp-actions select').selectOption('lab-run-support-v2')
   await expect(page).not.toHaveURL(/sort=name/)
   await expect(page.locator('.cmp-results [role=alert]')).toHaveCount(0)

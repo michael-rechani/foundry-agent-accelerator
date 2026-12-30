@@ -385,7 +385,7 @@ export const modeWords: Record<ReportMode, string> = {
 
 export const modeMeanings: Record<ReportMode, string> = {
   recorded: 'Recorded: the numbers come from saved answers.',
-  live: 'Live: the numbers come from a real run.',
+  live: 'Measured in a real run.',
   imported: 'Imported: the numbers come from another tool.',
 }
 

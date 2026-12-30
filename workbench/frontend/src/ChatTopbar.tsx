@@ -250,7 +250,10 @@ export function ChatTopbar({
                       </div>
                       <p className="agent-info-scorecard-meta">
                         {scorecard.summary.cases} sample cases &times;{' '}
-                        {scorecard.summary.runs_per_case} runs
+                        {scorecard.summary.runs_per_case}{' '}
+                        {scorecard.summary.runs_per_case === 1
+                          ? 'repeat'
+                          : 'repeats'}
                         {' · '}
                         {scorecard.signed_off ? 'signed off' : 'not signed off'}
                         {' · '}

@@ -129,8 +129,10 @@ cost, times the questions to ask. Before a target has any, it assumes a typical 
 a hard provider-side billing limit. Stop prevents later questions and keeps completed
 outcomes; an in-flight question may already have incurred cost.
 
-The scorecard reads **Quick Check — indicative**, names `agent@version`, and describes
+The scorecard is headed with the agent's name and version (for example, **Document Assistant v2**), reads
+**Indicative result**, and describes
 the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
+The headline numbers come first, and **Saved case results** below them opens the per-case table.
 In **Words the answer must contain**, enter a short phrase the agent should actually say,
 such as `30 days`, not a description like “Describes the refund policy.” The inline
 preview shows what will be checked and warns about description-like text: more than five words, a
@@ -701,7 +703,7 @@ Leaving errors out must not hide an unreliable agent. A run is **inconclusive** 
 errored, or when any errored and fewer than 5 answers are left to score (`MAX_ERROR_SHARE` and `MIN_SCORED` in
 `scoring_contract.py`). Its report opens the limits with that, its headline ends in `inconclusive`, the quality tile
 says `Inconclusive: K of N not answered (errors)`, and the sample badge says `inconclusive`. Any errors at all are
-named on the quality tile. The sample badge counts the scored runs, not every question asked. Both report checkers
+named on the quality tile. The sample badge counts the scored answers, not every question asked. Both report checkers
 refuse a report whose pass rate isn't passed / scored from its `outcome_counts`.
 
 Above the cases that did not pass, a stacked bar shows passed, did not pass, blocked and no answer (error, not
@@ -821,7 +823,8 @@ or store prompts or responses. For offline CI, use the
 
 **Benchmarks → Compare** puts 2 to 4 saved runs side by side so you can decide whether to switch. Pick the runs,
 choose a baseline (the oldest picked run by default), and the Lab judges every other run against it with the same
-verdict rules Results serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)).
+verdict rules Results serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)). Once a comparison is
+open, its verdict comes first, and **Change runs** opens the run picker again.
 
 Runs are compared only when they asked the same questions. The picker groups runs by test set **and** fingerprint,
 and the server refuses runs whose dataset ids or fingerprints differ, or that were made or measured differently. A

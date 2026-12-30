@@ -167,7 +167,9 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
   await panel
     .getByRole('button', { name: 'Run 3 test calls', exact: true })
     .click()
-  await expect(panel).toContainText('2 of 3 runs passed the automatic checks')
+  await expect(panel).toContainText(
+    '2 of 3 answers passed the automatic checks',
+  )
   await panel
     .getByRole('listitem')
     .filter({ hasText: 'missing-deadline' })

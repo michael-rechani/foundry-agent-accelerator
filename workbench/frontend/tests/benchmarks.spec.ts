@@ -24,6 +24,7 @@ const discovered = {
   foundryVersions: [{ ...version, version: '3' }, version],
 }
 const target = 'support-agent@2'
+const shownTarget = 'support-agent v2'
 const quickCheckId = 'foundry-quick-check'
 const finishedAt = '2026-12-20T09:00:05Z'
 const quickCheckResult = run({
@@ -118,10 +119,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Open result', exact: true }).click()
     const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
     const first = heatmap.getByRole('button', {
-      name: /your-question-1.*Did not pass a check/,
+      name: /Question 1.*Did not pass a check/,
     })
     const second = heatmap.getByRole('button', {
-      name: /your-question-2.*Passed/,
+      name: /Question 2.*Passed/,
     })
     await expect(first).toHaveAttribute('tabindex', '0')
     await expect(second).toHaveAttribute('tabindex', '-1')
@@ -142,7 +143,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(first).toBeFocused()
     await page.keyboard.press('Enter')
     const drawer = page.getByRole('dialog', {
-      name: 'Case details: your-question-1',
+      name: 'Case details: Question 1',
     })
     await expect(drawer.getByRole('button', { name: 'Close' })).toBeFocused()
     await expect(drawer).toContainText('the expected point was not found')
@@ -247,7 +248,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       page.getByRole('heading', { name: 'Evaluate an agent' }),
     ).toBeVisible()
     const summary = page.getByRole('region', { name: 'What will run' })
-    await expect(summary).toContainText('support-agent · version 2')
+    await expect(summary).toContainText('support-agent v2')
     await expect(summary).toContainText('Your own questions · 2 questions')
     expect(evaluation.starts).toEqual([])
     await page.getByRole('button', { name: 'Start Quick Check' }).click()
@@ -272,7 +273,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         'Saved in this Lab. It is not one of the reference reports.',
       ),
     ).toBeVisible()
-    const scorecard = page.getByRole('article', { name: target })
+    const scorecard = page.getByRole('article', { name: shownTarget })
     await expect(scorecard.getByText('2 questions attempted')).toBeVisible()
     await expect(
       scorecard.getByText(version.model, { exact: true }).first(),
@@ -388,7 +389,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await next.click()
     await expect(
       page.getByRole('region', { name: 'What will run' }),
-    ).toContainText('support-agent · version 2')
+    ).toContainText('support-agent v2')
     expect(evaluation.starts).toEqual([])
   })
 }
@@ -424,7 +425,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page
         .getByRole('button', { name: 'Open result', exact: true })
         .click()
-      await expect(page.getByRole('article', { name: target })).toBeVisible()
+      await expect(
+        page.getByRole('article', { name: shownTarget }),
+      ).toBeVisible()
       const polls = evaluation.polled
       const toggle = page.getByRole('button', {
         name: 'Presenter view',
@@ -439,6 +442,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         page.getByText('Quick Check · Indicative', { exact: false }),
       ).toBeVisible()
       await expect(page.getByText(target, { exact: false })).toHaveCount(0)
+      await expect(page.getByText(shownTarget, { exact: false })).toHaveCount(0)
       await expect(page.locator('[href*="redacted-project"]')).toHaveCount(0)
       await expect(benchmarkNav(page)).toHaveCount(0)
       await page.keyboard.press('ArrowRight')
@@ -458,7 +462,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ).toBeVisible()
       await page.keyboard.press('ArrowRight')
       await expect(
-        page.getByRole('table', { name: /Check pass rate by kind/ }),
+        page.getByRole('heading', { name: 'Pass rate by kind of check' }),
       ).toBeVisible()
       await page.keyboard.press('ArrowLeft')
       await expect(
@@ -467,7 +471,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(evaluation.polled).toBe(polls)
       await page.keyboard.press('Escape')
       await expect(toggle).toBeFocused()
-      await expect(page.getByRole('article', { name: target })).toBeVisible()
+      await expect(
+        page.getByRole('article', { name: shownTarget }),
+      ).toBeVisible()
       await toggle.click()
       for (let index = 0; index < 4; index++)
         await page.keyboard.press('ArrowRight')
@@ -543,12 +549,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
       testInfo,
       `benchmark-improve-cases-${colorScheme}.png`,
     )
-    await item.getByRole('link', { name: /your-question-1 · repeat 1/ }).click()
+    await item.getByRole('link', { name: /Question 1 · repeat 1/ }).click()
     await expect(page).toHaveURL(
       /#benchmarks\/results\?case=your-question-1&repeat=1$/,
     )
     const drawer = page.getByRole('dialog', {
-      name: 'Case details: your-question-1',
+      name: 'Case details: Question 1',
     })
     await expect(drawer).toBeVisible()
   })
@@ -575,7 +581,7 @@ for (const entry of ['Chat', 'Browse agents', 'Connect'] as const) {
     await page.goto('/#benchmarks')
     await page.getByRole('button', { name: 'Open result', exact: true }).click()
     const oldRun = page.getByRole('heading', {
-      name: `Quick Check for ${target}`,
+      name: `Quick Check for ${shownTarget}`,
     })
     await expect(oldRun).toBeVisible()
     if (entry === 'Connect') {
@@ -586,7 +592,7 @@ for (const entry of ['Chat', 'Browse agents', 'Connect'] as const) {
       await openSetupStep(page, 'Run')
       await expect(
         page.getByRole('region', { name: 'What will run' }),
-      ).toContainText('version 3')
+      ).toContainText('support-agent v3')
     } else {
       await workspaceNav(page)
         .getByRole('button', {

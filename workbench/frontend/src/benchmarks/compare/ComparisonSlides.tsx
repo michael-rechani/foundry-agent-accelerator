@@ -29,8 +29,16 @@ export function VerdictSummary({
           <li key={run.name}>
             <VerdictBadge verdict={run.verdict.key} label={run.verdict.label} />
             <div>
-              <p>{run.headline}</p>
-              <p>{run.verdict.meaning}</p>
+              <p>
+                {view.runs.length > 1 &&
+                  (run.verdict.key === 'inconclusive' ||
+                    run.verdict.key === 'ok') && <strong>{run.name}. </strong>}
+                {run.verdict.key === 'inconclusive'
+                  ? run.next
+                  : run.verdict.key === 'ok'
+                    ? run.verdict.meaning
+                    : run.headline}
+              </p>
             </div>
           </li>
         ))}
@@ -182,7 +190,7 @@ export function ComparisonSlides({
     ]
     return kinds.length ? (
       <RunTable
-        caption={`Check pass rate by kind · ${view.measured ? 'Measured where available' : 'Not assessed'}`}
+        caption={view.measured ? 'Measured where available' : 'Not assessed'}
         sides={sides}
         head="Kind of check"
       >

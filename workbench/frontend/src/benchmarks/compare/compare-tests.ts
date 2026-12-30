@@ -406,7 +406,7 @@ export function conclusion(
     improvement: [name, ` shows an improvement over ${against}.`],
     regression: [name, ` shows a regression against ${against}.`],
     ok: [name, ` stays within the limits against ${against}.`],
-    inconclusive: [name, ` can’t be told apart from ${against} yet.`],
+    inconclusive: [name, ` against ${against}: inconclusive.`],
   }[delta.verdict]
   const passed = (row: SetupMetrics) =>
     row.passes === null

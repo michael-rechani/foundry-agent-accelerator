@@ -23,6 +23,7 @@ export const MIN_COMPARABLE_RUNS = 3
 export { MIN_SCORED_ANSWERS }
 
 import { formatPercent } from '../../format-percent.ts'
+import { agentDisplayName, builtInSetName } from '../../agent-names.ts'
 import {
   MIN_SCORED_ANSWERS,
   overlaps,
@@ -384,7 +385,9 @@ const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
 export const testSetLabel = (id: string) =>
-  /^custom-\d{14}-[a-f0-9]{6}$/.test(id) ? `Custom run ${id.slice(7)}` : id
+  /^custom-\d{14}-[a-f0-9]{6}$/.test(id)
+    ? `Custom run ${id.slice(7)}`
+    : (builtInSetName(id) ?? id)
 
 export const completionLabel = (point: TrendPoint) => {
   if (point.completion === 'complete') return ''
@@ -849,7 +852,7 @@ export function describeRange(
   filters: TrendFilters,
 ): string {
   if (!runs) return ''
-  const body = `${plural(runs, 'run')} in the last ${filters.days} days for ${filters.agent}`
+  const body = `${plural(runs, 'run')} in the last ${filters.days} days for ${agentDisplayName(filters.agent)}`
   return grouped
     ? `${body}. Shown as ${plural(rows.length, 'daily point')}.`
     : `${body}.`

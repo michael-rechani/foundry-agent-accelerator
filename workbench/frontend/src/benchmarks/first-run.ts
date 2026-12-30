@@ -2,6 +2,7 @@
 // what the Lab actually answered; a step is only "done" when there is data behind it.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 import type { FoundryAgent, SavedRun } from '../evaluate.ts'
+import { agentDisplayName } from '../agent-names.ts'
 
 export type StepState = 'done' | 'next' | 'attention' | 'checking' | 'later'
 
@@ -36,7 +37,8 @@ export const stepStateWords: Record<StepState, string> = {
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`
 
-const display = (agent: string) => agent.replace(/^foundry:/, '')
+const display = (agent: string) =>
+  agentDisplayName(agent.replace(/^foundry:/, ''))
 
 export const noAgentsDetail = (project: string) =>
   `No agents in ${project ? `the ${project} project` : 'the connected Foundry project'} yet. Create an agent in Foundry and deploy a version, then reload. If you expected agents here, ask your Lab admin to check that the Lab’s managed identity has the Foundry User role on the project.`
@@ -62,7 +64,7 @@ export function firstRunSteps({
   const foundryPin = draft.agent.startsWith('foundry:') && !!draft.version
   const chosen = draft.agent.startsWith('foundry:')
     ? draft.version
-      ? `${display(draft.agent)} · version ${draft.version}`
+      ? `${display(draft.agent)} v${draft.version}`
       : ''
     : draft.agent
       ? display(draft.agent)
@@ -133,7 +135,7 @@ export function firstRunSteps({
               : chosen
                 ? `Chosen: ${chosen}.`
                 : tested
-                  ? `Your latest run tested ${tested.label || display(tested.agent)}.`
+                  ? `Your latest run tested ${tested.label ? agentDisplayName(tested.label) : display(tested.agent)}.`
                   : 'Choose the agent and the exact version to test, so every result names what was checked.',
     },
     foundryPin

@@ -68,9 +68,10 @@ import {
   type EvaluateRun,
   type RunState,
   type TestSet,
-  spentWords,
+  stoppedNotice,
 } from './evaluate'
 import { qualityUsdAtMost } from './quality-scores'
+import { agentDisplayName, placeTags, suiteDisplayName } from './agent-names'
 
 const sentenceCase = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1)
@@ -173,7 +174,9 @@ export function RunPanel({
       })
   }
 
-  const name = run ? run.label || agentLabel(run.agent) : 'the agent'
+  const name = agentDisplayName(
+    run ? run.label || agentLabel(run.agent) : 'the agent',
+  )
   const foundry = run?.agent.startsWith('foundry:')
   const live = run && !isFinal(run.state)
   return (
@@ -194,7 +197,9 @@ export function RunPanel({
       {run && (
         <p className="eval-run-meta">
           <StateChip state={run.state} />
-          {run.testSetLabel && <span>{run.testSetLabel}</span>}
+          {run.testSetLabel && (
+            <span>{suiteDisplayName(run.testSetLabel)}</span>
+          )}
           {run.benchmark && <span>Benchmark · {run.repeats} repeats</span>}
           {run.startedAt && <span>Started {when(run.startedAt)}</span>}
         </p>
@@ -224,19 +229,29 @@ export function RunPanel({
       )}
       {run?.state === 'stopped' && (
         <p className="exp-notice eval-notice" role="status">
-          {run.stopNote ? `${run.stopNote} ` : ''}
-          {run.spentUsd === null
-            ? 'Stopped early. What it spent is unknown.'
-            : `Stopped early after spending ${spentWords(run)}.`}{' '}
-          {run.progress.done
-            ? 'The results below cover only what finished.'
-            : 'Nothing had finished, so there are no results.'}
+          {stoppedNotice(run)}
         </p>
       )}
       {run?.state === 'interrupted' && (
         <p className="exp-notice eval-notice" role="status">
           Partial results. {run.stopNote || 'This run did not finish.'}
         </p>
+      )}
+      {run?.quality?.state === 'scoring' && (
+        <p className="eval-quality-status" role="status">
+          <LoaderCircle size={14} className="spin" aria-hidden="true" />
+          Scoring answers with Foundry evaluators&hellip;
+        </p>
+      )}
+      {run?.report && (
+        <div className="eval-report">
+          <LabRunReport
+            report={run.report}
+            agentLabels={{ [run.agent]: name }}
+            keptTextRunId={run.keepText ? run.runId : undefined}
+            quality={run.quality}
+          />
+        </div>
       )}
       {run && (live || run.cases) && (
         <RunProgress run={run}>
@@ -258,22 +273,6 @@ export function RunPanel({
             </button>
           )}
         </RunProgress>
-      )}
-      {run?.quality?.state === 'scoring' && (
-        <p className="eval-quality-status" role="status">
-          <LoaderCircle size={14} className="spin" aria-hidden="true" />
-          Scoring answers with Foundry evaluators&hellip;
-        </p>
-      )}
-      {run?.report && (
-        <div className="eval-report">
-          <LabRunReport
-            report={run.report}
-            agentLabels={{ [run.agent]: name }}
-            keptTextRunId={run.keepText ? run.runId : undefined}
-            quality={run.quality}
-          />
-        </div>
       )}
     </section>
   )
@@ -405,6 +404,14 @@ export function EvaluateAgentView({
         ]
       : []),
   ]
+  // Where the Lab copy and the Foundry copy of one agent are both listed, a quiet tag tells them apart.
+  const agentKey = (item: EvaluateAgent) =>
+    item.kind === 'foundry' ? item.id : item.label
+  const place = placeTags(list.map(agentKey))
+  const optionName = (item: EvaluateAgent) =>
+    [agentDisplayName(item.label), place(agentKey(item))]
+      .filter(Boolean)
+      .join(' · ')
   const agent: EvaluateAgent | undefined =
     list.find((item) => item.id === pickedAgent) ??
     (pickedAgent.startsWith('foundry:') ? undefined : list[0])
@@ -503,7 +510,7 @@ export function EvaluateAgentView({
                 )
                 .map((item) => ({
                   id: foundryTarget(foundryName, item.version),
-                  label: `${foundryName} · version ${item.version}`,
+                  label: `${agentDisplayName(foundryName)} v${item.version}`,
                 }))
             : []),
           ...(chosenSuite
@@ -513,7 +520,7 @@ export function EvaluateAgentView({
                 )
                 .map((item) => ({
                   id: foundryTarget(item.name, item.latestVersion),
-                  label: `${item.name} · version ${item.latestVersion}`,
+                  label: `${agentDisplayName(item.name)} v${item.latestVersion}`,
                 }))
             : []),
           ...(agents.value ?? [])
@@ -523,7 +530,7 @@ export function EvaluateAgentView({
                 (item.kind === 'library' || item.kind === 'own') &&
                 item.testSetIds.includes(set.id),
             )
-            .map((item) => ({ id: item.id, label: item.label })),
+            .map((item) => ({ id: item.id, label: optionName(item) })),
         ]
   const extras = extraTargets.filter((id) =>
     compareCandidates.some((item) => item.id === id),
@@ -534,8 +541,10 @@ export function EvaluateAgentView({
   const targetLabel = (id: string) =>
     id === target
       ? foundry
-        ? `${foundryName} · version ${version?.version ?? ''}`
-        : (agent?.label ?? id)
+        ? `${agentDisplayName(foundryName)} v${version?.version ?? ''}`
+        : agent
+          ? optionName(agent)
+          : id
       : (compareCandidates.find((item) => item.id === id)?.label ?? id)
   const extrasKey = extras.join(',')
   useEffect(() => {
@@ -578,9 +587,16 @@ export function EvaluateAgentView({
     withQuality,
   )
   const labelFor = (id: string) =>
-    id.startsWith('foundry:')
-      ? id.slice('foundry:'.length)
-      : (list.find((item) => item.id === id)?.label ?? id)
+    agentDisplayName(
+      id.startsWith('foundry:')
+        ? id.slice('foundry:'.length)
+        : (list.find((item) => item.id === id)?.label ?? id),
+    )
+  const savedPlace = placeTags((saved.value ?? []).map((item) => item.agent))
+  const savedName = (agent: string, label: string) =>
+    savedPlace(agent)
+      ? agentDisplayName((label || labelFor(agent)).replace(/@\d+$/, ''))
+      : agentDisplayName(label || labelFor(agent))
   const reportId = agent ? referenceReportFor(agent.id) : undefined
   const importedIssue =
     agent?.kind === 'imported' &&
@@ -834,7 +850,7 @@ export function EvaluateAgentView({
                                 .filter((item) => item.kind === 'library')
                                 .map((item) => (
                                   <option key={item.id} value={item.id}>
-                                    {item.label}
+                                    {optionName(item)}
                                   </option>
                                 ))}
                             </optgroup>
@@ -845,7 +861,7 @@ export function EvaluateAgentView({
                                 .filter((item) => item.kind === 'own')
                                 .map((item) => (
                                   <option key={item.id} value={item.id}>
-                                    {item.label}
+                                    {optionName(item)}
                                   </option>
                                 ))}
                             </optgroup>
@@ -856,13 +872,19 @@ export function EvaluateAgentView({
                                 <option
                                   key={item.name}
                                   value={`foundry:${item.name}`}
+                                  title={item.name}
                                 >
-                                  {item.name} · Foundry{' '}
-                                  {item.kind === 'prompt'
-                                    ? 'prompt agent'
-                                    : item.kind === 'hosted'
-                                      ? 'hosted agent'
-                                      : 'agent'}
+                                  {agentDisplayName(item.name)} ·{' '}
+                                  {place(
+                                    `foundry:${item.name}@${(item.name === foundryName && version?.version) || item.latestVersion}`,
+                                  ) ??
+                                    `Foundry ${
+                                      item.kind === 'prompt'
+                                        ? 'prompt agent'
+                                        : item.kind === 'hosted'
+                                          ? 'hosted agent'
+                                          : 'agent'
+                                    }`}
                                 </option>
                               ))}
                             </optgroup>
@@ -910,7 +932,7 @@ export function EvaluateAgentView({
                             onClick={() => onOpenChat(agent.id)}
                           >
                             <MessageSquare size={13} aria-hidden="true" />
-                            Chat with {agent.label}
+                            Chat with {agentDisplayName(agent.label)}
                           </button>
                           {reportId && (
                             <button
@@ -1644,10 +1666,15 @@ export function EvaluateAgentView({
                 {saved.value.map((item) => (
                   <li key={item.runId} className="eval-saved-row">
                     <div className="eval-saved-text">
-                      <strong>{item.label || labelFor(item.agent)}</strong>
+                      <strong title={item.agent}>
+                        {savedName(item.agent, item.label)}
+                      </strong>
                       {item.headline && <span>{item.headline}</span>}
                       <span className="eval-saved-meta">
                         <StateChip state={item.state} />
+                        {savedPlace(item.agent) && (
+                          <span>{savedPlace(item.agent)}</span>
+                        )}
                         {item.finishedAt && (
                           <span>{when(item.finishedAt)}</span>
                         )}
@@ -1656,7 +1683,7 @@ export function EvaluateAgentView({
                     <button
                       type="button"
                       className="eval-secondary"
-                      aria-label={`Open the run for ${item.label || labelFor(item.agent)}`}
+                      aria-label={`Open the run for ${savedName(item.agent, item.label)}`}
                       onClick={() => {
                         onSavedRunOpened(item.runId, item.agent)
                       }}

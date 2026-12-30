@@ -257,7 +257,7 @@ for (const mode of ['light', 'dark']) {
     await shot(page, testInfo, `quick-check-picker-${mode}`)
     await startCheck.click()
     await expect(
-      page.getByRole('heading', { name: 'Quick Check for sample-travel@2' }),
+      page.getByRole('heading', { name: 'Quick Check for sample-travel v2' }),
     ).toBeVisible()
     await expect(
       page.getByRole('progressbar', { name: 'Test cases checked' }),
@@ -271,12 +271,12 @@ for (const mode of ['light', 'dark']) {
       await route.fulfill({ json: { state: 'stopped' } })
     })
     await page.getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(page.getByText('Quick Check — indicative')).toBeVisible()
+    await expect(page.getByText('Indicative result')).toBeVisible()
     await expect(page.getByText('Ready to ship', { exact: true })).toHaveCount(
       0,
     )
     await expect(
-      page.getByRole('heading', { name: 'sample-travel@2', exact: true }),
+      page.getByRole('heading', { name: 'sample-travel v2', exact: true }),
     ).toBeVisible()
     await expect(
       page.getByText(
@@ -335,8 +335,9 @@ for (const mode of ['light', 'dark']) {
     await expect(
       page.getByText('Estimated token cost', { exact: true }),
     ).toBeVisible()
+    const chart = { name: 'Pass rate of each repeat' }
     await expect(
-      page.getByText('Pass rate of each repeat', { exact: true }),
+      page.getByRole('figure', chart).or(page.getByRole('group', chart)),
     ).toHaveCount(0)
     await expect(
       page.getByText('The results below cover only what finished.', {
@@ -1279,6 +1280,29 @@ test('a run shows live progress with spend against its cap, and can be stopped',
 
 const zeroCost = /\$0(\.0*)?(?![.\d])/
 
+test('a run stopped before anything finishes says so once, with what it spent', async ({
+  page,
+}) => {
+  await openEvaluateView(page, {
+    polls: [
+      run({
+        state: 'stopped',
+        progress: { done: 0, total: 5 },
+        spentUsd: null,
+        cases: [],
+        message:
+          'You stopped the run. The report covers the questions answered so far.',
+      }),
+    ],
+  })
+  await start(page).click()
+  await expect(page.getByText(/Nothing had finished/)).toHaveText(
+    'You stopped the run. Nothing had finished, so there are no results. What it spent is unknown.',
+  )
+  await expect(page.getByRole('main')).not.toContainText('Stopped early')
+  await expect(page.getByRole('main')).not.toContainText('report covers')
+})
+
 for (const [name, spentUsd, unknownCostQuestions, live, stopped] of [
   [
     'unknown',
@@ -1944,10 +1968,10 @@ for (const mode of ['light', 'dark']) {
 
     const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
     await heatmap
-      .getByRole('button', { name: /your-question-1.*Did not pass a check/ })
+      .getByRole('button', { name: /Question 1.*Did not pass a check/ })
       .click()
     const drawer = page.getByRole('dialog', {
-      name: 'Case details: your-question-1',
+      name: 'Case details: Question 1',
     })
     await expect(drawer).toContainText(keptQuestion)
     await expect(drawer).toContainText(keptAnswer)
@@ -1997,11 +2021,11 @@ test('kept text leaves the page at its expiry, even with the drawer open', async
   await start(page).click()
   const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
   const row = heatmap.getByRole('button', {
-    name: /your-question-1.*Did not pass a check/,
+    name: /Question 1.*Did not pass a check/,
   })
   await row.click()
   const drawer = page.getByRole('dialog', {
-    name: 'Case details: your-question-1',
+    name: 'Case details: Question 1',
   })
   await expect(drawer).toContainText(keptQuestion)
   const reads = mock.textReads
@@ -2064,10 +2088,10 @@ test('kept text in case details belongs to the repeat of the cell opened', async
   await start(page).click()
   const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
   await heatmap
-    .getByRole('button', { name: /your-question-1.*Repeat 2: Did not pass/ })
+    .getByRole('button', { name: /Question 1.*Repeat 2: Did not pass/ })
     .click()
   const drawer = page.getByRole('dialog', {
-    name: 'Case details: your-question-1',
+    name: 'Case details: Question 1',
   })
   await expect(drawer).toContainText('Repeat 2')
   await expect(drawer).toContainText(keptAnswer)
@@ -2099,10 +2123,10 @@ test('kept text needs sign-in, and someone else sees none', async ({
   expect(mock.starts[0]).not.toHaveProperty('keepText')
   await page
     .getByRole('region', { name: 'Failure heatmap' })
-    .getByRole('button', { name: /your-question-2.*Passed/ })
+    .getByRole('button', { name: /Question 2.*Passed/ })
     .click()
   const drawer = page.getByRole('dialog', {
-    name: 'Case details: your-question-2',
+    name: 'Case details: Question 2',
   })
   await expect(drawer).toContainText('Text not available.')
   await expect(drawer).toContainText('Gave an answer: passed')

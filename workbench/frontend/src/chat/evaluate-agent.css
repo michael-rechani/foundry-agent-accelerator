@@ -467,6 +467,12 @@
 .eval-live-cases thead {
   color: var(--text-secondary);
 }
+.eval-cases-more > summary {
+  margin-bottom: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
 
 /* Saved runs. */
 .eval-saved {

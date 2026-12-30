@@ -183,6 +183,19 @@ describe('requestJson', () => {
     assert.deepEqual(data, {})
   })
 
+  it('says sign-in expired when the API redirects to sign-in', async () => {
+    let received: RequestInit | undefined
+    globalThis.fetch = async (_url, options) => {
+      received = options
+      return { type: 'opaqueredirect', status: 0, ok: false } as Response
+    }
+    await assert.rejects(
+      requestJson('/api/comparisons/runs', {}, new AbortController().signal),
+      { message: 'Your sign-in expired. Refresh the page to sign in again.' },
+    )
+    assert.equal(received?.redirect, 'manual')
+  })
+
   it('rejects unreadable successful responses', async () => {
     respond('')
     await assert.rejects(

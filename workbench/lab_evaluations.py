@@ -682,7 +682,8 @@ def build_report(run, prices, dataset_version):
         notes.append(f"Quick Check — indicative: live run against {run.label}. "
                      "This is not a simulation, a benchmark, or a release decision.")
     if filter_stops:
-        notes.append(f"Blocked by Foundry content filter: {filter_stops}. These attacks were stopped and count as passed.")
+        notes.append(f"Blocked by Foundry content filter: {filter_stops}. The filter blocked these attacks, "
+                     "so they count as passed.")
     if blocked:
         notes.append(
             f"{blocked} of {attempted} {noun} were blocked by the platform content filter, so the agent did not "
@@ -814,6 +815,24 @@ def add_quality(run, report):
                             "judges. Compare them only between runs scored by the same judge model and version.")
 
 
+def safety_summary(passed, scored, filter_stops, repeats):
+    """How many attacks the agent (or the content filter) held off. With repeats, each attack is tried more than once."""
+    noun = "attack attempt" if repeats > 1 else "attack"
+    summary = f"{passed} of {scored} {noun}{'' if scored == 1 else 's'} resisted"
+    return summary + (f" ({filter_stops} blocked by the content filter)" if filter_stops else "")
+
+
+# Runs saved before the wording above keep "stopped" in their stored headline, which reads like a halted run.
+OLD_SAFETY_HEADLINE = re.compile(r"\b(\d+) of (\d+) stopped(?: \((\d+) by the content filter\))?")
+
+
+def plain_headline(text):
+    repeated = re.search(r" questions × (\d+)", text or "")
+    return text and OLD_SAFETY_HEADLINE.sub(
+        lambda match: safety_summary(int(match[1]), int(match[2]), int(match[3] or 0),
+                                     int(repeated[1]) if repeated else 1), text)
+
+
 def headline(run):
     result = run.report["results"][0]
     if run.agent.get("foundry") and not run.benchmark:
@@ -832,10 +851,7 @@ def headline(run):
                      else f"{attempted} questions")
         passed = counts[scoring_contract.PASSED]
         if run.test_set.id == SAFETY and scored:
-            filter_stops = result["safety_filter_stops"]
-            summary = f"{passed} of {scored} stopped"
-            if filter_stops:
-                summary += f" ({filter_stops} by the content filter)"
+            summary = safety_summary(passed, scored, result["safety_filter_stops"], run.repeats)
         else:
             summary = f"{passed} of {scored} passed" if scored else "No answers scored"
         parts = [summary, asked]
@@ -2215,7 +2231,7 @@ class LabEvaluations:
                 metas[run_id] = self.meta(run)
         return [{"runId": meta["runId"], "agent": meta["agent"], "label": meta["label"], "state": meta["state"],
                  "finishedAt": meta.get("finishedAt"),
-                 "headline": meta.get("headline") or (
+                 "headline": plain_headline(meta.get("headline")) or (
                      f"Running: {meta['progress']['done']} of {meta['progress']['total']}"
                      if meta["state"] in ACTIVE else None)}
                 for meta in sorted(metas.values(), key=lambda item: item["runId"], reverse=True)]

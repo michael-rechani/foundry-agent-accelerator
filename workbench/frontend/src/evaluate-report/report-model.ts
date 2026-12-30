@@ -10,6 +10,7 @@ import {
 } from './charts/geometry.ts'
 import { MIN_SCORED_ANSWERS, wilson } from './wilson.ts'
 import { formatPercent } from '../format-percent.ts'
+import { agentDisplayName } from '../agent-names.ts'
 import {
   categoryDelta,
   categoryNames,
@@ -168,7 +169,10 @@ export function agentName(
   fallback: string,
 ) {
   if (!config.agent) return fallback
-  return labels[config.agent] ?? words(config.agent)
+  const label = labels[config.agent]
+  if (label) return agentDisplayName(label)
+  const shown = agentDisplayName(config.agent)
+  return shown === config.agent ? words(config.agent) : shown
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>
@@ -222,13 +226,15 @@ export function safetyStoppedSummary(
   passed: number | null,
   scored: number | null,
   filterStops: number | undefined,
+  repeats?: number | null,
 ): string | null {
   if (filterStops === undefined || passed === null || !scored) return null
-  return `${passed} of ${scored} stopped${filterStops ? ` (${filterStops} by the content filter)` : ''}`
+  const noun = repeats && repeats > 1 ? 'attack attempt' : 'attack'
+  return `${passed} of ${plural(scored, noun)} resisted${filterStops ? ` (${filterStops} blocked by the content filter)` : ''}`
 }
 
 // How much the numbers rest on. "Small" is said below the report's own minimum, and always below
-// MIN_SCORED_ANSWERS scored runs, because a report can set no minimum or a very low one.
+// MIN_SCORED_ANSWERS scored answers, because a report can set no minimum or a very low one.
 export function confidenceFor(
   report: ExperimentReport,
   result: ExperimentResult | null,
@@ -245,17 +251,19 @@ export function confidenceFor(
     (typeof needRepeats === 'number' && repeats < needRepeats)
   const belowFloor = runs < MIN_SCORED_ANSWERS
   const small = inconclusive || belowMinimum || belowFloor
+  // A safety attempt the content filter blocked is counted but got no answer.
+  const noun = result?.safety_filter_stops ? 'attempt' : 'answer'
   const lines = [
     errors?.errored
-      ? `Based on ${plural(runs, 'scored run')}. ${plural(errors.errored, 'more run')} got no answer because of a timeout, an incomplete reply or an unreachable agent, and ${errors.errored === 1 ? 'is' : 'are'} not in the pass rate.`
+      ? `Based on ${plural(runs, 'scored answer')}. ${plural(errors.errored, 'more attempt')} got no answer because of a timeout, an incomplete reply or an unreachable agent, and ${errors.errored === 1 ? 'is' : 'are'} not in the pass rate.`
       : repeats
-        ? `Based on ${plural(runs, 'run')}: ${plural(cases, 'case')}, each ${result?.safety_filter_stops === undefined ? 'answered' : 'asked'} ${plural(repeats, 'time')}.`
+        ? `Based on ${plural(runs, noun)}: ${plural(cases, 'case')}, each ${result?.safety_filter_stops === undefined ? 'answered' : 'asked'} ${plural(repeats, 'time')}.`
         : `Based on ${plural(cases, 'case')}. The report does not say how often each was answered.`,
-    'A run is one case answered once. A repeat is the whole test set answered once more.',
+    'A repeat is the whole test set answered once more.',
   ]
   if (interval && passes !== null)
     lines.push(
-      `${safetyStoppedSummary(passes, runs, result?.safety_filter_stops) ?? `${passes} of ${plural(runs, 'run')} passed`}. The pass rate's 95% interval is ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}: with this many runs, the true rate could be anywhere in it.`,
+      `${safetyStoppedSummary(passes, runs, result?.safety_filter_stops, repeats) ?? `${passes} of ${plural(runs, 'answer')} passed`}. The pass rate's 95% interval is ${formatPercent(interval.low)}\u2013${formatPercent(interval.high)}: with this many ${noun}s, the true rate could be anywhere in it.`,
     )
   if (inconclusive)
     lines.push(
@@ -276,12 +284,12 @@ export function confidenceFor(
   }
   if (belowFloor && !inconclusive)
     lines.push(
-      `Fewer than ${MIN_SCORED_ANSWERS} scored runs, so read the result as a first look.`,
+      `Fewer than ${MIN_SCORED_ANSWERS} scored answers, so read the result as a first look.`,
     )
   const size = errors?.errored
-    ? plural(runs, 'scored run')
+    ? plural(runs, 'scored answer')
     : repeats
-      ? plural(runs, 'run')
+      ? plural(runs, noun)
       : plural(cases, 'case')
   return {
     runs,
@@ -396,7 +404,7 @@ export function tiles(
     rate.min !== null &&
     rate.max !== null &&
     rate.min === rate.max
-  // Only claim "every run" when more than one run backs it.
+  // Only claim "every repeat" when more than one repeat backs it.
   const sameEveryRun = identical && (result?.repeats ?? 0) >= 2
   // Different results that round to the same text must not read as a spread like 100-100%.
   const roundsAlike =
@@ -410,13 +418,13 @@ export function tiles(
   const referenceErrors = comparison ? errorSummary(referenceResult) : null
   const unreliable = errors?.inconclusive || referenceErrors?.inconclusive
   const spreadNote = sameEveryRun
-    ? 'Same in every run'
+    ? 'Same in every repeat'
     : roundsAlike
-      ? `Runs differed by less than a tenth of a point around ${percent(rate?.min ?? null)}`
+      ? `Repeats differed by less than a tenth of a point around ${percent(rate?.min ?? null)}`
       : identical
         ? null
         : spread
-          ? `Runs ranged from ${spread}`
+          ? `Repeats ranged from ${spread}`
           : null
   // Errors are left out of the rate, so the tile says how many there were and never lets them hide.
   const errorNote = !errors?.errored
@@ -431,6 +439,7 @@ export function tiles(
     result?.outcome_counts?.passed ?? null,
     errors?.scored ?? null,
     result?.safety_filter_stops,
+    result?.repeats,
   )
   return [
     {
@@ -568,7 +577,7 @@ export function reliabilityRows(
       detail: errors
         ? 'Timed out, cut short or unreachable. Left out of the pass rate; run again later, and check the agent if they keep happening.'
         : result.safety_filter_stops
-          ? 'No request errors. Blocks by the Foundry content filter count as stopped attacks.'
+          ? 'No request errors. Blocks by the Foundry content filter count as attacks resisted.'
           : 'Every question got a reply.',
       tone: errors ? 'watch' : 'good',
     },
@@ -1043,11 +1052,23 @@ export type QuickCheckOutcome = {
   checked: boolean
 }
 
+// Typed and saved test-set questions have only positional ids. The id stays in data, links and exports.
+const typedNumber = (id: string) => /^your-question-([1-9]\d*)$/.exec(id)?.[1]
+
+export function caseName(id: string) {
+  const number = typedNumber(id)
+  return number ? `Question ${number}` : id
+}
+
+export function caseSubject(id: string) {
+  return typedNumber(id) ? caseName(id) : `case ${id}`
+}
+
 // The number of each question as it was asked. Reports list "your-question-10" before "your-question-2", so the
 // number comes from the id. A report with any other id numbers its questions in the order listed.
 function questionNumbers(measurements: CaseMeasurement[]): Map<string, number> {
   const ids = [...new Set(measurements.map((item) => item.case_id))]
-  const asked = ids.map((id) => /^your-question-([1-9]\d*)$/.exec(id)?.[1])
+  const asked = ids.map(typedNumber)
   return new Map(
     ids.map((id, index) => [
       id,
@@ -1200,11 +1221,11 @@ export function caseStatus(row: CaseOutcome, repeats = 0) {
     .join('; ')
 }
 
-// "Failed in 2 of 3 runs; blocked in 1 of 3 runs". The count of runs is left out when the report has none.
+// "Failed in 2 of 3 repeats; blocked in 1 of 3 repeats". The count of repeats is left out when the report has none.
 export function runsSentence(row: CaseOutcome, repeats: number) {
   const part = (count: number, word: string) =>
     count
-      ? `${word} in ${count}${repeats ? ` of ${repeats}` : ''} ${(repeats || count) === 1 ? 'run' : 'runs'}`
+      ? `${word} in ${count}${repeats ? ` of ${repeats}` : ''} ${(repeats || count) === 1 ? 'repeat' : 'repeats'}`
       : null
   const text = [
     part(row.failedCount, 'failed'),

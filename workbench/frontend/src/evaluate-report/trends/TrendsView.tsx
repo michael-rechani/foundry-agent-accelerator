@@ -43,6 +43,7 @@ import {
   type TrendOrigin,
   type TrendsData,
 } from './trends-model'
+import { agentDisplayName, placeTags } from '../../agent-names'
 
 export type OpenRun = { runId: string; origin: TrendOrigin; agent: string }
 
@@ -442,7 +443,11 @@ export function TrendsView({
   const ready = trends.status === 'ready' ? trends.result : null
   const data = ready?.kind === 'ok' ? ready.data : null
   const filters = data ? settle(data, picked) : picked
-  const label = (id: string) => agentLabels[id] ?? id
+  const place = placeTags(data?.agents ?? [])
+  const label = (id: string) =>
+    [agentDisplayName(agentLabels[id] ?? id), place(id)]
+      .filter(Boolean)
+      .join(' · ')
   const empty = !!data && data.points.length === 0
 
   const change = (next: Partial<TrendFilters>) =>
@@ -536,7 +541,7 @@ export function TrendsView({
                 }
               >
                 {data.agents.map((id) => (
-                  <option key={id} value={id}>
+                  <option key={id} value={id} title={id}>
                     {label(id)}
                   </option>
                 ))}
@@ -559,7 +564,7 @@ export function TrendsView({
               >
                 <option value={ALL_TEST_SETS}>All test sets</option>
                 {testSetsOf(data, filters.agent, filters.origin).map((set) => (
-                  <option key={set} value={set}>
+                  <option key={set} value={set} title={set}>
                     {testSetLabel(set)}
                   </option>
                 ))}
@@ -574,7 +579,7 @@ export function TrendsView({
                 <option value={ALL_SETUPS}>All models and instructions</option>
                 {setupsOf(data, filters.agent, filters.origin).map((setup) => (
                   <option key={setup.key} value={setup.key}>
-                    {setup.label}
+                    {agentDisplayName(setup.label)}
                   </option>
                 ))}
               </select>

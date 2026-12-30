@@ -16,6 +16,8 @@ import {
 import { buildAttemptTrace } from '../../evaluate-report/case-trace'
 import { useKeptText } from '../../evaluate-report/kept-text'
 import {
+  caseName,
+  caseSubject,
   heatmapLabels,
   type ReportOrigin,
 } from '../../evaluate-report/report-model'
@@ -222,7 +224,7 @@ export function SideBySide({
     return (
       <section className="cmp-section" aria-labelledby="cmp-side-title">
         <h2 id="cmp-side-title" tabIndex={-1}>
-          The repeat in this link isn’t recorded for {row.caseId}
+          The repeat in this link isn’t recorded for {caseName(row.caseId)}
         </h2>
         <p>The test is in this comparison, but not that repeat of it.</p>
         <button
@@ -295,7 +297,7 @@ export function SideBySide({
         </button>
         <p role="status">
           Test {at + 1} of {shown.length}
-          <span className="visually-hidden">: {row.caseId}</span>
+          <span className="visually-hidden">: {caseName(row.caseId)}</span>
           {activeFilterCount(filters) > 0 && ' that match the filters'}
         </p>
         <button
@@ -316,7 +318,7 @@ export function SideBySide({
         </button>
       </div>
       <header className="cmp-side-head">
-        <h2 tabIndex={-1}>{row.caseId}</h2>
+        <h2 tabIndex={-1}>{caseName(row.caseId)}</h2>
         <span className="cmp-quiet">{kind}</span>
         <ChangeBadge change={row.change} />
         {row.reason && <p className="cmp-quiet">{row.reason}</p>}
@@ -389,7 +391,7 @@ export function SideBySide({
         (side, attempt) => (
           <TraceView
             key={`${row.key}|${chosen}|${runs[side].id}`}
-            title={`Trace of ${row.caseId}, ${tags[side].toLowerCase()}`}
+            title={`Trace of ${caseSubject(row.caseId)}, ${tags[side].toLowerCase()}`}
             trace={buildAttemptTrace(attempt.cell, {
               caseId: row.caseId,
               kindTitle: kind,

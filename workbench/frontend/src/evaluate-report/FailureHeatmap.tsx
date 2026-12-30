@@ -20,6 +20,7 @@ import { caseForHash } from '../navigation'
 import { useModalDialog } from '../use-modal-dialog'
 import {
   caseHeatmap,
+  caseName,
   failureClass,
   heatmapLabels,
   heatmapNextStep,
@@ -37,6 +38,7 @@ import {
   Mark,
   RecordedCaseText,
 } from './CaseEvidence'
+import { CaseId } from './CaseId'
 import { useKeptText, type Kept } from './kept-text'
 import './failure-heatmap.css'
 
@@ -85,7 +87,7 @@ export function CaseDrawer({
     >
       <header>
         <div>
-          <h3 id={title}>Case details: {row.caseId}</h3>
+          <h3 id={title}>Case details: {caseName(row.caseId)}</h3>
           <p>
             {categoryLabel(row.category)} · {columnLabel(column)}
           </p>
@@ -350,7 +352,7 @@ export function FailureHeatmap({
                   {visible.map((row, r) => (
                     <tr key={row.key}>
                       <th scope="row">
-                        <code>{row.caseId}</code>
+                        <CaseId id={row.caseId} />
                         <span>{categoryLabel(row.category)}</span>
                       </th>
                       {row.cells.map((cell, c) => (
@@ -361,7 +363,7 @@ export function FailureHeatmap({
                               data-heat-cell={`${r}:${c}`}
                               className={`ev-heat-cell ev-heat-${cell.outcome}`}
                               aria-haspopup="dialog"
-                              aria-label={`${row.caseId}, ${categoryLabel(row.category)}, ${columnLabel(columns[c])}: ${heatmapLabels[cell.outcome]}`}
+                              aria-label={`${caseName(row.caseId)}, ${categoryLabel(row.category)}, ${columnLabel(columns[c])}: ${heatmapLabels[cell.outcome]}`}
                               tabIndex={
                                 r === focusRow && c === tabbable ? 0 : -1
                               }

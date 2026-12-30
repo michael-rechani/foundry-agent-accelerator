@@ -66,7 +66,7 @@ function Conclusion({
   const others = otherRegressions(rows, delta.id)
   return (
     <section className="cmp-conclusion" aria-labelledby="cmp-conclusion-title">
-      {rows.length === 1 && (
+      {rows.length === 1 && delta.verdict !== 'inconclusive' && (
         <VerdictBadge verdict={delta.verdict} label={delta.verdictLabel} />
       )}
       <h2 id="cmp-conclusion-title" ref={headingRef} tabIndex={-1}>
@@ -74,7 +74,9 @@ function Conclusion({
         {rest}
       </h2>
       <p className="cmp-conclusion-detail">{detail}</p>
-      <p className="cmp-quiet">{verdictMeaning[delta.verdict]}</p>
+      {delta.verdict !== 'inconclusive' && (
+        <p className="cmp-quiet">{verdictMeaning[delta.verdict]}</p>
+      )}
       <p className="cmp-next">
         <strong>What to do next:</strong>{' '}
         {compareNextStep(delta, baseline.label)}{' '}
@@ -383,7 +385,7 @@ function DeltaTable({
               <VerdictBadge verdict={row.verdict} label={row.verdictLabel} />
             )}
           </div>
-          {several && (
+          {several && row.verdict !== 'inconclusive' && (
             <p className="cmp-quiet">{verdictMeaning[row.verdict]}</p>
           )}
           <dl>
