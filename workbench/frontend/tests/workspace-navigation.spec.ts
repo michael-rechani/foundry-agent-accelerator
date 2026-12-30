@@ -34,18 +34,25 @@ test('workspace pages update their links and support reload and Back/Forward', a
   await page.reload()
   await expect(page).toHaveURL(/#create$/)
   await expect(
-    workspaceNav(page).getByRole('button', {
-      name: 'Agent library',
+    buildNav(page).getByRole('button', {
+      name: 'Start from a template',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Troubleshoot/ })
-    .click()
+  const liveMap = workspaceNav(page).getByRole('button', { name: /^Live map/ })
+  await liveMap.click()
   await expect(page).toHaveURL(/#architecture$/)
+  await expect(liveMap).toHaveAttribute('aria-current', 'page')
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Architecture', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#infrastructure$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Troubleshoot/ }),
-  ).toHaveAttribute('aria-current', 'page')
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Azure Infrastructure & Traffic Flow',
+    }),
+  ).toBeVisible()
   await page.evaluate(() => {
     window.location.hash = ''
   })

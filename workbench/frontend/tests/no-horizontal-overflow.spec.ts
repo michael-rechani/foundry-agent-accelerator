@@ -64,7 +64,7 @@ test.describe('no sideways scroll', () => {
 
       await page.goto('/#library')
       await expect(
-        page.getByRole('heading', { name: 'Agent library' }),
+        page.getByRole('heading', { name: 'Browse agents' }),
       ).toBeVisible()
       await expectNoSidewaysScroll(page)
 

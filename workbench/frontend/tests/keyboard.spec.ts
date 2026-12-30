@@ -61,7 +61,7 @@ test('existing navigation drawer excludes hidden controls and restores focus on 
 
   await page.keyboard.press('Enter')
   await workspaceNav(page)
-    .getByRole('button', { name: 'Benchmarks', exact: true })
+    .getByRole('button', { name: 'Overview', exact: true })
     .click()
   await expect(sidebar).toBeHidden()
   await expect(

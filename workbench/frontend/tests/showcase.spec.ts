@@ -67,7 +67,7 @@ test('the sample agent tile opens the Agent library, which lists every agent', a
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#library$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Agent library' }),
+    page.getByRole('heading', { level: 1, name: 'Browse agents' }),
   ).toBeVisible()
   await expect(page.locator('.library-row')).toHaveCount(registry.length)
   for (const item of registry) {

@@ -139,12 +139,12 @@ export function BenchmarkImprove({
           <section className="benchmark-upcoming">
             <h2>No report selected</h2>
             <p>
-              Open a run or recorded scorecard in Analyze, then return here. If
+              Open a run or recorded scorecard in Results, then return here. If
               you have no results yet, start with a Benchmark.
             </p>
             <div className="benchmark-controls">
               <a className="benchmark-action" href={viewHashes.experiments}>
-                Open Analyze
+                Open Results
               </a>
               <a className="benchmark-action" href={viewHashes.configure}>
                 Set up a Benchmark
@@ -172,7 +172,7 @@ export function BenchmarkImprove({
                   (failing.length ? (
                     <>
                       <p className="benchmark-quiet">
-                        Open a case to see its evidence in the Analyze heatmap.
+                        Open a case to see its evidence in the Results heatmap.
                       </p>
                       <FailingCaseList cases={failing} />
                     </>

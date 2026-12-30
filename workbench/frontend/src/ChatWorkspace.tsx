@@ -15,18 +15,17 @@ import { ChatSidebar, type View } from './ChatSidebar'
 import {
   buildViews,
   benchmarkViews,
-  libraryViews,
   runHash,
   runIdForHash,
+  setupViews,
   traceIdForHash,
   viewForHash,
 } from './navigation'
-import { BuildModeBar, TryModeBar } from './TryShowcase'
 import { AppShell } from './AppShell'
 import {
   BenchmarkGuidance,
-  BenchmarkNavigation,
   BenchmarkOverview,
+  BenchmarkSteps,
 } from './benchmarks/BenchmarksArea'
 import {
   ComparePage,
@@ -226,7 +225,7 @@ export default function ChatWorkspace() {
   const autoRouteNote =
     availability && !autoRouteAgent
       ? !availability.storage_available
-        ? 'Chat availability could not be loaded. Refresh the Agent library or ask your Lab operator.'
+        ? 'Chat availability could not be loaded. Refresh Browse agents or ask your Lab operator.'
         : 'Auto-Route needs at least two enabled agents that can answer directly.'
       : undefined
   // Capture whether this session opened directly on #build so navigating to
@@ -384,8 +383,8 @@ export default function ChatWorkspace() {
         : !availability.storage_available
           ? 'Chat availability is temporarily unavailable.'
           : availability.can_manage
-            ? 'Enable an agent in the Agent library to start a chat.'
-            : 'Ask your Lab operator to enable an agent in the Agent library.'
+            ? 'Enable an agent under Browse agents to start a chat.'
+            : 'Ask your Lab operator to enable an agent under Browse agents.'
       : undefined
   const agentLabels = Object.fromEntries(
     availableAgents.map((item) => [item.agent, item.label]),
@@ -885,6 +884,13 @@ export default function ChatWorkspace() {
         <ChatSidebar
           title={config?.title}
           view={view}
+          agentPages={{
+            design: !!designer,
+            template: !!config?.agent_creation && !readOnlyEntra,
+            published: config?.agent_creation
+              ? createdAgents.records.length
+              : undefined,
+          }}
           historyEnabled={!!config?.history_enabled}
           ownerScoped={ownerScopedHistory}
           busy={busy}
@@ -898,12 +904,6 @@ export default function ChatWorkspace() {
           foundryPortal={config?.foundry_portal}
           mobileOpen={mobileNavOpen}
           onCloseMobile={closeMobileNav}
-          onChat={() => {
-            setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
-            setEvaluateReportId('')
-            setEvaluateAgent('')
-            openTry()
-          }}
           onOpenRecent={openSaved}
           onNewChat={() =>
             newChat(
@@ -916,9 +916,17 @@ export default function ChatWorkspace() {
           }
           onView={(next) => {
             setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
-            setEvaluateReportId('')
-            setEvaluateAgent('')
-            setView(next)
+            // Benchmark pages keep the report that is already open.
+            if (!benchmarkViews.includes(next)) {
+              setEvaluateReportId('')
+              setEvaluateAgent('')
+            }
+            if (next === 'chat') openTry()
+            else if (next === 'build' || next === 'create') openBuild(next)
+            else {
+              setView(next)
+              if (next === 'created') void createdAgents.refresh()
+            }
           }}
           onHistory={() => void listHistory()}
           onHood={(on) => {
@@ -975,7 +983,7 @@ export default function ChatWorkspace() {
           view={view}
           detail={
             view === 'experiments' && evaluateRunId
-              ? 'Analyze your run'
+              ? 'Results from your run'
               : view === 'history' && ownerScopedHistory
                 ? 'Recent chats'
                 : ''
@@ -1044,12 +1052,6 @@ export default function ChatWorkspace() {
           </div>
         )}
 
-        {config && (view === 'chat' || view === 'voice') && (
-          <TryModeBar
-            view={view}
-            onView={(next) => (next === 'chat' ? openTry() : setView('voice'))}
-          />
-        )}
         {view === 'build' && designFindings.length > 0 && (
           <aside
             className="benchmark-guidance benchmark-design-evidence"
@@ -1084,7 +1086,7 @@ export default function ChatWorkspace() {
             </div>
           </aside>
         )}
-        {benchmarkViews.includes(view) && <BenchmarkNavigation view={view} />}
+        {setupViews.includes(view) && <BenchmarkSteps view={view} />}
         {benchmarkDraft.agent &&
           benchmarkViews.includes(view) &&
           view !== 'benchmarks' && (
@@ -1106,24 +1108,6 @@ export default function ChatWorkspace() {
           view === 'performance') && (
           <BenchmarkGuidance view={view} labRun={!!evaluateRunId} />
         )}
-        {config && libraryViews.includes(view) && (
-          <BuildModeBar
-            view={view}
-            hasDesigner={!!designer}
-            canCreate={!!config.agent_creation && !readOnlyEntra}
-            publishedCount={
-              config.agent_creation ? createdAgents.records.length : undefined
-            }
-            onView={(next) =>
-              next === 'library' ? setView('library') : openBuild(next)
-            }
-            onOpenPublished={() => {
-              setView('created')
-              void createdAgents.refresh()
-            }}
-          />
-        )}
-
         {!config && (
           <ChatConfigStatus error={configError} onRetry={retryConfig} />
         )}
@@ -1177,6 +1161,10 @@ export default function ChatWorkspace() {
               onTryAgent={openTry}
               onCopy={(text, done, failed) => copy(text, done, failed)}
             />
+          </main>
+        ) : view === 'infrastructure' ? (
+          <main className="secondary-view arch-secondary-view arch-map-view">
+            <ArchitectureFlowView variant="standalone" />
           </main>
         ) : view === 'voice' ? (
           <VoiceLiveWorkspace
@@ -1379,7 +1367,7 @@ export default function ChatWorkspace() {
         ) : view === 'experiments' && evaluateRunId ? (
           <main className="secondary-view eval-view">
             <div className="section-heading">
-              <h1>Analyze your run</h1>
+              <h1>Results from your run</h1>
               <p>
                 Review the actual run’s checks, latency and estimated cost.
                 Change your test configuration and run again to investigate a

@@ -9,7 +9,7 @@ import {
 import { screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { comparisons, mockComparisons } from './helpers/compare-api'
-import { benchmarkNav, openBenchmarks } from './helpers/navigation'
+import { benchmarkPage, openBenchmarks } from './helpers/navigation'
 
 test.use({
   storageState: { cookies: [], origins: [] },
@@ -20,9 +20,7 @@ async function openCompare(page: Page, options = {}) {
   await openWorkspace(page)
   const state = await mockComparisons(page, options)
   await openBenchmarks(page)
-  await benchmarkNav(page)
-    .getByRole('link', { name: 'Compare', exact: true })
-    .click()
+  await benchmarkPage(page, 'Compare').click()
   await expect(
     page.getByRole('heading', { name: 'Compare runs of the same test set' }),
   ).toBeVisible()

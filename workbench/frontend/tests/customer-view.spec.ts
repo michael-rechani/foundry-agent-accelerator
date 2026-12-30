@@ -4,6 +4,7 @@ import { catalog, scorecards } from './helpers/catalog'
 import { foundryPortal, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 import {
+  benchmarkPage,
   hoodSwitch,
   openChat,
   openPerformance,
@@ -33,23 +34,34 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
 }) => {
   await openCustomerView(page)
   await expect(hoodSwitch(page)).not.toBeChecked()
-  await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
-    'Workspace',
-  ])
+  const sections = ['Benchmarks', 'Agents', 'Chat', 'Troubleshoot']
+  await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText(
+    sections,
+  )
   await expect(primaryNavItems(page)).toContainText([
-    'Benchmarks',
-    'Chat',
-    'Agent library',
-    'Troubleshoot',
+    'Overview',
+    'Results',
+    'Compare',
+    'Trends',
+    'Browse agents',
+    'Conversation',
+    'Voice Live',
+    'Live map',
+    'Performance & pricing',
+    'Architecture',
   ])
-  for (const name of ['Overview', 'Request log', 'Projects', 'Add-ons'])
+  const developer = workspaceNav(page).getByRole('group', {
+    name: 'Developer tools',
+  })
+  await expect(developer).toHaveCount(0)
+  for (const name of ['Request log', 'Projects', 'Add-ons'])
     await expect(workspaceNav(page).getByRole('button', { name })).toHaveCount(
       0,
     )
 
   await hoodSwitch(page).check()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
-    'Workspace',
+    ...sections,
     'Developer tools',
   ])
   await expect(
@@ -64,17 +76,15 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
   await openPerformance(page)
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Benchmarks\s*Performance & pricing/)
+  ).toContainText(/Troubleshoot\s*Performance & pricing/)
   await workspaceNav(page)
     .getByRole('button', { name: /^Request log/ })
     .click()
   await hoodSwitch(page).uncheck()
-  await expect(
-    workspaceNav(page).getByRole('button', {
-      name: 'Benchmarks',
-      exact: true,
-    }),
-  ).toHaveAttribute('aria-current', 'page')
+  await expect(benchmarkPage(page, 'Overview')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await expect(
     workspaceNav(page).getByRole('button', { name: 'Request log' }),
   ).toHaveCount(0)

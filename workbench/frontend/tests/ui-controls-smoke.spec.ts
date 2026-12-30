@@ -68,7 +68,7 @@ for (const width of [1000, 1440]) {
       })
       await editor.fill('Fictional follow-up kept while presenting')
       const presenter = page.getByRole('button', { name: 'Presenter view' })
-      const modes = page.getByRole('navigation', { name: 'Chat or voice' })
+      const modes = page.getByRole('navigation', { name: 'Workspace' })
 
       await presenter.focus()
       await page.keyboard.press('Enter')
@@ -152,10 +152,10 @@ for (const width of [1000, 1440]) {
       )
       await editor.fill('Fictional design changes not sent')
       await buildNav(page)
-        .getByRole('button', { name: 'Agents', exact: true })
+        .getByRole('button', { name: 'Browse agents', exact: true })
         .click()
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Agent library' }),
+        page.getByRole('heading', { level: 1, name: 'Browse agents' }),
       ).toBeVisible()
       await page
         .getByRole('main')

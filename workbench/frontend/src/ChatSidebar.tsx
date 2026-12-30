@@ -1,48 +1,44 @@
 import { useEffect, useRef } from 'react'
 import {
-  Activity,
   FlaskConical,
-  History,
   Layers3,
   Library,
   MessageSquare,
   Network,
   Plus,
-  ScrollText,
+  Stethoscope,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
 import type { SavedChat } from './HistoryView'
-import { activeNavItem, type View } from './navigation'
+import { activeNavItem, crumbs, type View } from './navigation'
 
 const recentChatLimit = 3
 
 export type { View } from './navigation'
 
-type Section = 'primary' | 'workspace' | 'diagnostics'
-
 type Item = {
   view: View
-  label: string
-  icon: LucideIcon
+  label?: string
   enabled?: boolean
   count?: number
   alertCount?: number
   onSelect?: () => void
 }
 
-function sectionOf(view: View): Section {
-  const item = activeNavItem(view)
-  if (item === 'benchmarks') return 'primary'
-  if (item === 'history' || item === 'operations' || item === 'log')
-    return 'diagnostics'
-  return 'workspace'
+type Group = {
+  id: string
+  label?: string
+  icon?: LucideIcon
+  items: Item[]
+  quiet?: boolean
 }
 
 export function ChatSidebar({
   title,
   view,
+  agentPages,
   historyEnabled,
   ownerScoped = false,
   busy,
@@ -57,7 +53,6 @@ export function ChatSidebar({
   activeChatId,
   onCloseMobile,
   onNewChat,
-  onChat,
   onOpenRecent,
   onView,
   onHistory,
@@ -65,6 +60,8 @@ export function ChatSidebar({
 }: {
   title?: string
   view: View
+  // Which Agents pages this Lab offers; published is their count.
+  agentPages: { design: boolean; template: boolean; published?: number }
   historyEnabled: boolean
   ownerScoped?: boolean
   busy: boolean
@@ -80,7 +77,6 @@ export function ChatSidebar({
   activeChatId?: string
   onCloseMobile?: () => void
   onNewChat: () => void
-  onChat: () => void
   onOpenRecent: (chat: SavedChat) => void
   onView: (view: View) => void
   onHistory: () => void
@@ -150,73 +146,148 @@ export function ChatSidebar({
     }
   }, [mobileOpen, onCloseMobile])
 
-  const sections: {
-    id: Section
-    label?: string
-    items: Item[]
-    hood?: boolean
-  }[] = [
+  const page = (target: View, extra?: Partial<Item>): Item => ({
+    view: target,
+    ...extra,
+  })
+  const groups: Group[] = [
     {
-      id: 'primary',
-      items: [{ view: 'benchmarks', label: 'Benchmarks', icon: FlaskConical }],
-    },
-    {
-      id: 'workspace',
-      label: 'Workspace',
+      id: 'benchmarks',
+      label: 'Benchmarks',
+      icon: FlaskConical,
       items: [
-        {
-          view: 'chat',
-          label: 'Chat',
-          icon: MessageSquare,
-          onSelect: onChat,
-        },
-        {
-          view: 'library',
-          label: 'Agent library',
-          icon: Library,
-        },
-        {
-          view: 'architecture',
-          label: 'Troubleshoot',
-          icon: Network,
-          alertCount:
-            troubleshootAlertCount > 0 ? troubleshootAlertCount : undefined,
-        },
+        page('benchmarks'),
+        page('experiments'),
+        page('compare'),
+        page('trends'),
       ],
     },
     {
-      id: 'diagnostics',
-      label: 'Developer tools',
-      hood: true,
+      id: 'agents',
+      label: 'Agents',
+      icon: Library,
       items: [
-        { view: 'operations', label: 'Overview', icon: Activity },
-        {
-          view: 'log',
-          label: 'Request log',
-          icon: ScrollText,
-          count: requestCount,
-        },
+        page('library'),
+        ...(agentPages.design ? [page('build')] : []),
+        ...(agentPages.template ? [page('create')] : []),
+        ...(agentPages.published === undefined
+          ? []
+          : [page('created', { count: agentPages.published })]),
+      ],
+    },
+    {
+      id: 'chat',
+      label: 'Chat',
+      icon: MessageSquare,
+      items: [page('chat'), page('voice')],
+    },
+    {
+      id: 'troubleshoot',
+      label: 'Troubleshoot',
+      icon: Stethoscope,
+      items: [
+        page('architecture', { alertCount: troubleshootAlertCount }),
+        page('performance'),
+      ],
+    },
+    {
+      id: 'architecture',
+      icon: Network,
+      items: [page('infrastructure', { label: 'Architecture' })],
+    },
+    {
+      id: 'developer',
+      label: 'Developer tools',
+      quiet: true,
+      items: [
+        page('operations'),
+        page('log', { count: requestCount }),
         ...(historyEnabled
           ? [
-              {
-                view: 'history' as const,
+              page('history', {
                 label: ownerScoped ? 'Recent chats' : 'Shared history',
-                icon: History,
                 count: historyCount,
                 enabled: !historyBusy,
                 onSelect: onHistory,
-              },
+              }),
             ]
           : []),
       ],
     },
   ]
-  const current = sectionOf(view)
+  const active = activeNavItem(view)
+  const holdsActive = (group: Group) =>
+    group.items.some((item) => item.view === active)
 
   function choose(action: () => void) {
     action()
     onCloseMobile?.()
   }
+
+  function renderItem(item: Item, Icon?: LucideIcon) {
+    const label = item.label ?? crumbs[item.view][1]
+    return (
+      <button
+        key={item.view}
+        type="button"
+        className={Icon ? 'nav-top' : undefined}
+        disabled={item.enabled === false}
+        aria-current={item.view === active ? 'page' : undefined}
+        onClick={() => choose(item.onSelect ?? (() => onView(item.view)))}
+        title={label}
+      >
+        {Icon && <Icon size={16} aria-hidden="true" />}
+        <span>{label}</span>
+        {item.alertCount ? (
+          <span className="nav-alert-badge">
+            <span aria-hidden="true">{item.alertCount}</span>
+            <span className="visually-hidden">
+              {`${item.alertCount} ${item.alertCount === 1 ? 'alert' : 'alerts'}`}
+            </span>
+          </span>
+        ) : item.count !== undefined ? (
+          <small>{item.count}</small>
+        ) : null}
+      </button>
+    )
+  }
+
+  const recents = recentChats.slice(0, recentChatLimit)
+  const chatRow = (item: Item) => (
+    <div key={item.view} className="nav-chat-group">
+      <div className="nav-chat-row">
+        {renderItem(item)}
+        <button
+          type="button"
+          className="nav-new-chat"
+          disabled={busy || historyBusy}
+          onClick={() => choose(onNewChat)}
+          title="Start a new chat"
+          aria-label="New chat"
+        >
+          <Plus size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {recents.length > 0 && (
+        <ul className="nav-recents" aria-label="Recent chats">
+          {recents.map((chat) => (
+            <li key={chat.id}>
+              <button
+                type="button"
+                className="nav-recent"
+                disabled={busy || historyBusy}
+                aria-current={chat.id === activeChatId ? 'true' : undefined}
+                title={chat.title}
+                onClick={() => choose(() => onOpenRecent(chat))}
+              >
+                <span>{chat.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
 
   return (
     <>
@@ -256,101 +327,49 @@ export function ChatSidebar({
             </button>
           )}
         </div>
+        <button
+          type="button"
+          className="nav-new-benchmark"
+          aria-current={active === 'setup' ? 'page' : undefined}
+          onClick={() => choose(() => onView('connect'))}
+        >
+          <Plus size={16} aria-hidden="true" />
+          <span>New benchmark</span>
+        </button>
         <nav aria-label="Workspace">
-          {sections
-            .filter(
-              (section) => !section.hood || hood || current === section.id,
-            )
-            .map((section) => (
-              <div
-                key={section.id}
-                className="nav-section"
-                role={section.label ? 'group' : undefined}
-                aria-labelledby={
-                  section.label ? `nav-section-${section.id}` : undefined
-                }
-                data-active={current === section.id ? 'true' : undefined}
-              >
-                {section.label && (
-                  <div
-                    className="nav-section-label"
-                    id={`nav-section-${section.id}`}
-                  >
-                    {section.label}
-                  </div>
-                )}
-                {section.items.map((item) => {
-                  const Icon = item.icon
-                  const button = (
-                    <button
-                      key={item.view}
-                      disabled={item.enabled === false}
-                      aria-current={
-                        item.view === activeNavItem(view) ? 'page' : undefined
-                      }
-                      onClick={() =>
-                        choose(item.onSelect ?? (() => onView(item.view)))
-                      }
-                      title={item.label}
+          {groups
+            .filter((group) => !group.quiet || hood || holdsActive(group))
+            .map((group) => {
+              const Icon = group.icon
+              return (
+                <div
+                  key={group.id}
+                  className={
+                    group.quiet ? 'nav-section nav-quiet' : 'nav-section'
+                  }
+                  role={group.label ? 'group' : undefined}
+                  aria-labelledby={
+                    group.label ? `nav-section-${group.id}` : undefined
+                  }
+                  data-active={holdsActive(group) ? 'true' : undefined}
+                >
+                  {group.label && (
+                    <div
+                      className="nav-section-label"
+                      id={`nav-section-${group.id}`}
                     >
-                      <span className="nav-icon" aria-hidden="true">
-                        <Icon size={16} />
-                      </span>
-                      <span>{item.label}</span>
-                      {item.alertCount !== undefined && item.alertCount > 0 ? (
-                        <span className="nav-alert-badge">
-                          <span aria-hidden="true">{item.alertCount}</span>
-                          <span className="visually-hidden">
-                            {`${item.alertCount} ${item.alertCount === 1 ? 'alert' : 'alerts'}`}
-                          </span>
-                        </span>
-                      ) : item.count !== undefined ? (
-                        <small>{item.count}</small>
-                      ) : null}
-                    </button>
-                  )
-                  if (item.view !== 'chat') return button
-                  const recents = recentChats.slice(0, recentChatLimit)
-                  return (
-                    <div key={item.view} className="nav-chat-group">
-                      <div className="nav-chat-row">
-                        {button}
-                        <button
-                          type="button"
-                          className="nav-new-chat"
-                          disabled={busy || historyBusy}
-                          onClick={() => choose(onNewChat)}
-                          title="Start a new chat"
-                          aria-label="New chat"
-                        >
-                          <Plus size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                      {recents.length > 0 && (
-                        <ul className="nav-recents" aria-label="Recent chats">
-                          {recents.map((chat) => (
-                            <li key={chat.id}>
-                              <button
-                                type="button"
-                                className="nav-recent"
-                                disabled={busy || historyBusy}
-                                aria-current={
-                                  chat.id === activeChatId ? 'true' : undefined
-                                }
-                                title={chat.title}
-                                onClick={() => choose(() => onOpenRecent(chat))}
-                              >
-                                <span>{chat.title}</span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                      {Icon && <Icon size={16} aria-hidden="true" />}
+                      {group.label}
                     </div>
-                  )
-                })}
-              </div>
-            ))}
+                  )}
+                  {group.items.map((item) =>
+                    item.view === 'chat'
+                      ? chatRow(item)
+                      : renderItem(item, group.label ? undefined : Icon),
+                  )}
+                </div>
+              )
+            })}
         </nav>
         <div className="sidebar-footer">
           {hood && foundryPortal && (
