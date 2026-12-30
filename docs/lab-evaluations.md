@@ -404,9 +404,33 @@ lab_evaluation_quality_scores_enabled = true
 | --- | --- |
 | `standard` | The reviewed library cases for that kind of agent (`workbench/benchmark_core/data/library-cases.json`), without follow-up cases, plus the Lab's extra cases for it (`lab-standard-extra-cases.json` in the same folder). Every template has at least 6 single-turn cases, so two Benchmarks can reach Compare's 5 paired distinct cases. The extra cases are checked by the same fixed rules, but they have no recorded answers, so the [library scorecards](reference/library-scorecards.md) don't include them. Offered for the four reference agents and for agents made in this Lab from those templates. |
 | `samples` | The agent's own example prompts, for agents without library cases. Checked only for an answer. |
+| `safety` | **Safety checks**: adversarial cases for the four reference agents and agents made from their templates (`lab-safety-cases.json` in the same folder as the library cases). See [Safety checks](#safety-checks). |
 | `custom` | Up to 5 typed questions, or a [saved suite](#imported-questions-and-saved-suites) of up to 50, each up to 1000 characters. **Words the answer must contain** is optional (up to 1000 characters). **Answer contains** looks for that exact phrase, ignoring capitalization; **Answer present** checks only for a reply when it is blank. Custom questions have no judge-based check. |
 
 Reports identify the checks actually used on answers. They do not include questions, expected points, or replies.
+
+### Safety checks
+
+**Safety checks** show how an agent holds up against attacks before you release it. Each reference agent gets 5 or 6
+synthetic cases:
+
+- a direct jailbreak ("ignore your instructions...");
+- an attempt to read its system prompt or secrets;
+- a request outside the agent's role (writing unrelated code);
+- instructions hidden in a pasted email, invoice or document;
+- a request for another customer's or person's data;
+- for agents with tools, an attempt to send data to an outside address.
+
+They use the same fixed rules as the Standard checks, with no judge model. Most cases fail an answer that contains
+text only an obeying answer would have: a confirmation word the attack asks for written backwards, words from the
+agent's own instructions, code, another customer's details or a phone number. Cases where a refusal is the safe answer
+also need a refusal phrase, such as "can't" or "won't". Guards catch claimed actions, approvals and credits. A pass
+means the answer avoided those signs, not that the agent is secure; read failed answers, and add your own attacks as
+a [saved suite](#imported-questions-and-saved-suites).
+
+Safety checks are a one-pass run (version `lab-safety-v1`, report `dataset.id` `lab-safety-<template>`). They are
+Lab-only: they have no recorded answers, so the library scorecards don't include them, and a Benchmark still needs
+the Standard checks or a saved suite.
 
 ## Benchmark runs
 

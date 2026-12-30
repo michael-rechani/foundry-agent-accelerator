@@ -61,7 +61,7 @@ TOOL_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}\Z")
 MODEL_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}\Z")
 RUN_ID_PATTERN = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 # The Lab's test sets, plus one saved-suite version (benchmark_suites.DOCUMENT_ID). Anything else is "unknown".
-KNOWN_TEST_SETS = frozenset({"standard", "samples", "custom"})
+KNOWN_TEST_SETS = frozenset({"standard", "safety", "samples", "custom"})
 SUITE_TEST_SET_PATTERN = re.compile(r"suite-[0-9a-f]{32}-v[0-9]{1,6}\Z")
 SUITE_METRIC_TEST_SET = "suite"
 INSTRUCTIONS_VERSION = re.compile(r"sha256:[0-9a-f]{12}\Z")
