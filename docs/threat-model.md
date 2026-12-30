@@ -107,13 +107,12 @@ passage, or a tool result, and the user never sees them.
   instructions (`workbench/reviews.py:74`,
   `workbench/agent_runtime/mcp_client.py:771`, `workbench/intent_router.py:321`).
 - The Foundry policy `lab-baseline` blocks `Hate`, `Sexual`, `Selfharm`, and
-  `Violence` at `Medium` on prompts and completions, and blocks direct
-  `Jailbreak` on prompts (`terraform/guardrails.tf:1-47`). It is bound to every
+  `Violence` at `Medium` on prompts and completions, blocks direct and supported
+  document attacks on prompts, and blocks protected text while annotating
+  protected code in completions ([policy](../terraform/guardrails.tf)). It is bound to every
   Terraform-managed deployment, including Model Router (`terraform/main.tf:58`,
   `terraform/main.tf:73`, `terraform/model-router.tf:8`).
-- **Foundry's filters for indirect attacks, Protected Material, and PII are not
-  configured.** `terraform/guardrails.tf` lists none of them, and it's the only
-  Terraform file that creates a Foundry content-filter policy. The optional API
+- **Foundry's PII filter is not configured.** The optional API
   Management AI Gateway can call a separate Azure AI Content Safety resource
   (`terraform/variables.tf:404-406`, `terraform/ai-gateway.tf:134-146`). It's
   off unless an operator sets `ai_gateway`, and the Lab's chat path doesn't go
@@ -124,15 +123,16 @@ passage, or a tool result, and the user never sees them.
   HTTPS `*.search.windows.net` URL and redirects are refused
   (`workbench/agent_runtime/mcp_client.py:243-262`,
   `workbench/agent_runtime/mcp_client.py:517-529`).
-- Live probing found that the deployment filters did not block an
+- Live probing before the document shield was configured found that the deployment filters did not block an
   attachment-footnote injection. The agent's instructions resisted it
   ([governance](governance.md#risk-map), `terraform/README.md#foundry-safety-guardrails`).
 - A person makes every decision. No agent approves, denies, or acts.
 
 **Gap**
 
-- Resisting injection depends on the model following instructions. OWASP says
-  there's no fool-proof prevention.
+- The document shield requires supported document formatting and doesn't cover
+  every untrusted input. Instructions still matter; OWASP says there's no
+  foolproof prevention.
 - There is no per-call policy that allows, denies, or asks for approval on a
   tool call.
 - Per-agent web search is an egress path if an operator enables it
@@ -436,18 +436,17 @@ deploy job signs in as an identity that can change the Lab.
 
 ## Turn on more Foundry content filters
 
-Today `lab-baseline` covers harm categories and direct jailbreak only (see
-[prompt injection](#1-prompt-injection-direct-and-indirect)). Foundry has
-more filters. Their status in Foundry's default configuration, from the
+The `lab-baseline` policy includes these settings in addition to the harm
+categories and direct jailbreak blocking. Compare with the
 [Foundry content filter page](https://learn.microsoft.com/azure/foundry-classic/openai/how-to/content-filters):
 
 | Filter | Applies to | Foundry default | In this repository |
 | --- | --- | --- | --- |
-| Prompt Shields for indirect attacks | Prompt | Off | Not configured. |
-| Protected Material (text and code) | Completion | On | Not configured or tested here. Don't rely on it. |
+| Prompt Shields for indirect attacks | Prompt | Off | Blocks on supported document inputs. |
+| Protected Material (text and code) | Completion | On | Blocks text; annotates code without blocking. |
 | Personally identifiable information | Completion | Off (preview) | Not configured. |
 
-To turn them on:
+To change or add filters:
 
 1. Get approval first. Changing the policy changes a shared Foundry account, and
    testing it sends billable calls. Nothing in this repository changes without

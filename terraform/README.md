@@ -275,18 +275,21 @@ Offline policy validation:
 
 - **Harm categories (`Hate`, `Sexual`, `Selfharm`, `Violence`):** `Medium` severity threshold blocked on both `Prompt` and `Completion`.
 - **Direct prompt attacks (`Jailbreak`):** binary blocking enabled on `Prompt`.
+- **Indirect prompt attacks (`Indirect Attack`):** Prompt Shields for documents blocks on `Prompt`.
+- **Protected material:** text blocks and code annotates only on `Completion`, matching `Microsoft.DefaultV2`.
 
 Every Terraform-managed deployment binds `lab-baseline` (`main.tf`,
 `model-router.tf`, `modules/model-router/main.tf`).
 
 **Boundaries & verification:** Filter support varies by model/region;
-deployment filters do not automatically block indirect prompt injection in
-retrieved documents/tools and don't replace human approval or least-privilege
-RBAC. The Lab classifies Foundry blocks as `content_filtered` (HTTP 400) with no
+the document shield requires [supported document formatting](https://learn.microsoft.com/azure/foundry/openai/concepts/content-filter#embedding-documents-in-your-prompt),
+so it doesn't automatically cover every attachment, retrieval path, or tool result.
+Filters don't replace human approval or least-privilege RBAC. The Lab classifies Foundry blocks as `content_filtered` (HTTP 400) with no
 unguarded fallback. Live `westus3` verification confirmed `model-router` ->
 `lab-baseline` passed benign medical phrasing (`200`) and blocked direct
-jailbreaks (`400`, `content_filtered`), while indirect footnote injection stayed
-instruction-resisted ([governance](../docs/governance.md)).
+jailbreaks (`400`, `content_filtered`). Before the document shield was configured,
+an indirect footnote injection was resisted by instructions rather than blocked
+by the filter ([governance](../docs/governance.md)).
 
 ## Hardening options
 
