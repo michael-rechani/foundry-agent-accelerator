@@ -37,6 +37,14 @@ locals {
       "*.in.applicationinsights.azure.com",
       "*.handler.control.monitor.azure.com",
       "*.ingest.monitor.azure.com",
+      "settings.sdk.monitor.azure.com",
+    ]
+    # Container Apps platform telemetry and extension endpoints, seen denied in the dev Lab
+    # when they were missing.
+    container-apps-platform = [
+      "gcs.prod.monitoring.core.windows.net",
+      "*.prod.warm.ingest.monitor.core.windows.net",
+      "*.ext.azurecontainerapps.dev",
     ]
   }
 

@@ -71,7 +71,8 @@ Everything not listed is denied (HTTPS on port 443 only):
 | Container platform images and binaries | `mcr.microsoft.com`, `*.data.mcr.microsoft.com`, `packages.aks.azure.com`, `acs-mirror.azureedge.net` |
 | Microsoft Entra ID and managed identity | `login.microsoftonline.com`, `*.login.microsoftonline.com`, `login.microsoft.com`, `*.login.microsoft.com`, `*.identity.azure.net` |
 | Azure Resource Manager | `management.azure.com` |
-| Monitoring ingestion (only used without Azure Monitor Private Link) | `*.ods.opinsights.azure.com`, `*.oms.opinsights.azure.com`, `*.monitoring.azure.com`, `*.in.applicationinsights.azure.com`, `*.handler.control.monitor.azure.com`, `*.ingest.monitor.azure.com` |
+| Monitoring ingestion (only used without Azure Monitor Private Link) | `*.ods.opinsights.azure.com`, `*.oms.opinsights.azure.com`, `*.monitoring.azure.com`, `*.in.applicationinsights.azure.com`, `*.handler.control.monitor.azure.com`, `*.ingest.monitor.azure.com`, `settings.sdk.monitor.azure.com` |
+| Container Apps platform telemetry and extensions | `gcs.prod.monitoring.core.windows.net`, `*.prod.warm.ingest.monitor.core.windows.net`, `*.ext.azurecontainerapps.dev` |
 | Your own destinations | `egress_firewall_allowed_fqdns` |
 
 These come from the Microsoft Learn lists for
