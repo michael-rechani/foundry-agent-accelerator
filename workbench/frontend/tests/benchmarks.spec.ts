@@ -115,7 +115,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       polls: [quickCheckResult],
     })
     await page.goto('/#benchmarks')
-    await page.getByRole('button', { name: 'Open result' }).click()
+    await page.getByRole('button', { name: 'Open result', exact: true }).click()
     const heatmap = page.getByRole('region', { name: 'Failure heatmap' })
     const first = heatmap.getByRole('button', {
       name: /your-question-1.*Did not pass a check/,
@@ -421,7 +421,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
         polls: [quickCheckResult],
       })
       await page.goto('/#benchmarks')
-      await page.getByRole('button', { name: 'Open result' }).click()
+      await page
+        .getByRole('button', { name: 'Open result', exact: true })
+        .click()
       await expect(page.getByRole('article', { name: target })).toBeVisible()
       const polls = evaluation.polled
       const toggle = page.getByRole('button', {
@@ -516,7 +518,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ],
     })
     await page.goto('/#benchmarks')
-    await page.getByRole('button', { name: 'Open result' }).click()
+    await page.getByRole('button', { name: 'Open result', exact: true }).click()
     await expect(
       page.getByRole('region', { name: 'Failure heatmap' }),
     ).toBeVisible()
@@ -571,7 +573,7 @@ for (const entry of ['Chat', 'Browse agents', 'Connect'] as const) {
       polls: [quickCheckResult],
     })
     await page.goto('/#benchmarks')
-    await page.getByRole('button', { name: 'Open result' }).click()
+    await page.getByRole('button', { name: 'Open result', exact: true }).click()
     const oldRun = page.getByRole('heading', {
       name: `Quick Check for ${target}`,
     })

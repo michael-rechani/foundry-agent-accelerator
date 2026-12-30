@@ -2,15 +2,9 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Each run's numbers and words come from buildExport, so they match the single-report export and
 // follow the same redaction. Hidden runs are numbered in the order the page shows them.
+import type { ExperimentReport, Verdict } from '../../experiments.ts'
 import {
-  INFRASTRUCTURE,
-  outcomeLabels,
-  type ExperimentConfig,
-  type ExperimentReport,
-  type FailedCase,
-  type Verdict,
-} from '../../experiments.ts'
-import {
+  agentHider,
   buildExport,
   bullets,
   esc,
@@ -23,13 +17,7 @@ import {
   type ExportOptions,
   type ReportExport,
 } from '../../evaluate-report/report-export.ts'
-import {
-  caseOutcomes,
-  failureOutcome,
-  kindRows,
-  statusLabels,
-  subjectOf,
-} from '../../evaluate-report/report-model.ts'
+import { caseOutcomes, subjectOf } from '../../evaluate-report/report-model.ts'
 import {
   deltaRows,
   pairedSentence,
@@ -87,62 +75,6 @@ const repeatWords = (note: string | null) =>
 const baselineWords = (text: string | null) =>
   text?.replaceAll('the reference setup', 'the baseline') ?? null
 
-// The verdict rules start some reasons with an agent's name. These two shapes find it by position, so a
-// name of any length or spelling is hidden (see compare_pair in workbench/verdict_rules.py).
-const AGENT_REASONS = [
-  /^(.+): (?=[+-][\d.]+ percentage points over )/s,
-  /^(.+): (?=.+ pass rate fell by [\d.]+ points \(separate safety signal)/s,
-]
-
-// This one starts with a run's id instead.
-const RUN_REASON = /^(.+): (?=\d+ of \d+ answers got no reply )/s
-
-// Hides those names, and says which run or agent each line is about.
-function agentHider(names: Record<string, string>, baseline: ExperimentConfig) {
-  const numbers = new Map<string, number>()
-  return (reason: string, config: ExperimentConfig) => {
-    const run = RUN_REASON.exec(reason)?.[1]
-    if (run) return `${names[run] ?? 'Another run'}${reason.slice(run.length)}`
-    for (const shape of AGENT_REASONS) {
-      const agent = shape.exec(reason)?.[1]
-      if (!agent || agent === 'Overall') continue
-      const rest = reason.slice(agent.length)
-      if (agent === `${config.agent} vs ${baseline.agent}`)
-        return `${names[config.id]} vs ${names[baseline.id]}${rest}`
-      if (agent === config.agent && agent === baseline.agent)
-        return `Target agent${rest}`
-      const number = numbers.get(agent) ?? numbers.size + 1
-      numbers.set(agent, number)
-      return `Agent group ${number}${rest}`
-    }
-    return reason
-  }
-}
-
-// The text after the last "@" of an agent can be any word, so only a plain version number is safe to show.
-const plainVersion = (version: string | null) =>
-  version && /^v?\d{1,4}(\.\d{1,4}){0,3}$/i.test(version) ? version : null
-
-// A timeout, an incomplete reply or an unreachable agent is not the agent's answer, so it is no failed check.
-const isError = (failure: FailedCase) =>
-  INFRASTRUCTURE.includes(failureOutcome(failure))
-
-// The status of each case, with errors named apart from failed checks.
-function caseStatus(failures: FailedCase[]) {
-  const errors = [
-    ...new Set(
-      failures
-        .filter(isError)
-        .map((failure) => outcomeLabels[failureOutcome(failure)]),
-    ),
-  ]
-  const [scored] = caseOutcomes(failures.filter((item) => !isError(item)))
-  return [
-    ...(scored ? [statusLabels[scored.status]] : []),
-    ...(errors.length ? [`Not scored: ${errors.join(', ')}`] : []),
-  ].join('; ')
-}
-
 // Lines that are not true of every run come first and say whose they are.
 function linesByRun(sides: { name: string; lines: string[] }[]) {
   const everywhere = (line: string) =>
@@ -175,61 +107,28 @@ export function buildComparisonExport(
     ...options,
     generatedAt: options.generatedAt ?? new Date(),
     setupPlaceholders: names,
+    hideAgent: agentHider(names, baselineConfig),
   }
-  const hideAgent = agentHider(names, baselineConfig)
-  const source: ExperimentReport = includeNames
-    ? report
-    : {
-        ...report,
-        comparisons: report.comparisons.map((item) => {
-          const config = report.configs.find(
-            (other) => other.id === item.config_id,
-          )
-          return config
-            ? {
-                ...item,
-                reasons: item.reasons.map((line) => hideAgent(line, config)),
-              }
-            : item
-        }),
-      }
 
   // The same hidden case gets the same number in every run.
   const caseNumbers = new Map<string, number>()
   const side = (from: ExperimentReport, id: string, doc: ReportExport) => {
     const { result } = subjectOf(from, id)
-    const failed = result?.failed_cases ?? []
-    const cases = caseOutcomes(failed).map((row, index) => {
+    const cases = caseOutcomes(result?.failed_cases ?? []).map((row, index) => {
       const key = `${row.category}\u0000${row.caseId}`
       const number = caseNumbers.get(key) ?? caseNumbers.size + 1
       caseNumbers.set(key, number)
       return {
         id: includeNames ? row.caseId : `Case ${number}`,
         kind: doc.cases[index].kind,
-        status: caseStatus(
-          failed.filter(
-            (item) =>
-              item.case_id === row.caseId && item.category === row.category,
-          ),
-        ),
+        status: doc.cases[index].status,
       }
     })
-    const scoredKinds = kindRows(
-      from,
-      result && {
-        ...result,
-        failed_cases: failed.filter((item) => !isError(item)),
-      },
-      null,
-      null,
-    )
     const config = report.configs.find((item) => item.id === id)!
     return {
       name: names[id],
       label: includeNames ? config.label : null,
-      version: includeNames
-        ? doc.target.version
-        : plainVersion(doc.target.version),
+      version: doc.target.version,
       model: doc.target.model,
       pass_rate: { ...doc.pass_rate, note: repeatWords(doc.pass_rate.note) },
       outcomes: doc.outcomes,
@@ -238,10 +137,7 @@ export function buildComparisonExport(
         change: baselineWords(metric.change),
       })),
       reliability: doc.reliability,
-      kinds: doc.kinds.map((kind, index) => ({
-        ...kind,
-        not_passed: scoredKinds[index].failedCases,
-      })),
+      kinds: doc.kinds,
       cases,
       confidence: doc.confidence,
     }
@@ -251,9 +147,9 @@ export function buildComparisonExport(
   const alone = { ...report, configs: [baselineConfig] }
   const baselineDoc = buildExport(alone, baselineConfig.id, shared)
   const baseline = side(alone, baselineConfig.id, baselineDoc)
-  const docs = rows.map((row) => buildExport(source, row.id, shared))
+  const docs = rows.map((row) => buildExport(report, row.id, shared))
   const compared = rows.map((row, index): ComparedRun => ({
-    ...side(source, row.id, docs[index]),
+    ...side(report, row.id, docs[index]),
     verdict: {
       key: row.verdict,
       label: row.verdictLabel,
@@ -465,7 +361,8 @@ function sections(doc: ComparisonExport): Section[] {
             (side) => side.kinds,
             (row) => row.title,
             (row) => [row.title],
-            (row) => `${row.pass_rate} (${row.not_passed} not passed)`,
+            (row) =>
+              `${row.pass_rate} (${row.not_passed} not passed${row.errored ? `, ${row.errored} with errors` : ''})`,
           ),
         },
       ],

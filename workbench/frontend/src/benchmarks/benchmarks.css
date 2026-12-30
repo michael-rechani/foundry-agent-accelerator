@@ -516,6 +516,118 @@
   background: var(--danger-bg);
 }
 
+.presenter-slide.presenter-multi {
+  padding-block: clamp(16px, 2.5vh, 44px);
+}
+
+.presenter-multi h1 {
+  margin: 4px 0 14px;
+  font-size: clamp(44px, 3.4vw, 64px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.presenter-multi .presenter-lede {
+  margin-top: 28px;
+}
+
+.presenter-slide .presenter-verdicts {
+  margin: 0 0 24px;
+  padding: 0;
+  border-top: 1px solid var(--line-strong);
+  list-style: none;
+}
+
+.presenter-verdicts li {
+  display: grid;
+  grid-template-columns: 14ch minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  max-width: none;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.presenter-slide .presenter-verdicts li + li {
+  margin-top: 0;
+}
+
+.presenter-verdicts p {
+  margin: 0;
+  font-size: clamp(20px, 1.35vw, 26px);
+}
+
+.presenter-verdicts p:first-child {
+  color: var(--text);
+  font-size: clamp(24px, 1.9vw, 36px);
+  font-weight: 650;
+}
+
+.benchmark-presenter .cmp-verdict {
+  justify-self: start;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: clamp(18px, 1.25vw, 24px);
+}
+
+.presenter-runs {
+  table-layout: fixed;
+  font-size: clamp(17px, min(1.25vw, 2.05vh), 24px);
+}
+
+.presenter-runs th:first-child {
+  width: 20%;
+}
+
+.presenter-runs th,
+.presenter-runs td {
+  padding: 0.65vh 16px;
+  vertical-align: top;
+}
+
+.presenter-runs td strong {
+  display: inline-block;
+  margin-inline-end: 12px;
+  font-size: clamp(24px, min(2.1vw, 3.3vh), 40px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.presenter-runs-change td strong {
+  font-size: clamp(22px, 1.5vw, 30px);
+}
+
+.presenter-runs .presenter-heat-full,
+.presenter-runs .presenter-heat-partial,
+.presenter-runs .presenter-heat-none {
+  font-size: clamp(24px, 2.1vw, 40px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.presenter-runs td span:not(.cmp-verdict),
+.presenter-runs th span {
+  display: inline-block;
+  color: var(--text-secondary);
+  font-size: clamp(16px, 1.05vw, 20px);
+  font-weight: 400;
+}
+
+.presenter-runs th span {
+  display: block;
+}
+
+.presenter-runs .presenter-outcome th,
+.presenter-runs .presenter-outcome td {
+  padding-block: 0.35vh;
+  font-variant-numeric: tabular-nums;
+}
+
+.presenter-slide .presenter-runs + p {
+  margin-top: 16px;
+}
+
 .benchmark-design-evidence .benchmark-width {
   align-items: center;
 }
