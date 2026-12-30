@@ -6,6 +6,7 @@ import {
   caseForHash,
   caseHash,
   crumbs,
+  sectionHome,
   traceIdForHash,
   viewForHash,
   viewHashes,
@@ -13,7 +14,7 @@ import {
 } from '../src/navigation.ts'
 
 describe('workspace links', () => {
-  it('links Improve to one case and repeat in Analyze', () => {
+  it('links Improve to one case and repeat in Results', () => {
     const hash = caseHash('your-question-2', 3)
     assert.equal(viewForHash(hash), 'experiments')
     assert.deepEqual(caseForHash(hash), {
@@ -81,25 +82,57 @@ describe('workspace links', () => {
     assert.deepEqual(crumbs.architecture, ['Troubleshoot', 'Live map'])
   })
 
+  it('keeps every old and current bookmark opening the same page', () => {
+    for (const [hash, view] of [
+      ['#benchmarks', 'benchmarks'],
+      ['#benchmarks/connect', 'connect'],
+      ['#benchmarks/configure', 'configure'],
+      ['#benchmarks/run', 'evaluate'],
+      ['#benchmarks/results', 'experiments'],
+      ['#benchmarks/compare', 'compare'],
+      ['#benchmarks/improve', 'improve'],
+      ['#benchmarks/history', 'trends'],
+      ['#benchmarks/pricing', 'performance'],
+      ['#benchmarks/results?case=a&repeat=2', 'experiments'],
+      ['#library', 'library'],
+      ['#created', 'created'],
+      ['#voice', 'voice'],
+      ['#logs', 'log'],
+      ['#infrastructure', 'infrastructure'],
+    ] as const)
+      assert.equal(viewForHash(hash), view, hash)
+  })
+
+  it('sends the breadcrumb section back to that section', () => {
+    assert.equal(sectionHome('voice'), 'chat')
+    assert.equal(sectionHome('performance'), 'architecture')
+    assert.equal(sectionHome('created'), 'library')
+    assert.equal(sectionHome('experiments'), 'benchmarks')
+    assert.equal(sectionHome('evaluate'), 'benchmarks')
+    assert.equal(sectionHome('benchmarks'), null)
+    assert.equal(sectionHome('chat'), null)
+  })
+
   it('highlights one sidebar item per route and matches the breadcrumb section', () => {
     const expected: Record<string, [NavItem, string]> = {
       '#chat': ['chat', 'Chat'],
-      '#voice': ['chat', 'Chat'],
-      '#library': ['library', 'Agent library'],
-      '#build': ['library', 'Agent library'],
-      '#create': ['library', 'Agent library'],
-      '#created': ['library', 'Agent library'],
+      '#voice': ['voice', 'Chat'],
+      '#library': ['library', 'Agents'],
+      '#build': ['build', 'Agents'],
+      '#create': ['create', 'Agents'],
+      '#created': ['created', 'Agents'],
       '#architecture': ['architecture', 'Troubleshoot'],
       '#troubleshoot': ['architecture', 'Troubleshoot'],
+      '#infrastructure': ['infrastructure', 'Architecture'],
       '#benchmarks': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/connect': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/configure': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/run': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/results': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/compare': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/improve': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/history': ['benchmarks', 'Benchmarks'],
-      '#benchmarks/pricing': ['benchmarks', 'Benchmarks'],
+      '#benchmarks/connect': ['setup', 'Benchmarks'],
+      '#benchmarks/configure': ['setup', 'Benchmarks'],
+      '#benchmarks/run': ['setup', 'Benchmarks'],
+      '#benchmarks/results': ['experiments', 'Benchmarks'],
+      '#benchmarks/compare': ['compare', 'Benchmarks'],
+      '#benchmarks/improve': ['experiments', 'Benchmarks'],
+      '#benchmarks/history': ['trends', 'Benchmarks'],
+      '#benchmarks/pricing': ['performance', 'Troubleshoot'],
       '#operations': ['operations', 'Developer tools'],
       '#logs': ['log', 'Developer tools'],
       '#history': ['history', 'Developer tools'],

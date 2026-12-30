@@ -481,7 +481,7 @@ suite to compare them.
 
 - The cost estimate, the cost cap and the daily-budget check cover every target together before anything is sent.
   Each target may spend only what the cap has left after the targets before it.
-- The targets run one after another. Each is an ordinary Benchmark run, saved like any other, so it shows in Analyze,
+- The targets run one after another. Each is an ordinary Benchmark run, saved like any other, so it shows in Results,
   Compare and Trends on its own. A comparison record lists the runs and the baseline chosen at start.
 - The whole comparison is your one active run. **Stop the comparison** stops the target that is running and starts no
   more. A target that can't run (busy, unpriced or unavailable) is skipped and the rest continue.
@@ -733,7 +733,7 @@ The **Reliability** panel sits under the tiles, so a fast, cheap agent can't hid
   measured when any answer has no price or none passed.
 
 Older reports have no reliability block, and the panel stays hidden for them.
-In **Analyze**, the **Failure heatmap** lines up cases by repeat and, when present,
+In **Results**, the **Failure heatmap** lines up cases by repeat and, when present,
 by setup. Use the category and outcome filters to spot patterns, or use the arrow
 keys to move between cells and Enter to open case details. Category rollups count
 recorded outcomes. Request errors are excluded from scored counts; Quick Check
@@ -769,7 +769,7 @@ answer measurements. The trace does not show the question or the answer.
 
 ### Share a report
 
-Every scorecard, including the **Analyze your run** view of a Quick Check, has a **Share this report** bar. It makes
+Every scorecard, including the **Results from your run** view of a Quick Check, has a **Share this report** bar. It makes
 the files in the browser; nothing is sent to the Lab server or anywhere else.
 
 - **Print or save as PDF** opens the browser's print dialog with a light, print-ready copy of the report. Choose
@@ -817,7 +817,7 @@ or store prompts or responses. For offline CI, use the
 
 **Benchmarks → Compare** puts 2 to 4 saved runs side by side so you can decide whether to switch. Pick the runs,
 choose a baseline (the oldest picked run by default), and the Lab judges every other run against it with the same
-verdict rules Analyze serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)).
+verdict rules Results serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)).
 
 Runs are compared only when they asked the same questions. The picker groups runs by test set **and** fingerprint,
 and the server refuses runs whose dataset ids or fingerprints differ, or that were made or measured differently. A
@@ -826,7 +826,7 @@ refused comparison says why (for example, different test sets, or different vers
 
 - Custom questions: the Lab doesn't store them, so it can't prove two runs asked the same ones. Save them as a
   suite and run a [Benchmark](#benchmark-runs).
-- Reports that already compare several setups: open them on Analyze.
+- Reports that already compare several setups: open them on Results.
 - Quick Check runs: their check rate leaves out blocked and unanswered questions. Run the same suite as a
   Benchmark instead.
 - Reports whose numbers weren't measured from individual answers.
@@ -883,7 +883,7 @@ case_count, repeats, completion, pass_rate, unavailable}]}`, where `completion` 
 `unknown`, and `unavailable` is the reason a run can't be compared, or
 `null`. `GET /api/comparisons?ids=<a,b[,c,d]>&baseline=<id>` returns
 `{status: "matched", baseline, runs, paired, report}`, where `report` is one merged report with a setup per run (the
-baseline first) and comparisons recomputed the way Analyze serves them. The per-candidate `paired` evidence includes
+baseline first) and comparisons recomputed the way Results serves them. The per-candidate `paired` evidence includes
 `tracking_verdict` for pinned baselines. An incompatible request returns `{status: "mismatch", baseline, runs,
 reasons}`. Both are read-only and call no model. `400 invalid_comparison` means fewer than 2 or more than 4 distinct
 runs, or a baseline that isn't one of them; `404 experiment_not_found` means a run isn't saved.

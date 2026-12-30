@@ -73,7 +73,10 @@ test('one chat turn streams a reply through the real backend without logging tex
   await expect(
     page.getByRole('heading', { name: 'No agents enabled for Chat' }),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Open Agent library' }).click()
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: 'Browse agents', exact: true })
+    .click()
   await page
     .getByRole('button', { name: 'Enable Customer Support for Chat' })
     .click()
@@ -89,7 +92,9 @@ test('one chat turn streams a reply through the real backend without logging tex
   await expect(
     page.getByText('Let the Lab choose', { exact: true }),
   ).toBeVisible()
-  await workspace.getByRole('button', { name: 'Chat', exact: true }).click()
+  await workspace
+    .getByRole('button', { name: 'Conversation', exact: true })
+    .click()
   // Enabling a second agent offers Auto-Route without leaving basic chat.
   await page
     .getByRole('button', { name: 'Customer Support', exact: true })
@@ -105,7 +110,7 @@ test('one chat turn streams a reply through the real backend without logging tex
   ).toBeVisible()
   await chooser.getByRole('searchbox').press('Escape')
   await workspace
-    .getByRole('button', { name: 'Agent library', exact: true })
+    .getByRole('button', { name: 'Browse agents', exact: true })
     .click()
   await page
     .getByRole('button', { name: 'Disable Finance & Billing for Chat' })
@@ -114,7 +119,9 @@ test('one chat turn streams a reply through the real backend without logging tex
     page.getByText('Let the Lab choose', { exact: true }),
   ).toHaveCount(0)
   await page.reload()
-  await workspace.getByRole('button', { name: 'Chat', exact: true }).click()
+  await workspace
+    .getByRole('button', { name: 'Conversation', exact: true })
+    .click()
   const agentPicker = page.getByRole('button', {
     name: 'Customer Support',
     exact: true,

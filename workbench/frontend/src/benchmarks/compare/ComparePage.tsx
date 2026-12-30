@@ -605,7 +605,7 @@ export function ComparePage({
         <h1>Compare runs of the same test set</h1>
         <p className="benchmark-lede">
           Put saved runs side by side to decide whether to switch. Each run is
-          judged against a baseline you choose, with the same rules as Analyze.
+          judged against a baseline you choose, with the same rules as Results.
           A run can be worse or inconclusive; the Lab never names a winner the
           evidence doesn’t support.
         </p>

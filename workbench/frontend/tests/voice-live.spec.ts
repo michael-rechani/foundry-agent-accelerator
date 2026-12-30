@@ -88,15 +88,10 @@ test('opens Voice Live from the Agent library, switches agents, and fits desktop
     .click()
   await expect(page).toHaveURL(/#voice$/)
   await expect(
-    page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', {
-      name: 'Chat',
-      exact: true,
-    }),
+    tryNav(page).getByRole('button', { name: 'Voice Live', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
-    page
-      .getByRole('navigation', { name: 'Workspace' })
-      .getByRole('button', { name: 'Agent library', exact: true }),
+    tryNav(page).getByRole('button', { name: 'Conversation', exact: true }),
   ).not.toHaveAttribute('aria-current', 'page')
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),

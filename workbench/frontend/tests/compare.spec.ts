@@ -9,7 +9,7 @@ import {
 import { screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { comparisons, mockComparisons } from './helpers/compare-api'
-import { benchmarkNav, openBenchmarks } from './helpers/navigation'
+import { benchmarkPage, openBenchmarks } from './helpers/navigation'
 
 test.use({
   storageState: { cookies: [], origins: [] },
@@ -24,9 +24,7 @@ async function openCompare(page: Page, options = {}) {
     route.fulfill({ status: 404, json: { error: 'text_not_found' } }),
   )
   await openBenchmarks(page)
-  await benchmarkNav(page)
-    .getByRole('link', { name: 'Compare', exact: true })
-    .click()
+  await benchmarkPage(page, 'Compare').click()
   await expect(
     page.getByRole('heading', { name: 'Compare runs of the same test set' }),
   ).toBeVisible()
@@ -312,6 +310,10 @@ test('names a stopped run and takes the chosen run to Improve', async ({
   await expect(
     page.getByRole('heading', { name: 'Improve from evidence' }),
   ).toBeVisible()
+  await expect(benchmarkPage(page, 'Compare')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await expect(page.getByRole('main')).toContainText(
     'From your comparison: Support agent v2 against Support agent v1.',
   )
@@ -322,6 +324,13 @@ test('names a stopped run and takes the chosen run to Improve', async ({
   await expect(
     page.getByRole('heading', { name: /^Support agent v2 stays within/ }),
   ).toBeVisible()
+  // A bookmark from before the new menu still lands on Results.
+  await page.evaluate(() => (window.location.hash = 'experiments'))
+  await expect(page).toHaveURL(/#benchmarks\/results$/)
+  await expect(benchmarkPage(page, 'Results')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
 })
 
 test('opens the tests behind a count, then filters, sorts and clears them', async ({

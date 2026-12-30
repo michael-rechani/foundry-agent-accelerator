@@ -2,7 +2,12 @@ import { expect, test, type Page } from '@playwright/test'
 import { screenshot } from './fixtures'
 import { labConfig, modeFor } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
-import { openExperiments, waitForLab, workspaceNav } from './helpers/navigation'
+import {
+  benchmarkPage,
+  openExperiments,
+  waitForLab,
+  workspaceNav,
+} from './helpers/navigation'
 import {
   fixturePoints,
   fixtureTrends,
@@ -67,8 +72,6 @@ async function openTrends(
   return state
 }
 
-const tabs = (page: Page) =>
-  page.getByRole('navigation', { name: 'Benchmarks' })
 const tile = (page: Page, name: string) =>
   page
     .locator('.ev-tile')
@@ -93,13 +96,14 @@ const twoAgents = () =>
   ])
 
 test.describe('Trends', () => {
-  test('is a tab next to Experiments and shows the charts', async ({
+  test('is listed under Benchmarks and shows the charts', async ({
     page,
   }, testInfo) => {
     await openTrends(page, { body: fixtureTrends() })
-    await expect(
-      tabs(page).getByRole('link', { name: 'Trends' }),
-    ).toHaveAttribute('aria-current', 'page')
+    await expect(benchmarkPage(page, 'Trends')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
     await expect(tile(page, 'Pass rate')).toBeVisible()
     await expect(tile(page, 'Typical reply')).toBeVisible()
     await expect(tile(page, 'Estimated cost')).toBeVisible()
@@ -188,11 +192,11 @@ test.describe('Trends', () => {
     ).toBe(true)
   })
 
-  test('can be reached from the Evaluate tabs', async ({ page }) => {
+  test('can be reached from Results', async ({ page }) => {
     await openTrends(page, { body: fixtureTrends() })
     await openExperiments(page)
     await expect(page).toHaveURL(/#benchmarks\/results$/)
-    await tabs(page).getByRole('link', { name: 'Trends' }).click()
+    await benchmarkPage(page, 'Trends').click()
     await expect(page).toHaveURL(/#benchmarks\/history$/)
     await expect(workspaceNav(page)).toBeVisible()
     await expect(tile(page, 'Runs')).toBeVisible()
