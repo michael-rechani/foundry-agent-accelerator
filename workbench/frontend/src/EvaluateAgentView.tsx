@@ -14,6 +14,10 @@ import { FoundryReadiness } from './EvaluateCapabilities'
 import type { ImportedBlueprint } from './bundle-import'
 import { crumbs } from './navigation'
 import type { BenchmarkDraft } from './benchmarks/benchmark-draft'
+import {
+  ComparisonProgress,
+  type ComparisonOpen,
+} from './benchmarks/ComparisonProgress'
 import type { SubmittedQuestion } from './benchmarks/benchmark-evidence'
 import { RunProgress } from './benchmarks/RunProgress'
 import { SuitePanel } from './benchmarks/SuitePanel'
@@ -38,12 +42,16 @@ import {
   useFoundryVersions,
   useSavedRuns,
   useTestSets,
+  fetchTestSets,
+  startComparison,
 } from './evaluate-client'
 import {
   blockedStart,
   callsLabel,
   estimateFor,
   MAX_REPEATS,
+  MAX_COMPARISON_TARGETS,
+  sumEstimates,
   BENCHMARK_MIN_REPEATS,
   foundryTarget,
   isFinal,
@@ -285,6 +293,9 @@ export function EvaluateAgentView({
   onRunOpened,
   onRunEvidence,
   onSavedRunOpened,
+  comparisonId = null,
+  onComparisonOpened,
+  onOpenCompare,
 }: {
   initialAgent?: string
   // Opens straight onto this run's report, for example from a point on the Trends tab.
@@ -301,6 +312,10 @@ export function EvaluateAgentView({
   onRunOpened: (runId: string, questions?: SubmittedQuestion[]) => void
   onRunEvidence?: (run: EvaluateRun) => void
   onSavedRunOpened: (runId: string, target: string) => void
+  // A Benchmark over several targets, followed on this page until it can open in Compare.
+  comparisonId?: string | null
+  onComparisonOpened?: (comparisonId: string) => void
+  onOpenCompare?: (selection: ComparisonOpen) => void
 }) {
   const agentId = useId()
   const versionId = useId()
@@ -337,6 +352,13 @@ export function EvaluateAgentView({
   )
   const runTypeId = useId()
   const benchmarkRepeatsId = useId()
+  const compareHintId = useId()
+  const baselineId = useId()
+  const [extraTargets, setExtraTargets] = useState<string[]>([])
+  const [baselineTarget, setBaselineTarget] = useState('')
+  const [extraSets, setExtraSets] = useState<Record<string, TestSet[] | null>>(
+    {},
+  )
   const [startError, setStartError] = useState('')
   const [savedKey, setSavedKey] = useState(0)
   const [suitesSaved, setSuitesSaved] = useState(0)
@@ -444,11 +466,82 @@ export function EvaluateAgentView({
     { length: MAX_REPEATS - BENCHMARK_MIN_REPEATS + 1 },
     (_, offset) => BENCHMARK_MIN_REPEATS + offset,
   )
-  const estimate = set ? estimateFor(set, questionCount, asked) : null
+  // A Benchmark on the Run step can also ask the same questions of up to 3 more targets, one after another.
+  const compareCandidates: { id: string; label: string }[] =
+    !isBenchmark || stage === 'configure' || !target || !set
+      ? []
+      : [
+          ...(foundry && chosenSuite
+            ? (versions.value ?? [])
+                .filter(
+                  (item) => item.runnable && item.version !== version?.version,
+                )
+                .map((item) => ({
+                  id: foundryTarget(foundryName, item.version),
+                  label: `${foundryName} · version ${item.version}`,
+                }))
+            : []),
+          ...(chosenSuite
+            ? (foundryAgents.value ?? [])
+                .filter(
+                  (item) => item.name !== foundryName && item.latestVersion,
+                )
+                .map((item) => ({
+                  id: foundryTarget(item.name, item.latestVersion),
+                  label: `${item.name} · version ${item.latestVersion}`,
+                }))
+            : []),
+          ...(agents.value ?? [])
+            .filter(
+              (item) =>
+                item.id !== target &&
+                (item.kind === 'library' || item.kind === 'own') &&
+                item.testSetIds.includes(set.id),
+            )
+            .map((item) => ({ id: item.id, label: item.label })),
+        ]
+  const extras = extraTargets.filter((id) =>
+    compareCandidates.some((item) => item.id === id),
+  )
+  const comparing = extras.length > 0
+  const allTargets = [target, ...extras]
+  const baseline = allTargets.includes(baselineTarget) ? baselineTarget : target
+  const targetLabel = (id: string) =>
+    id === target
+      ? foundry
+        ? `${foundryName} · version ${version?.version ?? ''}`
+        : (agent?.label ?? id)
+      : (compareCandidates.find((item) => item.id === id)?.label ?? id)
+  const extrasKey = extras.join(',')
+  useEffect(() => {
+    if (!extrasKey) return
+    const abort = new AbortController()
+    for (const id of extrasKey.split(',')) {
+      void fetchTestSets(id, abort.signal)
+        .then((found) => setExtraSets((before) => ({ ...before, [id]: found })))
+        .catch(() => {
+          if (!abort.signal.aborted)
+            setExtraSets((before) => ({ ...before, [id]: null }))
+        })
+    }
+    return () => abort.abort()
+  }, [extrasKey])
+  const single = set ? estimateFor(set, questionCount, asked) : null
+  const extraEstimates = extras.map((id) => {
+    const found = extraSets[id]?.find((item) => item.id === set?.id)
+    return found ? estimateFor(found, questionCount, asked) : null
+  })
+  const extrasMissing = extras.some((id) => extraSets[id] === null)
+  const estimate =
+    single && comparing
+      ? extraEstimates.every((item) => item !== null)
+        ? sumEstimates([single, ...extraEstimates])
+        : null
+      : single
   const blocked = blockedStart(
     status.value,
     estimate,
-    (own ? questionCount : (set?.caseCount ?? 0)) * asked,
+    (own ? questionCount : (set?.caseCount ?? 0)) * asked * allTargets.length,
   )
   const labelFor = (id: string) =>
     id.startsWith('foundry:')
@@ -468,7 +561,8 @@ export function EvaluateAgentView({
     !importedIssue &&
     !(own && !questionCount) &&
     !blocked &&
-    !starting
+    !starting &&
+    (!comparing || !!estimate)
 
   const back = () => {
     onRunOpened('')
@@ -486,6 +580,34 @@ export function EvaluateAgentView({
     if (!agent || !set || !ready) return
     setStarting(true)
     setStartError('')
+    if (comparing) {
+      void startComparison({
+        targets: allTargets,
+        testSetId: set.id,
+        repeats: asked,
+        baseline,
+        ...(chosenSuite
+          ? {
+              suite: {
+                id: chosenSuite.id,
+                version: chosenSuite.version,
+                fingerprint: chosenSuite.fingerprint,
+              },
+            }
+          : {}),
+      })
+        .then((id) => onComparisonOpened?.(id))
+        .catch((problem) => {
+          setStartError(
+            problemText(
+              problem,
+              'The comparison did not start. Nothing was run.',
+            ),
+          )
+        })
+        .finally(() => setStarting(false))
+      return
+    }
     const submitted = questions.map((question) => ({
       question,
       expectedPoint: normalizeTypedCheckPhrase(
@@ -540,7 +662,14 @@ export function EvaluateAgentView({
           </p>
         )}
       </div>
-      {runId ? (
+      {comparisonId && !runId ? (
+        <ComparisonProgress
+          key={comparisonId}
+          comparisonId={comparisonId}
+          onBack={back}
+          onOpenCompare={(selection) => onOpenCompare?.(selection)}
+        />
+      ) : runId ? (
         <RunPanel
           key={runId}
           runId={runId}
@@ -1058,6 +1187,70 @@ export function EvaluateAgentView({
                           ? `Asks ${questionCount || set?.caseCount || 0} questions \u00d7 ${asked} = ${(questionCount || set?.caseCount || 0) * asked} answers and counts every one, blocked and unanswered included. Benchmarks of one test set can be compared.`
                           : `Asks each question ${asked === 1 ? 'once' : `${asked} times`}${foundry ? ' and checks only answers that came back, so it can\u2019t be compared' : ''}. Choose Benchmark to compare versions.`}
                       </p>
+                      {compareCandidates.length > 0 && (
+                        <fieldset
+                          className="eval-compare-targets"
+                          aria-describedby={compareHintId}
+                        >
+                          <legend>Compare with other targets</legend>
+                          <p id={compareHintId} className="eval-hint">
+                            Pick up to {MAX_COMPARISON_TARGETS - 1} more. They
+                            answer the same questions with the same repeats, one
+                            after another, and the cost below covers all of
+                            them. When they finish, the comparison opens in
+                            Compare.
+                          </p>
+                          <ul>
+                            {compareCandidates.map((item) => {
+                              const picked = extras.includes(item.id)
+                              return (
+                                <li key={item.id}>
+                                  <label>
+                                    <input
+                                      type="checkbox"
+                                      checked={picked}
+                                      disabled={
+                                        !picked &&
+                                        extras.length >=
+                                          MAX_COMPARISON_TARGETS - 1
+                                      }
+                                      onChange={(event) => {
+                                        setStartError('')
+                                        setExtraTargets(
+                                          event.target.checked
+                                            ? [...extras, item.id]
+                                            : extras.filter(
+                                                (id) => id !== item.id,
+                                              ),
+                                        )
+                                      }}
+                                    />
+                                    {item.label}
+                                  </label>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                          {comparing && (
+                            <div className="eval-field">
+                              <label htmlFor={baselineId}>Baseline</label>
+                              <select
+                                id={baselineId}
+                                value={baseline}
+                                onChange={(event) =>
+                                  setBaselineTarget(event.target.value)
+                                }
+                              >
+                                {allTargets.map((id) => (
+                                  <option key={id} value={id}>
+                                    {targetLabel(id)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </fieldset>
+                      )}
                     </fieldset>
                   ) : (
                     set && (
@@ -1106,6 +1299,18 @@ export function EvaluateAgentView({
                       : `Each question is asked ${repeats} times, in a new conversation every time, so calls and cost below are ${repeats} times as high.`}
                   </p>
                 </div>
+              )}
+              {comparing && (
+                <p className="eval-hint">
+                  For all {allTargets.length} targets together.
+                </p>
+              )}
+              {comparing && !estimate && (
+                <p className="eval-hint" role="status">
+                  {extrasMissing
+                    ? 'The cost of another target did not load. Remove it or try again later.'
+                    : 'Working out the cost for every target\u2026'}
+                </p>
               )}
               {estimate ? (
                 <dl className="eval-figures">
@@ -1184,26 +1389,28 @@ export function EvaluateAgentView({
                   {blocked.text}
                 </p>
               )}
-              {stage !== 'configure' && status.value?.keepText && (
-                <div className="eval-keep-text">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={keepText && status.value.keepText.signedIn}
-                      disabled={!status.value.keepText.signedIn}
-                      onChange={(event) => setKeepText(event.target.checked)}
-                      aria-describedby={keepTextHintId}
-                    />
-                    Keep question and answer text for{' '}
-                    {status.value.keepText.ttlHours} hours
-                  </label>
-                  <p id={keepTextHintId} className="eval-hint">
-                    {status.value.keepText.signedIn
-                      ? 'Off by default. Only you can read it, in the case details, and you can delete it. It stays in memory only and is never saved, exported or shown in presentations.'
-                      : 'Sign in to keep text. It is kept only for the person who ran the check.'}
-                  </p>
-                </div>
-              )}
+              {stage !== 'configure' &&
+                !comparing &&
+                status.value?.keepText && (
+                  <div className="eval-keep-text">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={keepText && status.value.keepText.signedIn}
+                        disabled={!status.value.keepText.signedIn}
+                        onChange={(event) => setKeepText(event.target.checked)}
+                        aria-describedby={keepTextHintId}
+                      />
+                      Keep question and answer text for{' '}
+                      {status.value.keepText.ttlHours} hours
+                    </label>
+                    <p id={keepTextHintId} className="eval-hint">
+                      {status.value.keepText.signedIn
+                        ? 'Off by default. Only you can read it, in the case details, and you can delete it. It stays in memory only and is never saved, exported or shown in presentations.'
+                        : 'Sign in to keep text. It is kept only for the person who ran the check.'}
+                    </p>
+                  </div>
+                )}
               <div className="eval-actions">
                 <button
                   type="submit"
@@ -1233,11 +1440,13 @@ export function EvaluateAgentView({
                     ? 'Continue to Run'
                     : starting
                       ? 'Starting\u2026'
-                      : isBenchmark
-                        ? 'Start Benchmark'
-                        : foundry
-                          ? 'Start Quick Check'
-                          : 'Start evaluation'}
+                      : comparing
+                        ? 'Start comparison'
+                        : isBenchmark
+                          ? 'Start Benchmark'
+                          : foundry
+                            ? 'Start Quick Check'
+                            : 'Start evaluation'}
                 </button>
                 <span className="eval-hint">
                   {foundry

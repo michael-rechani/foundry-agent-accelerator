@@ -4,9 +4,11 @@ import { parseReportList } from '../src/experiments.ts'
 import {
   blockedStart,
   caseLabel,
+  comparisonSelection,
   estimateFor,
   ownQuestions,
   parseEvaluateAgents,
+  parseComparison,
   parseFoundryVersions,
   parseRun,
   parseSavedRuns,
@@ -17,6 +19,7 @@ import {
   progressSentence,
   questionsProblem,
   runTiming,
+  sumEstimates,
   usd,
   usdApprox,
   usdOrUnknown,
@@ -471,5 +474,55 @@ describe('run wording', () => {
       progressSentence({ ...run, spentUsd: null, unknownCostQuestions: 3 }),
       '3 of 12 test cases checked. Spend is unknown. The cap is $1.00.',
     )
+  })
+})
+
+describe('a comparison of several targets', () => {
+  const body = {
+    comparisonId: 'lab-compare-20260101000000-abcdef',
+    state: 'done',
+    baseline: 'twin',
+    repeats: 3,
+    capUsd: 2,
+    spentUsd: 0.5,
+    testSetLabel: 'Standard checks',
+    targets: [
+      { agent: 'intake', label: 'Intake', runId: 'lab-run-1', state: 'done' },
+      { agent: 'twin', label: 'Twin', runId: 'lab-run-2', state: 'done' },
+      { agent: 'third', label: 'Third', runId: null, state: null },
+    ],
+  }
+
+  it('reads the comparison and its targets', () => {
+    const comparison = parseComparison(body)
+    assert.equal(comparison.repeats, 3)
+    assert.equal(comparison.targets[2].runId, null)
+    assert.equal(comparison.targets[2].state, null)
+    assert.throws(() => parseComparison({ ...body, targets: 'x' }))
+  })
+
+  it('opens only finished targets, with the chosen baseline', () => {
+    assert.deepEqual(comparisonSelection(parseComparison(body)), {
+      picked: ['lab-run-1', 'lab-run-2'],
+      baseline: 'lab-run-2',
+    })
+    const stopped = parseComparison({
+      ...body,
+      baseline: 'third',
+      targets: [body.targets[0], { ...body.targets[1], state: 'stopped' }],
+    })
+    assert.equal(comparisonSelection(stopped), null)
+    const fallback = parseComparison({ ...body, baseline: 'third' })
+    assert.equal(comparisonSelection(fallback)?.baseline, 'lab-run-1')
+  })
+
+  it('adds the estimates, and an unknown price leaves the total unknown', () => {
+    const total = sumEstimates([estimate, estimate])
+    assert.equal(total.calls, 40)
+    assert.equal(total.callsAtMost, 48)
+    assert.equal(total.usdAtMost, 2)
+    const unknown = sumEstimates([estimate, { ...estimate, usdAtMost: null }])
+    assert.equal(unknown.usdAtMost, null)
+    assert.equal(unknown.usdLikely, 0.8)
   })
 })

@@ -1469,7 +1469,8 @@ class DurableRunTests(Harness):
         def query_items(*, query, **_):
             with lock:
                 return [copy(item) for item in documents.values() if "meta" in item and (
-                    "state IN" not in query or item["meta"]["state"] in lab.ACTIVE)]
+                    "state IN" not in query or item["meta"]["state"] in lab.ACTIVE) and (
+                    "STARTSWITH" not in query or item["id"].startswith("lab-run-"))]
 
         container = Mock(read_item=read_item, execute_item_batch=batch, replace_item=replace_item,
                          query_items=query_items)
@@ -1899,6 +1900,165 @@ class BenchmarkTests(Harness):
     def test_a_benchmark_stopped_in_its_first_repeat_is_not_scored(self):
         run, _ = self.stopped_run(2)
         self.assertIsNone(lab.build_report(run, lab.load_json(lab.PRICES_PATH), CASES["dataset_version"]))
+
+
+class ComparisonTests(Harness):
+    """One Benchmark over several targets: each target an ordinary Lab run, one after another."""
+
+    SUPPORT = BenchmarkTests.SUPPORT
+
+    TWIN = {"id": "created-ba9876543210", "label": "My other agent", "template_id": "document-intake", "own": True,
+            "tools": {}, "prompts": [{"label": "Try", "text": "Hi"}]}
+
+    async def start_comparison(self, client, targets, baseline=None, test_set="standard", repeats=3, **extra):
+        return await client.post("/api/evaluate/comparisons", json={
+            "targets": targets, "testSetId": test_set, "repeats": repeats, "baseline": baseline or targets[0], **extra})
+
+    async def comparison_done(self, client, comparison_id):
+        for _ in range(800):
+            body = (await client.get(f"/api/evaluate/comparisons/{comparison_id}")).json()
+            if body["state"] not in ("queued", "running"):
+                return body
+            await asyncio.sleep(0.01)
+        self.fail("the comparison did not finish")
+
+    def asked_by(self):
+        """A turn that records which agent answered, so the order of targets shows."""
+        asked = []
+
+        async def turn(agent, prompt):
+            asked.append(agent["id"])
+            return reply(answer_for(prompt) + " " + MARKER)
+
+        return asked, turn
+
+    async def test_each_target_runs_after_the_last_as_an_ordinary_benchmark_and_opens_on_its_baseline(self):
+        asked, turn = self.asked_by()
+        client = self.build(turn=turn, cap=5.0)
+        started = await self.start_comparison(client, ["document-intake", OWN["id"]], baseline=OWN["id"])
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.comparison_done(client, started.json()["comparisonId"])
+        cases = len(lab.standard_cases(CASES, "document-intake"))
+        self.assertEqual(asked, ["document-intake"] * 3 * cases + [OWN["id"]] * 3 * cases)
+        self.assertEqual((done["state"], done["baseline"], done["repeats"], done["testSetId"]),
+                         ("done", OWN["id"], 3, "standard"))
+        self.assertEqual([target["state"] for target in done["targets"]], ["done", "done"])
+        runs = [target["runId"] for target in done["targets"]]
+        for run_id in runs:
+            run = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
+            self.assertEqual((run["benchmark"], run["comparisonId"], run["report"]["dataset"]["id"]),
+                             (True, done["comparisonId"], "lab-standard-document-intake"))
+        listed = [item["runId"] for item in (await client.get("/api/evaluate/runs")).json()]
+        self.assertEqual(sorted(listed), sorted(runs))
+        compared = (await client.get("/api/comparisons", params={"ids": ",".join(runs), "baseline": runs[1]})).json()
+        self.assertEqual(compared["status"], "matched", compared)
+        self.assertNotIn(MARKER, saved_text(self.folder.name))
+
+    async def test_the_cap_and_daily_budget_cover_every_target(self):
+        cases = len(lab.standard_cases(CASES, "document-intake"))
+        one = lab.estimate(lab.load_json(lab.PRICES_PATH), "gpt-4.1-mini", cases * 3, False)["usdAtMost"]
+        client = self.build(cap=one * 1.5)
+        over = await self.start_comparison(client, ["document-intake", OWN["id"]])
+        self.assertEqual(over.status_code, 429)
+        self.assertIn("for 2 targets", over.json()["error"]["message"])
+        self.limits = UsageLimits(200, cases * 3 * 2 - 1)
+        client = self.build(cap=5.0, limits=self.limits)
+        self.assertEqual((await self.start_comparison(client, ["document-intake", OWN["id"]])).status_code, 429)
+        self.assertEqual(self.calls, [])
+
+    async def test_a_comparison_holds_the_callers_one_run_slot_between_targets(self):
+        release = asyncio.Event()
+
+        async def turn(agent, prompt):
+            await release.wait()
+            return reply(answer_for(prompt) + " " + MARKER)
+
+        client = self.build(turn=turn, cap=5.0)
+        started = await self.start_comparison(client, ["document-intake", OWN["id"]])
+        self.assertEqual(started.status_code, 202, started.text)
+        self.assertEqual((await self.start(client)).status_code, 409)
+        self.assertEqual((await self.start_comparison(client, ["document-intake", OWN["id"]])).status_code, 409)
+        release.set()
+        done = await self.comparison_done(client, started.json()["comparisonId"])
+        self.assertEqual(done["state"], "done")
+        self.assertEqual((await self.start(client)).status_code, 202)
+
+    async def test_stopping_stops_the_running_target_and_starts_no_more(self):
+        self.agents = [AGENT, OWN, self.TWIN]
+        started_asking = asyncio.Event()
+
+        async def turn(agent, prompt):
+            started_asking.set()
+            await asyncio.sleep(3600)
+
+        client = self.build(turn=turn, cap=5.0)
+        started = await self.start_comparison(client, ["document-intake", OWN["id"], self.TWIN["id"]])
+        self.assertEqual(started.status_code, 202, started.text)
+        comparison_id = started.json()["comparisonId"]
+        await asyncio.wait_for(started_asking.wait(), 5)
+        stopped = await client.post(f"/api/evaluate/comparisons/{comparison_id}/stop")
+        self.assertEqual(stopped.status_code, 200, stopped.text)
+        done = await self.comparison_done(client, comparison_id)
+        self.assertEqual((done["state"], done["stopReason"]), ("stopped", "user"))
+        self.assertEqual([target["runId"] is not None for target in done["targets"]], [True, False, False])
+        first = (await client.get(f"/api/evaluate/runs/{done['targets'][0]['runId']}")).json()
+        self.assertEqual((first["state"], first["stopReason"]), ("stopped", "user"))
+        self.assertEqual((await client.post("/api/evaluate/comparisons/lab-compare-nope/stop")).status_code, 404)
+        self.assertEqual((await client.get("/api/evaluate/comparisons/lab-compare-20260101000000-abcdef")).status_code,
+                         404)
+
+    async def test_only_two_to_four_distinct_targets_on_one_fixed_test_set_can_be_compared(self):
+        self.agents = [AGENT, OWN, OTHER, self.TWIN, self.SUPPORT]
+        client = self.build(cap=50.0)
+        four = ["document-intake", OWN["id"], self.TWIN["id"], self.SUPPORT["id"]]
+        refused = [
+            await self.start_comparison(client, ["document-intake"]),
+            await self.start_comparison(client, [*four, "made-up-agent"]),
+            await self.start_comparison(client, ["document-intake", "document-intake"]),
+            await self.start_comparison(client, ["document-intake", OWN["id"]], baseline=self.TWIN["id"]),
+            await self.start_comparison(client, ["document-intake", "imported-blueprint"]),
+            await self.start_comparison(client, ["document-intake", OWN["id"]], repeats=2),
+            await self.start_comparison(client, ["document-intake", OWN["id"]], test_set="custom"),
+            await self.start_comparison(client, ["document-intake", OWN["id"]], extra=1),
+            await self.start_comparison(client, ["document-intake", "unknown-agent"]),
+        ]
+        self.assertEqual([item.status_code for item in refused], [400] * len(refused))
+        templates = await self.start_comparison(client, ["document-intake", self.SUPPORT["id"]])
+        self.assertEqual(templates.status_code, 400)
+        self.assertIn("different templates", templates.json()["error"]["message"])
+        self.assertEqual(self.calls, [])
+
+    async def test_two_foundry_versions_compare_on_a_saved_suite(self):
+        service, made = BenchmarkTests.suite_service(self, 3)
+        gateway = FoundryQuickCheckTests.gateway(self)
+        client = self.build(foundry_gateway=gateway, suites=service, cap=20.0)
+        client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
+        started = await self.start_comparison(client, ["foundry:sample@2", "foundry:sample@3"], test_set="custom",
+                                              suite=made[3])
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.comparison_done(client, started.json()["comparisonId"])
+        self.assertEqual(done["state"], "done", done)
+        self.assertEqual(done["suite"]["version"], 3)
+        self.assertEqual([call.args[1] for call in gateway.quick_check_agent.await_args_list],
+                         ["2"] * 15 + ["3"] * 15)
+        runs = [target["runId"] for target in done["targets"]]
+        compared = (await client.get("/api/comparisons", params={"ids": ",".join(runs), "baseline": runs[0]})).json()
+        self.assertEqual(compared["status"], "matched", compared)
+
+    async def test_a_comparison_in_the_durable_store_lets_its_targets_use_its_slot(self):
+        documents, container = DurableRunTests.fake_cosmos(self)
+        client = self.build(durable_store=DurableRunTests.store(container), cap=5.0)
+        started = await self.start_comparison(client, ["document-intake", OWN["id"]])
+        self.assertEqual(started.status_code, 202, started.text)
+        comparison_id = started.json()["comparisonId"]
+        done = await self.comparison_done(client, comparison_id)
+        self.assertEqual(done["state"], "done", done)
+        self.assertEqual(documents[comparison_id]["meta"]["kind"], "comparison")
+        listed = (await client.get("/api/evaluate/runs")).json()
+        self.assertEqual(sorted(item["runId"] for item in listed), sorted(t["runId"] for t in done["targets"]))
+        later = self.build(durable_store=DurableRunTests.store(container))
+        self.assertEqual((await later.get(f"/api/evaluate/comparisons/{comparison_id}")).json()["state"], "done")
+        self.assertNotIn(MARKER, json.dumps(documents))
 
 
 class UnitTests(unittest.TestCase):

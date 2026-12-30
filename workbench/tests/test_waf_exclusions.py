@@ -32,7 +32,7 @@ from chat_reviews import REQUEST_FIELDS as CHAT_FIELDS
 from design_loop import CaseDraftInput, PromptTryInput, RevisionInput, RunInput
 from draft_cases import CASE_FIELDS, case_problems
 from history import Conversation
-from lab_evaluations import RUN_FIELDS
+from lab_evaluations import COMPARISON_FIELDS, RUN_FIELDS
 from pydantic import BaseModel
 
 from .availability_fixture import create_app_with_enabled_builtins as create_app
@@ -220,6 +220,13 @@ ROUTES = {
         accepts=[RUN_FIELDS],
     ),
     ("POST", "/api/evaluate/runs/{run_id}/stop"): route(unscanned="no body"),
+    # Targets are agent ids and the suite is referenced by id; nothing in this body is typed text.
+    ("POST", "/api/evaluate/comparisons"): route(
+        (),
+        {"targets", "testSetId", "repeats", "baseline", "suite.id", "suite.version", "suite.fingerprint"},
+        accepts=[COMPARISON_FIELDS],
+    ),
+    ("POST", "/api/evaluate/comparisons/{comparison_id}/stop"): route(unscanned="no body"),
     ("POST", "/api/benchmark-suites"): route(
         {"name", "text", "filename", "columns.question", "columns.expected_point"},
         {"format"},

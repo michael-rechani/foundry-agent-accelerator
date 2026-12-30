@@ -10,6 +10,8 @@ import {
   parseEvaluateAgents,
   parseFoundryAgents,
   parseFoundryVersions,
+  parseComparison,
+  parseComparisonStarted,
   parseRun,
   parseRunStarted,
   parseSavedRuns,
@@ -19,6 +21,7 @@ import {
   problemMessage,
   startProblems,
   type EvaluateAgent,
+  type EvaluateComparison,
   type EvaluateRun,
   type EvaluateStatus,
   type SavedRun,
@@ -210,6 +213,89 @@ export async function startRun(
     }),
   })
   return parseRunStarted(data)
+}
+
+// Starts one Benchmark over several targets with the same questions, repeats and cap.
+export async function startComparison(request: {
+  targets: string[]
+  testSetId: string
+  repeats: number
+  baseline: string
+  suite?: { id: string; version: number; fingerprint: string }
+}): Promise<string> {
+  const data = await evaluateRequest('comparisons', {
+    method: 'POST',
+    body: JSON.stringify(request),
+  })
+  return parseComparisonStarted(data)
+}
+
+export async function stopComparison(comparisonId: string): Promise<void> {
+  await evaluateRequest(
+    `comparisons/${encodeURIComponent(comparisonId)}/stop`,
+    { method: 'POST' },
+  )
+}
+
+// The test sets of each extra target, for the estimate of the whole comparison.
+export async function fetchTestSets(
+  agent: string,
+  signal?: AbortSignal,
+): Promise<TestSet[]> {
+  return parseTestSets(
+    await evaluateRequest(
+      `test-sets?agent=${encodeURIComponent(agent)}`,
+      {},
+      signal,
+    ),
+  )
+}
+
+// Follows one comparison until it is finished, like useEvaluateRun.
+export function useEvaluateComparison(comparisonId: string | null) {
+  const [comparison, setComparison] = useState<EvaluateComparison | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!comparisonId) return
+    const abort = new AbortController()
+    let timer = 0
+    const poll = () => {
+      void evaluateRequest(
+        `comparisons/${encodeURIComponent(comparisonId)}`,
+        {},
+        abort.signal,
+      )
+        .then((data) => {
+          if (abort.signal.aborted) return
+          const next = parseComparison(data)
+          setComparison(next)
+          setError('')
+          if (!isFinal(next.state)) timer = window.setTimeout(poll, POLL_MS)
+        })
+        .catch((problem) => {
+          if (abort.signal.aborted) return
+          setError(problemText(problem, 'The comparison did not load.'))
+          if (
+            !(problem instanceof EvaluateError) ||
+            problem.status >= 500 ||
+            problem.status === 429
+          )
+            timer = window.setTimeout(poll, POLL_MS * 2)
+        })
+    }
+    poll()
+    return () => {
+      abort.abort()
+      window.clearTimeout(timer)
+    }
+  }, [comparisonId, attempt])
+  const current = comparison?.comparisonId === comparisonId ? comparison : null
+  const retry = useCallback(() => {
+    setError('')
+    setAttempt((value) => value + 1)
+  }, [])
+  return { comparison: current, error: comparisonId ? error : '', retry }
 }
 
 export type KeptCase = {

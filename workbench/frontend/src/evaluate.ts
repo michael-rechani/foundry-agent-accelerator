@@ -444,6 +444,95 @@ export function parseRunStarted(value: unknown): string {
   return text(value.runId, 'The new run id')
 }
 
+// One Benchmark over several targets. Each target is an ordinary saved run, started when the one before it ends.
+export type ComparisonTarget = {
+  agent: string
+  label: string
+  runId: string | null
+  state: RunState | null
+}
+
+export type EvaluateComparison = {
+  comparisonId: string
+  state: RunState
+  baseline: string
+  targets: ComparisonTarget[]
+  testSetLabel: string
+  repeats: number
+  capUsd: number | null
+  spentUsd: number | null
+  stopNote: string
+  error: string
+}
+
+// A comparison runs 2 to 4 targets; the server allows the same.
+export const MAX_COMPARISON_TARGETS = 4
+
+export function parseComparisonStarted(value: unknown): string {
+  if (!isObject(value)) fail('The new comparison')
+  return text(value.comparisonId, 'The new comparison id')
+}
+
+export function parseComparison(value: unknown): EvaluateComparison {
+  if (!isObject(value)) fail('The comparison')
+  return {
+    comparisonId: text(value.comparisonId, 'The comparison id'),
+    state: runState(value.state),
+    baseline: optionalText(value.baseline),
+    targets: list(value.targets, 'The comparison targets').map((item) => {
+      if (!isObject(item)) fail('A comparison target')
+      return {
+        agent: text(item.agent, 'A target agent'),
+        label: optionalText(item.label),
+        runId: typeof item.runId === 'string' ? item.runId : null,
+        state:
+          item.state === null || item.state === undefined
+            ? null
+            : runState(item.state),
+      }
+    }),
+    testSetLabel: optionalText(value.testSetLabel),
+    repeats: runRepeats(value.repeats),
+    capUsd: optionalAmount(value.capUsd),
+    spentUsd: optionalAmount(value.spentUsd),
+    stopNote: optionalText(value.message),
+    error: errorText(value.error),
+  }
+}
+
+// The finished targets Compare can open, with the baseline chosen at start when it finished, else the first one.
+export function comparisonSelection(
+  comparison: EvaluateComparison,
+): { picked: string[]; baseline: string } | null {
+  const finished = comparison.targets.filter(
+    (target) => target.runId && target.state === 'done',
+  )
+  if (finished.length < 2) return null
+  const picked = finished.map((target) => target.runId as string)
+  const baseline =
+    finished.find((target) => target.agent === comparison.baseline)?.runId ??
+    picked[0]
+  return { picked, baseline }
+}
+
+// The estimate for every target together. A missing price anywhere leaves the total unknown.
+export function sumEstimates(estimates: Estimate[]): Estimate {
+  const add = (pick: (item: Estimate) => number | null) =>
+    estimates.reduce<number | null>(
+      (total, item) =>
+        total === null || pick(item) === null
+          ? null
+          : total + (pick(item) as number),
+      0,
+    )
+  return {
+    calls: estimates.reduce((total, item) => total + item.calls, 0),
+    callsAtMost: add((item) => item.callsAtMost),
+    usdLikely: add((item) => item.usdLikely),
+    usdAtMost: add((item) => item.usdAtMost),
+  }
+}
+
 // The plain words for a start that was turned down. Nothing was run and nothing was charged.
 export const startProblems: Record<StartProblem, string> = {
   paused:

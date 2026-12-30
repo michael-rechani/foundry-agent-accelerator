@@ -681,3 +681,78 @@
   align-items: center;
   gap: 8px;
 }
+
+/* One Benchmark over several targets: extra targets on the Run step, and the progress of each target. */
+.eval-compare-targets {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--ev-card-line);
+}
+.eval-compare-targets legend {
+  padding: 10px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.eval-compare-targets ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eval-compare-targets label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+.eval-compare-targets input[type='checkbox'] {
+  margin: 0;
+  accent-color: var(--accent-fill);
+}
+.eval-comparison-targets {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.eval-comparison-targets li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: 6px;
+}
+.eval-comparison-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
+.eval-comparison-baseline {
+  padding: 1px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.eval-comparison-state {
+  font-size: 13px;
+  color: var(--muted);
+}
+.eval-comparison-done {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}

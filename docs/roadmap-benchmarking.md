@@ -189,8 +189,10 @@ browser check. There are no mobile checks, per repo policy.
 **S10 ([#897](https://github.com/michael-rechani/foundry-agent-accelerator/issues/897)). Compare (closes [#897](https://github.com/michael-rechani/foundry-agent-accelerator/issues/897))**
 - **Status:** the Compare step compares 2–4 **saved** runs of one test set and fingerprint (read-only
   `GET /api/comparisons`; see [Compare](lab-evaluations.md#compare)). It reuses `verdict_rules.compare_all`, the
-  heatmap drawer, presenter view and redacted export. Starting several targets as one run is
-  [#968](https://github.com/michael-rechani/foundry-agent-accelerator/issues/968). A **Benchmark run** in the Lab
+  heatmap drawer, presenter view and redacted export. The Run step can start one Benchmark over 2–4 targets
+  ([#968](https://github.com/michael-rechani/foundry-agent-accelerator/issues/968)): they run one after another as
+  ordinary Benchmark runs under one cap, and open in Compare with the baseline chosen at start; see
+  [Compare several targets in one run](lab-evaluations.md#compare-several-targets-in-one-run). A **Benchmark run** in the Lab
   (Standard checks or a saved suite version, 3–5 repeats, standard scoring for any target, Foundry agents included)
   makes runs a customer starts comparable; see [Benchmark runs](lab-evaluations.md#benchmark-runs).
 - **Goal:** Pick 2–4 targets (agent versions, agents or later model deployments) and the same suite, repeats and cap, then run as one comparison. The results show side-by-side scorecards with **baseline delta chips** (paired interval from `paired_pass_summary`), a quality × latency × cost **trade-off scatter**, and an "inconclusive" state when the guards fail.
