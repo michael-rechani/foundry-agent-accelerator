@@ -13,12 +13,15 @@ import {
   type EvaluateMock,
 } from './helpers/evaluate-api'
 import {
+  continueToRun,
+  editConfiguration,
   followLink,
   openAgentLibrary,
   openBuild,
   openEvaluate,
   openExperiments,
   revealAgentActions,
+  runSummary,
   waitForLab,
 } from './helpers/navigation'
 
@@ -45,8 +48,17 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
   return mock
 }
 
+// Settings change in Configure; Run shows a summary of them.
+async function openConfigureView(page: Page, options: EvaluateMock = {}) {
+  const mock = await openEvaluateView(page, options)
+  await editConfiguration(page)
+  return mock
+}
+
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start evaluation' })
+const next = (page: Page) =>
+  page.getByRole('button', { name: 'Continue to Run' })
 
 for (const mode of ['light', 'dark']) {
   test(`Foundry Quick Check selects a pinned version and shows a stopped scorecard (${mode})`, async ({
@@ -179,7 +191,7 @@ for (const mode of ['light', 'dark']) {
       unknownCostQuestions: timedOut ? 1 : 0,
       unknownCostEstimateUsd: timedOut ? 0.00775 : 0,
     })
-    const mock = await openEvaluateView(page, {
+    const mock = await openConfigureView(page, {
       foundryAgents: [
         { name: 'sample-travel', kind: 'prompt', latestVersion: '3' },
         { name: 'sample-hosted', kind: 'hosted', latestVersion: '1' },
@@ -235,6 +247,10 @@ for (const mode of ['light', 'dark']) {
     await expect(
       page.getByText(/This looks like a description of a good answer/),
     ).toHaveCount(0)
+    await continueToRun(page)
+    await expect(runSummary(page)).toContainText(
+      'Your own questions · 3 questions',
+    )
     const startCheck = page.getByRole('button', { name: 'Start Quick Check' })
     await expect(startCheck).toBeEnabled()
     await shot(page, testInfo, `quick-check-picker-${mode}`)
@@ -479,7 +495,7 @@ for (const mode of ['light', 'dark']) {
         estimatedCostUsd: 0.00064,
       })),
     })
-    const mock = await openEvaluateView(page, {
+    const mock = await openConfigureView(page, {
       foundryAgents: [
         { name: 'sample-travel', kind: 'prompt', latestVersion: '2' },
       ],
@@ -517,9 +533,6 @@ for (const mode of ['light', 'dark']) {
     await expect(figures).toContainText('About 24 calls')
     await expect(figures).toContainText('$1.20')
     await expect(page.locator('.eval-block-over_budget')).toBeVisible()
-    await expect(
-      page.getByRole('button', { name: 'Start Quick Check' }),
-    ).toBeDisabled()
     await questions.fill('What should I bring?\nWhen does it start?')
     await repeats.selectOption('3')
     await expect(repeats).toHaveAccessibleDescription(
@@ -529,6 +542,10 @@ for (const mode of ['light', 'dark']) {
     await expect(figures).toContainText('$0.60')
     await expect(page.locator('.eval-block-over_budget')).toHaveCount(0)
     await shot(page, testInfo, `quick-check-repeats-picker-${mode}`)
+    await continueToRun(page)
+    await expect(runSummary(page)).toContainText(
+      'Quick Check · each question asked 3 times',
+    )
     await page.getByRole('button', { name: 'Start Quick Check' }).click()
     await expect(
       page.getByRole('status').filter({ hasText: 'answers checked' }),
@@ -589,8 +606,10 @@ for (const mode of ['light', 'dark']) {
       }),
     )
     await openEvaluate(page)
-    await expect(page.getByRole('alert')).toContainText('Foundry User role')
     await expect(start(page)).toBeEnabled()
+    await editConfiguration(page)
+    await expect(page.getByRole('alert')).toContainText('Foundry User role')
+    await expect(next(page)).toBeEnabled()
     await shot(page, testInfo, `quick-check-error-${mode}`)
     await page.unroute(pattern)
     await page.getByRole('button', { name: 'Reload Foundry agents' }).click()
@@ -610,7 +629,7 @@ for (const mode of ['light', 'dark']) {
       status: string,
       next = '',
     ) => ({ id, label, status, detail: `${label} detail.`, next })
-    const mock = await openEvaluateView(page, {
+    const mock = await openConfigureView(page, {
       status: { ...openStatus, foundryProject: 'contoso-agents' },
       foundryAgents: [
         { name: 'sample-travel', kind: 'prompt', latestVersion: '3' },
@@ -697,9 +716,7 @@ for (const mode of ['light', 'dark']) {
     await expect(
       page.getByText('Choose a version Quick Check can run to continue.'),
     ).toBeVisible()
-    await expect(
-      page.getByRole('button', { name: 'Start Quick Check' }),
-    ).toBeDisabled()
+    await expect(next(page)).toBeDisabled()
     await shot(page, testInfo, `quick-check-blocked-${mode}`)
     expect(mock.starts).toEqual([])
   })
@@ -708,7 +725,7 @@ for (const mode of ['light', 'dark']) {
     page,
   }, testInfo) => {
     await seedAppearance(page, { mode, accent: 'azure' })
-    const mock = await openEvaluateView(page, {
+    const mock = await openConfigureView(page, {
       status: { ...openStatus, foundryProject: 'contoso-agents' },
       foundryAgents: [
         { name: 'sample-hosted', kind: 'hosted', latestVersion: '5' },
@@ -782,9 +799,7 @@ for (const mode of ['light', 'dark']) {
     await page
       .getByLabel('Your own test questions')
       .fill('Where can I find the sample itinerary?')
-    await expect(
-      page.getByRole('button', { name: 'Start Quick Check' }),
-    ).toBeEnabled()
+    await expect(next(page)).toBeEnabled()
     await shot(page, testInfo, `quick-check-hosted-${mode}`)
     await version.selectOption('4')
     await expect(
@@ -832,6 +847,7 @@ test('an imported blueprint can be selected as an instructions-only test', async
     page.getByRole('complementary', { name: 'Live agent canvas' }),
   ).toBeVisible()
   await openEvaluate(page)
+  await editConfiguration(page)
   await page
     .getByLabel('Agent', { exact: true })
     .selectOption('imported-blueprint')
@@ -842,6 +858,7 @@ test('an imported blueprint can be selected as an instructions-only test', async
   await page
     .getByLabel('Words the answer must contain for question 1 (optional)')
     .fill('receipts')
+  await continueToRun(page)
   await start(page).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).toEqual({
@@ -900,7 +917,7 @@ test('1000px setup keeps long custom questions editable without clipping the pag
   page,
 }) => {
   await page.setViewportSize({ width: 1000, height: 776 })
-  const mock = await openEvaluateView(page)
+  const mock = await openConfigureView(page)
   await page.getByRole('radio', { name: /Your own questions/ }).check()
   const box = page.getByLabel('Your own test questions')
   const question =
@@ -919,9 +936,9 @@ test('1000px setup keeps long custom questions editable without clipping the pag
   await box.press('Tab')
   await expect(expectedPoint).toBeFocused()
   await expectedPoint.press('Tab')
-  await expect(start(page)).toBeFocused()
+  await expect(next(page)).toBeFocused()
   await expect(box).toHaveValue(question)
-  await expect(start(page)).toBeEnabled()
+  await expect(next(page)).toBeEnabled()
   expect(
     await page
       .locator('.eval-view')
@@ -938,9 +955,7 @@ test('Start waits for status before allowing a run', async ({ page }) => {
     releaseStatus = () => route.fulfill({ json: openStatus })
   })
   await openEvaluate(page)
-  await expect(
-    page.getByRole('radio', { name: /Standard check/ }),
-  ).toBeVisible()
+  await expect(runSummary(page)).toContainText('Standard check')
   await expect.poll(() => !!releaseStatus).toBe(true)
   await expect(start(page)).toBeDisabled()
   await expect(page.locator('.eval-availability')).toHaveCount(0)
@@ -994,14 +1009,12 @@ test('Evaluate opens on a short guided form with a plain estimate', async ({
   await expect(
     tabs.getByRole('link', { name: 'Run', exact: true }),
   ).toHaveAttribute('aria-current', 'step')
-  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
-    guidedReview.id,
-  )
-  await expect(
-    page.getByRole('heading', { level: 2, name: /Choose a test set/ }),
-  ).toBeVisible()
-  const standard = page.getByRole('radio', { name: /Standard check/ })
-  await expect(standard).toBeChecked()
+  // Run shows what will run, with a way back to Configure to change it.
+  const summary = runSummary(page)
+  await expect(summary).toContainText(guidedReview.label)
+  await expect(summary).toContainText('Standard check · 5 questions')
+  await expect(summary).toContainText('One pass · each question asked once')
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveCount(0)
   await expect(page.getByText('About 10 calls').first()).toBeVisible()
   await expect(page.getByText('About $0.05').first()).toBeVisible()
   await expect(page.getByText('Most it could cost')).toBeVisible()
@@ -1013,6 +1026,16 @@ test('Evaluate opens on a short guided form with a plain estimate', async ({
   await expect(start(page)).toBeEnabled()
   await shot(page, testInfo, '01-setup')
 
+  await editConfiguration(page)
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+    guidedReview.id,
+  )
+  await expect(
+    page.getByRole('heading', { level: 2, name: /Choose a test set/ }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('radio', { name: /Standard check/ }),
+  ).toBeChecked()
   await page.getByRole('radio', { name: /Example prompts/ }).check()
   await expect(page.getByText('About 40 calls').first()).toBeVisible()
   await expect(page.getByText('$0.80', { exact: true })).toBeVisible()
@@ -1021,7 +1044,7 @@ test('Evaluate opens on a short guided form with a plain estimate', async ({
 test('agents you brought are listed apart from library agents', async ({
   page,
 }) => {
-  const mock = await openEvaluateView(page)
+  const mock = await openConfigureView(page)
   const select = page.getByLabel('Agent', { exact: true })
   await expect(select.locator('optgroup')).toHaveCount(2)
   await expect(
@@ -1037,13 +1060,13 @@ test('agents you brought are listed apart from library agents', async ({
 test('your own questions are priced one by one and sent with the run', async ({
   page,
 }, testInfo) => {
-  const mock = await openEvaluateView(page, {
+  const mock = await openConfigureView(page, {
     polls: [run({ state: 'running', testSetId: 'custom' })],
   })
   await page.getByRole('radio', { name: /Your own questions/ }).check()
   const box = page.getByLabel('Your own test questions')
   await expect(page.getByText('0 added')).toBeVisible()
-  await expect(start(page)).toBeDisabled()
+  await expect(next(page)).toBeDisabled()
   await box.fill(
     'Can I get a refund?\n\nCan I get a refund?\nWhere is my order?',
   )
@@ -1061,6 +1084,10 @@ test('your own questions are priced one by one and sent with the run', async ({
   await phrase.fill('refund policy')
   await expect(page.getByText('Answer contains: “refund policy”')).toBeVisible()
   await shot(page, testInfo, '01b-own-questions')
+  await continueToRun(page)
+  await expect(runSummary(page)).toContainText(
+    'Your own questions · 2 questions',
+  )
   await start(page).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).toEqual({
@@ -1076,7 +1103,7 @@ test('your own questions are priced one by one and sent with the run', async ({
 test('too many own questions stop Start with a plain reason', async ({
   page,
 }) => {
-  await openEvaluateView(page)
+  await openConfigureView(page)
   await page.getByRole('radio', { name: /Your own questions/ }).check()
   await page
     .getByLabel('Your own test questions')
@@ -1084,7 +1111,7 @@ test('too many own questions stop Start with a plain reason', async ({
   await expect(
     page.getByText('Add up to 5 questions. You have 6.'),
   ).toBeVisible()
-  await expect(start(page)).toBeDisabled()
+  await expect(next(page)).toBeDisabled()
 })
 
 const blocked: [string, EvaluateMock, RegExp][] = [
@@ -1161,7 +1188,9 @@ test('the promise to stop at the cap is not made for a model with no list price'
   const promise = page.getByText(/A run stops by itself before it spends/)
   await expect(promise).toBeVisible()
   await expect(start(page)).toBeEnabled()
+  await editConfiguration(page)
   await page.getByRole('radio', { name: /Example prompts/ }).check()
+  await continueToRun(page)
   await expect(start(page)).toBeDisabled()
   await expect(promise).toHaveCount(0)
 })
@@ -1732,9 +1761,7 @@ test('a chat with an agent offers Evaluate this agent', async ({
   await shot(page, testInfo, '09-chat-button')
   await button.click()
   await expect(page).toHaveURL(/#benchmarks\/run$/)
-  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
-    guidedReview.id,
-  )
+  await expect(runSummary(page)).toContainText(guidedReview.label)
   await expect.poll(() => mock.testSetRequests).toContain(guidedReview.id)
 })
 
@@ -1763,14 +1790,15 @@ test('every Agent library card offers Evaluate and opens it with that agent chos
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
-  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
-    guidedReview.id,
-  )
+  await expect(runSummary(page)).toContainText(guidedReview.label)
   expect(mock.starts).toEqual([])
 })
 
 test('the whole flow works from the keyboard', async ({ page }) => {
   await openEvaluateView(page, { polls: [run({ state: 'running' })] })
+  await page.getByRole('link', { name: 'Edit configuration' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#benchmarks\/configure$/)
   await page.getByLabel('Agent', { exact: true }).focus()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: /^Chat with / })).toBeFocused()
@@ -1779,6 +1807,10 @@ test('the whole flow works from the keyboard', async ({ page }) => {
   await expect(
     page.getByRole('radio', { name: /Example prompts/ }),
   ).toBeChecked()
+  await next(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#benchmarks\/run$/)
+  await expect(runSummary(page)).toContainText('Example prompts')
   await start(page).focus()
   await page.keyboard.press('Enter')
   await expect(

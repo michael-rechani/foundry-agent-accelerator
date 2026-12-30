@@ -366,7 +366,7 @@ Reports identify the checks actually used on answers. They do not include questi
 
 A one-pass run asks each question once. For a Foundry agent that's a Quick Check, which checks only the answers that
 came back, so it can't be compared, even when you ask each question several times. To compare agents or versions,
-choose **Benchmark** under **How to run it** in Configure or Run. A Benchmark:
+choose **Benchmark** under **How to run it** in Configure. A Benchmark:
 
 - needs a fixed test set: the **Standard checks** or a [saved suite](#imported-questions-and-saved-suites) version.
   Typed questions aren't stored, so the Lab can't show that two runs of them asked the same thing; save them as a
@@ -393,6 +393,28 @@ library agent itself, but agents built on different templates asked different qu
 different test sets. Use a saved suite to compare agents built on different templates. A Benchmark of a saved suite
 asks the same cases, with the same categories, whatever the target, so a library agent and a Foundry agent pair case
 by case.
+
+### Compare several targets in one run
+
+In Configure, a Benchmark can also ask the same questions of up to three more targets. Under **Compare with other
+targets**, pick them and choose the **Baseline**; Run lists every target and marks the baseline before you start. The
+list offers:
+
+- Lab agents that have the same test set, for the Standard checks;
+- with a saved suite, the other runnable versions of the chosen Foundry agent and the latest version of every other
+  agent in the connected project.
+
+Agents built on different templates asked different Standard checks, so the Lab refuses to start them together; save a
+suite to compare them.
+
+- The cost estimate, the cost cap and the daily-budget check cover every target together before anything is sent.
+  Each target may spend only what the cap has left after the targets before it.
+- The targets run one after another. Each is an ordinary Benchmark run, saved like any other, so it shows in Analyze,
+  Compare and Trends on its own. A comparison record lists the runs and the baseline chosen at start.
+- The whole comparison is your one active run. **Stop the comparison** stops the target that is running and starts no
+  more. A target that can't run (busy, unpriced or unavailable) is skipped and the rest continue.
+- When it's done, **Open in Compare** opens the targets that finished, with the chosen baseline preselected. Compare
+  needs at least two of them.
 
 ## Imported questions and saved suites
 
@@ -551,6 +573,9 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/runs/{runId}/text` | The owner's kept text, `{runId, expiresAt, cases: [{index, caseId, question, answer}]}`, with `Cache-Control: no-store`. `403 entra_signin_required` without sign-in; `404 not_found` for anyone else, after expiry, after deletion, or when no text was kept. |
 | `DELETE /api/evaluate/runs/{runId}/text` | `{deleted: true}`, or `403 entra_signin_required` / `404 not_found` as above. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
+| `POST /api/evaluate/comparisons` | Body `{targets, testSetId, repeats, baseline, suite?}`: 2 to 4 distinct targets, a Benchmark test set (`standard` or a `suite`), `repeats` of at least 3, and a `baseline` that is one of the targets. Runs a [comparison of several targets](#compare-several-targets-in-one-run). `202 {comparisonId}`, or the same refusals as `POST /api/evaluate/runs`; the cost cap and the daily budget apply to all targets together, and targets made from different templates return `400 invalid`. |
+| `GET /api/evaluate/comparisons/{comparisonId}` | `{comparisonId, state, baseline, testSetId, testSetLabel, repeats, capUsd, spentUsd, stopReason?, message?, error?, targets: [{agent, label, runId, state}]}`. `runId` is `null` for a target that has not started. Each run it started is also an ordinary run, with `comparisonId` in its detail. |
+| `POST /api/evaluate/comparisons/{comparisonId}/stop` | `{state}`. Only the caller who started it can stop it. Stops the running target and starts no more. |
 | `GET /api/benchmark-suites` | `{enabled, ttlDays, limits: {maxCases, maxCharacters, maxBytes, maxSuites}, suites}`. `suites` lists the Lab's newest version of each suite as `{id, name, version, fingerprint, caseCount, expectedPointCount, createdAt, expiresAt, versions, canChange}`, and is empty when saving is off. `canChange` is true when the caller may add a version or delete it. When question drafting is configured, `drafting` gives its status: `{enabled, configured, allowanceUsd, maxProposals, maxInstructionCharacters}`, plus `estimate: {calls, usdLikely, usdAtMost, maxOutputTokens}` and the caller's `todayUsd` when it's on, or `reason` when it isn't. Reading it sends nothing to a model. With saving on, every route below except preview returns `403 entra_signin_required` without a signed-in person. |
 | `POST /api/benchmark-suites/preview` | Body `{text, format?: "csv" \| "jsonl", filename?, columns?: {question, expected_point?}}`. Stores nothing. `{format, fingerprint, caseCount, cases, columns, ignoredColumns}`, or `400 invalid_suite` with `problems: [{line, message}]`, `columns` and `needsMapping`. |
 | `POST /api/benchmark-suites` | Body `{name, text, format?, filename?, columns?}`. `201 {suite, created: true}` for a new version, `200 {suite, created: false}` when the newest version already has these questions, or `400 invalid_suite`, `403 suite_not_yours` (a new version of someone else's suite), `409 not_enabled`, `409 too_many_suites`, `409 suite_changed`, `503 suites_unavailable`. |

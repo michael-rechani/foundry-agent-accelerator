@@ -59,8 +59,10 @@ Agent library, and Troubleshoot one click away. See the
   keeps that target while you choose cases, enter any words the answer must
   contain, and review the cost. For a first run against a Foundry agent,
   **Use starter questions** adds three general questions. They only check that
-  the agent answers, not whether it's right. Run starts only after
-  confirmation. Analyze opens that actual run; recorded scorecards remain
+  the agent answers, not whether it's right. Run shows a short summary of what
+  Configure set up (the targets, the questions or suite, how many times each is
+  asked) with the cost estimate and cap, and starts only after confirmation.
+  **Edit configuration** goes back to Configure to change it. Analyze opens that actual run; recorded scorecards remain
   separately reachable. Target, cases, and literal match phrases stay in memory
   across steps, not in browser storage; reloading discards unsent configuration.
   Compare and Improve explain the upcoming functionality and link to Trends

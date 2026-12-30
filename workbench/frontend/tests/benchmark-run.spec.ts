@@ -8,7 +8,12 @@ import {
   run,
   type EvaluateMock,
 } from './helpers/evaluate-api'
-import { openEvaluate } from './helpers/navigation'
+import {
+  continueToRun,
+  editConfiguration,
+  openEvaluate,
+  runSummary,
+} from './helpers/navigation'
 import { mockSuites, savedSuite } from './helpers/suites-api'
 
 async function openRun(page: Page, options: EvaluateMock = {}) {
@@ -17,6 +22,7 @@ async function openRun(page: Page, options: EvaluateMock = {}) {
   const mock = await mockEvaluate(page, options)
   await openEvaluate(page)
   await expect(page).toHaveURL(/#benchmarks\/run$/)
+  await editConfiguration(page)
   await expect(
     page.getByRole('radio', { name: /Standard check/ }),
   ).toBeChecked()
@@ -61,6 +67,11 @@ for (const mode of ['light', 'dark']) {
     ).toBeVisible()
     await repeats.selectOption('4')
     await expect(page.getByText('$0.80', { exact: true })).toBeVisible()
+    await continueToRun(page)
+    await expect(runSummary(page)).toContainText(
+      'Benchmark · each question asked 4 times, every answer counted',
+    )
+    await expect(page.getByText('$0.80', { exact: true })).toBeVisible()
     const startBenchmark = page.getByRole('button', { name: 'Start Benchmark' })
     await expect(startBenchmark).toBeEnabled()
     await page
@@ -93,15 +104,16 @@ test('a Benchmark that would pass the cost cap cannot start', async ({
   page,
 }) => {
   await openRun(page, { status: { ...openStatus, perRunCapUsd: 0.5 } })
-  await expect(
-    page.getByRole('button', { name: 'Start evaluation' }),
-  ).toBeEnabled()
   await benchmark(page).check()
+  await expect(page.locator('.eval-block-over_budget')).toBeVisible()
+  await continueToRun(page)
   await expect(
     page.getByRole('button', { name: 'Start Benchmark' }),
   ).toBeDisabled()
   await expect(page.locator('.eval-block-over_budget')).toBeVisible()
+  await editConfiguration(page)
   await onePass(page).check()
+  await continueToRun(page)
   await expect(
     page.getByRole('button', { name: 'Start evaluation' }),
   ).toBeEnabled()
@@ -120,6 +132,10 @@ test('typed questions stay one pass and say how to make them comparable', async 
     page.getByText(/Save them as a suite to run a Benchmark you can compare/),
   ).toBeVisible()
   await page.getByLabel('Your own test questions').fill('Where is my order?')
+  await continueToRun(page)
+  await expect(runSummary(page)).toContainText(
+    'Save them as a suite to run a Benchmark you can compare',
+  )
   await page.getByRole('button', { name: 'Start evaluation' }).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).not.toHaveProperty('benchmark')
@@ -135,8 +151,6 @@ test('a saved suite version can be run as a Benchmark', async ({ page }) => {
   await page.goto('/#benchmarks/configure')
   await page.getByRole('radio', { name: /Your own questions/ }).check()
   await page.getByRole('button', { name: 'Use Support returns' }).click()
-  await page.getByRole('button', { name: 'Continue to Run' }).click()
-  await expect(page).toHaveURL(/#benchmarks\/run$/)
   await expect(
     page.getByText('Using saved suite “Support returns”, version 2'),
   ).toBeVisible()
@@ -148,6 +162,10 @@ test('a saved suite version can be run as a Benchmark', async ({ page }) => {
   await expect(
     page.getByRole('group', { name: 'How to run it' }),
   ).toHaveAccessibleDescription(/6 questions × 3 = 18 answers/)
+  await continueToRun(page)
+  await expect(runSummary(page)).toContainText(
+    'Support returns · version 2 · 6 questions',
+  )
   await page.getByRole('button', { name: 'Start Benchmark' }).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).toEqual({
@@ -177,6 +195,7 @@ test('a Foundry Quick Check of a saved suite says how often it asks, and can be 
   })
   await mockSuites(page, { suites: [savedSuite()] })
   await openEvaluate(page)
+  await editConfiguration(page)
   await page
     .getByLabel('Agent', { exact: true })
     .selectOption('foundry:sample-travel')
@@ -189,6 +208,8 @@ test('a Foundry Quick Check of a saved suite says how often it asks, and can be 
   )
   await benchmark(page).check()
   await expect(page.getByLabel('Ask each question')).toHaveCount(0)
+  await continueToRun(page)
+  await expect(runSummary(page)).toContainText('sample-travel · version 2')
   await page.getByRole('button', { name: 'Start Benchmark' }).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).toMatchObject({

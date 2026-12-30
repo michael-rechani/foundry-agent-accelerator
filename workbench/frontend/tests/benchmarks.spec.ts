@@ -237,9 +237,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(
       page.getByRole('heading', { name: 'Evaluate an agent' }),
     ).toBeVisible()
-    await expect(questions).toHaveValue(
-      'What is the refund policy?\nWhen should I escalate?',
-    )
+    const summary = page.getByRole('region', { name: 'What will run' })
+    await expect(summary).toContainText('support-agent · version 2')
+    await expect(summary).toContainText('Your own questions · 2 questions')
     expect(evaluation.starts).toEqual([])
     await page.getByRole('button', { name: 'Start Quick Check' }).click()
     await expect.poll(() => evaluation.starts.length).toBe(1)
@@ -317,9 +317,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       .getByLabel('Agent', { exact: true })
       .selectOption('created-my-agent')
     await page.getByRole('button', { name: 'Continue to Run' }).click()
-    await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
-      'created-my-agent',
-    )
+    await expect(summary).toContainText('My own agent')
     await expect(
       page.getByRole('button', { name: 'Start evaluation' }),
     ).toBeVisible()
@@ -379,7 +377,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const next = page.getByRole('button', { name: 'Continue to Run' })
     await expect(next).toBeEnabled()
     await next.click()
-    await expect(page.getByLabel('Foundry version')).toHaveValue('2')
+    await expect(
+      page.getByRole('region', { name: 'What will run' }),
+    ).toContainText('support-agent · version 2')
     expect(evaluation.starts).toEqual([])
   })
 }
@@ -574,7 +574,9 @@ for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {
         .getByRole('combobox', { name: 'Pinned version' })
         .selectOption('3')
       await nav.getByRole('link', { name: 'Run', exact: true }).click()
-      await expect(page.getByLabel('Foundry version')).toHaveValue('3')
+      await expect(
+        page.getByRole('region', { name: 'What will run' }),
+      ).toContainText('version 3')
     } else {
       await page.getByRole('button', { name: entry, exact: true }).click()
       if (entry === 'Agent library')
@@ -585,9 +587,9 @@ for (const entry of ['Chat', 'Agent library', 'Connect'] as const) {
           exact: true,
         })
         .click()
-      await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
-        guidedReview.id,
-      )
+      await expect(
+        page.getByRole('region', { name: 'What will run' }),
+      ).toContainText(guidedReview.label)
     }
     await expect(page).toHaveURL(/#benchmarks\/run$/)
     await expect(oldRun).toHaveCount(0)

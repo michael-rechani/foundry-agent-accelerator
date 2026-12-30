@@ -170,7 +170,7 @@ test('the Evaluate action opens the guided Evaluate screen with that agent chose
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
-  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
-    guidedReview.id,
-  )
+  await expect(
+    page.getByRole('region', { name: 'What will run' }),
+  ).toContainText(guidedReview.label)
 })

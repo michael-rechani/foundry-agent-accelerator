@@ -85,6 +85,12 @@ SUITE_REFERENCE_KEYS = frozenset({"id", "version", "fingerprint"})
 # A custom question is a plain string or an object, so `customQuestions` itself holds text too.
 RUN_FIELDS = field_paths(RUN_KEYS, {"customQuestions": quick_check.QUESTION_FIELDS, "agentSource": AGENT_SOURCE_KEYS,
                                     "suite": SUITE_REFERENCE_KEYS}) | {"customQuestions"}
+# One Benchmark over several targets: the same questions, repeats and cap, run one target after another.
+COMPARISON_KEYS = frozenset({"targets", "testSetId", "suite", "repeats", "baseline"})
+COMPARISON_FIELDS = field_paths(COMPARISON_KEYS, {"suite": SUITE_REFERENCE_KEYS})
+MIN_TARGETS, MAX_TARGETS = 2, 4
+# A target that ended for one of these reasons doesn't stop the others: the problem was with that target.
+TARGET_STOPS = frozenset({"busy", "unavailable", "unpriced_usage", "version_unverified"})
 # The estimate assumes a typical call (benchmark_core.pricing). The cap counts measured cost, and this guess only
 # where a cost is unknown.
 FOUNDRY_OUTPUT_TOKENS = quick_check.OUTPUT_TOKENS
@@ -104,6 +110,7 @@ IMPORTED = "imported-blueprint"
 FOUNDRY_PREFIX = "foundry:"
 FOUNDRY_QUICK_CHECK = scoring_contract.QUICK_CHECK_CONFIG
 RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
+COMPARISON_ID = re.compile(r"lab-compare-[0-9]{14}-[0-9a-f]{6}\Z")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 ACTIVE = frozenset({"queued", "running"})
 LEASE_SECONDS = 30
@@ -444,6 +451,8 @@ class Run:
     repeats: int = 1
     # A Benchmark asks a fixed test set `repeats` times, scored the standard way, never as a Quick Check.
     benchmark: bool = False
+    # The comparison this run is one target of; that comparison holds the caller's run slot.
+    comparison: str | None = None
 
     @property
     def progress(self):
@@ -465,6 +474,44 @@ class Run:
 
 
 summed = quick_check.summed
+
+
+@dataclass
+class Prepared:
+    """A validated run request, before any slot, cap or budget check."""
+    agent: dict
+    test_set: TestSet
+    cases: list
+    suite: dict | None
+    repeats: int
+    benchmark: bool
+    keep_text: bool
+
+    @property
+    def turns(self):
+        return len(self.cases) * self.repeats
+
+
+@dataclass
+class Comparison:
+    """One Benchmark over 2 to 4 targets. Each target is an ordinary Lab run, started when the one before it ends."""
+    comparison_id: str
+    caller: str
+    targets: list
+    baseline: str
+    cap_usd: float
+    started_at: str
+    runs: list = field(default_factory=list)
+    state: str = "queued"
+    stop_reason: str | None = None
+    error: dict | None = None
+    finished_at: str | None = None
+    task: object = None
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    @property
+    def current(self):
+        return self.runs[-1] if self.runs and self.runs[-1].state in ACTIVE else None
 
 
 def runs_directory(settings, directory=None):
@@ -737,23 +784,40 @@ class CosmosEvaluationRuns:
             self.client.close()
         self.credential.close()
 
-    def create(self, meta, lab_slots, caller_slots):
+    def create(self, meta, lab_slots, caller_slots, holder=None):
+        """Store a new run or comparison if a slot is free. `holder` is the comparison a run belongs to: only the
+        comparison holds a slot, so its run is stored without a claim of its own while the comparison's lease is
+        live."""
         run = {"id": meta["runId"], "partition": self.PARTITION, "meta": meta, "report": None}
         for _ in range(4):
             gate = self.read(self.ADMISSION_ID)
-            active = []
-            caller_runs = 0
-            for run_id in gate["runIds"] if gate else ():
-                record = self.read(run_id)
-                previous = record["meta"] if record else None
-                if previous and previous["state"] in ACTIVE and previous["leaseUntil"] > time.time():
-                    caller_runs += previous["caller"] == meta["caller"]
-                    active.append(run_id)
-            if len(active) >= lab_slots or caller_runs >= caller_slots:
-                return False
-            updated = {"id": self.ADMISSION_ID, "partition": self.PARTITION, "runIds": [*active, run["id"]]}
-            claim = (("replace", (self.ADMISSION_ID, updated), {"if_match_etag": gate["_etag"]})
-                     if gate else ("create", (updated,)))
+            if holder is not None:
+                parent = self.read(holder)
+                owner = parent["meta"] if parent else None
+                if (gate is None or holder not in gate["runIds"] or owner is None
+                        or owner["state"] not in ACTIVE or owner["leaseUntil"] <= time.time()
+                        or owner["caller"] != meta["caller"]):
+                    return False
+                # Rewriting the gate unchanged fails if another admission changed it, so the run is stored only
+                # while its comparison still holds the slot.
+                claim = ("replace", (self.ADMISSION_ID, {key: gate[key] for key in ("id", "partition", "runIds")}),
+                         {"if_match_etag": gate["_etag"]})
+            else:
+                active = []
+                caller_runs = 0
+                for run_id in gate["runIds"] if gate else ():
+                    record = self.read(run_id)
+                    previous = record["meta"] if record else None
+                    # A comparison's run is covered by the comparison's own slot.
+                    if (previous and not previous.get("comparisonId") and previous["state"] in ACTIVE
+                            and previous["leaseUntil"] > time.time()):
+                        caller_runs += previous["caller"] == meta["caller"]
+                        active.append(run_id)
+                if len(active) >= lab_slots or caller_runs >= caller_slots:
+                    return False
+                updated = {"id": self.ADMISSION_ID, "partition": self.PARTITION, "runIds": [*active, run["id"]]}
+                claim = (("replace", (self.ADMISSION_ID, updated), {"if_match_etag": gate["_etag"]})
+                         if gate else ("create", (updated,)))
             run["meta"]["leaseUntil"] = time.time() + LEASE_SECONDS
             try:
                 self.container.execute_item_batch([claim, ("create", (run,))], partition_key=self.PARTITION)
@@ -783,8 +847,10 @@ class CosmosEvaluationRuns:
         try:
             # Run IDs sort by their UTC start time. Cosmos TTL expires old rows independently of reads.
             items = list(self.container.query_items(
-                query=("SELECT c.id, c.meta, c.report FROM c WHERE c.meta.state IN ('queued', 'running')" if active else
-                       "SELECT TOP @limit c.id, c.meta, c.report FROM c WHERE IS_DEFINED(c.meta) ORDER BY c.id DESC"),
+                query=("SELECT c.id, c.meta, c.report FROM c WHERE c.meta.state IN ('queued', 'running') "
+                       "AND STARTSWITH(c.id, 'lab-run-')" if active else
+                       "SELECT TOP @limit c.id, c.meta, c.report FROM c WHERE IS_DEFINED(c.meta) "
+                       "AND STARTSWITH(c.id, 'lab-run-') ORDER BY c.id DESC"),
                 parameters=[] if active else [{"name": "@limit", "value": MAX_SAVED_RUNS}],
                 partition_key=self.PARTITION,
             ))
@@ -846,6 +912,7 @@ class LabEvaluations:
                 ExperimentReports(reports_directory() if reference_directory is None else reference_directory), "reference"),
             trend_log if trend_log is not None else evaluate_trends.log_source_from_env())
         self.runs = {}
+        self.comparisons = {}
         self.kept_text = KeptText(settings.lab_evaluation_text_ttl_hours)
         self.worker = secrets.token_hex(16)
         self.write_gate = RateGate(10, 1)
@@ -861,6 +928,9 @@ class LabEvaluations:
             ("/api/evaluate/runs/{run_id}/stop", self.stop, ["POST"]),
             ("/api/evaluate/runs/{run_id}/text", self.read_text, ["GET"]),
             ("/api/evaluate/runs/{run_id}/text", self.delete_text, ["DELETE"]),
+            ("/api/evaluate/comparisons", self.start_comparison, ["POST"]),
+            ("/api/evaluate/comparisons/{comparison_id}", self.comparison_detail, ["GET"]),
+            ("/api/evaluate/comparisons/{comparison_id}/stop", self.stop_comparison_route, ["POST"]),
         ):
             self.router.add_api_route(path, handler, methods=methods)
 
@@ -1077,19 +1147,110 @@ class LabEvaluations:
     def active_runs(self):
         return [run for run in self.runs.values() if run.task is None or not run.task.done()]
 
-    async def start(self, request: Request):
+    def slots_taken(self, caller):
+        """Whether the Lab or this caller has no run slot free. A comparison holds one slot for all its targets."""
+        active = [run for run in self.active_runs() if run.comparison is None]
+        holders = [item for item in self.comparisons.values() if item.task is None or not item.task.done()]
+        mine = sum(run.caller == caller for run in active) + sum(item.caller == caller for item in holders)
+        return (len(active) + len(holders) >= self.settings.lab_evaluation_run_slots
+                or mine >= self.settings.lab_evaluation_run_slots_per_caller)
+
+    async def write_body(self, request):
+        """The JSON body of a request that starts something, or the refusal."""
         if (denied := self.allowed(request)) is not None:
-            return denied
+            return None, denied
         if not self.settings.lab_evaluations_enabled:
-            return self.fail(request, 409, "not_enabled")
+            return None, self.fail(request, 409, "not_enabled")
         if self.settings.paused:
-            return self.fail(request, 409, "paused")
+            return None, self.fail(request, 409, "paused")
         try:
-            data = json.loads(await read_json_body(request, MAX_BODY_BYTES, wrong_type=(400, "invalid")))
+            return json.loads(await read_json_body(request, MAX_BODY_BYTES, wrong_type=(400, "invalid"))), None
         except RequestRejected:
-            return self.fail(request, 400, "invalid")
+            return None, self.fail(request, 400, "invalid")
         except (ValueError, UnicodeError):
-            return self.fail(request, 400, "invalid")
+            return None, self.fail(request, 400, "invalid")
+
+    async def start(self, request: Request):
+        data, denied = await self.write_body(request)
+        if denied is not None:
+            return denied
+        prepared = await self.prepare(request, data)
+        if isinstance(prepared, JSONResponse):
+            return prepared
+        agent, chosen, cases = prepared.agent, prepared.test_set, prepared.cases
+        repeats, benchmark = prepared.repeats, prepared.benchmark
+        caller = self.caller(request)
+        if not self.write_gate.try_admit():
+            return self.fail(request, 429, "busy", retry_after=30)
+        if self.slots_taken(caller):
+            return self.fail(request, 409, "busy")
+        cap = self.settings.lab_evaluation_cap_usd
+        turns = prepared.turns
+        plan = self.estimate_for(agent, turns)
+        if plan["usdAtMost"] is None:
+            return self.fail(request, 409, "no_list_price")
+        if plan["usdAtMost"] > cap:
+            return self.fail(request, 429, "over_budget", message=(
+                f"This run could cost up to ${plan['usdAtMost']:.10g}, which is over the ${cap:.10g} cap. "
+                + ("Choose fewer repeats or a smaller suite." if benchmark
+                   else "Choose fewer questions or repeats." if repeats > 1 else "Choose fewer questions.")))
+        if (refusal := self.budget_refusal(request, caller, turns)) is not None:
+            return refusal
+        run = self.new_run(prepared, caller, cap)
+        if (problem := await self.register(run)) is not None:
+            return self.fail(request, *problem)
+        if run.keep_text:
+            self.kept_text.open(run.run_id, caller)
+        run.task = asyncio.create_task(self.execute(run))
+        LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_started", "run_id": run.run_id,
+                                "test_set": chosen.id, "questions": len(cases), "repeats": repeats,
+                                "benchmark": benchmark}))
+        return JSONResponse({"runId": run.run_id}, status_code=202)
+
+    def budget_refusal(self, request, caller, turns):
+        remaining = self.limits.remaining(caller)
+        denial = self.limits.check(caller)
+        if denial is not None or (remaining is not None and remaining < turns):
+            retry = denial.retry_after if denial is not None else None
+            return self.fail(request, 429, "over_budget", retry_after=retry, message=(
+                "There are not enough turns left in today's budget for this run." if denial is None
+                else MESSAGES["over_budget"]))
+        return None
+
+    def new_run(self, prepared, caller, cap, comparison=None):
+        suite = prepared.suite
+        return Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
+                   agent=prepared.agent, label=prepared.agent["label"], test_set=prepared.test_set,
+                   cases=prepared.cases, caller=caller, cap_usd=cap, started_at=now_iso(),
+                   deployment=self.deployment(prepared.agent), uses_tools=self.has_tools(prepared.agent),
+                   suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
+                   keep_text=prepared.keep_text, repeats=prepared.repeats, benchmark=prepared.benchmark,
+                   comparison=comparison)
+
+    async def register(self, run, holder=None):
+        """Store a new run before it starts: None, or (status, code) when it can't be stored."""
+        self.runs[run.run_id] = run
+        try:
+            meta = self.meta(run)
+            if self.durable_store is not None:
+                if not await asyncio.to_thread(self.durable_store.create, meta,
+                                               self.settings.lab_evaluation_run_slots,
+                                               self.settings.lab_evaluation_run_slots_per_caller, holder):
+                    self.runs.pop(run.run_id, None)
+                    return 409, "busy"
+            else:
+                self.write_local("runs", run.run_id, meta)
+        except (AzureError, OSError) as problem:
+            self.runs.pop(run.run_id, None)
+            self.log_save_failure(run, problem)
+            return 503, "evaluation_store_unavailable"
+        except asyncio.CancelledError:
+            self.runs.pop(run.run_id, None)
+            raise
+        return None
+
+    async def prepare(self, request, data):
+        """The run a request asks for, checked against the agent, its test sets and any saved suite, or the refusal."""
         if (not isinstance(data, dict)
                 or not {"agent", "testSetId"} <= set(data) <= RUN_KEYS
                 or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)
@@ -1126,7 +1287,6 @@ class LabEvaluations:
         if chosen is None or (repeats > 1 and not agent.get("foundry") and not benchmark):
             return self.fail(request, 400, "invalid")
         cases = chosen.cases
-        caller = self.caller(request)
         suite = None
         if "suite" in data:
             reference = data["suite"]
@@ -1161,58 +1321,235 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid", message=(
                 f"A Benchmark needs the Standard checks or a saved suite, asked {BENCHMARK_MIN_REPEATS} to "
                 f"{MAX_REPEATS} times. Save your questions as a suite to benchmark them."))
+        return Prepared(agent, chosen, cases, suite, repeats, benchmark, keep_text)
+
+    # Comparisons ------------------------------------------------------------------------------------------------
+
+    async def start_comparison(self, request: Request):
+        data, denied = await self.write_body(request)
+        if denied is not None:
+            return denied
+        targets = data.get("targets") if isinstance(data, dict) else None
+        if (not isinstance(data, dict) or not {"targets", "testSetId", "repeats", "baseline"} <= set(data) <= COMPARISON_KEYS
+                or not isinstance(targets, list) or not MIN_TARGETS <= len(targets) <= MAX_TARGETS
+                or any(not isinstance(target, str) or not target or target == IMPORTED for target in targets)
+                or len(set(targets)) != len(targets) or data["baseline"] not in targets):
+            return self.fail(request, 400, "invalid")
+        prepared = []
+        for target in targets:
+            body = {"agent": target, "testSetId": data["testSetId"], "repeats": data["repeats"], "benchmark": True}
+            if "suite" in data:
+                body["suite"] = data["suite"]
+            item = await self.prepare(request, body)
+            if isinstance(item, JSONResponse):
+                return item
+            prepared.append(item)
+        if len({json.dumps(item.cases, sort_keys=True) for item in prepared}) > 1:
+            return self.fail(request, 400, "invalid", message=(
+                "These agents don't share the same Standard checks, because they were made from different templates. "
+                "Save a suite and compare them on it."))
+        caller = self.caller(request)
         if not self.write_gate.try_admit():
             return self.fail(request, 429, "busy", retry_after=30)
-        active = self.active_runs()
-        lab_slots = self.settings.lab_evaluation_run_slots
-        caller_slots = self.settings.lab_evaluation_run_slots_per_caller
-        if len(active) >= lab_slots or sum(run.caller == caller for run in active) >= caller_slots:
+        if self.slots_taken(caller):
             return self.fail(request, 409, "busy")
         cap = self.settings.lab_evaluation_cap_usd
-        turns = len(cases) * repeats
-        plan = self.estimate_for(agent, turns)
-        if plan["usdAtMost"] is None:
+        plans = [self.estimate_for(item.agent, item.turns)["usdAtMost"] for item in prepared]
+        if any(plan is None for plan in plans):
             return self.fail(request, 409, "no_list_price")
-        if plan["usdAtMost"] > cap:
+        if sum(plans) > cap:
             return self.fail(request, 429, "over_budget", message=(
-                f"This run could cost up to ${plan['usdAtMost']:.10g}, which is over the ${cap:.10g} cap. "
-                + ("Choose fewer repeats or a smaller suite." if benchmark
-                   else "Choose fewer questions or repeats." if repeats > 1 else "Choose fewer questions.")))
-        remaining = self.limits.remaining(caller)
-        denial = self.limits.check(caller)
-        if denial is not None or (remaining is not None and remaining < turns):
-            retry = denial.retry_after if denial is not None else None
-            return self.fail(request, 429, "over_budget", retry_after=retry, message=(
-                "There are not enough turns left in today's budget for this run." if denial is None
-                else MESSAGES["over_budget"]))
-        run = Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
-                  agent=agent, label=agent["label"], test_set=chosen, cases=cases, caller=caller, cap_usd=cap,
-                  started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent),
-                  suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
-                  keep_text=keep_text, repeats=repeats, benchmark=benchmark)
-        self.runs[run.run_id] = run
+                f"This comparison could cost up to ${sum(plans):.10g} for {len(prepared)} targets, which is over the "
+                f"${cap:.10g} cap. Choose fewer targets or repeats, or a smaller suite."))
+        if (refusal := self.budget_refusal(request, caller, sum(item.turns for item in prepared))) is not None:
+            return refusal
+        comparison = Comparison(
+            comparison_id=f"lab-compare-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
+            caller=caller, targets=list(zip(targets, prepared, strict=True)), baseline=data["baseline"], cap_usd=cap,
+            started_at=now_iso())
         try:
-            meta = self.meta(run)
+            meta = self.comparison_meta(comparison)
             if self.durable_store is not None:
-                if not await asyncio.to_thread(self.durable_store.create, meta, lab_slots, caller_slots):
-                    self.runs.pop(run.run_id, None)
+                if not await asyncio.to_thread(self.durable_store.create, meta,
+                                               self.settings.lab_evaluation_run_slots,
+                                               self.settings.lab_evaluation_run_slots_per_caller):
                     return self.fail(request, 409, "busy")
             else:
-                self.write_local("runs", run.run_id, meta)
+                self.write_local("comparisons", comparison.comparison_id, meta)
         except (AzureError, OSError) as problem:
-            self.runs.pop(run.run_id, None)
-            self.log_save_failure(run, problem)
+            LOGGER.warning(json.dumps({"event": "workbench_lab_comparison_save_failed",
+                                       "comparison_id": comparison.comparison_id, "error_type": type(problem).__name__}))
             return self.fail(request, 503, "evaluation_store_unavailable")
-        except asyncio.CancelledError:
-            self.runs.pop(run.run_id, None)
-            raise
-        if run.keep_text:
-            self.kept_text.open(run.run_id, caller)
-        run.task = asyncio.create_task(self.execute(run))
-        LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_started", "run_id": run.run_id,
-                                "test_set": chosen.id, "questions": len(cases), "repeats": repeats,
-                                "benchmark": benchmark}))
-        return JSONResponse({"runId": run.run_id}, status_code=202)
+        self.comparisons[comparison.comparison_id] = comparison
+        comparison.task = asyncio.create_task(self.run_comparison(comparison))
+        LOGGER.info(json.dumps({"event": "workbench_lab_comparison_started", "comparison_id": comparison.comparison_id,
+                                "targets": len(targets), "repeats": data["repeats"]}))
+        return JSONResponse({"comparisonId": comparison.comparison_id}, status_code=202)
+
+    async def run_comparison(self, comparison):
+        comparison.state = "running"
+        heartbeat = (asyncio.create_task(self.comparison_heartbeat(comparison))
+                     if self.durable_store is not None else None)
+        try:
+            for _, prepared in comparison.targets:
+                if comparison.stop_reason is not None:
+                    break
+                # The cap covers every target: each one may spend what the ones before it left.
+                spent = sum(run.counted_usd for run in comparison.runs)
+                run = self.new_run(prepared, comparison.caller, max(comparison.cap_usd - spent, 0.0),
+                                   comparison.comparison_id)
+                if (problem := await self.register(run, holder=comparison.comparison_id)) is not None:
+                    comparison.error = {"code": problem[1], "message": MESSAGES[problem[1]]}
+                    comparison.stop_reason = comparison.stop_reason or "interrupted"
+                    break
+                comparison.runs.append(run)
+                run.task = asyncio.create_task(self.execute(run))
+                await self.save_comparison(comparison)
+                await asyncio.wait({run.task})
+                if comparison.stop_reason is None and run.state != "done" and run.stop_reason not in TARGET_STOPS:
+                    comparison.stop_reason = run.stop_reason or "failed"
+        except (RunInterrupted, AzureError, OSError) as problem:
+            LOGGER.warning(json.dumps({"event": "workbench_lab_comparison_save_failed",
+                                       "comparison_id": comparison.comparison_id, "error_type": type(problem).__name__}))
+            self.end_comparison(comparison, "interrupted")
+            await asyncio.gather(*(run.task for run in comparison.runs if run.task is not None), return_exceptions=True)
+        finally:
+            if heartbeat is not None:
+                heartbeat.cancel()
+                await asyncio.gather(heartbeat, return_exceptions=True)
+        reason = comparison.stop_reason
+        comparison.state = ("interrupted" if reason == "interrupted" else
+                            "done" if reason is None and len(comparison.runs) == len(comparison.targets) else
+                            "failed" if not comparison.runs else "stopped")
+        comparison.finished_at = now_iso()
+        try:
+            await self.save_comparison(comparison)
+        except (RunInterrupted, AzureError, OSError) as problem:
+            LOGGER.warning(json.dumps({"event": "workbench_lab_comparison_save_failed",
+                                       "comparison_id": comparison.comparison_id, "error_type": type(problem).__name__}))
+        LOGGER.info(json.dumps({"event": "workbench_lab_comparison_finished", "comparison_id": comparison.comparison_id,
+                                "state": comparison.state, "stop_reason": comparison.stop_reason,
+                                "runs": len(comparison.runs)}))
+        finished = sorted((item for item in self.comparisons.values() if item.task is None or item.task.done()
+                           or item is comparison), key=lambda item: item.comparison_id)
+        for old in finished[:-MAX_SAVED_RUNS]:
+            self.comparisons.pop(old.comparison_id, None)
+
+    def end_comparison(self, comparison, reason):
+        """Stop the target running now and start no more."""
+        if comparison.stop_reason is None:
+            comparison.stop_reason = reason
+        if (current := comparison.current) is not None:
+            self.signal_stop(current, reason)
+
+    async def comparison_heartbeat(self, comparison):
+        while comparison.state in ACTIVE:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            if comparison.state not in ACTIVE:
+                return
+            try:
+                await self.save_comparison(comparison)
+            except (AzureError, RunInterrupted) as problem:
+                LOGGER.warning(json.dumps({"event": "workbench_lab_comparison_save_failed",
+                                           "comparison_id": comparison.comparison_id,
+                                           "error_type": type(problem).__name__}))
+                self.end_comparison(comparison, "interrupted")
+                return
+
+    async def save_comparison(self, comparison):
+        async with comparison.lock:
+            meta = self.comparison_meta(comparison)
+            if self.durable_store is None:
+                self.write_local("comparisons", comparison.comparison_id, meta)
+                return
+            stop = await asyncio.to_thread(self.persist_cosmos, comparison.comparison_id, meta, None)
+        if stop and comparison.state in ACTIVE:
+            self.end_comparison(comparison, "user")
+
+    def comparison_meta(self, comparison):
+        runs = {index: run for index, run in enumerate(comparison.runs)}
+        first = comparison.targets[0][1]
+        spent = [run.spent_usd for run in comparison.runs]
+        return {"runId": comparison.comparison_id, "kind": "comparison", "state": comparison.state,
+                "caller": self.caller_digest(comparison.caller), "owner": self.worker,
+                "leaseUntil": time.time() + LEASE_SECONDS, "checkpointAt": now_iso(),
+                "startedAt": comparison.started_at, "finishedAt": comparison.finished_at,
+                "stopReason": comparison.stop_reason, "message": stop_message(comparison.stop_reason),
+                "error": comparison.error, "capUsd": comparison.cap_usd, "spentUsd": round(sum(spent), 6),
+                "testSetId": first.test_set.id, "testSetLabel": first.test_set.label, "repeats": first.repeats,
+                "baseline": comparison.baseline,
+                "targets": [{"agent": target, "label": prepared.agent["label"],
+                             "runId": runs[index].run_id if index in runs else None,
+                             "state": runs[index].state if index in runs else None}
+                            for index, (target, prepared) in enumerate(comparison.targets)]} | (
+                    {"suite": {key: first.suite[key] for key in ("suiteId", "version", "fingerprint")}}
+                    if first.suite else {})
+
+    def read_local_comparison(self, comparison_id):
+        path = self.directory / "comparisons" / f"{comparison_id}.json"
+        try:
+            meta = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        if not isinstance(meta, dict) or meta.get("runId") != comparison_id or "state" not in meta:
+            raise EvaluationReportsUnavailable
+        return meta
+
+    async def comparison_detail(self, request: Request, comparison_id: str):
+        if (denied := self.allowed(request)) is not None:
+            return denied
+        if not COMPARISON_ID.fullmatch(comparison_id):
+            return self.fail(request, 404, "not_found")
+        comparison = self.comparisons.get(comparison_id)
+        if comparison is not None:
+            meta = self.comparison_meta(comparison)
+        else:
+            try:
+                if self.durable_store is not None:
+                    record = await asyncio.to_thread(self.recover_cosmos, comparison_id)
+                    meta = record["meta"] if record else None
+                else:
+                    meta = self.read_local_comparison(comparison_id)
+            except (AzureError, OSError, ValueError, EvaluationReportsUnavailable):
+                return self.fail(request, 503, "evaluation_store_unavailable")
+        if meta is None:
+            return self.fail(request, 404, "not_found")
+        result = {key: meta.get(key) for key in ("state", "baseline", "targets", "capUsd", "spentUsd", "testSetId",
+                                                 "testSetLabel", "repeats", "startedAt", "finishedAt", "stopReason",
+                                                 "message", "error")}
+        if meta.get("suite"):
+            result["suite"] = meta["suite"]
+        return {"comparisonId": comparison_id, **result}
+
+    async def stop_comparison_route(self, request: Request, comparison_id: str):
+        if (denied := self.allowed(request)) is not None:
+            return denied
+        if not COMPARISON_ID.fullmatch(comparison_id):
+            return self.fail(request, 404, "not_found")
+        caller = self.caller(request)
+        comparison = self.comparisons.get(comparison_id)
+        if comparison is None:
+            try:
+                if self.durable_store is not None:
+                    # The worker running it sees the request on its next heartbeat and stops its current target.
+                    state = await asyncio.to_thread(self.request_stop_cosmos, comparison_id, caller)
+                else:
+                    saved = self.read_local_comparison(comparison_id)
+                    state = saved["state"] if saved else None
+            except (AzureError, OSError, ValueError, EvaluationReportsUnavailable):
+                return self.fail(request, 503, "evaluation_store_unavailable")
+            if state == "forbidden":
+                return self.fail(request, 403, "forbidden")
+            if state is None:
+                return self.fail(request, 404, "not_found")
+            return {"state": state}
+        if comparison.state in ACTIVE:
+            if comparison.caller != caller:
+                return self.fail(request, 403, "forbidden")
+            self.end_comparison(comparison, "user")
+            if comparison.task is not None:
+                await asyncio.wait({comparison.task}, timeout=5)
+        return {"state": comparison.state}
 
     # The run ----------------------------------------------------------------------------------------------------
 
@@ -1417,7 +1754,8 @@ class LabEvaluations:
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error, "keepText": run.keep_text,
                 "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {}) | (
-                    {"benchmark": True} if run.benchmark else {})
+                    {"benchmark": True} if run.benchmark else {}) | (
+                    {"comparisonId": run.comparison} if run.comparison else {})
 
     @staticmethod
     def log_save_failure(run, problem):
@@ -1530,6 +1868,10 @@ class LabEvaluations:
                     if meta["state"] in ACTIVE:
                         (self.directory / "reports" / f"{run_id}.json").unlink(missing_ok=True)
                         self.write_local("runs", run_id, self.interrupted(meta))
+                for path in (self.directory / "comparisons").glob("lab-compare-*.json"):
+                    if COMPARISON_ID.fullmatch(path.stem) and (meta := self.read_local_comparison(path.stem)) \
+                            and meta["state"] in ACTIVE:
+                        self.write_local("comparisons", path.stem, {**self.interrupted(meta), "headline": None})
             else:
                 await asyncio.to_thread(self.recover_expired)
         except (AzureError, OSError, EvaluationReportsUnavailable) as problem:
@@ -1541,11 +1883,15 @@ class LabEvaluations:
                 self.recover_cosmos(run_id)
 
     async def shutdown(self):
+        comparisons = [item for item in self.comparisons.values() if item.task is not None and not item.task.done()]
+        for comparison in comparisons:
+            self.end_comparison(comparison, "interrupted")
         runs = self.active_runs()
         for run in runs:
             if run.state in ACTIVE:
                 self.signal_stop(run, "interrupted")
-        await asyncio.gather(*(run.task for run in runs if run.task is not None), return_exceptions=True)
+        await asyncio.gather(*(run.task for run in runs if run.task is not None),
+                             *(item.task for item in comparisons), return_exceptions=True)
         self.kept_text.close()
 
     def saved_metas(self):
@@ -1625,7 +1971,8 @@ class LabEvaluations:
                                               "startedAt", "finishedAt", "stopReason", "message")}
         # Runs saved before these were recorded don't have them.
         result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "cases", "label",
-                                                  "testSetLabel", "inFlight", "keepText", "repeats", "benchmark") if key in meta})
+                                                  "testSetLabel", "inFlight", "keepText", "repeats", "benchmark", "comparisonId")
+                       if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
         if meta.get("suite"):

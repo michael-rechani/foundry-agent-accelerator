@@ -137,6 +137,8 @@ export default function ChatWorkspace() {
   const [labEvidence, setLabEvidence] = useState<EvaluateRun | null>(null)
   const [compareSelection, setCompareSelection] =
     useState<CompareSelection | null>(null)
+  // A Benchmark over several targets, followed on the Run step until it opens in Compare.
+  const [evaluateComparisonId, setEvaluateComparisonId] = useState('')
   const [compareEvidence, setCompareEvidence] =
     useState<BenchmarkEvidence | null>(null)
   const [submitted, setSubmitted] = useState<{
@@ -157,6 +159,7 @@ export default function ChatWorkspace() {
     window.history.replaceState(window.history.state, '', runHash(runId))
   }
   const onRunOpened = (runId: string, questions?: SubmittedQuestion[]) => {
+    setEvaluateComparisonId('')
     showRun(runId)
     setReferenceEvidence(null)
     setSubmitted(questions ? { runId, questions } : null)
@@ -175,6 +178,7 @@ export default function ChatWorkspace() {
     [benchmarkDraft.agent, benchmarkDraft.version],
   )
   const openBenchmarkRun = (runId: string, target: string) => {
+    setEvaluateComparisonId('')
     const next = draftForRun(benchmarkDraft, target)
     setBenchmarkDraft(next)
     setEvaluateAgent(next.agent)
@@ -1339,6 +1343,20 @@ export default function ChatWorkspace() {
             stage={view === 'configure' ? 'configure' : undefined}
             onContinue={() => setView('evaluate')}
             onRunOpened={onRunOpened}
+            comparisonId={view === 'evaluate' ? evaluateComparisonId : null}
+            onComparisonOpened={(comparisonId) => {
+              showRun('')
+              setEvaluateComparisonId(comparisonId)
+            }}
+            onOpenCompare={({ picked, baseline }) => {
+              setCompareSelection({
+                picked,
+                baseline,
+                query: { ids: picked, baseline },
+              })
+              setEvaluateComparisonId('')
+              setView('compare')
+            }}
             onRunEvidence={setLabEvidence}
             onSavedRunOpened={(runId, target) => {
               openBenchmarkRun(runId, target)
