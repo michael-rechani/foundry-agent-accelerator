@@ -47,7 +47,7 @@
 }
 
 .cmp-group legend span {
-  margin-inline-start: 10px;
+  margin-inline-start: 4px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;

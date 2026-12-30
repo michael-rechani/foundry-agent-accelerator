@@ -11,6 +11,8 @@ import {
   parseCompareRuns,
   setupMetrics,
   testSetGroups,
+  testSetName,
+  testSetNamesFrom,
 } from '../src/benchmarks/compare/compare-model.ts'
 import { confidenceFor } from '../src/evaluate-report/report-model.ts'
 import { resultFor } from '../src/experiments.ts'
@@ -81,6 +83,35 @@ describe('compare picker', () => {
   it('refuses a response it cannot read', () => {
     assert.throws(() => parseCompareRuns({}))
     assert.throws(() => parseCompareResponse({ status: 'other' }))
+  })
+
+  it('names test sets for people instead of showing raw ids', () => {
+    const suite = `suite-${'e2c9c4c0'.repeat(4)}`
+    const names = testSetNamesFrom(
+      { suites: [{ id: suite, name: 'Document intake sample' }] },
+      { templates: [{ id: 'document-intake', label: 'Document Assistant' }] },
+    )
+    assert.equal(
+      testSetName(`${suite}-v1`, names),
+      'Document intake sample · version 1',
+    )
+    assert.equal(
+      testSetName('lab-standard-document-intake', names),
+      'Standard checks · Document Assistant',
+    )
+    const unnamed = testSetNamesFrom(null, 'not a catalog')
+    assert.equal(
+      testSetName(`${suite}-v12`, unnamed),
+      'Saved suite e2c9c4c0 · version 12',
+    )
+    assert.equal(
+      testSetName('lab-standard-customer-support', unnamed),
+      'Standard checks · Customer support',
+    )
+    assert.equal(
+      testSetName('a-very-long-imported-dataset-identifier', unnamed),
+      'a-very-long-imported-dat…',
+    )
   })
 })
 
