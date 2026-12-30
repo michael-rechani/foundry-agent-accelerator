@@ -34,7 +34,11 @@ if ($env:TEST_SHOW_OUTPUT) {
     }
 }
 # Print the bare message: the default error view wraps text at the console width.
-try { Invoke-ReviewedApply $env:TEST_ROOT 'platform' -PlanCheck { Write-Host 'PLANCHECK RAN' } }
+try { Invoke-ReviewedApply $env:TEST_ROOT 'platform' -PlanCheck {
+    param($directory, $plan)
+    Write-Host 'PLANCHECK RAN'
+    Assert-PlatformPlanKeepsExistingGroup $directory $plan
+} }
 catch { Write-Host $_.Exception.Message; exit 1 }
 """
 
@@ -163,6 +167,10 @@ class DeployPlanDeleteTests(unittest.TestCase):
         cases = {
             "show failed": ("{" + head + ',"resource_changes":[]}', 1),
             "not JSON": (f'{{"value": {UNPRINTED_MARKER}', 0),
+            "malformed number": ('{"value": 12345678e+}', 0),
+            "nested action": (
+                "{" + head + ',"resource_changes":[{"address":"a.b","change":{"actions":[["delete"]]}}]}', 0,
+            ),
             "not a plan": ('{"format_version":"1.0","values":{}}', 0),
             "no change list": ("{" + head + "}", 0),
             "unknown action": (
@@ -175,6 +183,22 @@ class DeployPlanDeleteTests(unittest.TestCase):
                 code, output = self.deploy(show_output=show_output, show_exit=show_exit)
                 self.assert_refused(before, code, output)
                 self.assertIn("Could not read the saved plan", output)
+                self.assertNotIn("12345678e+", output, "a parser error must not quote the plan")
+
+    def test_one_approval_never_covers_a_lookalike_address(self) -> None:
+        # PowerShell's -ccontains treats these two addresses as equal.
+        approved, lookalike = 'a.b["ops"]', 'a.b["ops\ufe0f"]'
+        self.write(UPDATE_ONLY)
+        before = self.state()
+        code, output = self.deploy(approve=[approved], show_output=json.dumps({
+            "format_version": "1.2",
+            "planned_values": {},
+            "resource_changes": [
+                {"address": address, "change": {"actions": ["delete"]}} for address in (approved, lookalike)
+            ],
+        }))
+        self.assert_refused(before, code, output)
+        self.assertEqual(output.count("(approved with -ApproveDelete)"), 1)
 
     def test_override_needs_a_single_stage(self) -> None:
         result = subprocess.run(
