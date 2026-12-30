@@ -358,6 +358,10 @@ safety net, not a hard billing limit.
   (`workbench/infra/main.tf:425`) still has no group. The other groups in the
   Terraform are for the runner and, when API Management is on, its subnet
   (`terraform/runner/main.tf:69`, `terraform/apim.tf:1`).
+- Outbound traffic from the agent and Lab subnets reaches the whole internet
+  unless the optional egress firewall is on (`egress_firewall_mode`,
+  `terraform/egress-firewall.tf`, `terraform/modules/egress-firewall`). It is off
+  by default for cost; see [Production security for agents](agent-security.md).
 - The optional API Management gateway is public when enabled
   (`terraform/apim.tf:69-72`) and has no per-deployment allowlist
   (`terraform/ai-gateway.tf:225-228`). It isn't deployed by default.

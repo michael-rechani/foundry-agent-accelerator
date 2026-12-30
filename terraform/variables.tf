@@ -752,6 +752,72 @@ variable "enable_agent_services_subnet_nsg" {
   nullable    = false
 }
 
+variable "egress_firewall_mode" {
+  type        = string
+  description = "Outbound (egress) control for the agent subnet and, through the egress_route_table_id output, the Lab subnet. none (default) keeps Azure's default internet access. create builds an Azure Firewall with a deny-by-default policy in the workload virtual network and routes 0.0.0.0/0 through it; it needs approve_egress_firewall_public_ip = true. existing routes 0.0.0.0/0 to a firewall you already run, set in egress_firewall_private_ip. See docs/agent-security.md."
+  default     = "none"
+  nullable    = false
+
+  validation {
+    condition     = contains(["none", "create", "existing"], var.egress_firewall_mode)
+    error_message = "egress_firewall_mode must be none, create or existing."
+  }
+}
+
+variable "egress_firewall_sku_tier" {
+  type        = string
+  description = "Azure Firewall tier for egress_firewall_mode = create: Standard (default, about $913 a month plus data), Basic (about $296 a month plus data, for dev and small setups) or Premium. Standard and Premium switch in place; moving to or from Basic rebuilds the firewall with 10 to 20 minutes of outbound outage, so pick Basic at install time."
+  default     = "Standard"
+  nullable    = false
+
+  validation {
+    condition     = contains(["Basic", "Standard", "Premium"], var.egress_firewall_sku_tier)
+    error_message = "egress_firewall_sku_tier must be Basic, Standard or Premium."
+  }
+}
+
+variable "approve_egress_firewall_public_ip" {
+  type        = bool
+  description = "Explicit approval for the static public IP addresses Azure Firewall uses for outbound traffic (one for Standard and Premium, two for Basic). No inbound rule is created. Required when egress_firewall_mode = create."
+  default     = false
+  nullable    = false
+
+  validation {
+    condition     = var.egress_firewall_mode != "create" || var.approve_egress_firewall_public_ip
+    error_message = "egress_firewall_mode = create adds Azure Firewall public IP addresses for outbound traffic. Set approve_egress_firewall_public_ip = true only after approving them."
+  }
+}
+
+variable "egress_firewall_subnet_address_prefixes" {
+  type        = list(string)
+  description = "Address prefix for AzureFirewallSubnet (/26 or larger) inside virtual_network_address_space."
+  default     = ["10.42.3.0/26"]
+}
+
+variable "egress_firewall_management_subnet_address_prefixes" {
+  type        = list(string)
+  description = "Address prefix for AzureFirewallManagementSubnet (/26 or larger), used only by the Basic tier."
+  default     = ["10.42.3.64/26"]
+}
+
+variable "egress_firewall_private_ip" {
+  type        = string
+  description = "Private IP address of your own firewall, such as a hub firewall, for egress_firewall_mode = existing. Allow the egress_firewall_required_fqdns output on that firewall."
+  default     = null
+
+  validation {
+    condition     = var.egress_firewall_mode != "existing" || var.egress_firewall_private_ip != null
+    error_message = "Set egress_firewall_private_ip when egress_firewall_mode = existing."
+  }
+}
+
+variable "egress_firewall_allowed_fqdns" {
+  type        = list(string)
+  description = "Extra HTTPS destinations agents or the Lab may reach through the firewall, such as your own APIs or MCP servers that aren't behind a private endpoint. Wildcards like *.contoso.com are allowed. Everything else is denied and logged."
+  default     = []
+  nullable    = false
+}
+
 variable "enable_platform_alerts" {
   type        = bool
   description = "Creates an action group and Azure Monitor metric alerts on the Foundry account for high model latency and for 429 (rate limited) responses. Needs alert_email_address. Default false keeps an existing deployment unchanged. Not enabled by the fresh-install tooling because it needs a real email address."

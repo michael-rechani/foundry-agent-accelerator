@@ -308,6 +308,7 @@ the one exception: they need a real email address, so you turn them on yourself.
 | `model_latency_alert_threshold_ms` | `30000` | `30000`, then tune | Average time to last byte over 15 minutes that raises the latency alert. |
 | `model_throttling_alert_threshold` | `5` | `5`, then tune | Number of 429 responses in 5 minutes that raises the throttling alert. |
 | `platform_monthly_budget` | `null` (none) | optional | Monthly Cost Management budget on the platform resource group, with actual (50, 80, 100 percent) and forecast (100 percent) emails to the same action group. Needs `enable_platform_alerts`. |
+| `egress_firewall_mode` | `none` | `none` (`create` for production) | Optional Azure Firewall for outbound traffic from the agent subnet and, through the `egress_route_table_id` output, the Lab subnet. `create` builds a deny-by-default firewall (`egress_firewall_sku_tier`, default `Standard`, or `Basic`/`Premium`) and needs `approve_egress_firewall_public_ip = true`. `existing` routes to your own firewall at `egress_firewall_private_ip`. Extra destinations go in `egress_firewall_allowed_fqdns`. Not on by default because it costs about $913 a month (Standard) or $296 (Basic). See [Production security for agents](../docs/agent-security.md). |
 
 Example for `terraform.tfvars.json` of an existing deployment, after you review
 the plan:
