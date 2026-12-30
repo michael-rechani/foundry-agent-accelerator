@@ -57,6 +57,11 @@ Pull request numbers link to the full discussion.
   instructions, and saved chat sources and routing labels. A test now fails when
   a write route accepts free text without an exclusion. When the firewall does
   block a request, the Lab says so instead of asking to try again.
+- The sample Finance agent is told not to share one customer's or vendor's
+  terms, rates or records with another, and the Finance, Support and Document
+  Assistant samples are told to politely decline requests outside their role.
+  These are instructions, not access control. Published agents keep their old
+  instructions until you publish them again.
 - The Workbench Voice Live backend is split into `voice_live_*` modules by
   responsibility, with `voice_live.py` kept as a compatibility module. Routes,
   the WebSocket protocol, limits and behavior are unchanged ([#867](https://github.com/michael-rechani/foundry-agent-accelerator/issues/867)).
