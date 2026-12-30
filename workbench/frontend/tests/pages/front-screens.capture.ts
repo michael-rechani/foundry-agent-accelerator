@@ -10,11 +10,12 @@ import {
   workspaceNav,
 } from '../helpers/navigation'
 
-// Every screen is the whole Lab window at this size, so the menu shows.
+// Every screen is the whole Lab window at this size, so the menu shows. It is
+// narrow enough for Configure to be one column, with nothing cut off beside it.
 test.use({
   storageState: { cookies: [], origins: [] },
-  viewport: { width: 1080, height: 720 },
-  deviceScaleFactor: 1.5,
+  viewport: { width: 960, height: 688 },
+  deviceScaleFactor: 1.6875,
 })
 
 const version = { version: '2', kind: 'prompt', model: 'gpt-4.1' }
@@ -23,6 +24,19 @@ const discovered = {
     { name: 'support-agent', kind: 'prompt', latestVersion: '3' },
   ],
   foundryVersions: [{ ...version, version: '3' }, version],
+}
+
+// The shared fixture names no checks. Name the one its failures describe,
+// "missed the expected point", so no row reads "Check not recorded".
+function nameChecks(response: Record<string, unknown>) {
+  const report = response.report as {
+    results: {
+      case_measurements: { passed: boolean; checks?: unknown }[]
+    }[]
+  }
+  for (const result of report.results)
+    for (const item of result.case_measurements)
+      item.checks = [{ check: 'expected_point', passed: item.passed }]
 }
 
 // The Lab window in the Classic look, its page scrolled so `top` is near the top.
@@ -85,7 +99,7 @@ for (const theme of ['light', 'dark'] as const) {
       `test-${theme}`,
     )
 
-    await mockComparisons(page)
+    await mockComparisons(page, { edit: nameChecks })
     await benchmarkPage(page, 'Compare').click()
     for (const label of ['Support agent v2', 'Support agent v1'])
       await page
