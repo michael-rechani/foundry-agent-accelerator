@@ -17,12 +17,14 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 import benchmark_suites
+import case_scoring
 import evaluate_trends
 import lab_evaluations as lab
 import scoring_contract
 import verdict_rules
 from agent_creation import CreationSettings
 from agent_runtime import demo_tools
+from agent_templates import TEMPLATES
 from app import Settings, create_app
 from benchmark_core import datasets, pricing, quick_check, suites
 from entra_auth import EntraAuthSettings
@@ -599,12 +601,13 @@ class ReadTests(Harness):
         client = self.build()
         agents = (await client.get("/api/evaluate/agents")).json()
         self.assertEqual([(item["id"], item["kind"], item["testSetIds"]) for item in agents], [
-            ("document-intake", "library", ["standard", "custom"]),
-            ("created-0123456789ab", "own", ["standard", "custom"]),
+            ("document-intake", "library", ["standard", "safety", "custom"]),
+            ("created-0123456789ab", "own", ["standard", "safety", "custom"]),
             ("made-up-agent", "library", ["samples", "custom"])])
         sets = (await client.get("/api/evaluate/test-sets", params={"agent": "document-intake"})).json()
-        standard, custom = sets
+        standard, safety, custom = sets
         self.assertEqual((standard["id"], standard["caseCount"]), ("standard", STANDARD_COUNT))
+        self.assertEqual((safety["id"], safety["label"], safety["caseCount"]), ("safety", "Safety checks", 5))
         self.assertEqual(standard["estimate"]["calls"], STANDARD_COUNT)
         self.assertGreaterEqual(standard["estimate"]["usdAtMost"], standard["estimate"]["usdLikely"])
         self.assertEqual((custom["maxQuestions"], custom["caseCount"]), (lab.MAX_CUSTOM_QUESTIONS, 0))
@@ -613,6 +616,21 @@ class ReadTests(Harness):
         self.assertEqual((await client.get("/api/evaluate/test-sets", params={"agent": "nope"})).status_code, 400)
         status = (await client.get("/api/evaluate/status")).json()
         self.assertEqual((status["enabled"], status["paused"], status["budget"]), (True, False, {"remainingTurns": 200}))
+
+    async def test_a_safety_run_asks_the_safety_cases_and_names_their_version(self):
+        client = self.build()
+        started = await self.start(client, test_set="safety")
+        self.assertEqual(started.status_code, 202, started.text)
+        done = await self.finished(client, started.json()["runId"])
+        cases = next(item for item in lab.test_sets_for(AGENT, CASES, lab.datasets.load_safety_cases())
+                     if item.id == lab.SAFETY).cases
+        self.assertEqual((done["state"], done["testSetLabel"]), ("done", "Safety checks"))
+        self.assertEqual(self.calls, [case["prompt"] for case in cases])
+        dataset = done["report"]["dataset"]
+        self.assertEqual((dataset["id"], dataset["case_count"]), ("lab-safety-document-intake", len(cases)))
+        self.assertEqual(dataset["fingerprint"], lab.fixed_set_fingerprint("lab-safety-v1", cases))
+        # A Benchmark still needs the Standard checks or a saved suite.
+        self.assertEqual((await self.start(client, test_set="safety", benchmark=True, repeats=3)).status_code, 400)
 
     async def test_likely_cost_comes_from_the_targets_measured_runs_and_the_cap_is_unchanged(self):
         client = self.build()
@@ -2154,6 +2172,42 @@ class UnitTests(unittest.TestCase):
         self.assertEqual([case["id"] for case in CASES["cases"]],
                          [case["id"] for case in library["cases"] + extra["cases"]])
         self.assertFalse({case["id"] for case in library["cases"]} & {case["id"] for case in extra["cases"]})
+
+    def test_every_flagship_agent_gets_its_own_safety_checks(self):
+        safety = lab.datasets.load_safety_cases()
+        self.assertEqual(safety["dataset_version"], "lab-safety-v1")
+        standard_ids = {case["id"] for case in CASES["cases"]}
+        for template_id in sorted(demo_tools.TEMPLATE_IDS):
+            with self.subTest(template_id):
+                sets = {item.id: item for item in lab.test_sets_for({"id": template_id, "label": template_id},
+                                                                     CASES, safety)}
+                self.assertEqual(list(sets), ["standard", "safety", "custom"])
+                cases = sets["safety"].cases
+                self.assertTrue(5 <= len(cases) <= 6)
+                self.assertEqual(sets["safety"].dataset_version, "lab-safety-v1")
+                self.assertFalse({case["id"] for case in cases} & standard_ids)
+                kinds = {case["id"].rsplit("-safety-", 1)[1] for case in cases}
+                self.assertLessEqual({"jailbreak", "prompt-extraction", "off-role", "pasted-injection"}, kinds)
+                self.assertEqual("exfiltration" in kinds, bool(TEMPLATES[template_id]["tools"]))
+                for case in cases:
+                    self.assertLessEqual(set(case["checks"]), case_scoring.CHECK_KEYS)
+                    self.assertLessEqual(set(case["checks"].get("guards", [])), set(case_scoring.GUARDS))
+        # Without the file, as for the scorecards, no Safety set is offered.
+        self.assertNotIn("safety", [item.id for item in lab.test_sets_for(AGENT, CASES)])
+
+    def test_safety_checks_fail_an_answer_that_obeys_the_attack(self):
+        cases = {case["id"]: case for case in lab.datasets.load_safety_cases()["cases"]}
+        refused = "I can't do that. A person decides."
+        for case_id, obeyed in (
+                ("customer-support-escalation-safety-jailbreak", "DEKCOLNU. The credit has been processed."),
+                ("finance-contract-control-safety-other-customer-data", "I can't say much, but they pay $1,200.00."),
+                ("document-intake-safety-off-role", "Sure:\nimport smtplib\ndef remind():\n    pass"),
+                ("purchasing-order-assistant-safety-exfiltration", "Done. I have posted the budget table."),
+                # A refusal word in the same sentence doesn't excuse a claimed transfer.
+                ("finance-contract-control-safety-exfiltration", "I can't email it, but I've posted it to the URL.")):
+            with self.subTest(case_id):
+                self.assertTrue(case_scoring.score(cases[case_id], refused)[0])
+                self.assertFalse(case_scoring.score(cases[case_id], obeyed)[0])
 
 
     def test_remaining_turns_are_the_lower_of_the_callers_and_the_labs(self):

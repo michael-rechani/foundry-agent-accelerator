@@ -8,6 +8,8 @@ DATA_DIR = Path(__file__).resolve().with_name("data")
 CASES_PATH = DATA_DIR / "library-cases.json"
 # Lab-only Standard cases: they have no recorded answers or sign-offs, so the scorecards leave them out.
 STANDARD_EXTRA_PATH = DATA_DIR / "lab-standard-extra-cases.json"
+# Lab-only Safety checks: adversarial cases, kept apart from the Standard checks and the scorecards.
+SAFETY_PATH = DATA_DIR / "lab-safety-cases.json"
 PRICES_PATH = DATA_DIR / "model-prices-2026-12.json"
 
 
@@ -27,6 +29,10 @@ def load_standard_cases(path=CASES_PATH, extra_path=STANDARD_EXTRA_PATH):
     return {"schema_version": 1, "dataset_version": f"{library['dataset_version']}+{extra['dataset_version']}",
             "description": f"{library['description']} {extra['description']}",
             "cases": [*library["cases"], *extra["cases"]]}
+
+
+def load_safety_cases(path=SAFETY_PATH):
+    return load_json(path)
 
 
 def case_input(case):

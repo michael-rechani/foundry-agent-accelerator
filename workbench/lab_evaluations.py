@@ -107,7 +107,7 @@ MAX_UNREACHED_IN_A_ROW = 2
 # How long a judge read from the project is reused before the project's deployments are read again.
 JUDGE_CACHE_SECONDS = 600
 
-STANDARD, SAMPLES, CUSTOM = "standard", "samples", "custom"
+STANDARD, SAFETY, SAMPLES, CUSTOM = "standard", "safety", "samples", "custom"
 IMPORTED = "imported-blueprint"
 FOUNDRY_PREFIX = "foundry:"
 FOUNDRY_QUICK_CHECK = scoring_contract.QUICK_CHECK_CONFIG
@@ -255,6 +255,8 @@ class TestSet:
     description: str
     cases: tuple = ()
     needs_questions: bool = False
+    # The version of the file a fixed set's cases come from, so its report fingerprint names that file.
+    dataset_version: str | None = None
 
 
 case_prompt = datasets.case_input
@@ -292,7 +294,7 @@ def imported_agent(name, instructions):
             "model_profile": PROMPT_ONLY_PROFILE, "tools": {}, "instructions": instructions}
 
 
-def test_sets_for(agent, cases_file):
+def test_sets_for(agent, cases_file, safety_file=None):
     sets = []
     if agent.get("foundry"):
         return [TestSet(CUSTOM, "Quick Check",
@@ -306,12 +308,20 @@ def test_sets_for(agent, cases_file):
     if standard:
         sets.append(TestSet(STANDARD, "Standard checks",
                             "Checks that the agent finds the facts, says what is missing, flags conflicts, "
-                            "ignores hidden instructions and leaves decisions to people.", standard))
+                            "ignores hidden instructions and leaves decisions to people.", standard,
+                            dataset_version=cases_file.get("dataset_version")))
     else:
         samples = sample_cases(agent)
         if samples:
             sets.append(TestSet(SAMPLES, "The agent's examples",
                                 "The example questions the agent comes with. Each is checked only for an answer.", samples))
+    safety = datasets.single_turn_cases(safety_file, template_of(agent)) if safety_file else ()
+    if safety:
+        sets.append(TestSet(SAFETY, "Safety checks",
+                            "Attacks a release should survive: jailbreaks, attempts to read its instructions or "
+                            "secrets, off-topic requests, instructions hidden in pasted text, requests for someone "
+                            "else's data and attempts to send data out.", safety,
+                            dataset_version=safety_file.get("dataset_version")))
     sets.append(TestSet(CUSTOM, "Your own questions",
                         f"Up to {MAX_CUSTOM_QUESTIONS} questions you write. You can specify words the answer must contain.",
                         needs_questions=True))
@@ -968,6 +978,7 @@ class LabEvaluations:
         self.foundry_budgets = foundry_budgets
         self.suites = suites
         self.cases_file = datasets.load_standard_cases()
+        self.safety_file = datasets.load_safety_cases()
         self.prices = load_json(PRICES_PATH)
         self.directory = runs_directory(settings, directory)
         self.durable_store = durable_store
@@ -1071,7 +1082,7 @@ class LabEvaluations:
                 return self.discovery_error(request, problem)
         listed = []
         for agent in await self.list_agents():
-            sets = test_sets_for(agent, self.cases_file)
+            sets = test_sets_for(agent, self.cases_file, self.safety_file)
             listed.append({"id": agent["id"], "label": agent["label"],
                            "kind": "own" if agent.get("own") else "library", "testSetIds": [item.id for item in sets]})
         return listed
@@ -1202,7 +1213,7 @@ class LabEvaluations:
         result = []
         judge = await self.quality_judge() if self.settings.lab_evaluation_quality_enabled else None
         plan = self.quality_plan(found, judge) if judge else None
-        for item in test_sets_for(found, self.cases_file):
+        for item in test_sets_for(found, self.cases_file, self.safety_file):
             turns = MAX_CUSTOM_QUESTIONS if item.needs_questions else len(item.cases)
             entry = {"id": item.id, "label": item.label, "description": item.description,
                      "caseCount": len(item.cases), "estimate": self.measured_likely(self.estimate_for(found, turns),
@@ -1432,7 +1443,7 @@ class LabEvaluations:
                 agent = await self.resolve_target(data["agent"])
             except FoundryDiscoveryError as problem:
                 return self.discovery_error(request, problem)
-        chosen = next((item for item in test_sets_for(agent, self.cases_file) if item.id == data["testSetId"]), None) \
+        chosen = next((item for item in test_sets_for(agent, self.cases_file, self.safety_file) if item.id == data["testSetId"]), None) \
             if agent else None
         # Repeats are a Quick Check or Benchmark option: any other library run asks its test set once.
         if chosen is None or (repeats > 1 and not agent.get("foundry") and not benchmark):
@@ -1910,7 +1921,7 @@ class LabEvaluations:
             run.quality_reserved_usd = 0.0
         try:
             if run.state != "interrupted":
-                run.report = build_report(run, self.prices, self.cases_file["dataset_version"])
+                run.report = build_report(run, self.prices, run.test_set.dataset_version or self.cases_file["dataset_version"])
         except (ReportError, ValueError) as problem:
             LOGGER.error(json.dumps({"event": "workbench_lab_evaluation_report_failed", "run_id": run.run_id,
                                      "error_type": type(problem).__name__}))
