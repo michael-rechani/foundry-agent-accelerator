@@ -4,6 +4,8 @@ import json
 import os
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -2059,6 +2061,39 @@ class ComparisonTests(Harness):
         later = self.build(durable_store=DurableRunTests.store(container))
         self.assertEqual((await later.get(f"/api/evaluate/comparisons/{comparison_id}")).json()["state"], "done")
         self.assertNotIn(MARKER, json.dumps(documents))
+
+
+    def test_only_the_comparison_holds_a_durable_slot_so_its_targets_do_not_block_other_people(self):
+        documents, container = DurableRunTests.fake_cosmos(self)
+        store = DurableRunTests.store(container)
+
+        def meta(run_id, caller, kind="run", comparison=None):
+            return {"runId": run_id, "caller": caller, "state": "running", "kind": kind,
+                    **({"comparisonId": comparison} if comparison else {})}
+
+        parents = {"lab-compare-20260101000000-aaaaaa": "entra:a", "lab-compare-20260101000000-bbbbbb": "entra:b"}
+        for comparison_id, caller in parents.items():
+            self.assertTrue(store.create(meta(comparison_id, caller, "comparison"), 3, 1))
+        # Both comparisons start a target at once; neither target takes a slot of its own.
+        with ThreadPoolExecutor(2) as pool:
+            started = list(pool.map(
+                lambda item: store.create(meta(f"lab-run-{item[1][-1]}", item[1], comparison=item[0]), 3, 1,
+                                          holder=item[0]),
+                parents.items()))
+        self.assertEqual(started, [True, True])
+        gate = documents[lab.CosmosEvaluationRuns.ADMISSION_ID]["runIds"]
+        self.assertEqual(sorted(gate), sorted(parents))
+        # The third slot is free for someone else's single run, and the Lab is full after it.
+        self.assertTrue(store.create(meta("lab-run-c", "entra:c"), 3, 1))
+        self.assertFalse(store.create(meta("lab-run-d", "entra:d"), 3, 1))
+        # A target is stored only while its own caller's comparison holds a live slot.
+        comparison_a, comparison_b = parents
+        self.assertFalse(store.create(meta("lab-run-x", "entra:b", comparison=comparison_a), 3, 1,
+                                      holder=comparison_a))
+        documents[comparison_b]["meta"]["leaseUntil"] = time.time() - 1
+        self.assertFalse(store.create(meta("lab-run-y", "entra:b", comparison=comparison_b), 3, 1,
+                                      holder=comparison_b))
+        self.assertTrue(store.create(meta("lab-run-d", "entra:d"), 3, 1))
 
 
 class UnitTests(unittest.TestCase):

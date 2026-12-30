@@ -785,28 +785,39 @@ class CosmosEvaluationRuns:
         self.credential.close()
 
     def create(self, meta, lab_slots, caller_slots, holder=None):
-        """Store a new run or comparison if a slot is free. `holder` is the comparison a run belongs to: it already
-        holds the slot, so it isn't counted against its own runs."""
+        """Store a new run or comparison if a slot is free. `holder` is the comparison a run belongs to: only the
+        comparison holds a slot, so its run is stored without a claim of its own while the comparison's lease is
+        live."""
         run = {"id": meta["runId"], "partition": self.PARTITION, "meta": meta, "report": None}
         for _ in range(4):
             gate = self.read(self.ADMISSION_ID)
-            active = []
-            caller_runs = 0
-            for run_id in gate["runIds"] if gate else ():
-                if run_id == holder:
-                    active.append(run_id)
-                    lab_slots += 1
-                    continue
-                record = self.read(run_id)
-                previous = record["meta"] if record else None
-                if previous and previous["state"] in ACTIVE and previous["leaseUntil"] > time.time():
-                    caller_runs += previous["caller"] == meta["caller"]
-                    active.append(run_id)
-            if len(active) >= lab_slots or caller_runs >= caller_slots:
-                return False
-            updated = {"id": self.ADMISSION_ID, "partition": self.PARTITION, "runIds": [*active, run["id"]]}
-            claim = (("replace", (self.ADMISSION_ID, updated), {"if_match_etag": gate["_etag"]})
-                     if gate else ("create", (updated,)))
+            if holder is not None:
+                parent = self.read(holder)
+                owner = parent["meta"] if parent else None
+                if (gate is None or holder not in gate["runIds"] or owner is None
+                        or owner["state"] not in ACTIVE or owner["leaseUntil"] <= time.time()
+                        or owner["caller"] != meta["caller"]):
+                    return False
+                # Rewriting the gate unchanged fails if another admission changed it, so the run is stored only
+                # while its comparison still holds the slot.
+                claim = ("replace", (self.ADMISSION_ID, {key: gate[key] for key in ("id", "partition", "runIds")}),
+                         {"if_match_etag": gate["_etag"]})
+            else:
+                active = []
+                caller_runs = 0
+                for run_id in gate["runIds"] if gate else ():
+                    record = self.read(run_id)
+                    previous = record["meta"] if record else None
+                    # A comparison's run is covered by the comparison's own slot.
+                    if (previous and not previous.get("comparisonId") and previous["state"] in ACTIVE
+                            and previous["leaseUntil"] > time.time()):
+                        caller_runs += previous["caller"] == meta["caller"]
+                        active.append(run_id)
+                if len(active) >= lab_slots or caller_runs >= caller_slots:
+                    return False
+                updated = {"id": self.ADMISSION_ID, "partition": self.PARTITION, "runIds": [*active, run["id"]]}
+                claim = (("replace", (self.ADMISSION_ID, updated), {"if_match_etag": gate["_etag"]})
+                         if gate else ("create", (updated,)))
             run["meta"]["leaseUntil"] = time.time() + LEASE_SECONDS
             try:
                 self.container.execute_item_batch([claim, ("create", (run,))], partition_key=self.PARTITION)
