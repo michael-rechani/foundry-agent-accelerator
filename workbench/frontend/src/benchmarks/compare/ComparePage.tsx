@@ -539,6 +539,7 @@ export function ComparePage({
             report: matched.report,
             setupId: comparedRun(matched.report, view.compared),
             origin: matched.report.origin ?? 'lab',
+            comparison: { paired: matched.paired, runs: matched.runs },
           }
         : null,
     )

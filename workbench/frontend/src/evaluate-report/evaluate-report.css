@@ -358,11 +358,15 @@
   font-weight: 650;
 }
 .ev-scorecard > section > h3,
+.ev-scorecard > section > h4,
 .ev-panels > h3 {
   color: var(--text-secondary);
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+.ev-scorecard > section > h4 {
+  margin-top: 20px;
 }
 .ev-header {
   display: grid;
@@ -658,7 +662,8 @@
   text-align: center;
   white-space: nowrap;
 }
-.ev-status-blocked {
+.ev-status-blocked,
+.ev-status-error {
   border-color: var(--line-strong);
   background: var(--neutral-bg);
   color: var(--neutral-fg);

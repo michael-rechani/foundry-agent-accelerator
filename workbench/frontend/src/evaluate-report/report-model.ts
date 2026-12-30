@@ -731,6 +731,8 @@ export type KindRow = {
   delta: string | null
   pill: Pill | null
   failedCases: number
+  // Cases with a timeout, an incomplete reply or an unreachable agent, which are not scored.
+  erroredCases: number
 }
 
 // The pass rate for each kind of test, with the change from the reference setup and how many of its cases did not pass.
@@ -740,12 +742,18 @@ export function kindRows(
   reference: ExperimentResult | null,
   comparison: Comparison | null,
 ): KindRow[] {
-  const failed = new Map<string, Set<string>>()
-  for (const item of result?.failed_cases ?? []) {
-    const ids = failed.get(item.category) ?? new Set<string>()
-    ids.add(item.case_id)
-    failed.set(item.category, ids)
+  const casesByKind = (errors: boolean) => {
+    const found = new Map<string, Set<string>>()
+    for (const item of result?.failed_cases ?? []) {
+      if (isError(item) !== errors) continue
+      const ids = found.get(item.category) ?? new Set<string>()
+      ids.add(item.case_id)
+      found.set(item.category, ids)
+    }
+    return found
   }
+  const failed = casesByKind(false)
+  const errored = casesByKind(true)
   return categoryNames(report).map((name): KindRow => {
     const rate = result?.category_pass_rates[name] ?? null
     const referenceRate = reference?.category_pass_rates[name] ?? null
@@ -766,6 +774,7 @@ export function kindRows(
           ? pillFor(kindDelta, 'points', 'higher')
           : null,
       failedCases: failed.get(name)?.size ?? 0,
+      erroredCases: errored.get(name)?.size ?? 0,
     }
   })
 }
@@ -793,6 +802,10 @@ export function failureOutcome(
       return 'failed_check'
   }
 }
+
+// A timeout, an incomplete reply or an unreachable agent is not the agent's answer, so it is no failed check.
+export const isError = (failure: FailedCase) =>
+  INFRASTRUCTURE.includes(failureOutcome(failure))
 
 export type HeatmapOutcome = Outcome | 'not_checked'
 
@@ -1007,7 +1020,7 @@ export function heatmapNextStep({
     : 'No single issue dominates. Open a non-passing cell to see what happened.'
 }
 
-export type CaseStatus = 'failed' | 'blocked' | 'both'
+export type CaseStatus = 'failed' | 'blocked' | 'both' | 'error'
 
 const quickCheckLabels: Record<Outcome, string> = {
   passed: 'Passed',
@@ -1119,10 +1132,13 @@ export type CaseOutcome = {
   status: CaseStatus
   failedCount: number
   blockedCount: number
+  erroredCount: number
+  // The kinds of error seen, such as "Timed out".
+  errors: string[]
   reasons: string[]
 }
 
-// One row for each case that did not pass, with its distinct reasons, the most often missed first.
+// One row for each case that did not pass or had an error, with its distinct reasons, the most often missed first.
 export function caseOutcomes(failures: FailedCase[]): CaseOutcome[] {
   const found = new Map<string, CaseOutcome>()
   for (const item of failures) {
@@ -1133,20 +1149,29 @@ export function caseOutcomes(failures: FailedCase[]): CaseOutcome[] {
       status: 'failed' as CaseStatus,
       failedCount: 0,
       blockedCount: 0,
+      erroredCount: 0,
+      errors: [],
       reasons: [],
     }
-    if (isBlockedReason(item.reason)) row.blockedCount++
+    if (isError(item)) {
+      row.erroredCount++
+      const label = outcomeLabels[failureOutcome(item)]
+      if (!row.errors.includes(label)) row.errors.push(label)
+    } else if (isBlockedReason(item.reason)) row.blockedCount++
     else row.failedCount++
     if (item.reason && !row.reasons.includes(item.reason))
       row.reasons.push(item.reason)
     found.set(key, row)
   }
-  const total = (row: CaseOutcome) => row.failedCount + row.blockedCount
+  const total = (row: CaseOutcome) =>
+    row.failedCount + row.blockedCount + row.erroredCount
   return [...found.values()]
     .map((row) => ({
       ...row,
       status: (row.blockedCount === 0
-        ? 'failed'
+        ? row.failedCount === 0
+          ? 'error'
+          : 'failed'
         : row.failedCount === 0
           ? 'blocked'
           : 'both') as CaseStatus,
@@ -1158,6 +1183,17 @@ export const statusLabels: Record<CaseStatus, string> = {
   failed: 'Failed',
   blocked: 'Blocked',
   both: 'Failed and blocked',
+  error: 'Not scored',
+}
+
+// The status of a case, with errors named apart from failed checks.
+export function caseStatus(row: CaseOutcome) {
+  const errors = row.errors.length
+    ? `Not scored: ${row.errors.join(', ')}`
+    : null
+  return [row.status === 'error' ? null : statusLabels[row.status], errors]
+    .filter(Boolean)
+    .join('; ')
 }
 
 // "Failed in 2 of 3 runs; blocked in 1 of 3 runs". The count of runs is left out when the report has none.
@@ -1169,6 +1205,7 @@ export function runsSentence(row: CaseOutcome, repeats: number) {
   const text = [
     part(row.failedCount, 'failed'),
     part(row.blockedCount, 'blocked'),
+    part(row.erroredCount, 'not scored'),
   ]
     .filter(Boolean)
     .join('; ')

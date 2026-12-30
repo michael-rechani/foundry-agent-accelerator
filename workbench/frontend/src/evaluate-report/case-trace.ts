@@ -17,6 +17,7 @@ import {
 import {
   heatmapLabels,
   isBlockedReason,
+  isError,
   isHeatmapError,
   runsSentence,
   type CaseOutcome,
@@ -55,7 +56,8 @@ function failedMeasurement(
         (item) =>
           item.case_id === outcome.caseId &&
           item.category === outcome.category &&
-          !isBlockedReason(item.reason),
+          !isBlockedReason(item.reason) &&
+          isError(item) === (outcome.status === 'error'),
       )
       .map((item) => item.repeat ?? (result.repeats === 1 ? 1 : null)),
   )
@@ -71,6 +73,7 @@ const checkLabels = {
   failed: 'Did not pass',
   blocked: 'Blocked by content filter',
   both: 'Did not pass, and blocked in some runs',
+  error: 'Not scored',
 } as const
 
 const base: Pick<
@@ -216,10 +219,14 @@ export function buildCaseTrace(
   context: CaseTraceContext,
 ): Trace {
   const blockedOnly = outcome.status === 'blocked'
+  const errorOnly = outcome.status === 'error'
   const status: TraceStatus = blockedOnly ? 'blocked' : 'error'
   const statusLabel = checkLabels[outcome.status]
-  const result = blockedOnly ? null : context.result
-  const row = failedMeasurement(outcome, result)
+  // With no answer to average over, only the case's own measurements are shown.
+  const result = blockedOnly || errorOnly ? null : context.result
+  const row = blockedOnly
+    ? undefined
+    : failedMeasurement(outcome, context.result)
   const latency = row ? row.latency_s : result?.latency_s?.p50
   const durationMs = latency == null ? null : latency * 1000
   const totalMs = durationMs ?? 0
@@ -233,11 +240,13 @@ export function buildCaseTrace(
   const repeat = row && result && result.repeats > 1 ? row.repeat : null
   const source = blockedOnly
     ? 'The content filter stopped the question before the agent answered.'
-    : noFigures
-      ? 'No time, tokens or cost were recorded for this case.'
-      : row
-        ? `Figures are for this case${repeat ? `, repeat ${repeat}` : ''}.`
-        : 'Case measurements not recorded. Figures show the run median for time and averages for tokens and cost.'
+    : errorOnly
+      ? 'No complete answer came back, so no check was run.'
+      : noFigures
+        ? 'No time, tokens or cost were recorded for this case.'
+        : row
+          ? `Figures are for this case${repeat ? `, repeat ${repeat}` : ''}.`
+          : 'Case measurements not recorded. Figures show the run median for time and averages for tokens and cost.'
   const reasons =
     outcome.reasons.length > 0
       ? outcome.reasons.join(' ')
@@ -252,15 +261,23 @@ export function buildCaseTrace(
     usage,
     costUsd,
     agent: {
-      name: blockedOnly ? 'No answer returned' : 'Agent request',
+      name: blockedOnly || errorOnly ? 'No answer returned' : 'Agent request',
       detail: source,
       model: context.model,
-      status: blockedOnly ? 'blocked' : noFigures ? 'unverified' : 'ok',
+      status: blockedOnly
+        ? 'blocked'
+        : errorOnly
+          ? 'error'
+          : noFigures
+            ? 'unverified'
+            : 'ok',
       statusLabel: blockedOnly
         ? 'Blocked by content filter'
-        : noFigures
-          ? 'Not recorded'
-          : 'Completed',
+        : errorOnly
+          ? outcome.errors.join(', ')
+          : noFigures
+            ? 'Not recorded'
+            : 'Completed',
     },
     checkDetail: `${runsSentence(outcome, context.result?.repeats ?? 0)}. ${reasons}`,
   })

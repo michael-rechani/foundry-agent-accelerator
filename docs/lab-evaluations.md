@@ -793,6 +793,10 @@ redacted copy leaves them out, says how many it left out, and lists the Lab's st
 **Include names and identifiers** turns names, notes and limits back on. Question and answer text, and the reason text
 written for each case, are never exported, because a reason can quote an expected answer.
 
+A case that errored (a timeout, an incomplete reply or an unreachable agent) is listed apart from the cases that did not
+pass, as **Not scored**, in the report and in every export. Redaction also covers short names used for a model,
+setup or run, and version labels other than a plain number.
+
 ## Compare
 
 ### Track a baseline
@@ -875,7 +879,8 @@ compared run with its verdict, pass rate, reasons and measures, with the same re
 copy names the runs **Baseline run**, **Compared run 1**, **Compared run 2** and so on, and a hidden case keeps the
 same number in every run. The JSON has its own `schema`, `foundry-agent-lab/benchmark-comparison-export`, with
 `schema_version` 1 ([`comparison-export.ts`](../workbench/frontend/src/benchmarks/compare/comparison-export.ts)).
-Presenter view steps through the comparison with names hidden.
+Presenter view steps through the comparison with names hidden. With three or four runs it opens on a plain headline
+and shows every compared run with its verdict, numbers and checks beside the baseline run; it never names a winner.
 
 `GET /api/comparisons/runs` returns every saved report the picker can show:
 `{runs: [{id, title, label, agent, model, created_at, origin, mode, evidence_class, dataset_id, fingerprint,

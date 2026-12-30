@@ -1,7 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { percent } from '../experiments'
 import { metricStatusLabels } from '../evaluate-report/report-export'
-import { presentationFor, type BenchmarkEvidence } from './benchmark-evidence'
+import {
+  comparisonPresentationFor,
+  presentationFor,
+  type BenchmarkEvidence,
+} from './benchmark-evidence'
+import { ComparisonSlides } from './compare/ComparisonSlides'
+import { HeatCell } from './HeatCell'
 
 const slides = ['Overview', 'Scorecard', 'Comparison', 'Heatmap', 'Next step']
 
@@ -17,6 +22,7 @@ export function BenchmarkPresenter({
   const [slide, setSlide] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const view = evidence && presentationFor(evidence)
+  const runs = evidence && comparisonPresentationFor(evidence)
   const count = view ? slides.length : 1
   const move = (offset: number) =>
     setSlide((value) => Math.min(count - 1, Math.max(0, value + offset)))
@@ -59,18 +65,27 @@ export function BenchmarkPresenter({
           Exit presenter view
         </button>
       </header>
-      <section className="presenter-slide" aria-labelledby="presenter-heading">
+      <section
+        className={`presenter-slide${runs ? ' presenter-multi' : ''}`}
+        aria-labelledby="presenter-heading"
+      >
         <p className="presenter-kicker">
           {view?.quickCheck ? 'Quick Check · Indicative' : 'Benchmark evidence'}
           {view?.origin && ` · ${view.origin}`}
         </p>
         <h1 id="presenter-heading" tabIndex={-1} ref={heading}>
-          {view ? slides[slide] : 'No result to present'}
+          {!view
+            ? 'No result to present'
+            : runs && slide === 0
+              ? runs.headline
+              : slides[slide]}
         </h1>
         {!view ? (
           <p>
             Exit presenter view and open a finished run or recorded scorecard.
           </p>
+        ) : runs ? (
+          <ComparisonSlides view={runs} slide={slide} onImprove={onImprove} />
         ) : slide === 0 ? (
           <>
             <p className="presenter-lede">What was tested</p>
@@ -212,23 +227,5 @@ export function BenchmarkPresenter({
         </footer>
       )}
     </main>
-  )
-}
-
-function HeatCell({ rate }: { rate: number | null }) {
-  return (
-    <td
-      className={
-        rate === null
-          ? undefined
-          : rate === 1
-            ? 'presenter-heat-full'
-            : rate === 0
-              ? 'presenter-heat-none'
-              : 'presenter-heat-partial'
-      }
-    >
-      {rate === null ? 'Unavailable' : percent(rate)}
-    </td>
   )
 }

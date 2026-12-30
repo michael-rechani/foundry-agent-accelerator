@@ -155,6 +155,10 @@ describe('comparison export', () => {
       mixed.kinds.reduce((sum, kind) => sum + kind.not_passed, 0),
       1,
     )
+    assert.match(
+      comparisonToMarkdown(copy(true, raw).doc),
+      /1 not passed, 1 with errors/,
+    )
   })
 
   it('says whose method it is when runs were asked a different number of times', () => {
