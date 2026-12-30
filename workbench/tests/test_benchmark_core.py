@@ -10,7 +10,7 @@ import httpx
 import openai
 
 import scoring_contract
-from benchmark_core import datasets, pricing, quick_check, results, runner, streaming
+from benchmark_core import datasets, evaluators, pricing, quick_check, results, runner, streaming
 from benchmark_core.targets import TurnFailed, classify_failure
 from safety_errors import ContentFilterBlocked
 
@@ -468,6 +468,78 @@ class DataFileTests(unittest.TestCase):
         self.assertTrue(datasets.PRICES_PATH.is_file())
         self.assertEqual(datasets.CASES_PATH.parent.name, "data")
 
+
+class FakeFoundryEvals:
+    """Foundry's evaluations API, offline: the run for `failing` evidence is refused with a 403."""
+
+    def __init__(self, failing):
+        self.failing, self.bodies = failing, {}
+        self.evals = types.SimpleNamespace(create=self.create, runs=types.SimpleNamespace(
+            create=self.run, retrieve=self.retrieve, output_items=types.SimpleNamespace(list=self.items)))
+
+    async def create(self, **body):
+        eval_id = f"eval-{len(self.bodies)}"
+        self.bodies[eval_id] = body
+        return types.SimpleNamespace(id=eval_id)
+
+    async def run(self, eval_id, **body):
+        mapping = self.bodies[eval_id]["testing_criteria"][0]["data_mapping"]
+        if self.failing in mapping:
+            problem = Exception("forbidden")
+            problem.status_code = 403
+            raise problem
+        self.bodies[eval_id]["rows"] = [entry["item"] for entry in body["data_source"]["source"]["content"]]
+        return types.SimpleNamespace(id=f"run-{eval_id}")
+
+    async def retrieve(self, run_id, eval_id):
+        return types.SimpleNamespace(id=run_id, status="completed",
+                                     per_model_usage=[{"prompt_tokens": 1000, "completion_tokens": 100}])
+
+    async def items(self, run_id, eval_id):
+        keys = [criterion["name"] for criterion in self.bodies[eval_id]["testing_criteria"]]
+        for row in self.bodies[eval_id]["rows"]:
+            yield types.SimpleNamespace(datasource_item={"case_id": row["case_id"]},
+                                        results=[{"name": key, "score": 4, "passed": True} for key in keys])
+
+
+class EvaluatorTests(unittest.TestCase):
+    ITEMS = [{"type": "function_call", "call_id": "c1", "name": "lookup", "arguments": "{}"},
+             {"type": "function_call_output", "call_id": "c1", "output": "Policy 7 applies. " * 20}]
+
+    def test_one_failed_evidence_group_leaves_the_others_scored_and_its_cost_unknown(self):
+        rows = [evaluators.row("1:a", "Question?", "Answer.", items=self.ITEMS,
+                               definitions=[{"type": "function", "name": "lookup"}]),
+                evaluators.row("1:b", "Question?", "Answer.")]
+        chosen = list(evaluators.CATALOG.values())
+        found = asyncio.run(evaluators.score(FakeFoundryEvals("context"), name="t", judge="judge", rows=rows,
+                                             evaluators=chosen, metadata={}, sleep=lambda _: asyncio.sleep(0)))
+        self.assertEqual(found.failed, {"groundedness": "permission"})
+        self.assertEqual([[e.key for e in group] for group, _ in found.unreported], [["groundedness"]])
+        self.assertEqual(len(found.usage), 2)
+        entries = evaluators.rollup(chosen, "judge", rows, 2, found)
+        self.assertEqual(entries["groundedness"]["status"], "incomplete")
+        self.assertIsNone(entries["groundedness"]["mean"])
+        self.assertEqual((entries["relevance"]["status"], entries["relevance"]["mean"]), ("measured", 4))
+        self.assertEqual((entries["tool_call_accuracy"]["status"], entries["tool_call_accuracy"]["sent"]),
+                         ("measured", 1))
+
+    def test_more_rows_than_one_foundry_run_takes_are_sent_in_batches_and_all_scored(self):
+        rows = [evaluators.row(f"1:{index}", "Question?", "Answer.") for index in range(evaluators.MAX_ROWS + 5)]
+        fake = FakeFoundryEvals("none")
+        chosen = [evaluators.CATALOG["relevance"]]
+        found = asyncio.run(evaluators.score(fake, name="t", judge="judge", rows=rows, evaluators=chosen,
+                                             metadata={}, sleep=lambda _: asyncio.sleep(0)))
+        self.assertEqual(sorted(len(body["rows"]) for body in fake.bodies.values()), [5, evaluators.MAX_ROWS])
+        entry = evaluators.rollup(chosen, "judge", rows, len(rows), found)["relevance"]
+        self.assertEqual((entry["status"], entry["scored"], entry["sent"]), ("measured", len(rows), len(rows)))
+
+    def test_the_worst_case_covers_every_evaluator_and_unpriced_usage_is_unknown(self):
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        each = evaluators.call_at_most(prices, "gpt-4.1-nano")
+        chosen = evaluators.possible(uses_tools=False)
+        self.assertEqual(evaluators.answer_at_most(prices, "gpt-4.1-nano", chosen), each * 4)
+        self.assertIsNone(evaluators.call_at_most(prices, "no-such-model"))
+        self.assertIsNone(evaluators.usage_cost(prices, "gpt-4.1-nano", [{"prompt_tokens": None}]))
 
 if __name__ == "__main__":
     unittest.main()

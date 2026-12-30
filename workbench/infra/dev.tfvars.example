@@ -57,6 +57,11 @@ default_agent        = "customer-support-escalation"
 # Owner-only question and answer text, held in memory and dropped after the TTL. Needs entra_auth_enabled.
 # lab_evaluation_text_retention_enabled   = true
 # lab_evaluation_text_ttl_hours           = 24
+# Opt-in Foundry quality scores. Each judged answer bills a judge model and counts toward the run cap; Foundry keeps
+# the evaluation rows in the project. The Lab identity needs Foundry User on the Foundry account. Empty judge picks the
+# cheapest priced chat deployment.
+# lab_evaluation_quality_scores_enabled   = true
+# lab_evaluation_judge_deployment         = "gpt-5-mini"
 # Saved suites need durable evaluation storage, Entra sign-in, and a full deployment (not lab-foundation).
 # benchmark_suites_enabled                = true
 # Drafting adds billable model calls and requires both saved suites and evaluations. See docs/lab-evaluations.md.

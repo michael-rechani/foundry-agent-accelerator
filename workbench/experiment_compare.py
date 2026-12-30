@@ -184,7 +184,47 @@ def compare(reports, baseline_id):
             "safety_regressions": entry["safety_regressions"],
             "tracking_verdict": tracking_verdict(entry["verdict"], summary and summary["pass_rate_delta_ci95"]),
         }
-    return {"status": "matched", "report": report, "paired": paired, "comparisons": comparisons}
+    return {"status": "matched", "report": report, "paired": paired, "comparisons": comparisons,
+            "quality": quality_deltas(report, baseline_id)}
+
+
+def quality_deltas(report, baseline_id):
+    """Per compared run, each Foundry evaluator's mean against the baseline's: {run id: {evaluator: entry}}.
+
+    A delta is shown only when both runs measured that evaluator on the same scale with the same judge deployment;
+    otherwise it is None with the reason. Quality scores are advisory and never change a verdict. Empty when no run
+    has quality scores.
+    """
+    results = {result["config_id"]: result for result in report["results"]}
+    baseline = results[baseline_id].get("evaluator_scores") or {}
+    found = {}
+    for config_id, result in results.items():
+        if config_id == baseline_id:
+            continue
+        scores = result.get("evaluator_scores") or {}
+        entries = {}
+        for key in [*baseline, *(name for name in scores if name not in baseline)]:
+            before, now = baseline.get(key), scores.get(key)
+            label = (now or before)["label"]
+            entry = {"label": label, "scale": (now or before)["scale"],
+                     "baseline": before["mean"] if before else None, "mean": now["mean"] if now else None,
+                     "delta": None}
+            if before is None or now is None:
+                entry["reason"] = f"Only one of the two runs has {label} scores."
+            elif before["status"] != "measured" or now["status"] != "measured":
+                entry["reason"] = f"{label} was not measured in both runs."
+            elif before["scale"] != now["scale"] or before["judge_deployment"] != now["judge_deployment"]:
+                entry["reason"] = f"{label} was judged by different deployments or on different scales."
+            elif not all(before.get(key) and before.get(key) == now.get(key)
+                         for key in ("judge_model", "judge_model_version")):
+                # A deployment name is only an alias: its model or version may have changed between the runs.
+                entry["reason"] = f"{label} was judged by different or unknown judge models or versions."
+            else:
+                entry["delta"] = round(now["mean"] - before["mean"], 2)
+            entries[key] = entry
+        if entries:
+            found[config_id] = entries
+    return found
 
 
 def tracking_verdict(verdict, interval):

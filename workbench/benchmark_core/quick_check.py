@@ -20,7 +20,7 @@ import re
 from collections import Counter
 
 import scoring_contract
-from benchmark_core import pricing
+from benchmark_core import evaluators, pricing
 from benchmark_core.results import Attempt, answered, build_result
 from request_fields import field_paths
 from benchmark_core.targets import BLOCKED_REASON, EMPTY_ANSWER_REASON, INCOMPLETE_REASON, TurnFailed
@@ -88,6 +88,10 @@ def describe_version(version, *, with_instructions=False):
     if kind == "prompt" and with_instructions:
         instructions = _field(definition, "instructions")
         described["instructions"] = instructions if isinstance(instructions, str) and instructions.strip() else None
+    definitions = evaluators.tool_definitions(_field(definition, "tools"))
+    if definitions:
+        # Names, descriptions and parameter schemas only, for the quality evaluators' Tool Call Accuracy.
+        described["tool_definitions"] = definitions
     if kind == "hosted":
         # Only a digest-shaped value of these keys is read; no other metadata leaves this function.
         metadata = _field(version, "metadata")

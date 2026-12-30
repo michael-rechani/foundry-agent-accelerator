@@ -10,6 +10,7 @@ from agent_creation import CREATED_ID
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_runtime.main import demo_policy
 from agent_templates import TEMPLATES
+from benchmark_core import evaluators
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from foundry_gateway import (
@@ -754,7 +755,9 @@ class ChatReviews:
         if error_code is not None:
             raise EvaluationTurnFailed(error_code)
         return {"text": result["text"], "receipts": result["receipts"], "elapsed_s": result["elapsed_ms"] / 1000,
-                "usage": usage, "deployment": deployment}
+                "usage": usage, "deployment": deployment,
+                # In memory only, for optional quality scores (benchmark_core.evaluators); never logged or saved.
+                "tool_items": evaluators.tool_items(output)}
 
     async def respond(
         self, request, agent, prompt, thread=None, model=None,

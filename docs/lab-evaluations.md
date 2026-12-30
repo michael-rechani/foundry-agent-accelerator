@@ -259,6 +259,8 @@ the charts, daily averages and comparisons.
 | `WORKBENCH_BENCHMARK_SUITE_TTL_DAYS` | Days each saved suite version is kept, from 1 to 365. Default `30`. |
 | `WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED` | `true` lets a signed-in person keep a run's question and answer text in memory to read in case details. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`; the Lab won't start without it. Unset or `false` keeps it off. See [Keep question and answer text](#keep-question-and-answer-text). |
 | `WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS` | Hours kept text stays in memory, from 1 to 24. Default `24`. |
+| `WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED` | `true` offers the per-run **Quality scores** option. Unset or `false` keeps it off. See [Quality scores from Foundry evaluators](#quality-scores-from-foundry-evaluators). |
+| `WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT` | Optional chat model deployment in the connected Foundry project that judges quality scores. Unset picks the cheapest listed-price chat deployment that isn't a router. A router can't be the judge. The Lab reads the deployment's underlying model from the project and prices the judge from it; when it can't read that model, quality scores are unavailable. |
 | `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
 For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
@@ -308,6 +310,50 @@ optionally `lab_evaluation_text_ttl_hours`. Turn it on only with approval to hol
   public tour. With more than one replica, a replica that didn't run the check has no text to show.
 - **Short-lived.** It is dropped after the TTL (at most 24 hours), when the owner chooses **Delete kept text**, or
   when the Lab restarts or rolls out a new revision. Each answer is kept up to 20,000 characters.
+
+### Quality scores from Foundry evaluators
+
+A Benchmark or Quick Check can add advisory quality scores from Foundry's built-in evaluators
+([#905](https://github.com/michael-rechani/foundry-agent-accelerator/issues/905)). They never change pass/fail or a
+Compare verdict. A Lab admin turns the option on with `WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED=true`; in Terraform:
+
+```hcl
+lab_evaluation_quality_scores_enabled = true
+# lab_evaluation_judge_deployment     = "gpt-5-mini" # optional; empty picks the cheapest listed-price chat deployment
+```
+
+- **Opt-in per run.** Configure shows **Quality scores**, off by default. A start that asks for it is refused with
+  `409 quality_off` when the setting is off, and `409 quality_unavailable` when the Lab isn't connected to a Foundry
+  project with a listed-price chat deployment to judge with. `GET /api/evaluate/status` returns `qualityScores` (the
+  judge, or why there's none) only when the setting is on, and each test set offers a `qualityEstimate`.
+- **What is scored.** Intent Resolution, Task Adherence (pass/fail) and Relevance and Coherence (1 to 5) for every
+  answer. Groundedness (1 to 5) only for answers whose tool results were captured, and Tool Call Accuracy (1 to 5)
+  only for answers whose tool calls were captured and whose tools have known definitions. An evaluator with no
+  evidence is **unavailable** with the reason, never a 0. One that Foundry didn't score for every answer sent to it is
+  **incomplete** and shows no mean. Only complete repeats are scored, as for pass rates.
+- **Where it shows.** Each run's report has `results[].evaluator_scores` (the schema the command-line report already
+  uses), with the evaluator, judge deployment, scale, mean, count and reason. Notes name the judge, the evaluator
+  spend line and the Foundry evaluation and run IDs. [Compare](#compare) shows each evaluator's change from the
+  baseline only when both runs measured it on the same scale with the same judge deployment, model and model version. A deployment name is only an alias, so a delta is never shown when its model or version changed or isn't known.
+- **Cost.** Evaluator spend is its own line. The up-front estimate and the cap check add each evaluator's worst case
+  for every answer: 15,000 input and 2,000 output tokens per evaluator call, at the judge's list price. With
+  `gpt-5-mini` as the judge that is about $0.0078 per evaluator call, so about $0.031 per answer for four evaluators
+  and about $0.56 for a three-repeat Benchmark of 6 questions; raise the cap if the agent's own worst case doesn't fit
+  beside it. Like an answer's estimate, it assumes a typical judge reply; a reasoning judge usually used under 1,500
+  output tokens a call when measured. While the run is going, each answer reserves its judge worst case, and the run
+  stops before a question whose answer and judging could pass the cap. Just before scoring, it checks the agent's actual and unknown spend plus the judge's worst case against the cap again; if they don't fit, nothing is sent and the evaluators show as unavailable with that reason. After scoring, the reservation becomes the
+  judge usage Foundry reports, at list price. Unreported, failed or stopped scoring counts at its worst case as an
+  unknown cost.
+- **Text.** The Lab still saves no question or answer text. For scoring, it sends each answer's question, reply,
+  captured tool calls and tool results (up to 12 KB per answer) to the Foundry project as inline evaluation data.
+  **Foundry keeps those evaluation rows and results in the project** until someone deletes them there, like a
+  command-line evaluation run ([Evaluations](evaluations.md)). Turn the option on only with approval for that.
+- **Permissions.** Foundry calls the judge deployment as the Lab's identity, so the identity needs **Foundry User** on
+  the Foundry account, not only the project. Add the Lab identity's principal ID to the platform's
+  `evaluation_caller_principal_ids` ([Permissions](permissions.md#not-assigned-by-this-repository)). Without it, the
+  evaluators show **incomplete** with that reason, and the agent's own results still stand.
+- **Stop and failures.** Scoring runs after the last question, under the same run, heartbeat and Stop. Stopping or a
+  Foundry error leaves the affected evaluators incomplete; the run's pass rates are unaffected.
 
 ## Guard rails
 
