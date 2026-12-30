@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
 import type { SavedChat } from './HistoryView'
-import { activeNavItem, crumbs, type View } from './navigation'
+import { activeNavItem, agentViews, crumbs, type View } from './navigation'
 
 const recentChatLimit = 3
 
@@ -215,7 +215,12 @@ export function ChatSidebar({
       ],
     },
   ]
-  const active = activeNavItem(view)
+  const wanted = activeNavItem(view)
+  // A bookmarked agent page the sidebar leaves out highlights Browse agents.
+  const listed = groups.some((group) =>
+    group.items.some((item) => item.view === wanted),
+  )
+  const active = !listed && agentViews.includes(view) ? 'library' : wanted
   const holdsActive = (group: Group) =>
     group.items.some((item) => item.view === active)
 

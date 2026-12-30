@@ -73,7 +73,10 @@ test('one chat turn streams a reply through the real backend without logging tex
   await expect(
     page.getByRole('heading', { name: 'No agents enabled for Chat' }),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Open Agent library' }).click()
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: 'Browse agents', exact: true })
+    .click()
   await page
     .getByRole('button', { name: 'Enable Customer Support for Chat' })
     .click()

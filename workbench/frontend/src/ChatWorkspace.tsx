@@ -295,7 +295,9 @@ export default function ChatWorkspace() {
     setView('architecture')
   }
   const onHashTrace = useEffectEvent((target: string) => {
-    inspectTrace(target)
+    // The router already shows the page; calling setView would push the bare
+    // hash and trap the Back button.
+    setTraceTarget((prev) => ({ id: target, seq: prev.seq + 1 }))
   })
   useEffect(() => {
     const syncTraceHash = () => {
@@ -1146,7 +1148,7 @@ export default function ChatWorkspace() {
             onArchitecture={() => setView('architecture')}
           />
         ) : view === 'architecture' ? (
-          <main className="secondary-view arch-secondary-view">
+          <main key="live" className="secondary-view arch-secondary-view">
             <ArchitectureFlowView
               variant="lab"
               autoRouteEnabled={config?.auto_route?.enabled}
@@ -1163,7 +1165,10 @@ export default function ChatWorkspace() {
             />
           </main>
         ) : view === 'infrastructure' ? (
-          <main className="secondary-view arch-secondary-view arch-map-view">
+          <main
+            key="map"
+            className="secondary-view arch-secondary-view arch-map-view"
+          >
             <ArchitectureFlowView variant="standalone" />
           </main>
         ) : view === 'voice' ? (

@@ -34,6 +34,7 @@ Pull request numbers link to the full discussion.
   map has its own page, and each page has one name ("Agent library" is now
   **Browse agents**, "Analyze" and "Experiments" are now **Results**). Old
   links and bookmarks keep working.
+  ([#1025](https://github.com/michael-rechani/foundry-agent-accelerator/pull/1025))
 - **Upgrade note:** Microsoft Entra sign-in for the Lab is now on by default
   (`entra_auth_enabled = true`). A Lab plan fails until you set
   `entra_auth_tenant_id` and `entra_auth_client_id`, or set

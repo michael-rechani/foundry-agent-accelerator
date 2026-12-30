@@ -9,6 +9,32 @@ import {
   workspaceNav,
 } from './helpers/navigation'
 
+test('trace bookmarks keep Back working, and hidden pages keep focus and highlight right', async ({
+  page,
+}) => {
+  await openCreation(page)
+  await followLink(page, '#troubleshoot?trace=req-42')
+  await expect(page).toHaveURL(/#architecture\?trace=req-42$/)
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Architecture', exact: true })
+    .press('Enter')
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Azure Infrastructure & Traffic Flow',
+    }),
+  ).toBeFocused()
+  await page.goBack()
+  await expect(page).toHaveURL(/#architecture\?trace=req-42$/)
+  await page.goBack()
+  await expect(page).not.toHaveURL(/#architecture/)
+
+  await followLink(page, '#build')
+  await expect(
+    buildNav(page).getByRole('button', { name: 'Browse agents' }),
+  ).toHaveAttribute('aria-current', 'page')
+})
+
 test('workspace pages update their links and support reload and Back/Forward', async ({
   page,
 }) => {
