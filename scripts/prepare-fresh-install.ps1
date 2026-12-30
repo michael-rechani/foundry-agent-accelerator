@@ -81,6 +81,9 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
     $platformInputs = [ordered]@{
         subscription_id = $Subscription
         location = $Location
+        # Both default to westus3, not to location. API Management must share the management network's region.
+        jumpbox_location = $Location
+        api_management_location = $Location
         base_name = $BaseName
         environment = $Environment
         blob_private_dns_zone_id = $BlobPrivateDnsZoneId
