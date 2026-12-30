@@ -160,6 +160,13 @@ class FoundryQuickCheckTests(Harness):
         gateway.list_agent_versions.assert_awaited_with("sample")
         self.evaluations.settings = replace(self.evaluations.settings, benchmark_drafting_enabled=True,
                                             benchmark_suites_enabled=True, entra_auth=EntraAuthSettings(enabled=True))
+        # With drafting on, an anonymous caller still gets the metadata only, and nothing reads the instructions.
+        gateway.list_agent_versions.reset_mock()
+        anonymous = (await client.get("/api/evaluate/agents", params=params)).json()
+        self.assertTrue(anonymous)
+        self.assertFalse(any("instructions" in item for item in anonymous))
+        gateway.list_agent_versions.assert_awaited_once_with("sample")
+        client.headers.update(easyauth_headers("55555555-5555-5555-5555-555555555555"))
         listed = (await client.get("/api/evaluate/agents", params=params)).json()
         self.assertEqual([item.get("instructions") for item in listed],
                          [None, "Answer intake questions from the attached forms only.", None, None])

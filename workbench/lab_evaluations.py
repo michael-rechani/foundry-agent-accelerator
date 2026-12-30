@@ -915,9 +915,11 @@ class LabEvaluations:
                 gateway = self.project_gateway()
                 if not agent:
                     return await gateway.list_project_agents()
+                readable = self.may_read_instructions(request)
                 return [{**{key: item[key] for key in ("version", "kind", "model")},
-                         **assess_foundry_version(item, priced=self.priced(item)), **self.drafting_source(item)}
-                        for item in await self.listed_versions(gateway, agent)]
+                         **assess_foundry_version(item, priced=self.priced(item)),
+                         **(self.drafting_source(item) if readable else {})}
+                        for item in await self.listed_versions(gateway, agent, with_instructions=readable)]
             except FoundryDiscoveryError as problem:
                 return self.discovery_error(request, problem)
         listed = []
@@ -927,9 +929,17 @@ class LabEvaluations:
                            "kind": "own" if agent.get("own") else "library", "testSetIds": [item.id for item in sets]})
         return listed
 
-    async def listed_versions(self, gateway, agent):
-        # Instructions are read from Foundry only while question drafting is on.
-        if self.settings.benchmark_drafting_enabled:
+    def may_read_instructions(self, request):
+        """Prompt instructions are for question drafting only: drafting must be on and, as for the drafting endpoint,
+        the caller must be a signed-in Entra principal. Anyone else gets the metadata only."""
+        entra = self.settings.entra_auth
+        return (self.settings.benchmark_drafting_enabled and entra.enabled
+                and entra.authenticated_principal(request) is not None)
+
+    @staticmethod
+    async def listed_versions(gateway, agent, *, with_instructions):
+        # Instructions are read from Foundry only for a caller allowed to see them.
+        if with_instructions:
             return await gateway.list_agent_versions(agent, with_instructions=True)
         return await gateway.list_agent_versions(agent)
 
