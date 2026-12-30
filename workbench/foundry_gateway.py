@@ -434,17 +434,22 @@ class FoundryGateway:
 
     async def list_model_deployments(self):
         """The project's model deployments: [{name, model, version, publisher, chat}], names and flags only."""
+        # SDK models answer get() with the wire's camelCase names only, so read either spelling.
+        def read(item, snake, camel):
+            return _field(item, snake) or _field(item, camel)
+
         async def load():
             found = []
             async for item in self._review_project().deployments.list(logging_enable=False):
-                name, model = _field(item, "name"), _field(item, "model_name")
-                version = _field(item, "model_version")
+                name, model = _field(item, "name"), read(item, "model_name", "modelName")
+                version = read(item, "model_version", "modelVersion")
                 if isinstance(name, str) and name:
                     capabilities = _field(item, "capabilities") or {}
                     found.append({"name": name, "model": model if isinstance(model, str) and model else None,
                                   "version": version if isinstance(version, str) and version else None,
-                                  "publisher": _field(item, "model_publisher"),
-                                  "chat": str(_field(capabilities, "chat_completion")).lower() == "true"})
+                                  "publisher": read(item, "model_publisher", "modelPublisher"),
+                                  "chat": str(read(capabilities, "chat_completion", "chatCompletion")).lower()
+                                  == "true"})
             return found
 
         return await self._read(load, versions=False)
