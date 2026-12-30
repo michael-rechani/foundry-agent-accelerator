@@ -977,3 +977,7 @@
     background-position: -300% 0;
   }
 }
+.ev-quality-table .ev-quality-note {
+  color: var(--text-secondary);
+  white-space: normal;
+}

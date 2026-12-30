@@ -14,6 +14,8 @@ export type BenchmarkDraft = {
   // More targets for one Benchmark over several targets, and the baseline Compare opens on.
   compareWith: string[]
   baseline: string
+  // Add quality scores from Foundry's evaluators, when the Lab offers them.
+  qualityScores: boolean
 }
 
 export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
@@ -27,6 +29,7 @@ export const emptyBenchmarkDraft = (): BenchmarkDraft => ({
   benchmark: false,
   compareWith: [],
   baseline: '',
+  qualityScores: false,
 })
 
 export function draftForRun(

@@ -672,11 +672,13 @@
 .eval-ready-text strong {
   color: var(--text);
 }
-.eval-keep-text {
+.eval-keep-text,
+.eval-quality-option {
   display: grid;
   gap: 4px;
 }
-.eval-keep-text label {
+.eval-keep-text label,
+.eval-quality-option label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -793,4 +795,11 @@
   gap: 6px;
   font-size: 13px;
   color: var(--accent);
+}
+.eval-quality-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-secondary);
 }

@@ -58,6 +58,7 @@ import {
   foundryTarget,
   isFinal,
   ownQuestions,
+  qualityOverBudget,
   questionsProblem,
   stateWords,
   usd,
@@ -69,6 +70,7 @@ import {
   type TestSet,
   spentWords,
 } from './evaluate'
+import { qualityUsdAtMost } from './quality-scores'
 
 const sentenceCase = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1)
@@ -257,12 +259,19 @@ export function RunPanel({
           )}
         </RunProgress>
       )}
+      {run?.quality?.state === 'scoring' && (
+        <p className="eval-quality-status" role="status">
+          <LoaderCircle size={14} className="spin" aria-hidden="true" />
+          Scoring answers with Foundry evaluators&hellip;
+        </p>
+      )}
       {run?.report && (
         <div className="eval-report">
           <LabRunReport
             report={run.report}
             agentLabels={{ [run.agent]: name }}
             keptTextRunId={run.keepText ? run.runId : undefined}
+            quality={run.quality}
           />
         </div>
       )}
@@ -352,6 +361,10 @@ export function EvaluateAgentView({
   const [benchmark, setBenchmark] = useState(
     compatibleDraft?.benchmark ?? false,
   )
+  const [qualityScores, setQualityScores] = useState(
+    compatibleDraft?.qualityScores ?? false,
+  )
+  const qualityHintId = useId()
   const runTypeId = useId()
   const benchmarkRepeatsId = useId()
   const compareHintId = useId()
@@ -430,6 +443,7 @@ export function EvaluateAgentView({
       benchmark,
       compareWith: extraTargets,
       baseline: baselineTarget,
+      qualityScores,
     })
   }, [
     runId,
@@ -445,6 +459,7 @@ export function EvaluateAgentView({
     benchmark,
     extraTargets,
     baselineTarget,
+    qualityScores,
     onDraftChange,
   ])
   const unknownRequested =
@@ -548,10 +563,19 @@ export function EvaluateAgentView({
         ? sumEstimates([single, ...extraEstimates])
         : null
       : single
+  const answers = (own ? questionCount : (set?.caseCount ?? 0)) * asked
+  const qualityOption = status.value?.qualityScores
+  // Quality scores are for a single-target run; a Benchmark over several targets doesn't offer them.
+  const withQuality = qualityScores && !!qualityOption?.available && !comparing
+  const qualityUsd = withQuality
+    ? qualityUsdAtMost(set?.qualityEstimate, answers, qualityOption)
+    : null
   const blocked = blockedStart(
     status.value,
     estimate,
-    (own ? questionCount : (set?.caseCount ?? 0)) * asked * allTargets.length,
+    answers * allTargets.length,
+    qualityUsd,
+    withQuality,
   )
   const labelFor = (id: string) =>
     id.startsWith('foundry:')
@@ -644,6 +668,7 @@ export function EvaluateAgentView({
       keepText && !!status.value?.keepText?.signedIn,
       asked,
       isBenchmark,
+      withQuality,
     )
       .then((id) => {
         onRunOpened(id, own ? submitted : undefined)
@@ -651,7 +676,9 @@ export function EvaluateAgentView({
       .catch((problem) => {
         setStartError(
           problem instanceof EvaluateError && problem.problem
-            ? problemText(problem, '')
+            ? withQuality && problem.problem === 'over_budget'
+              ? qualityOverBudget
+              : problemText(problem, '')
             : problemText(problem, 'The run did not start. Nothing was run.'),
         )
       })
@@ -1410,6 +1437,16 @@ export function EvaluateAgentView({
                         : sentenceCase(usdApprox(estimate.usdLikely))}
                     </dd>
                   </div>
+                  {withQuality && (
+                    <div>
+                      <dt>Quality scores, at most</dt>
+                      <dd>
+                        {qualityUsd === null
+                          ? 'Not available'
+                          : usd(qualityUsd)}
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt>
                       {foundry
@@ -1417,9 +1454,10 @@ export function EvaluateAgentView({
                         : 'Most it could cost'}
                     </dt>
                     <dd>
-                      {estimate.usdAtMost === null
+                      {estimate.usdAtMost === null ||
+                      (withQuality && qualityUsd === null)
                         ? 'Not available'
-                        : usd(estimate.usdAtMost)}
+                        : usd(estimate.usdAtMost + (qualityUsd ?? 0))}
                     </dd>
                   </div>
                 </dl>
@@ -1471,7 +1509,50 @@ export function EvaluateAgentView({
                   className={`exp-notice eval-notice eval-block-${blocked.problem}`}
                 >
                   {blocked.text}
+                  {blocked.problem === 'quality_unavailable' && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="inline-link"
+                        onClick={testSets.retry}
+                      >
+                        Refresh the cost
+                      </button>
+                    </>
+                  )}
                 </p>
+              )}
+              {qualityOption && !comparing && (
+                <div className="eval-quality-option">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={withQuality}
+                      disabled={!qualityOption.available}
+                      onChange={(event) => {
+                        setQualityScores(event.target.checked)
+                        setStartError('')
+                      }}
+                      aria-describedby={qualityHintId}
+                    />
+                    Quality scores
+                  </label>
+                  <p id={qualityHintId} className="eval-hint">
+                    {qualityOption.available
+                      ? `Off by default. Adds Foundry’s built-in evaluators, judged by the ${qualityOption.judgeDeployment ?? 'judge'} deployment. The judge model is billed, and its cost counts toward the run’s cap. Foundry keeps the evaluation rows in your project. Scores are advisory and don’t change pass or fail.`
+                      : qualityOption.reason ||
+                        'Quality scores are not available in this Lab right now.'}
+                  </p>
+                  {withQuality && estimate && (
+                    <p className="eval-hint">
+                      The{' '}
+                      {foundry ? 'estimate for the cap' : 'most it could cost'}{' '}
+                      includes quality scores. Likely cost is for the
+                      agent&rsquo;s answers only.
+                    </p>
+                  )}
+                </div>
               )}
               {stage !== 'configure' &&
                 !comparing &&

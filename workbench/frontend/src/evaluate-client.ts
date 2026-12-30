@@ -198,6 +198,7 @@ export async function startRun(
   keepText = false,
   repeats = 1,
   benchmark = false,
+  qualityScores = false,
 ): Promise<string> {
   const data = await evaluateRequest('runs', {
     method: 'POST',
@@ -210,6 +211,7 @@ export async function startRun(
       ...(keepText ? { keepText: true } : {}),
       ...(repeats > 1 ? { repeats } : {}),
       ...(benchmark ? { benchmark: true } : {}),
+      ...(qualityScores ? { qualityScores: true } : {}),
     }),
   })
   return parseRunStarted(data)

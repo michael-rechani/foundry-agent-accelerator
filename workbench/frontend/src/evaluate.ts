@@ -1,6 +1,14 @@
 // Types, parsing and plain-language wording for "Evaluate this agent": the runs a person starts in the Lab.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 import { parseReport, type ExperimentReport } from './experiments.ts'
+import {
+  parseQualityEstimate,
+  parseQualityOption,
+  parseRunQuality,
+  type QualityEstimate,
+  type QualityOption,
+  type RunQuality,
+} from './quality-scores.ts'
 
 export type EvaluateAgent = {
   id: string
@@ -63,6 +71,8 @@ export type TestSet = {
   own: OwnQuestions | null
   // How many of this agent's recent runs the likely cost was measured from, or 0 when it is assumed.
   likelyFromRuns: number
+  // What quality scores add per answer; present only when the Lab offers them with a judge.
+  qualityEstimate?: QualityEstimate
 }
 
 export type RunState =
@@ -117,6 +127,8 @@ export type EvaluateRun = {
   benchmark: boolean
   // The saved suite version the run asked, by reference (the Lab sends its id as suiteId). Absent otherwise.
   suite?: RunSuite
+  // Present only when the run asked for quality scores from Foundry's evaluators.
+  quality?: RunQuality
 }
 
 export type RunSuite = { id: string; version: number; fingerprint: string }
@@ -157,6 +169,8 @@ export type EvaluateStatus = {
   foundryProject: string
   // Present only when a Lab admin lets people keep question and answer text.
   keepText: { ttlHours: number; signedIn: boolean } | null
+  // Present only when a Lab admin turns on quality scores from Foundry's evaluators.
+  qualityScores?: QualityOption
 }
 
 export type StartProblem =
@@ -167,6 +181,8 @@ export type StartProblem =
   | 'busy'
   | 'invalid'
   | 'text_retention_off'
+  | 'quality_off'
+  | 'quality_unavailable'
 
 export const MAX_OWN_QUESTIONS = 5
 export const MAX_QUESTION_CHARACTERS = 1000
@@ -321,9 +337,17 @@ export function parseTestSets(value: unknown): TestSet[] {
                 MAX_QUESTION_CHARACTERS,
               perQuestion: parseEstimate(item.perQuestion ?? item.estimate),
             },
+      ...optionalField(
+        'qualityEstimate',
+        parseQualityEstimate(item.qualityEstimate),
+      ),
     }
   })
 }
+
+// Adds a field only when it has a value, so answers without it parse as before.
+const optionalField = <K extends string, V>(key: K, found: V | undefined) =>
+  (found === undefined ? {} : { [key]: found }) as Partial<Record<K, V>>
 
 // A run's error is `{code, message}`; older shapes send plain text.
 function errorText(value: unknown): string {
@@ -386,6 +410,7 @@ export function parseRun(value: unknown): EvaluateRun {
     repeats: runRepeats(value.repeats),
     benchmark: value.benchmark === true,
     ...(runSuite(value.suite) ? { suite: runSuite(value.suite) } : {}),
+    ...optionalField('quality', parseRunQuality(value.quality)),
   }
 }
 
@@ -436,6 +461,7 @@ export function parseStatus(value: unknown): EvaluateStatus {
           signedIn: value.keepText.signedIn === true,
         }
       : null,
+    ...optionalField('qualityScores', parseQualityOption(value.qualityScores)),
   }
 }
 
@@ -551,7 +577,15 @@ export const startProblems: Record<StartProblem, string> = {
     'The Lab could not accept that request. Check the agent, the test set and your questions, then try again.',
   text_retention_off:
     'Keeping question and answer text is turned off in this Lab. Start again without it. Nothing was run.',
+  quality_off:
+    'Quality scores are turned off in this Lab. Start again without them. Nothing was run.',
+  quality_unavailable:
+    'Quality scores need a judge model deployment in the connected Foundry project, and none can be used now. Start again without them. Nothing was run.',
 }
+
+// A refused start for going over the cap when the run asked for quality scores.
+export const qualityOverBudget =
+  'With quality scores, this run could cost more than the Lab allows, or more than it has left today. Turn off quality scores or pick a smaller test set. Nothing was run.'
 
 export const knownProblem = (code: string): StartProblem | null =>
   code in startProblems ? (code as StartProblem) : null
@@ -651,11 +685,19 @@ export const callsLabel = (calls: number) =>
 
 export type Block = { problem: StartProblem; text: string } | null
 
-// Why Start cannot be pressed yet, in plain words, or null when it can.
+// A scored run whose quality-score cost isn't known for the judge the Lab offers now.
+export const qualityEstimateMissing =
+  'The cost of quality scores for this test set isn’t known for the current judge. Refresh the cost, or turn off quality scores.'
+
+// Why Start cannot be pressed yet, in plain words, or null when it can. `qualityUsd` is the most
+// quality scores could add; the Lab counts it in the cap with the agent's own cost. A run with
+// `withQuality` never starts without it.
 export function blockedStart(
   status: EvaluateStatus | null,
   estimate: Estimate | null,
   questionCount: number,
+  qualityUsd: number | null = null,
+  withQuality = false,
 ): Block {
   if (!status) return null
   if (status.paused)
@@ -678,6 +720,15 @@ export function blockedStart(
         estimate.usdAtMost > status.perRunCapUsd))
   )
     return { problem: 'over_budget', text: startProblems.over_budget }
+  if (withQuality && qualityUsd === null)
+    return { problem: 'quality_unavailable', text: qualityEstimateMissing }
+  if (
+    estimate?.usdAtMost != null &&
+    qualityUsd &&
+    status.perRunCapUsd !== null &&
+    estimate.usdAtMost + qualityUsd > status.perRunCapUsd
+  )
+    return { problem: 'over_budget', text: qualityOverBudget }
   return null
 }
 

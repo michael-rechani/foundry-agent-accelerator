@@ -55,6 +55,7 @@ import {
   type Subject,
 } from './report-model'
 import { ReportPanels } from './ReportPanels'
+import type { RunQuality } from '../quality-scores'
 import { ExportMenu } from './ExportMenu'
 import { FailureHeatmap } from './FailureHeatmap'
 
@@ -634,6 +635,7 @@ export function Scorecard({
   agentLabels = {},
   onSetup,
   keptTextRunId = '',
+  quality,
 }: {
   report: ExperimentReport
   // The setup to show; an empty or unknown id shows the first one with a verdict.
@@ -643,6 +645,7 @@ export function Scorecard({
   agentLabels?: Record<string, string>
   onSetup: (id: string) => void
   keptTextRunId?: string
+  quality?: RunQuality
 }) {
   const subject = subjectOf(report, setupId)
   const quickCheck = isQuickCheck(report)
@@ -702,7 +705,12 @@ export function Scorecard({
           <Cases subject={subject} />
         </>
       )}
-      <ReportPanels report={report} subject={subject} kinds={kinds} />
+      <ReportPanels
+        report={report}
+        subject={subject}
+        kinds={kinds}
+        quality={quality}
+      />
     </article>
   )
 }
