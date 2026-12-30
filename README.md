@@ -212,7 +212,7 @@ See the [flagship agent lineup](docs/flagship-agent-lineup.md) for who decides w
 ## Deploy to Azure
 
 > [!IMPORTANT]
-> **This isn't a low-cost starter.** Azure resources, model calls and hosted agents incur charges. Get cost approval first ([cost guide](docs/lab-configuration-and-cost.md)) and inspect every Terraform plan before applying.
+> **This isn't a low-cost starter.** Azure resources, model calls and hosted agents incur charges. Get cost approval first ([what the Lab costs](docs/costs.md), [line-by-line estimate](docs/lab-configuration-and-cost.md)) and inspect every Terraform plan before applying.
 
 ### Before you start
 

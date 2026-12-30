@@ -17,8 +17,9 @@ owns the commands, required settings, and troubleshooting.
 You need an Azure subscription, deployment roles, model quota, and an
 approved private host. The reduced-size platform and Lab don't create public
 endpoints or public IPs. Any public resource for an optional host needs its
-own approval. The install still creates billable services; get approval
-using the [fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
+own approval. The install still creates billable services; see
+[what the Lab costs](costs.md) and get approval using the
+[fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
 Allow roughly a working day, plus time for approvals and networking. That
 estimate hasn't been measured on a fresh subscription yet.
 
@@ -64,7 +65,7 @@ you start the approvals. Then continue with
    [Create the sign-in app registration](lab-deployment.md#create-the-sign-in-app-registration).
 6. **Choose a path** for the private host: [Path A or Path B](#choose-your-path).
    Path B needs approval for a temporary host before you start.
-7. **Get the cost estimate approved** with the [fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
+7. **Get the cost estimate approved** with [what the Lab costs](costs.md) and the [fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
 
 When the required checks pass and you have the approvals, continue below.
 
