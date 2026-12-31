@@ -2,7 +2,7 @@
 // Run with: npm run screenshots:front
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { openWorkspace } from '../helpers/chat-lab'
-import { mockComparisons } from '../helpers/compare-api'
+import { comparisons, mockComparisons } from '../helpers/compare-api'
 import { mockEvaluate } from '../helpers/evaluate-api'
 import {
   benchmarkPage,
@@ -19,12 +19,17 @@ test.use({
 })
 
 const version = { version: '2', kind: 'prompt', model: 'gpt-4.1' }
+const agent = 'customer-support-escalation-agent'
 const discovered = {
-  foundryAgents: [
-    { name: 'support-agent', kind: 'prompt', latestVersion: '3' },
-  ],
+  foundryAgents: [{ name: agent, kind: 'prompt', latestVersion: '3' }],
   foundryVersions: [{ ...version, version: '3' }, version],
 }
+
+// The shared fixture calls its agent "Support agent"; show it under the sample's name.
+const sampleNamed = <T>(data: T): T =>
+  JSON.parse(
+    JSON.stringify(data).replaceAll('Support agent', 'Customer Support'),
+  )
 
 // The shared fixture names no checks. Name the one its failures describe,
 // "missed the expected point", so no row reads "Check not recorded".
@@ -76,7 +81,7 @@ for (const theme of ['light', 'dark'] as const) {
     await openSetupStep(page, 'Connect')
     await page
       .getByRole('combobox', { name: 'Foundry agent', exact: true })
-      .selectOption('support-agent')
+      .selectOption(agent)
     await page
       .getByRole('combobox', { name: 'Pinned version', exact: true })
       .selectOption('2')
@@ -99,9 +104,15 @@ for (const theme of ['light', 'dark'] as const) {
       `test-${theme}`,
     )
 
-    await mockComparisons(page, { edit: nameChecks })
+    await mockComparisons(page, {
+      runs: sampleNamed(comparisons.runs),
+      edit: (response) => {
+        Object.assign(response, sampleNamed(response))
+        nameChecks(response)
+      },
+    })
     await benchmarkPage(page, 'Compare').click()
-    for (const label of ['Support agent v2', 'Support agent v1'])
+    for (const label of ['Customer Support v2', 'Customer Support v1'])
       await page
         .getByRole('checkbox', { name: new RegExp(`^Pick ${label} Jun`) })
         .check()

@@ -14,7 +14,7 @@ test('the front page numbers come from the recorded reports', () => {
   assert.deepEqual(router.answeredBy, ['GPT-5.6 Luna'])
   assert.deepEqual(
     evidence.agents.map((agent) => agent.label),
-    ['Customer support agent', 'Finance contract agent'],
+    ['Customer Support', 'Finance & Billing'],
   )
   const html = renderReplay(evidence) + renderResult(evidence)
   assert.match(html, /25 of 25/)
