@@ -84,8 +84,10 @@ test('sharing details omit saved records when both services are disabled', async
   const records = privacy.locator('details > p:not(.dictation-note)')
   await expect(records).toHaveText([
     "Use example data; sample agents don't connect to your systems.",
-    'Live replies use Foundry models and may incur charges.',
   ])
+  await expect(privacy.locator('#chat-billing')).toHaveText(
+    'Live replies use Foundry models and may incur charges.',
+  )
   await expect(privacy).not.toContainText('Anyone with access to this Lab can')
   await expect(privacy).not.toContainText('Saved chats expire')
 })

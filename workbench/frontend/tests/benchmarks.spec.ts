@@ -197,9 +197,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
       `benchmarks-overview-${colorScheme}.png`,
     )
 
-    await page
-      .getByRole('link', { name: 'New benchmark', exact: true })
-      .press('Enter')
+    const newBenchmark = page.getByRole('button', {
+      name: 'New benchmark',
+      exact: true,
+    })
+    await expect(newBenchmark).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: 'New benchmark', exact: true }),
+    ).toHaveCount(0)
+    await newBenchmark.press('Enter')
     await expect(page).toHaveURL(/#benchmarks\/connect$/)
     await expect(
       page.getByRole('heading', { name: 'Connect an agent' }),
@@ -769,6 +775,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       polls: [quickCheckResult],
     })
     await page.goto('/#benchmarks')
+    await expect(page.getByRole('main')).toContainText(
+      'To compare agents or versions, run a Benchmark with the same test set for each.',
+    )
     await expect(checklist(page)).toContainText('2 of 4 done')
     await expect(step(page, 'The Lab can run checks')).toContainText('Done')
     await expect(step(page, 'Find your Foundry agents')).toContainText(
@@ -830,6 +839,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await openBenchmarks(page)
     const next = page.getByRole('region', { name: 'What to do next' })
     await expect(next).toBeVisible()
+    await expect(next).toContainText(
+      'Compare needs Benchmarks from the same test set.',
+    )
     await expect(checklist(page)).toHaveCount(0)
     await screenshot(page, testInfo, `first-run-next-${colorScheme}.png`)
     await next.getByRole('button', { name: 'Open latest result' }).click()

@@ -212,11 +212,6 @@
   color: var(--ev-watch);
 }
 
-.cmp-page .cmp-next {
-  margin-top: 10px;
-  color: var(--text);
-}
-
 .cmp-section > p {
   font-size: 14px;
 }
@@ -638,44 +633,87 @@ text.cmp-axis {
 }
 
 .cmp-conclusion {
-  padding: 30px 0 6px;
+  padding: 24px 0 0;
 }
 
 .cmp-page .cmp-conclusion h2 {
-  max-width: 24em;
-  margin: 12px 0 10px;
+  margin: 0 0 4px;
   color: var(--text);
-  font-size: 32px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  font-size: 34px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.cmp-page .cmp-matchup {
+  margin-bottom: 4px;
+  font-size: 17px;
   overflow-wrap: anywhere;
 }
 
-.cmp-compared-name {
+.cmp-matchup strong {
   color: var(--cmp-plum);
 }
 
-.cmp-page .cmp-conclusion-detail {
-  max-width: 78ch;
-  color: var(--text);
-  font-size: 16px;
-  line-height: 1.55;
+.cmp-evidence {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 18px 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--lab-radius);
+  background: var(--surface);
 }
 
-.cmp-page .cmp-conclusion .cmp-next {
-  max-width: 78ch;
-  margin-top: 14px;
-  padding-inline-start: 14px;
-  border-inline-start: 3px solid var(--accent);
+.cmp-evidence > div {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+  gap: 4px;
+  padding: 14px 16px;
+}
+
+.cmp-evidence > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+
+.cmp-evidence dt,
+.cmp-evidence dd {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-evidence .cmp-evidence-value {
+  color: var(--text);
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.cmp-next {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cmp-next-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+
+.cmp-next-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .cmp-next a {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   color: var(--accent);
-  white-space: nowrap;
+  font-size: 14px;
   font-weight: 600;
 }
 

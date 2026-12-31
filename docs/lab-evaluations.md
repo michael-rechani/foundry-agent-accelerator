@@ -843,10 +843,11 @@ with more than one run, the baseline is shown against one of them at a time: pic
 
 **Summary** shows:
 
-- **The conclusion.** The verdict in one sentence, the numbers behind it, what the verdict does and doesn't prove, and
-  what to do next about that run, with a link to Improve, which opens on the same run. If another run in the
-  comparison regressed, a separate line names it. Sample size, runs that stopped early, what the cost includes,
-  request errors and how strong the evidence is stay next to the numbers.
+- **The conclusion.** The verdict and what it does and doesn't prove, followed by answers passed (or attacks resisted
+  in safety runs), typical reply time, estimated cost, and the number of tests that got worse. **Review worse tests**
+  opens the filtered Table when such tests were recorded. **Open Improve** opens on the same run. If another run
+  in the comparison regressed, a separate line names it. The summary also explains sample size, runs that stopped
+  early, what cost includes, request errors, and evidence strength.
 - **Results by run.** The pass rate with its 95% Wilson interval (request errors are left out, as on the scorecard),
   reply time p50 and p95, estimated cost per 100 conversations, and estimated cost per passed task. Cost per passed
   task is the one the report recorded; for reports saved before it was recorded, it's rebuilt as the cost of the

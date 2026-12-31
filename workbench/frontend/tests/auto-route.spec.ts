@@ -120,7 +120,7 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   )
 })
 
-test('the Auto-route start screen is a plain question box with sample-agent and import entries only', async ({
+test('the Auto-route start screen offers one editable example without sending it', async ({
   page,
 }, testInfo) => {
   const state = await openWorkspace(page, {
@@ -150,12 +150,20 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
   await expect(page.getByText(/Use example data;/)).toBeHidden()
   await expect(page.getByText(/Typical reply time:/)).toBeHidden()
 
-  // No agent cards, workflow examples or starter chips on the start screen.
+  // Keep the example beside the composer without restoring agent cards.
   await expect(page.locator('.showcase-tile')).toHaveCount(0)
   await expect(
     page.getByRole('region', { name: 'Available agents' }),
   ).toHaveCount(0)
-  await expect(page.locator('.prompt-options')).toHaveCount(0)
+  const examples = page.getByRole('group', { name: 'Example prompts' })
+  await expect(examples.getByRole('button')).toHaveCount(1)
+  const starter = registry.find((agent) => agent.prompts.length)?.prompts[0]
+  if (!starter) throw new Error('Expected a sample starter in the registry')
+  const example = examples.getByRole('button', {
+    name: `Example: ${starter.label}`,
+  })
+  await expect(example).toBeVisible()
+  await expect(page.locator('#chat-billing')).toBeVisible()
   await expect(page.locator('.conversation-view')).not.toContainText(
     /Try example|Voice Live|Customize|outage \+ billing|bulk order quote/,
   )
@@ -173,8 +181,13 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
   await docsScreenshot(page, testInfo, 'chat-start-dark.png')
   await page.emulateMedia({ colorScheme: 'light' })
 
-  // Typing does not remove the two entries or send anything.
+  await example.click()
+  await expect(composer).toHaveValue(starter.text)
+  await expect(composer).toBeFocused()
+  expect(state.requests).toHaveLength(0)
+
   await composer.fill('Checking one account first')
+  await expect(examples).toHaveCount(0)
   await expect(landingActions(page)).toBeVisible()
   expect(state.requests).toHaveLength(0)
 })

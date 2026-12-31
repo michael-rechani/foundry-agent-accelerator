@@ -162,16 +162,14 @@ export function ChatStarters({
   if (!config || !agent || draftMode === 'typed') return null
 
   const isDesigner = isDesignerId(agent.id)
+  const isAuto = isAutoRouteId(agent.id)
   if (isDesigner && imported) return null
-  // Auto-route stays a plain question box: no pre-written workflow prompts.
-  if (!isDesigner && isAutoRouteId(agent.id)) return null
 
   const items: readonly { label: string; text: string }[] = isDesigner
     ? DESIGNER_STARTERS
-    : agent.prompts.map((prompt) => ({
-        label: prompt.label,
-        text: prompt.text,
-      }))
+    : isAuto
+      ? agent.prompts.slice(0, 1)
+      : agent.prompts
   if (!items.length) return null
 
   return (
@@ -191,7 +189,7 @@ export function ChatStarters({
             }}
           >
             {selected && <Check size={14} aria-hidden="true" />}
-            <span>{item.label}</span>
+            <span>{isAuto ? `Example: ${item.label}` : item.label}</span>
           </button>
         )
       })}

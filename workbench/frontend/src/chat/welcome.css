@@ -143,6 +143,10 @@
   font-weight: 550;
   line-height: 1.4;
 }
+
+.landing-action-secondary .landing-action-text strong {
+  font-weight: 400;
+}
 .welcome-kind {
   display: inline-block;
   margin-bottom: 10px;

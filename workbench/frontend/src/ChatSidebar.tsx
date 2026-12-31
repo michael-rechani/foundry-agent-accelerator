@@ -156,6 +156,12 @@ export function ChatSidebar({
   })
   const groups: Group[] = [
     {
+      id: 'chat',
+      label: 'Chat',
+      icon: MessageSquare,
+      items: [page('chat'), page('voice')],
+    },
+    {
       id: 'benchmarks',
       label: 'Benchmarks',
       icon: FlaskConical,
@@ -178,12 +184,6 @@ export function ChatSidebar({
           ? []
           : [page('created', { count: agentPages.published })]),
       ],
-    },
-    {
-      id: 'chat',
-      label: 'Chat',
-      icon: MessageSquare,
-      items: [page('chat'), page('voice')],
     },
     {
       id: 'troubleshoot',

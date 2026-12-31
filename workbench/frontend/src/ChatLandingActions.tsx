@@ -39,7 +39,7 @@ export function ChatLandingActions({
           />
           <button
             type="button"
-            className="landing-action"
+            className="landing-action landing-action-secondary"
             aria-describedby="landing-import-hint"
             disabled={disabled}
             onClick={() => fileInputRef.current?.click()}
