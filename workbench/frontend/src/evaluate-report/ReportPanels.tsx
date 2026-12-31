@@ -28,6 +28,7 @@ import {
 } from '../experiments'
 import { BarList } from './charts'
 import {
+  isExternal,
   qualityStatusWords,
   qualitySpendText,
   scoreText,
@@ -475,7 +476,7 @@ function MethodAndLimits({
 
 const unique = (items: string[]) => [...new Set(items.filter(Boolean))]
 
-// Foundry's evaluator scores for this setup. Advisory: they never change pass/fail or readiness.
+// Evaluator scores for this setup, from Foundry or the user's own code. Advisory: they never change pass/fail or readiness.
 function QualityScores({
   scores,
   quality,
@@ -486,16 +487,23 @@ function QualityScores({
   const entries = Object.entries(scores)
   const judges = unique(entries.map(([, score]) => score.judgeDeployment))
   const sources = unique(entries.map(([, score]) => score.source))
+  const external = sources.some(isExternal)
+  const foundry = sources.some((source) => !isExternal(source))
+  const kind = !external
+    ? 'Foundry evaluators'
+    : foundry
+      ? 'Foundry and external evaluators'
+      : 'external evaluators'
   return (
     <Panel
-      title="Quality (Foundry evaluators)"
+      title={`Quality (${kind})`}
       hint="Advisory scores; they don't change pass or fail"
       open
     >
       <div className="ev-table-wrap">
         <table className="ev-table ev-quality-table">
           <caption className="visually-hidden">
-            Quality scores from Foundry evaluators
+            Quality scores from {kind}
           </caption>
           <thead>
             <tr>
@@ -515,7 +523,12 @@ function QualityScores({
               const shown = scoreText(score)
               return (
                 <tr key={key}>
-                  <th scope="row">{score.label}</th>
+                  <th scope="row">
+                    {score.label}
+                    {isExternal(score.source) && (
+                      <span className="ev-quality-source">{score.source}</span>
+                    )}
+                  </th>
                   <td>{qualityStatusWords[score.status]}</td>
                   <td className="ev-num">
                     {shown ?? (
@@ -555,8 +568,11 @@ function QualityScores({
       )}
       <p className="ev-quiet">
         These scores are advisory. They don&rsquo;t change pass or fail,
-        readiness or any verdict. Scores of 1 to 5 are means across the answers
-        scored; pass or fail scores show the share of answers that passed.
+        readiness or any verdict. Scores of 1 to 5{external && ' or 0 to 1'} are
+        means across the answers scored; pass or fail scores show the share of
+        answers that passed.
+        {external &&
+          ' An evaluator marked External is your own code, not a Foundry evaluator.'}
       </p>
     </Panel>
   )

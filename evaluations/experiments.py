@@ -9,6 +9,8 @@ produces one report: quality, speed, cost and safety, with a verdict for each co
   python evaluations/experiments.py compare report.json       recompute the verdicts, maybe against another baseline
   python evaluations/experiments.py compare report.json --gate  fail unless every comparison is ok (offline CI)
   python evaluations/experiments.py render report.json        a markdown summary
+  python evaluations/experiments.py score report.json --definition experiment.json --transcripts answers.jsonl
+      --evaluator my_evaluators.py:function                   add your own evaluator's scores as a column (offline)
   python evaluations/experiments.py quick --agent A --version V --question "..."
                                                               Quick Check one Foundry agent version (offline plan;
                                                               add --live --max-cost-usd to ask it)
@@ -28,6 +30,7 @@ from pathlib import Path
 
 import experiment_report as er
 import experiment_compare
+import experiments_external
 import experiments_import as importer
 import experiments_judge as judge_scoring
 import experiments_quick
@@ -394,6 +397,38 @@ def command_render(args):
     return 0
 
 
+def command_score(args):
+    if args.output is None and not args.overwrite:
+        raise library_runs.Stop("Choose where the scored report goes: --output for a new file, or --overwrite to "
+                                "update the report itself.", 2)
+    output = args.output or args.report
+    if args.output:
+        check_distinct_paths({"report": args.report, "output": args.output})
+    check_distinct_paths({"definition": args.definition, "transcripts": args.transcripts, "output": output,
+                          "details": args.details})
+    for path, replaceable in ((output, args.overwrite), (args.details, False)):
+        if path and (path.exists() or path.is_symlink()) and not replaceable:
+            raise library_runs.Stop(f"{path} already exists; choose another path.", 2)
+    report = er.load_report(args.report)
+    experiment = runner.load_experiment(args.definition)
+    dataset_id, cases = runner.select_cases(experiment)
+    updated, key, details = experiments_external.score_report(
+        report, experiment, dataset_id, cases, args.transcripts, args.evaluator, replace=args.overwrite, say=say)
+    er.write_report(updated, output, overwrite=args.overwrite)
+    say(f"Saved {output} with the column {key}. Pass rates and verdicts are unchanged.")
+    for result in updated["results"]:
+        entry = result["evaluator_scores"][key]
+        shown = f"mean {entry['mean']:g}" if entry["status"] == "measured" else entry["status"]
+        say(f"  {result['config_id']}: {shown} ({entry['scored']} of {entry['sent']} answers scored)")
+    if args.details:
+        try:
+            er.write_artifact(args.details, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in details))
+        except OSError as error:
+            raise library_runs.Stop(f"The report was saved, but not the details file {args.details}: {error}", 2) from error
+        say(f"Saved each answer's score and comment to {args.details}. Comments can quote answers, so keep it out of Git.")
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -452,6 +487,19 @@ def build_parser():
                                      help="offline CI gate against a saved single-setup baseline report")
     regression.add_argument("baseline", type=Path)
     regression.add_argument("candidate", type=Path)
+    score = commands.add_parser("score", allow_abbrev=False,
+                                help="add your own evaluator's scores to a finished report as a column (offline)")
+    score.add_argument("report", type=Path)
+    score.add_argument("--definition", type=Path, required=True, help="the experiment definition the report came from")
+    score.add_argument("--transcripts", type=Path, required=True, metavar="JSONL",
+                       help="the answers saved by the same run's --transcripts")
+    score.add_argument("--evaluator", required=True, metavar="FILE.py:FUNCTION",
+                       help="your function; its file runs on this machine with your permissions")
+    score.add_argument("--output", type=Path, help="write the scored report to a new file")
+    score.add_argument("--overwrite", action="store_true",
+                       help="replace the output file, or the report itself without --output, and a column of the same name")
+    score.add_argument("--details", type=Path, metavar="JSONL",
+                       help="also write each answer's score and comment to a new local file; keep it out of Git")
     show = commands.add_parser("render", allow_abbrev=False, help="print a markdown summary of a report")
     show.add_argument("report", type=Path)
     experiments_quick.add_parser(commands)
@@ -473,6 +521,8 @@ def main(argv=None, *, open_client=None, clock=time.monotonic, sleep=asyncio.sle
             return command_compare(args)
         if args.command == "regression":
             return command_regression(args)
+        if args.command == "score":
+            return command_score(args)
         if args.command == "quick":
             return experiments_quick.command_quick(args, open_client=open_client, environ=environ, clock=clock)
         return command_render(args)

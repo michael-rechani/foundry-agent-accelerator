@@ -150,11 +150,11 @@
           }
         },
         "evaluator_scores": {
-          "description": "Optional advisory Foundry evaluator columns, one per evaluator. They never set pass/fail or verdicts.",
+          "description": "Optional advisory evaluator columns, one per evaluator, each labeled with its source. Foundry columns name their judge deployment; a column whose source starts with \"External \" came from the user's own code and has none. They never set pass/fail or verdicts.",
           "type": "object",
           "additionalProperties": {
             "type": "object",
-            "required": ["label", "source", "judge_deployment", "scale", "status", "mean", "stdev", "scored", "sent"],
+            "required": ["label", "source", "scale", "status", "mean", "stdev", "scored", "sent"],
             "additionalProperties": false,
             "properties": {
               "label": {"type": "string", "minLength": 1},
@@ -162,7 +162,7 @@
               "judge_deployment": {"type": "string", "minLength": 1},
               "judge_model": {"type": "string", "minLength": 1},
               "judge_model_version": {"type": "string", "minLength": 1},
-              "scale": {"enum": ["1-5", "pass/fail"]},
+              "scale": {"enum": ["1-5", "0-1", "pass/fail"]},
               "status": {"enum": ["measured", "incomplete", "unavailable"]},
               "mean": {"type": ["number", "null"]},
               "stdev": {"$ref": "#/$defs/nonneg_or_null"},

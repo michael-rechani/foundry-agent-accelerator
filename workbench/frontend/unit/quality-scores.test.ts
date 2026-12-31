@@ -9,6 +9,7 @@ import {
   type EvaluateStatus,
 } from '../src/evaluate.ts'
 import {
+  isExternal,
   parseEvaluatorScores,
   parseQualityDeltas,
   qualityDeltaText,
@@ -173,6 +174,31 @@ describe('quality scores', () => {
     assert.equal(qualityDeltaText('pass/fail', 0.1), '+10 points')
     assert.equal(qualityDeltaText('pass/fail', -0.01), '−1 point')
     assert.equal(qualityValue('pass/fail', null), null)
+  })
+
+  it('reads an external evaluator on its own scale, labeled with its source', () => {
+    const source = 'External mine.py:brief sha256:0123456789ab'
+    const scores = parseEvaluatorScores({
+      brief: {
+        label: 'Brief',
+        source,
+        scale: '0-1',
+        status: 'measured',
+        mean: 0.82,
+        scored: 4,
+        sent: 4,
+      },
+    })
+    assert.ok(scores)
+    assert.equal(scoreText(scores.brief), '0.82 of 1')
+    assert.equal(scores.brief.judgeDeployment, '')
+    assert.equal(isExternal(scores.brief.source), true)
+    assert.equal(isExternal('Foundry builtin.relevance'), false)
+    assert.equal(qualityDeltaText('0-1', -0.1), '−0.10')
+    const deltas = parseQualityDeltas({
+      b: { brief: { label: 'Brief', source, scale: '0-1', delta: 0.1 } },
+    })
+    assert.deepEqual([deltas.b[0].source, deltas.b[0].scale], [source, '0-1'])
   })
 
   it('keeps a missing delta with its reason', () => {

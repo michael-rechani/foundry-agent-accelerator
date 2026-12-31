@@ -443,6 +443,13 @@ text.cmp-axis {
 .cmp-quality-run {
   margin-top: 12px;
 }
+.cmp-quality-source {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
 .cmp-quality-run h3 {
   margin: 0 0 6px;
   font-size: 14px;

@@ -305,6 +305,36 @@ class TelemetrySpanSchemaTests(unittest.TestCase):
         self.assertEqual(span.status.description, "error")
         self.assertNotIn("123-45-6789", _span_text_blob(span))
 
+    def test_spans_follow_the_opentelemetry_genai_conventions(self):
+        """What open-telemetry/semantic-conventions-genai v0.1.0 requires of these two spans, always and on failure."""
+        with self.telemetry.trace_agent_invocation("support-agent", "hosted") as recorder:
+            recorder.record_usage([{"reported_model": "gpt-5.4-mini", "input_tokens": 3, "output_tokens": 2}])
+        with self.telemetry.trace_tool_execution("lookup_order", "support-agent"):
+            pass
+        with self.telemetry.trace_agent_invocation("support-agent", "hosted") as recorder:
+            recorder.mark_error("timeout")
+        with self.telemetry.trace_tool_execution("lookup_order", "support-agent") as recorder:
+            recorder.mark_error("tool_failed")
+        conventions = {
+            "invoke_agent": (SpanKind.CLIENT, "gen_ai.agent.name",
+                             {"gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.agent.name"}),
+            "execute_tool": (SpanKind.INTERNAL, "gen_ai.tool.name",
+                             {"gen_ai.operation.name", "gen_ai.tool.name", "gen_ai.agent.name"}),
+        }
+        # Every gen_ai.* name the Lab may use; anything else is not in the conventions.
+        defined = {"gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.agent.name", "gen_ai.tool.name",
+                   "gen_ai.request.model", "gen_ai.response.model", "gen_ai.usage.input_tokens",
+                   "gen_ai.usage.output_tokens"}
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual([span.attributes.get("error.type") for span in spans], [None, None, "timeout", "tool_failed"])
+        for span in spans:
+            operation = span.attributes["gen_ai.operation.name"]
+            kind, subject, required = conventions[operation]
+            self.assertEqual((span.kind, span.name), (kind, f"{operation} {span.attributes[subject]}"))
+            self.assertLessEqual(required, set(span.attributes))
+            self.assertLessEqual({name for name in span.attributes if name.startswith("gen_ai.")}, defined)
+            self.assertEqual("error.type" in span.attributes, span.status.status_code == StatusCode.ERROR)
+
     def test_skip_hosted_agent_spans_only_skips_hosted_kind(self):
         exporter = InMemorySpanExporter()
         telemetry = LabTelemetry.from_span_processor(

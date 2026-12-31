@@ -35,6 +35,8 @@ const second = {
 const BLOCKED =
   'Blocked by the platform content filter before the agent answered.'
 
+const EXTERNAL_SOURCE = 'External my_evaluators.py:brief sha256:0123456789ab'
+
 type Options = {
   preview?: boolean
   // Stay on the report the page opens on, instead of picking the sample.
@@ -56,6 +58,8 @@ type Options = {
   // Treat the sample's numbers as recorded from live runs, so its verdicts are shown.
   measured?: boolean
   recordedCase?: boolean
+  // Add one Foundry quality score and one from the user's own evaluator.
+  externalScore?: boolean
   // Serve the second report as a command-line Quick Check report.
   cliSecond?: boolean
 }
@@ -68,6 +72,26 @@ async function openEvaluate(page: Page, options: Options = {}) {
   })
   const sample = structuredClone(report)
   if (options.measured) sample.evidence_class = 'recorded_from_live'
+  if (options.externalScore) {
+    const measured = { status: 'measured', scored: 120, sent: 120 }
+    sample.results[1].evaluator_scores = {
+      intent_resolution: {
+        ...measured,
+        label: 'Intent resolution',
+        source: 'Foundry builtin.intent_resolution',
+        scale: '1-5',
+        mean: 4.25,
+        judge_deployment: 'judge',
+      },
+      brief: {
+        ...measured,
+        label: 'Brief',
+        source: EXTERNAL_SOURCE,
+        scale: '0-1',
+        mean: 0.82,
+      },
+    }
+  }
   if (options.recordedCase) {
     sample.evidence_class = 'recorded_from_live'
     sample.results[0].case_measurements = [
@@ -359,6 +383,22 @@ test('Evaluate has a sample-size badge that explains itself and closes with Esca
   await expect(note).toBeVisible()
   await page.getByRole('heading', { level: 1 }).click()
   await expect(note).toHaveCount(0)
+})
+
+test('an external evaluator is labeled with its source beside the Foundry scores', async ({
+  page,
+}) => {
+  await openEvaluate(page, { measured: true, externalScore: true })
+  await pickSetup(page, 'Fixed large model')
+  const quality = 'Quality (Foundry and external evaluators)'
+  const row = (name: RegExp) =>
+    panel(page, quality)
+      .getByRole('row')
+      .filter({ has: page.getByRole('rowheader', { name }) })
+  await expect(row(/^Brief/)).toContainText('0.82 of 1')
+  await expect(row(/^Brief/)).toContainText(EXTERNAL_SOURCE)
+  await expect(row(/^Intent resolution/)).toContainText('4.25 of 5')
+  await expect(row(/^Intent resolution/)).not.toContainText('External')
 })
 
 test('each headline number says where it comes from, on hover and from the keyboard', async ({

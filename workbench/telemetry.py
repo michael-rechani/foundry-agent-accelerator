@@ -37,6 +37,9 @@ PRIVACY_ENV_VARS: dict[str, str] = {
     "APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL": "true",
 }
 
+# The conventions list no value for Foundry's agent service. This is the one Microsoft's azure-ai-projects tracing sets,
+# so Lab spans and SDK spans group together.
+GEN_AI_PROVIDER = "microsoft.foundry"
 ALLOWED_AGENT_KINDS = frozenset({"hosted", "prompt", "preview", "triage"})
 ALLOWED_ROUTING_MODES = frozenset({"direct", "multi", "clarify", "fallback", "single"})
 ALLOWED_ERROR_CODES = frozenset({
@@ -305,6 +308,7 @@ class SpanRecorder:
         self._error_marked = True
         self._error_code = safe_code
         self._span.set_status(Status(StatusCode.ERROR, safe_code))
+        self._span.set_attribute("error.type", safe_code)
 
 
 def _close_quietly(resource: Any) -> None:
@@ -646,6 +650,7 @@ class LabTelemetry:
 
         attributes: dict[str, str] = {
             "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.provider.name": GEN_AI_PROVIDER,
             "gen_ai.agent.name": safe_agent,
             "obs.agent.kind": safe_kind,
         }

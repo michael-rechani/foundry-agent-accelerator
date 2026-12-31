@@ -73,8 +73,8 @@ queries (`agent-latency.kql`, `tool-performance.kql`, `agent-failure-rate.kql`,
 
 | Span (`gen_ai.operation.name`) | Sources | Key attributes |
 | --- | --- | --- |
-| `invoke_agent` | Hosted Agents, native Prompt Agent (`document-intake-prompt-agent`), Auto-Route triage (`auto-route-triage`), and Library Previews | `gen_ai.agent.name`, real provider `gen_ai.response.model`, real provider `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`, status, latency |
-| `execute_tool` | Lab MCP tool plane calls (`/api/mcp`) | `gen_ai.tool.name`, status, latency |
+| `invoke_agent` | Hosted Agents, native Prompt Agent (`document-intake-prompt-agent`), Auto-Route triage (`auto-route-triage`), and Library Previews | `gen_ai.provider.name` (`microsoft.foundry`), `gen_ai.agent.name`, real provider `gen_ai.response.model`, real provider `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`, status, `error.type` on failure, latency |
+| `execute_tool` | Lab MCP tool plane calls (`/api/mcp`) | `gen_ai.tool.name`, status, `error.type` on failure, latency |
 
 Only real provider-reported `gen_ai.response.model`,
 `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens` values are
@@ -82,7 +82,8 @@ recorded—never client-side estimates or fabricated counts.
 
 The Lab also records low-cardinality metrics (chat turns, reply time, tokens,
 list-price cost, errors, and evaluation runs) and can send them to any OTLP
-endpoint. See [Lab telemetry metrics](lab-telemetry.md).
+endpoint. See [Lab telemetry metrics](lab-telemetry.md). For how the spans follow
+the OpenTelemetry GenAI conventions, see [Open standards](open-standards.md#export-traces).
 
 ### Strict metadata-only enforcement
 
