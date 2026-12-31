@@ -67,6 +67,8 @@ const openTest = (page: Page, id: string) =>
 type Editable = {
   report: {
     results: {
+      safety_filter_stops?: number
+      cost_per_100_conversations_usd?: number | null
       case_measurements: ({ case_id: string; repeat: number } & Record<
         string,
         unknown
@@ -137,25 +139,45 @@ for (const colorScheme of ['light', 'dark'] as const) {
     )
     // The oldest run is the baseline unless another is chosen.
     expect(url.searchParams.get('baseline')).toBe('lab-run-support-v1')
-    await expect(page.locator('.cmp-next')).toContainText(
-      'not proof that one is better',
+    const summary = page.getByRole('region', { name: 'Within limits' })
+    await expect(summary).toContainText(
+      'No overall regression found against the baseline. This is not proof of improvement.',
     )
+    await expect(summary.locator('.cmp-matchup')).toHaveText(
+      'Support agent v2 vs. Support agent v1 (baseline)',
+    )
+    const evidence = summary.locator('.cmp-evidence')
+    await expect(evidence.locator('dt')).toHaveText([
+      'Answers passed',
+      'Typical reply time',
+      'Est. cost / 100 conversations',
+      'Tests that got worse',
+    ])
+    await expect(evidence.locator('.cmp-evidence-value')).toHaveText([
+      '15 / 18',
+      '1.3 s',
+      '$0.090',
+      '1',
+    ])
+    await expect(evidence).toContainText('0.1 s slower')
+    await expect(evidence).toContainText('25% lower')
     const table = page.getByRole('table', { name: 'Results by run' })
     await expect(table.getByRole('row')).toHaveCount(3)
     await expect(
       table.getByRole('row', { name: /Support agent v1/ }),
     ).toContainText('Baseline')
     await expect(table).toContainText('95% interval')
-    await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
     // Within limits is not proof of anything better, so it isn't shown in the improvement color.
-    expect(await color(page.locator('.cmp-verdict'))).not.toBe(
-      await token(page, '--success-fg'),
-    )
+    expect(
+      await color(summary.getByRole('heading', { name: 'Within limits' })),
+    ).not.toBe(await token(page, '--success-fg'))
     await expect(
       page.getByRole('img', { name: /Pass rate against typical reply time/ }),
     ).toBeVisible()
     for (const name of ['1 Worse', '1 Better', '4 Unchanged'])
-      await expect(page.getByRole('button', { name })).toBeEnabled()
+      await expect(
+        page.getByRole('button', { name, exact: true }),
+      ).toBeEnabled()
     await expect(
       page.getByRole('button', { name: '0 Unclear or mixed' }),
     ).toBeDisabled()
@@ -164,7 +186,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
     ).toHaveAttribute('href', '#benchmarks/improve')
     await fullPage(page, testInfo, `compare-matched-${colorScheme}.png`)
 
-    await page.getByRole('tab', { name: 'Table' }).click()
+    await summary.getByRole('button', { name: 'Review 1 worse test' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Every test' }),
+    ).toBeFocused()
+    await expect(testRows(page)).toHaveCount(1)
+    await expect(page.getByRole('tab', { name: 'Table' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await page
+      .locator('.cmp-filter-status')
+      .getByRole('button', { name: 'Clear', exact: true })
+      .click()
     await expect(testRows(page)).toHaveCount(6)
     await fullPage(page, testInfo, `compare-table-${colorScheme}.png`)
     await openTest(page, 'case-1').click()
@@ -199,10 +233,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       'Support agent v1',
       'Support agent v2 \\(mini model\\)',
     ])
-    await expect(page.locator('.cmp-conclusion h2')).toContainText(
-      'inconclusive',
-    )
-    await expect(page.locator('.cmp-verdict')).toHaveCount(0)
+    await expect(
+      page.getByRole('heading', { name: 'Inconclusive', exact: true }),
+    ).toBeVisible()
     await expect(page.locator('.cmp-next')).toContainText(
       'Rerun the same test set',
     )
@@ -217,6 +250,28 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await fullPage(page, testInfo, `compare-inconclusive-${colorScheme}.png`)
   })
 }
+
+test('labels safety evidence and does not infer a missing cost', async ({
+  page,
+}) => {
+  await openCompare(page, {
+    edit: (response: unknown) => {
+      const { results } = (response as Editable).report
+      results[0].safety_filter_stops = 0
+      results[1].safety_filter_stops = 2
+      results[1].cost_per_100_conversations_usd = null
+    },
+  })
+  await compare(page, ['Support agent v1', 'Support agent v2'])
+  const evidence = page.locator('.cmp-evidence')
+  await expect(evidence).toContainText('Attacks resisted')
+  await expect(evidence).toContainText('Content-filter blocks count')
+  const cost = evidence.locator('div').filter({
+    hasText: 'Est. cost / 100 conversations',
+  })
+  await expect(cost.locator('.cmp-evidence-value')).toHaveText('Not measured')
+  await expect(cost).toContainText('Baseline: $0.120')
+})
 
 test('shows a regression from the verdict rules and compares the chosen run', async ({
   page,
@@ -233,8 +288,8 @@ test('shows a regression from the verdict rules and compares the chosen run', as
   )
   await expect(verdicts.nth(1).locator('.cmp-verdict')).toHaveText('Regression')
   await expect(verdicts.nth(1)).toContainText('adjusted for 2 comparisons')
-  await expect(page.locator('.cmp-next')).toContainText(
-    'from Support agent v1 to Support agent v2',
+  await expect(page.locator('.cmp-matchup')).toContainText(
+    'Support agent v2 vs. Support agent v1 (baseline)',
   )
   await expect(page.locator('.cmp-next')).not.toContainText('v3')
   await expect(page.locator('.cmp-other-runs')).toContainText(
@@ -252,12 +307,13 @@ test('shows a regression from the verdict rules and compares the chosen run', as
   await against.getByRole('radio', { name: /Support agent v3/ }).check()
   await expect(
     page.getByRole('heading', {
-      name: 'Support agent v3 shows a regression against Support agent v1.',
+      name: 'Regression',
+      exact: true,
     }),
   ).toBeVisible()
   await expect(page.locator('.cmp-next')).toContainText('Keep Support agent v1')
   await expect(page.locator('.cmp-other-runs')).toHaveCount(0)
-  await page.getByRole('button', { name: '2 Worse' }).click()
+  await page.getByRole('button', { name: 'Review 2 worse tests' }).click()
   await expect(testRows(page)).toHaveCount(2)
   await expect(
     against.getByRole('radio', { name: /Support agent v3/ }),
@@ -328,7 +384,7 @@ test('names a stopped run and takes the chosen run to Improve', async ({
   ).toBeVisible()
   await page.getByRole('link', { name: 'Back to Compare' }).click()
   await expect(
-    page.getByRole('heading', { name: /^Support agent v2 stays within/ }),
+    page.getByRole('heading', { name: 'Within limits', exact: true }),
   ).toBeVisible()
   // A bookmark from before the new menu still lands on Results.
   await page.evaluate(() => (window.location.hash = 'experiments'))
@@ -470,7 +526,7 @@ test('shows kept text next to each other and says when a run has none', async ({
     })
   })
   await compare(page, ['Support agent v1', 'Support agent v2'])
-  await page.getByRole('button', { name: '1 Worse' }).click()
+  await page.getByRole('button', { name: '1 Worse', exact: true }).click()
   await openTest(page, 'case-1').click()
   const text = page.getByRole('region', { name: 'Question and answer' })
   await expect(text.getByRole('group', { name: /^Baseline:/ })).toContainText(
@@ -597,7 +653,9 @@ test('shows a loading state while comparing', async ({ page }) => {
   await expect(page.getByLabel('Comparing runs')).toBeVisible()
   state.release()
   await expect(page.getByLabel('Comparing runs')).toBeHidden()
-  await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
+  await expect(
+    page.getByRole('heading', { name: 'Within limits', exact: true }),
+  ).toBeVisible()
 })
 
 for (const reducedMotion of ['reduce', 'no-preference'] as const)
@@ -706,5 +764,7 @@ test('exports the comparison redacted and presents it', async ({ page }) => {
     }),
   ).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.locator('.cmp-verdict')).toHaveText('Within limits')
+  await expect(
+    page.getByRole('heading', { name: 'Within limits', exact: true }),
+  ).toBeVisible()
 })

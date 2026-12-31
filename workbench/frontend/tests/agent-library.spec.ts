@@ -85,7 +85,7 @@ test('the Lab opens on Benchmarks and redirects explicit Evaluate and legacy Sta
   await expect(primaryNavItems(page)).toContainText(['Overview', 'Results'])
   await expect(
     workspaceNav(page).locator('button.nav-section-label'),
-  ).toContainText(['Benchmarks', 'Agents', 'Chat', 'Troubleshoot'])
+  ).toContainText(['Chat', 'Benchmarks', 'Agents', 'Troubleshoot'])
   await expect(benchmarkPage(page, 'Overview')).toHaveAttribute(
     'aria-current',
     'page',

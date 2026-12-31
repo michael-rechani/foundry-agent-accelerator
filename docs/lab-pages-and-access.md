@@ -44,14 +44,16 @@ sections you unfolded.
 
 | Section | What's in it |
 | --- | --- |
+| **Chat** | **Conversation**, **Voice Live**, and your latest saved chats. |
 | **Benchmarks** | **Overview**, **Results**, **Compare**, and **Trends**. The **New benchmark** button sits above the sections, and **Improve** opens from **Results** or **Compare**. |
 | **Agents** | **Browse agents**, **Design in plain English**, **Start from a template**, and **Published agents**. |
-| **Chat** | **Conversation**, **Voice Live**, and your latest saved chats. |
 | **Troubleshoot** | **Live map**, **Performance & pricing**, **Architecture** (the infrastructure map), and, with **Developer tools** on, a **Developer tools** subsection for diagnostics. |
 
 See the
 [Benchmarks overview screenshot](images/screenshots/lab-benchmarks-overview-dark.png).
 
+- **Chat:** the calm prompt-first start screen (**Conversation**), with a
+  **Voice Live** tab.
 - **Benchmarks:** Start a new benchmark or a Quick Check, or inspect existing
   results. Until a
   first Quick Check finishes, the overview shows a **Get started** checklist
@@ -85,8 +87,6 @@ See the
   the latest saved run for
   up to six agent/version targets with checked pass rate, P50 latency, and
   estimated cost per task, or an honest empty/loading/error state.
-- **Chat:** the calm prompt-first start screen (**Conversation**), with a
-  **Voice Live** tab.
 - **Agents:** the four flagship specialists, **Let the Lab choose**
   (Auto-Route), and any published agents, each with its purpose, kind (Hosted or
   Prompt). **Try example** is primary when available, otherwise **Chat**;
@@ -104,7 +104,7 @@ counts, execution details, setup commands, the diagnostics pages (**Operations**
 **Request log**, and **Recent chats** / **Shared history** when history is
 enabled) in a **Developer tools** subsection under **Troubleshoot**, and
 **Open project in Foundry** links (requires
-`WORKBENCH_FOUNDRY_PROJECT_ID`). **Benchmarks**, **Agents**, **Chat**, and
+`WORKBENCH_FOUNDRY_PROJECT_ID`). **Chat**, **Benchmarks**, **Agents**, and
 **Troubleshoot** stay available even when **Developer tools** is off. A direct
 link to a diagnostics page shows the subsection either way. The Lab remembers
 your toggle choice in this browser.
@@ -300,9 +300,9 @@ Entra sign-in is on, the default) or are shared (without sign-in). The collapsed
 | Saved chats | Everyone with workspace access can read, modify, and delete them. | Scoped strictly to the signed-in user (`owner:<oid>`); cross-user and legacy shared IDs return `404`. |
 | Created-agent setups | Everyone with workspace access can read the setups. Publication and deletion require the shared operator key by default (or keyless presenter mode). | Everyone with Lab access can read setups and chat with ready agents. Publication, resume, and deletion are restricted to allowed Entra users/groups (`created_by` recorded; operator key retired unless break-glass is enabled). |
 
-The Lab has no permanent warning banner. The **Privacy & billing** details
-are available in Chat on desktop, but they're informational only. They don't
-control access, and they don't check that submitted data is sample data.
+The empty Chat composer shows whether live replies may incur charges. The
+**Privacy & billing** details are informational only: they don't control access
+or check that submitted data is sample data.
 
 In browsers that support speech recognition, the message box also has a
 **Dictate message** microphone. Dictation only fills the draft, which stays

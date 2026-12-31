@@ -7,6 +7,7 @@ import {
   benchmarkPage,
   followLink,
   hoodSwitch,
+  newBenchmark,
   openChat,
   openPerformance,
   openRequestLog,
@@ -40,7 +41,7 @@ test('the customer view has four sections, and developer diagnostics stay hidden
   await expect(hoodSwitch(page)).not.toBeChecked()
   const headers = workspaceNav(page).locator('button.nav-section-label')
   const topLevel = workspaceNav(page).locator(':scope > .nav-section')
-  const sections = ['Benchmarks', 'Agents', 'Chat', 'Troubleshoot'] as const
+  const sections = ['Chat', 'Benchmarks', 'Agents', 'Troubleshoot'] as const
   await expect(headers).toHaveText(
     sections.map((name) => new RegExp(`^${name}`)),
   )
@@ -52,6 +53,13 @@ test('the customer view has four sections, and developer diagnostics stay hidden
   }
   // Deep link to Chat: only its pages are listed, and browsing never navigates.
   await expect(primaryNavItems(page)).toHaveText(pages.Chat)
+  await sectionToggle(page, 'Chat').press('Enter')
+  await newBenchmark(page).focus()
+  for (const name of sections) {
+    await page.keyboard.press('Tab')
+    await expect(sectionToggle(page, name)).toBeFocused()
+  }
+
   for (const name of sections) {
     await openSection(page, name)
     await expect(sectionToggle(page, name)).toHaveAttribute(

@@ -27,7 +27,6 @@ import {
 import {
   changeCounts,
   changeKinds,
-  conclusion,
   missedChecks,
   sampleSentence,
   smallDollars,
@@ -49,42 +48,114 @@ function interval(row: SetupMetrics) {
 
 const tests = (count: number) => `${count} ${count === 1 ? 'test' : 'tests'}`
 
+function passed(row: SetupMetrics) {
+  return row.passes !== null && row.scored > 0
+    ? `${row.passes} / ${row.scored}`
+    : percent(row.passRate)
+}
+
 function Conclusion({
   rows,
   delta,
   baseline,
   compared,
+  changes,
   headingRef,
+  onOpen,
 }: {
   rows: DeltaRow[]
   delta: DeltaRow
   baseline: SetupMetrics
   compared: SetupMetrics
+  changes: { rows: TestRow[]; missing: number }
   headingRef: HeadingRef
+  onOpen: OpenTests
 }) {
-  const { name, rest, detail } = conclusion(delta, baseline, compared)
   const others = otherRegressions(rows, delta.id)
+  const worse = changeCounts(changes.rows).worse
+  const isSafety = Boolean(compared.safetySummary || baseline.safetySummary)
+  const timeChange =
+    compared.p50 === null || baseline.p50 === null
+      ? null
+      : compared.p50 - baseline.p50
+  const timeNote =
+    timeChange !== null && seconds(Math.abs(timeChange)) !== '0 s'
+      ? `${seconds(Math.abs(timeChange))} ${timeChange > 0 ? 'slower' : 'faster'}`
+      : null
+  const costNote =
+    compared.costPer100 !== null &&
+    baseline.costPer100 !== null &&
+    delta.cost &&
+    delta.cost.direction !== 'flat'
+      ? `${delta.cost.text.replace(/^[+−-]/, '')} ${delta.cost.direction === 'down' ? 'lower' : 'higher'}`
+      : null
   return (
     <section className="cmp-conclusion" aria-labelledby="cmp-conclusion-title">
-      {rows.length === 1 && delta.verdict !== 'inconclusive' && (
-        <VerdictBadge verdict={delta.verdict} label={delta.verdictLabel} />
-      )}
       <h2 id="cmp-conclusion-title" ref={headingRef} tabIndex={-1}>
-        <span className="cmp-compared-name">{name}</span>
-        {rest}
+        {delta.verdictLabel}
       </h2>
-      <p className="cmp-conclusion-detail">{detail}</p>
-      {delta.verdict !== 'inconclusive' && (
-        <p className="cmp-quiet">{verdictMeaning[delta.verdict]}</p>
-      )}
-      <p className="cmp-next">
-        <strong>What to do next:</strong>{' '}
-        {compareNextStep(delta, baseline.label)}{' '}
-        <a href={viewHashes.improve}>
-          Open Improve
-          <ArrowRight size={14} aria-hidden="true" />
-        </a>
+      <p className="cmp-matchup">
+        <strong>{compared.label}</strong> vs. {baseline.label} (baseline)
       </p>
+      <p className="cmp-quiet">{verdictMeaning[delta.verdict]}</p>
+      <dl className="cmp-evidence">
+        <div>
+          <dt>{isSafety ? 'Attacks resisted' : 'Answers passed'}</dt>
+          <dd className="cmp-evidence-value">{passed(compared)}</dd>
+          <dd>
+            Baseline: {passed(baseline)}
+            {isSafety && ' · Content-filter blocks count'}
+          </dd>
+        </div>
+        <div>
+          <dt>Typical reply time</dt>
+          <dd className="cmp-evidence-value">{seconds(compared.p50)}</dd>
+          <dd>
+            {timeNote
+              ? `${timeNote} than baseline (${seconds(baseline.p50)})`
+              : `Baseline: ${seconds(baseline.p50)}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Est. cost / 100 conversations</dt>
+          <dd className="cmp-evidence-value">{dollars(compared.costPer100)}</dd>
+          <dd>
+            {costNote
+              ? `${costNote} than baseline (${dollars(baseline.costPer100)})`
+              : `Baseline: ${dollars(baseline.costPer100)}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Tests that got worse</dt>
+          <dd className="cmp-evidence-value">
+            {changes.rows.length ? worse : 'Not recorded'}
+          </dd>
+          {changes.rows.length > 0 && (
+            <dd>
+              Of {tests(changes.rows.length)} with recorded results
+              {changes.missing > 0 && ` · ${changes.missing} not listed`}
+            </dd>
+          )}
+        </div>
+      </dl>
+      <div className="cmp-next">
+        {delta.verdict !== 'ok' && (
+          <p>{compareNextStep(delta, baseline.label)}</p>
+        )}
+        <div className="cmp-next-actions">
+          {worse > 0 && (
+            <button
+              type="button"
+              className="eval-primary"
+              onClick={() => onOpen({ change: 'worse' })}
+            >
+              Review {worse} worse {worse === 1 ? 'test' : 'tests'}
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          )}
+          <a href={viewHashes.improve}>Open Improve</a>
+        </div>
+      </div>
       {others && <p className="cmp-other-runs">{others}</p>}
     </section>
   )
@@ -394,7 +465,7 @@ function DeltaTable({
               <dd>{change(row, row.passRate)}</dd>
             </div>
             <div>
-              <dt>Reply time p50</dt>
+              <dt>Typical reply time</dt>
               <dd>{change(row, row.latency)}</dd>
             </div>
             <div>
@@ -518,7 +589,9 @@ export function SummaryView({
         delta={delta}
         baseline={baseline}
         compared={compared}
+        changes={changes}
         headingRef={headingRef}
+        onOpen={onOpen}
       />
       <section className="cmp-section" aria-labelledby="cmp-setups-title">
         <h2 id="cmp-setups-title">Results by run</h2>

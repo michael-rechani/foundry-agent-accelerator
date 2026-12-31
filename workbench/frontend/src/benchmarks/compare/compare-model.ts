@@ -411,7 +411,7 @@ export function deltaRows(
 }
 
 export const verdictMeaning: Record<Verdict, string> = {
-  ok: 'No regression found against the baseline. This is not proof that it is better.',
+  ok: 'No overall regression found against the baseline. This is not proof of improvement.',
   improvement: 'Better than the baseline under the verdict rules.',
   regression: 'Worse than the baseline under the verdict rules.',
   inconclusive: 'The evidence can’t tell this run apart from the baseline.',

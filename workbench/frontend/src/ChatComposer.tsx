@@ -264,6 +264,7 @@ export function ChatComposer({
             [
               !localPreview && 'composer-hint',
               config?.mode === 'private' && 'chat-privacy',
+              config?.mode === 'private' && centered && 'chat-billing',
               config && showDetails && 'context-budget',
             ]
               .filter(Boolean)
@@ -468,13 +469,20 @@ export function ChatComposer({
                     : 'Saved chats are shared in this Lab'
                   : 'Chat history is off'}
             </p>
+            {centered && (
+              <p id="chat-billing">
+                Live replies use Foundry models and may incur charges.
+              </p>
+            )}
             <details>
               <summary>Privacy &amp; billing</summary>
               <p>
                 Use example data; sample agents don&apos;t connect to your
                 systems.
               </p>
-              <p>Live replies use Foundry models and may incur charges.</p>
+              {!centered && (
+                <p>Live replies use Foundry models and may incur charges.</p>
+              )}
               {voice.supported && (
                 <p className="dictation-note">{DICTATION_DISCLOSURE}</p>
               )}

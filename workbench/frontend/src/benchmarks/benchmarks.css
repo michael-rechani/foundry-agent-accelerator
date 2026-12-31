@@ -99,9 +99,10 @@
 }
 
 .benchmark-intro {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: clamp(24px, 5vw, 76px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
   align-items: end;
 }
 
@@ -110,23 +111,12 @@
   font-size: 18px;
 }
 
-.benchmark-aside {
-  border-inline-start: 1px solid var(--line-strong);
-  padding-inline-start: 22px;
-}
-
-.benchmark-aside a,
 .benchmark-from-compare a,
 .benchmark-guidance a {
   display: inline-block;
   color: var(--accent);
   font-weight: 600;
   text-underline-offset: 3px;
-}
-
-.benchmark-aside a,
-.benchmark-aside button {
-  margin-top: 12px;
 }
 
 .benchmark-action {

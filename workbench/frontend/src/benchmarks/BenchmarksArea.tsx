@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react'
 import { useState } from 'react'
 import { viewHashes, type View } from '../navigation'
 import {
@@ -41,14 +40,6 @@ export function BenchmarkSteps({ view }: { view: View }) {
         </ol>
       </div>
     </nav>
-  )
-}
-
-function Action({ to, children }: { to: View; children: string }) {
-  return (
-    <a className="benchmark-action" href={viewHashes[to]}>
-      {children} <ArrowRight size={17} aria-hidden="true" />
-    </a>
   )
 }
 
@@ -182,29 +173,18 @@ export function BenchmarkOverview({
   return (
     <main className="secondary-view benchmark-page">
       <div className="benchmark-width">
-        <div className="benchmark-intro">
+        <header className="benchmark-intro">
           <div>
             <h1>Benchmarks</h1>
             <p>
-              Test how an agent handles a task, then use the results to decide
-              what to change.
+              Use a Quick Check to spot issues. To compare agents or versions,
+              run a Benchmark with the same test set for each.
             </p>
-            <Action to="connect">New benchmark</Action>
           </div>
-          <aside
-            className="benchmark-aside"
-            aria-labelledby="benchmark-evidence"
-          >
-            <h2 id="benchmark-evidence">Know what you’re measuring</h2>
-            <p>
-              A Quick Check tests one target. A recorded scorecard is evidence
-              from an earlier run, not a result from your agent.
-            </p>
-            <button className="inline-link" onClick={onRecorded}>
-              Browse recorded scorecards
-            </button>
-          </aside>
-        </div>
+          <button type="button" className="inline-link" onClick={onRecorded}>
+            Browse recorded scorecards
+          </button>
+        </header>
         <FirstRunGuide
           status={status}
           agents={foundryAgents}

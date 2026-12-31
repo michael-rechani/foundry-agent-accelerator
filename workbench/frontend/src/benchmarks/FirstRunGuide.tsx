@@ -138,8 +138,8 @@ export function FirstRunGuide({
       <section className="first-run" aria-labelledby={headingId}>
         <h2 id={headingId}>What to do next</h2>
         <p>
-          You have a finished Quick Check. A few questions show where to look;
-          they aren’t enough to decide a release.
+          Read what passed and what didn’t. Quick Checks help you spot issues;
+          Compare needs Benchmarks from the same test set.
         </p>
         <ul className="first-run-after">
           <li>
@@ -147,18 +147,15 @@ export function FirstRunGuide({
             <span>
               See which questions passed, reply times and estimated cost.
             </span>
-            <button
-              className="eval-secondary"
-              onClick={() => onOpenRun(latest)}
-            >
+            <button className="eval-primary" onClick={() => onOpenRun(latest)}>
               Open latest result
             </button>
           </li>
           <li>
-            <strong>Run a fuller check</strong>
+            <strong>Run a comparable Benchmark</strong>
             <span>
-              Add more questions with the words each answer must contain, and
-              test the same pinned version again.
+              Choose the same saved suite version or Standard checks for each
+              agent or version you want to compare.
             </span>
             <button
               className="inline-link"
