@@ -5,7 +5,7 @@ import {
   MessageSquare,
   TrendingUp,
 } from 'lucide-react'
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { agentIcons, fallbackAgentIcon } from '../agent-icons'
 import { TrendsView } from '../evaluate-report/trends/TrendsView'
@@ -93,6 +93,16 @@ function Chat({ agent }: { agent: TourAgent }) {
     null,
   )
   const [error, setError] = useState('')
+  const reply = useRef<HTMLElement>(null)
+  const prompt = useRef<HTMLButtonElement>(null)
+  const restarting = useRef(false)
+  useEffect(() => {
+    if (answer) reply.current?.focus()
+    else if (restarting.current) {
+      restarting.current = false
+      prompt.current?.focus()
+    }
+  }, [answer])
 
   async function send() {
     setBusy(true)
@@ -129,8 +139,10 @@ function Chat({ agent }: { agent: TourAgent }) {
             <p className="tour-prompt">{agent.prompt}</p>
           </details>
           <article
+            ref={reply}
             className="tour-panel tour-reply"
             aria-label="Recorded reply"
+            tabIndex={-1}
           >
             <p className="tour-caption">{answer.label}</p>
             <MarkdownText text={answer.text} />
@@ -139,6 +151,7 @@ function Chat({ agent }: { agent: TourAgent }) {
             className="tour-action"
             type="button"
             onClick={() => {
+              restarting.current = true
               setAnswer(null)
               setSelected(false)
             }}
@@ -151,6 +164,7 @@ function Chat({ agent }: { agent: TourAgent }) {
           <h2 id="tour-prompts">Suggested prompts</h2>
           <p>Choose the recorded example, then send it to see the answer.</p>
           <button
+            ref={prompt}
             className="tour-action"
             type="button"
             onClick={() => setSelected(true)}

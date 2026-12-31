@@ -10,6 +10,10 @@ import { isFinal, stateWords, usdApprox, type SavedRun } from '../evaluate'
 import { formatPercent } from '../format-percent.ts'
 import { agentDisplayName, placeTags } from '../agent-names.ts'
 import { FirstRunGuide } from './FirstRunGuide'
+import { useCompareRuns } from './compare/ComparePage'
+import { compareLink } from './compare/compare-link'
+import { testSetGroups } from './compare/compare-model'
+import { firstView } from './compare/compare-tests'
 import './benchmarks.css'
 
 const steps = [
@@ -158,6 +162,26 @@ export function BenchmarkOverview({
   }
   const status = useEvaluateStatus(true)
   const foundryAgents = useFoundryAgents(true)
+  const comparable = useCompareRuns(
+    savedKey,
+    saved.value?.some((run) => run.state === 'done'),
+  )
+  const groups = testSetGroups(comparable.runs ?? [])
+  function compareLatest(runId: string) {
+    const finished = groups
+      .find((group) => group.runs.some((run) => run.id === runId))
+      ?.runs.filter((run) => run.completion === 'complete')
+    if (!finished?.some((run) => run.id === runId)) return
+    const peer = finished.find((run) => run.id !== runId)
+    if (!peer) return
+    return {
+      href: compareLink([peer.id, runId], peer.id, {
+        ...firstView,
+        compared: runId,
+      }).hash,
+      baseline: peer.label,
+    }
+  }
   const ordered = [...(saved.value ?? [])].sort((a, b) =>
     (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''),
   )
@@ -194,6 +218,9 @@ export function BenchmarkOverview({
           onLabAgents={onLabAgents}
           onOpenRun={onOpenRun}
           onConfigureRun={onConfigureRun}
+          compareLatest={compareLatest}
+          comparisonError={comparable.error}
+          onRetryComparison={comparable.retry}
         />
         <section
           className="benchmark-recent"

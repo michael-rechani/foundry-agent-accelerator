@@ -49,12 +49,14 @@ export function ResultViews({
   headingRef,
   view,
   onView,
+  entraSignIn,
 }: {
   response: Extract<CompareResponse, { status: 'matched' }>
   names: TestSetNames
   headingRef: HeadingRef
   view: CompareView
   onView: (view: CompareView) => void
+  entraSignIn: boolean
 }) {
   const { paired, quality, runs } = response
   const report = useMemo(
@@ -235,6 +237,7 @@ export function ResultViews({
             hash={link.hash}
             leftOut={link.leftOut}
             opened={view.linked !== undefined}
+            entraSignIn={entraSignIn}
           />
         </div>
       </div>

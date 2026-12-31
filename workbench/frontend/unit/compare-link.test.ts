@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   compareLink,
+  comparisonReturnUrl,
+  comparisonShareUrl,
   missingRepeat,
   missingTest,
   readCompareLink,
@@ -65,6 +67,46 @@ test('only an address with link settings is read', () => {
     '',
   ])
     assert.equal(readCompareLink(hash), null)
+})
+
+test('Entra links carry the same settings through a fixed, same-origin return', () => {
+  const { hash } = compareLink(ids, 'run-a', full)
+  const page = new URL('https://lab.example/?unrelated=leave-out#chat')
+  assert.equal(comparisonShareUrl(page, hash, false), `${page.origin}/${hash}`)
+  const login = new URL(comparisonShareUrl(page, hash, true))
+  assert.equal(login.origin, page.origin)
+  assert.equal(login.pathname, '/.auth/login/aad')
+  assert.equal(login.hash, '')
+  const redirect = login.searchParams.get('post_login_redirect_uri')
+  assert.match(redirect ?? '', /^\/\?compare=/)
+  const landed = comparisonReturnUrl(new URL(redirect ?? '', page))
+  assert.equal(landed?.search, '')
+  assert.equal(landed?.hash, hash)
+  assert.deepEqual(opened(landed.hash), opened(hash))
+  assert.equal(comparisonReturnUrl(landed), null)
+})
+
+test('malformed transport stays in Compare and an existing fragment takes precedence', () => {
+  for (const search of [
+    '?compare=',
+    '?compare=elsewhere&compare=again',
+    '?compare=%2F%2Fexample.net%2F',
+    '?compare=steps%23benchmarks',
+  ]) {
+    const target = comparisonReturnUrl(new URL(`https://lab.example/${search}`))
+    assert.ok(target)
+    assert.equal(target.origin, 'https://lab.example')
+    assert.equal(target.pathname, '/')
+    assert.equal(target.search, '')
+    problem(target.hash)
+  }
+  const existing = new URL(
+    'https://lab.example/?compare=broken&other=keep#chat',
+  )
+  assert.equal(
+    comparisonReturnUrl(existing)?.href,
+    'https://lab.example/?other=keep#chat',
+  )
 })
 
 test('a link that names no usable comparison says so', () => {

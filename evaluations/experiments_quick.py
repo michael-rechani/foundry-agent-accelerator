@@ -53,7 +53,8 @@ STOP_NOTES = {
     "cost_cap": "The run reached its cost cap and stopped. The report covers the questions answered so far.",
     "busy": "The model was too busy, so the run stopped. The report covers the questions answered so far.",
     "unavailable": "The agent could not be reached, so the run stopped. The report covers the questions answered so far.",
-    "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
+    "unpriced_usage": ("Foundry did not report usage for the last answer that can be priced or bounded, so the "
+                       "cost cap can't hold. No further questions were sent."),
     "permission": "Azure refused a question for this sign-in, so the run stopped. The report covers the questions "
                   "answered so far.",
     "version_unverified": "Quick Check couldn't confirm that the pinned hosted version answered with its configured "
@@ -139,12 +140,20 @@ def asked_how(repeats):
             else f"each asked {repeats} times, in a new conversation every time")
 
 
-def worst_case(prices, model, turns, uses_tools):
-    return quick_check.estimate(prices, model, turns, uses_tools, max_calls_with_tools=MAX_CALLS_WITH_TOOLS)
+def worst_case(prices, model, turns, uses_tools, candidates=None):
+    return quick_check.estimate(prices, model, turns, uses_tools, max_calls_with_tools=MAX_CALLS_WITH_TOOLS,
+                                candidates=candidates)
+
+
+def router_candidates(args, model):
+    """The models `model` may route to, from WORKBENCH_ROUTER_MODELS as the Lab reads it (#992), or None: the whole
+    price list (pricing.CEILING_ASSUMPTION)."""
+    return pricing.router_models_for(getattr(args, "router_models", None), model)
 
 
 def money(value):
-    return "no list price" if value is None else f"${value:,.4f}"
+    """An upper bound in dollars, rounded up so it never says less than the bound."""
+    return "no list price" if value is None else f"${pricing.round_up(value, 4):,.4f}"
 
 
 def plan_lines(args, questions, prices):
@@ -154,7 +163,9 @@ def plan_lines(args, questions, prices):
              f"{len(questions)} questions, {asked_how(repeats)}: "
              f"answer contains (literal text): {points}; answer present: {len(questions) - points}."]
     if args.model:
-        plain, tools = (worst_case(prices, args.model, len(questions) * repeats, uses) for uses in (False, True))
+        candidates = router_candidates(args, args.model)
+        plain, tools = (worst_case(prices, args.model, len(questions) * repeats, uses, candidates)
+                        for uses in (False, True))
         lines.append(f"Estimate for {args.model}: at most {money(plain['usdAtMost'])} without agent tools, "
                      f"{money(tools['usdAtMost'])} if the agent uses tools.")
     else:
@@ -333,6 +344,8 @@ class FoundryClient:
 class Tally:
     def __init__(self):
         self.attempts, self.spent, self.unknown_worst, self.unknown_count = [], 0.0, 0.0, 0
+        # Of the unknown costs, those counted at a worst-case guess rather than a ceiling from reported tokens.
+        self.unbounded_count = 0
         self.stop_reason = None
         # Retries sent for the question the run stopped on, which got no attempt (runner.Policy.stopped_retries).
         self.stopped_retries = 0
@@ -346,9 +359,15 @@ class Tally:
         """As the Lab: an unknown cost counts its upper bound from the reported tokens, or else the worst case."""
         if cost is None:
             self.unknown_count += 1
+            self.unbounded_count += at_most is None
             self.unknown_worst += worst if at_most is None else at_most
         else:
             self.spent += cost
+
+    @property
+    def at_most(self):
+        """The most the run can have cost, when every unknown cost had a ceiling (quick_check.cost_at_most)."""
+        return quick_check.cost_at_most(self.spent, self.unknown_worst, self.unknown_count, self.unbounded_count)
 
 
 class QuickCheckPolicy(runner.Policy):
@@ -366,7 +385,8 @@ class QuickCheckPolicy(runner.Policy):
         self.clock, self.seconds_allowed, self.hosted = clock, seconds_allowed, hosted
         self.blocked = is_content_filter_error
         self.tally = Tally()
-        self.worst = worst_case(prices, model, 1, uses_tools)["usdAtMost"]
+        self.candidates = router_candidates(args, model)
+        self.worst = worst_case(prices, model, 1, uses_tools, self.candidates)["usdAtMost"]
         self.uses_tools = uses_tools
         self.repeats = repeats_of(args)
         self.unreached, self.asking = 0, False
@@ -407,13 +427,15 @@ class QuickCheckPolicy(runner.Policy):
         self.unreached = self.unreached + 1 if unreached else 0
         self.asking = False
         tally.attempts.append(scored)
-        at_most = (pricing.cost_at_most(self.prices, self.model, attempt.reply["usage"], require_reported_model=True)
+        at_most = (pricing.cost_at_most(self.prices, self.model, attempt.reply["usage"], require_reported_model=True,
+                                        candidates=self.candidates)
                    if attempt.answered else None)
         tally.add_cost(scored.cost_usd, self.worst, at_most)
         place = sum(item.repeat == scored.repeat for item in tally.attempts)
         where = f"repeat {scored.repeat}, question {place}" if self.repeats > 1 else f"question {place}"
         library_runs.say(f"  {where}: {scored.outcome.replace('_', ' ')}")
-        if scored.seconds is not None and scored.cost_usd is None:
+        # As the Lab: an answer whose cost has a ceiling counts it and the run goes on; one with none stops it.
+        if scored.seconds is not None and scored.cost_usd is None and at_most is None:
             return "unpriced_usage"
         if tally.counted >= self.cap:
             return "cost_cap"
@@ -476,7 +498,9 @@ def build(args, cases, model, uses_tools, prices, tally, *, run_id, created_at, 
                     "reference reports.",
         dataset_id=f"cli-custom-{run_id}", price_file=library_runs.shown(PRICES_PATH),
         stop_note=STOP_NOTES.get(tally.stop_reason), uses_tools=uses_tools, hosted=hosted, runner=RUNNER,
-        stopped_retries=tally.stopped_retries, repeats=repeats_of(args))
+        stopped_retries=tally.stopped_retries, repeats=repeats_of(args),
+        extra_notes=[note for note in (quick_check.cost_at_most_note(
+            tally.at_most, tally.unknown_count, model, router_candidates(args, model)),) if note])
     if report is None:
         return None
     result = report["results"][0]
@@ -496,6 +520,10 @@ def command_quick(args, *, open_client=None, environ, clock=time.perf_counter, n
     check_target(args)
     questions = gather_questions(args)
     prices = datasets.load_json(PRICES_PATH)
+    try:
+        args.router_models = pricing.parse_router_models(environ.get(pricing.ROUTER_MODELS_ENV))
+    except ValueError as problem:
+        raise library_runs.Stop(f"{problem}. Nothing was sent.", 2) from None
     if not args.live:
         for line in plan_lines(args, questions, prices):
             library_runs.say(line)
@@ -540,7 +568,8 @@ def command_quick(args, *, open_client=None, environ, clock=time.perf_counter, n
         library_runs.say(first_token)
     if tally.stop_reason:
         library_runs.say(STOP_NOTES[tally.stop_reason])
-    library_runs.say(f"Spent about ${tally.spent:,.4f} at list prices. Report: {library_runs.shown(output)}")
+    spent = (f"at most {money(tally.at_most)}" if tally.at_most is not None else f"about ${tally.spent:,.4f}")
+    library_runs.say(f"Spent {spent} at list prices. Report: {library_runs.shown(output)}")
     return 0 if len(tally.attempts) == len(cases) * repeats_of(args) else 1
 
 
@@ -581,7 +610,7 @@ async def _live(client, args, cases, prices, *, clock):
     if args.model and model and args.model.lower() != model.lower():
         raise library_runs.Stop(f"{args.agent}@{args.version} uses {model}, not {args.model}. Nothing was sent.", 2)
     repeats = repeats_of(args)
-    estimate = worst_case(prices, model, len(cases) * repeats, uses_tools)
+    estimate = worst_case(prices, model, len(cases) * repeats, uses_tools, router_candidates(args, model))
     if estimate["usdAtMost"] is None:
         raise library_runs.Stop(f"{model or 'The version model'} has no list price in "
                                 f"{library_runs.shown(PRICES_PATH)}, so the cost cap can't be checked. Nothing was sent.", 2)

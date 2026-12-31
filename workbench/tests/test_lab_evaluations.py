@@ -82,11 +82,12 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None,
               deployment="gpt-4.1-mini", durable_store=None, foundry_gateway=None, suites=None,
-              text_retention=False, quality=False, judge=""):
+              text_retention=False, quality=False, judge="", router_models=None):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
                             lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap,
                             lab_evaluation_text_retention_enabled=text_retention,
-                            lab_evaluation_quality_enabled=quality, lab_evaluation_judge_deployment=judge)
+                            lab_evaluation_quality_enabled=quality, lab_evaluation_judge_deployment=judge,
+                            router_models=router_models or {})
 
         async def default_turn(agent, prompt):
             self.calls.append(prompt)
@@ -522,7 +523,7 @@ class FoundryQuickCheckTests(Harness):
     async def test_hosted_router_picks_are_recorded_and_priced_with_the_router_fee(self):
         # A hosted agent whose FOUNDRY_MODEL_NAME is a model router: its pick answers, it isn't a mismatch (#956).
         gateway = self.hosted(model="model-router", reported_model="gpt-5-mini-2025-08-07")
-        client = self.build(foundry_gateway=gateway)
+        client = self.build(foundry_gateway=gateway, cap=10.0)
         started = await self.start(client, "foundry:sample@5", "custom", customQuestions=["First?", "Second?"])
         self.assertEqual(started.status_code, 202, started.text)
         done = await self.finished(client, started.json()["runId"])
@@ -546,7 +547,7 @@ class FoundryQuickCheckTests(Harness):
                 gateway = self.hosted(model="model-router", reported_model="gpt-5-mini-2025-08-07")
                 gateway.list_agent_versions.return_value[0]["runtime_digest"] = digest
                 self.agents[0] = {**AGENT, "agent": name}
-                client = self.build(foundry_gateway=gateway)
+                client = self.build(foundry_gateway=gateway, cap=10.0)
                 with patch.object(lab.quick_check, "lab_runtime_digest", return_value=build):
                     started = await self.start(client, "foundry:sample@5", "custom", customQuestions=["First?"])
                     self.assertEqual(started.status_code, 202, started.text)
@@ -1224,7 +1225,7 @@ class RunTests(Harness):
 
         # Like Customer Support, the agent has tools, so the flat estimate allows several model calls a question.
         self.agents[0] = {**AGENT, "tools": {"lookup_support_account": {}}}
-        client = self.build(turn=turn, deployment="model-router")
+        client = self.build(turn=turn, deployment="model-router", cap=10.0)
         body = await self.finished(client, (await self.start(client)).json()["runId"])
         asked = body["progress"]["done"]
         self.assertEqual((body["state"], body["spentUsd"], body["unknownCostQuestions"]), ("done", None, asked))
@@ -1233,7 +1234,45 @@ class RunTests(Harness):
         # The deployment's model list is unknown, so the ceiling is the dearest model in the price list.
         dearest = max(pricing.call_cost(prices, model, 3795, 0, 1016, routed=True)
                       for model in pricing.ceiling_models(prices))
-        self.assertAlmostEqual(body["unknownCostEstimateUsd"], round(asked * dearest, 6), 6)
+        self.assertEqual(body["unknownCostEstimateUsd"], pricing.round_up(asked * dearest, 6))
+
+    async def test_a_routers_verified_model_list_bounds_its_reservation_and_ceiling(self):
+        # #992: with the router's verified model list configured, an unnamed routed call counts at the dearest model
+        # on that list, not the whole price list, and the run's reservation uses the same list, so a Standard
+        # Benchmark of a tool-using library agent fits the cap the whole price list would refuse.
+        from types import SimpleNamespace
+
+        import library_preview
+
+        hosted_reply = SimpleNamespace(model="customer-support-escalation:7", metadata={}, model_extra={}, usage={
+            "input_tokens": 3795, "output_tokens": 1016, "total_tokens": 4811,
+            "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}})
+        usage = library_preview.usage_record(hosted_reply, agent_name="customer-support-escalation")
+
+        async def turn(agent, prompt):
+            return {**reply(answer_for(prompt)), "usage": [dict(usage)], "deployment": "model-router"}
+
+        prices = datasets.load_json(datasets.PRICES_PATH)
+        subset = ["gpt-4.1-mini", "gpt-4.1", "gpt-5-mini"]
+        self.agents[0] = {**AGENT, "tools": {"lookup_support_account": {}}}
+        turns = len(lab.test_sets_for(AGENT, CASES)[0].cases) * lab.BENCHMARK_MIN_REPEATS
+        whole = lab.estimate(prices, "model-router", turns, True)["usdAtMost"]
+        listed = lab.estimate(prices, "model-router", turns, True, candidates=subset)["usdAtMost"]
+        cap = (whole + listed) / 2
+        refused = self.build(turn=turn, deployment="model-router", cap=cap)
+        self.assertEqual((await self.start(refused, test_set="standard", benchmark=True,
+                                           repeats=lab.BENCHMARK_MIN_REPEATS)).status_code, 429)
+        client = self.build(turn=turn, deployment="model-router", cap=cap, router_models={"model-router": subset})
+        started = await self.start(client, test_set="standard", benchmark=True, repeats=lab.BENCHMARK_MIN_REPEATS)
+        self.assertEqual(started.status_code, 202, started.text)
+        body = await self.finished(client, started.json()["runId"])
+        asked = body["progress"]["done"]
+        ceiling = max(pricing.call_cost(prices, model, 3795, 0, 1016, routed=True) for model in subset)
+        self.assertEqual((body["state"], body["unknownCostQuestions"]), ("done", asked))
+        self.assertEqual(body["unknownCostEstimateUsd"], pricing.round_up(asked * ceiling, 6))
+        notes = " ".join(body["report"]["notes"])
+        self.assertIn(pricing.LISTED_CEILING, notes)
+        self.assertNotIn(pricing.CEILING_ASSUMPTION, notes)
 
     async def test_a_hosted_library_agent_that_reports_its_model_calls_is_priced_at_the_models_that_answered(self):
         # The hosted runtime (agent_runtime/router_context.py) lists each model call in the reply's metadata, names
@@ -1258,7 +1297,7 @@ class RunTests(Harness):
                     "deployment": "model-router"}
 
         self.agents[0] = {**AGENT, "tools": {"lookup_support_account": {}}}
-        client = self.build(turn=turn, deployment="model-router")
+        client = self.build(turn=turn, deployment="model-router", cap=10.0)
         body = await self.finished(client, (await self.start(client)).json()["runId"])
         asked = body["progress"]["done"]
         prices = datasets.load_json(datasets.PRICES_PATH)
@@ -1753,14 +1792,20 @@ class DurableRunTests(Harness):
         checkpoint = worker.read_local(run_id)
         self.assertEqual(checkpoint["progress"], {"done": 1, "total": 2})
         await worker.shutdown()
-        # A hard restart would leave the last active checkpoint instead of the graceful shutdown record.
+        # A hard restart would leave the last active checkpoint instead of the graceful shutdown record. Its first
+        # question had a bounded cost, but the one in flight may have been billed with no usage recorded (#990).
+        self.assertTrue(checkpoint["inFlight"])
+        checkpoint["costAtMostUsd"] = 0.0123
         worker.write_local("runs", run_id, checkpoint)
         second = self.build()
         await self.evaluations.recover()
         result = (await second.get(f"/api/evaluate/runs/{run_id}")).json()
         self.assertEqual(result["state"], "interrupted")
         self.assertEqual(result["cases"], checkpoint["cases"])
+        self.assertIsNone(result["costAtMostUsd"])
         self.assertNotIn("report", result)
+        settled = {**checkpoint, "inFlight": False}
+        self.assertEqual(type(self.evaluations).interrupted(settled)["costAtMostUsd"], 0.0123)
 
 
 class BenchmarkTests(Harness):
@@ -2178,6 +2223,32 @@ class UnitTests(unittest.TestCase):
         unknown = lab.estimate(prices, "unlisted-model", 5, False)
         self.assertEqual((unknown["usdLikely"], unknown["usdAtMost"], unknown["calls"]), (None, None, 5))
 
+    def test_a_routers_reservation_covers_the_ceiling_an_unnamed_call_is_counted_at(self):
+        # #990: a call the cap admits on its reservation must not be counted dearer afterwards. A routed call that
+        # names no model is counted at the dearest of ceiling_models, so the reservation is too; the likely figure
+        # still averages the models the router picks from by default.
+        prices = lab.load_json(lab.PRICES_PATH)
+        output = pricing.CALL_OUTPUT_TOKENS
+        record = {"input_tokens": pricing.CALL_INPUT_TOKENS, "cached_tokens": 0, "output_tokens": output}
+        ceiling = pricing.call_cost_at_most(prices, "model-router", record)
+        defaults = max(pricing.call_cost(prices, model, pricing.CALL_INPUT_TOKENS, 0, output, routed=True)
+                       for model in pricing.router_candidates(prices))
+        self.assertGreater(ceiling, defaults)
+        router = pricing.estimate(prices, "model-router", 1)
+        self.assertEqual(router["usdAtMost"], ceiling)
+        self.assertLess(router["usdLikely"], defaults)
+        declared = pricing.estimate(prices, "model-router", 1, candidates=["gpt-4.1-mini"])
+        self.assertEqual(declared["usdAtMost"], pricing.call_cost_at_most(prices, "model-router", record,
+                                                                          candidates=["gpt-4.1-mini"]))
+
+    def test_an_upper_bound_is_rounded_up_wherever_it_is_shown(self):
+        # #990: rounding a bound to the nearest could say less than the run can have cost.
+        self.assertEqual(pricing.round_up(0.00581201, 4), 0.0059)
+        self.assertEqual(pricing.round_up(0.0058, 4), 0.0058)
+        self.assertEqual(pricing.round_up(0.0123450001, 6), 0.012346)
+        self.assertIn("Spent at most $0.0059 at list prices.",
+                      quick_check.cost_at_most_note(0.00581201, 1, "gpt-4.1-mini"))
+
     def test_cost_counts_every_call_and_is_unknown_without_usage(self):
         prices = lab.load_json(lab.PRICES_PATH)
         one = {"input_tokens": 1_000_000, "cached_tokens": 0, "output_tokens": 0, "reported_model": "gpt-4.1-mini"}
@@ -2267,6 +2338,24 @@ class UnitTests(unittest.TestCase):
         self.assertEqual((limits.remaining("a"), limits.remaining("b")), (5, 2))
         self.assertEqual(UsageLimits(0, 0).remaining("a"), None)
         self.assertEqual(UsageLimits(0, 2).remaining("a"), 2)
+
+    def test_settings_read_each_routers_verified_model_list(self):
+        # #992: WORKBENCH_ROUTER_MODELS, from Terraform's verified model_router_models. Unset is {}: every router keeps
+        # the whole price list. Anything malformed stops the Lab rather than narrowing a ceiling by mistake.
+        base = {"WORKBENCH_MODE": "preview"}
+        with patch.dict(os.environ, base, clear=True):
+            self.assertEqual(Settings.from_env().router_models, {})
+        with patch.dict(os.environ, {**base, "WORKBENCH_ROUTER_MODELS": '{"model-router": ["gpt-4.1", "gpt-5-mini"]}'},
+                        clear=True):
+            settings = Settings.from_env()
+        self.assertEqual(settings.router_models, {"model-router": ("gpt-4.1", "gpt-5-mini")})
+        self.assertEqual(pricing.router_models_for(settings.router_models, "model-router"), ["gpt-4.1", "gpt-5-mini"])
+        self.assertIsNone(pricing.router_models_for(settings.router_models, "model-router-triage"))
+        for raw in ('[]', '{"model-router": []}', '{"model-router": "gpt-4.1"}', '{"model-router": ["a", "a"]}',
+                    '{"model-router": [" gpt"]}', 'not json'):
+            with self.subTest(raw), patch.dict(os.environ, {**base, "WORKBENCH_ROUTER_MODELS": raw}, clear=True):
+                with self.assertRaises(ValueError):
+                    Settings.from_env()
 
     def test_settings_read_the_switch_the_cap_and_the_folder_from_the_environment(self):
         base = {"WORKBENCH_MODE": "preview"}

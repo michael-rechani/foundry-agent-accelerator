@@ -264,7 +264,7 @@ export function ChatComposer({
             [
               !localPreview && 'composer-hint',
               config?.mode === 'private' && 'chat-privacy',
-              config?.mode === 'private' && centered && 'chat-billing',
+              config?.mode === 'private' && 'chat-billing',
               config && showDetails && 'context-budget',
             ]
               .filter(Boolean)
@@ -385,6 +385,11 @@ export function ChatComposer({
                 <Mic size={18} aria-hidden="true" />
               </button>
             )}
+            {config?.mode === 'private' && (
+              <span id="chat-billing" className="composer-billing">
+                Live reply · may incur charges
+              </span>
+            )}
             {busy ? (
               <button
                 key="stop"
@@ -424,6 +429,9 @@ export function ChatComposer({
                   historyBusy
                 }
                 aria-label="Send message"
+                aria-describedby={
+                  config?.mode === 'private' ? 'chat-billing' : undefined
+                }
                 title="Send message"
               >
                 <ArrowUp size={20} />
@@ -469,20 +477,13 @@ export function ChatComposer({
                     : 'Saved chats are shared in this Lab'
                   : 'Chat history is off'}
             </p>
-            {centered && (
-              <p id="chat-billing">
-                Live replies use Foundry models and may incur charges.
-              </p>
-            )}
             <details>
               <summary>Privacy &amp; billing</summary>
               <p>
                 Use example data; sample agents don&apos;t connect to your
                 systems.
               </p>
-              {!centered && (
-                <p>Live replies use Foundry models and may incur charges.</p>
-              )}
+              <p>Live replies use Foundry models and may incur charges.</p>
               {voice.supported && (
                 <p className="dictation-note">{DICTATION_DISCLOSURE}</p>
               )}

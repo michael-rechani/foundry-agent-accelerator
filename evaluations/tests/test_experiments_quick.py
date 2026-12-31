@@ -302,7 +302,10 @@ class QuickCheckCliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("each asked 3 times, in a new conversation every time", out)
         money = [float(text.split("at most $")[1].split(" ")[0]) for text in (once, out)]
-        self.assertAlmostEqual(money[1], money[0] * 3, places=4)
+        # #990: each is the plan's unrounded bound rounded up, so it never says less than the bound.
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        self.assertEqual(money, [quick.pricing.round_up(quick.worst_case(prices, MODEL, turns, False)["usdAtMost"], 4)
+                                 for turns in (2, 6)])
 
         foundry = FakeFoundry([answered("Open 9am"), answered("fine"), answered("closed"), answered("fine")])
         code, out, _ = self.live(foundry, "--repeats", "2", count=2, expect=("9am", ""))
@@ -518,7 +521,7 @@ class QuickCheckCliTest(unittest.TestCase):
         project = FakeHostedProject([("gpt-5-mini-2025-08-07", "same"), ("gpt-5.4-nano", "same")],
                                     model_setting="model-router")
         code, out, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
-                            "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
+                            "--max-cost-usd", "10", "--endpoint", ENDPOINT, "--output", str(self.output)], project)
         self.assertEqual(code, 0)
         report = self.report()
         result = report["results"][0]
@@ -549,7 +552,7 @@ class QuickCheckCliTest(unittest.TestCase):
                 with (patch.object(quick, "lab_agents", return_value=lab),
                       patch.object(quick.quick_check, "lab_runtime_digest", return_value=build)):
                     code, _, _ = run(["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
-                                      "--max-cost-usd", "1", "--endpoint", ENDPOINT, "--output", str(self.output)],
+                                      "--max-cost-usd", "10", "--endpoint", ENDPOINT, "--output", str(self.output)],
                                      project)
                 report = self.report()
                 if trusted:
@@ -558,13 +561,42 @@ class QuickCheckCliTest(unittest.TestCase):
                                      [round(cost, 6)] * 2)
                     self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
                 else:
-                    # The reply's own list isn't read, so its one record names no model: priced at nothing, it stops.
-                    self.assertEqual(code, 1)
-                    self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])
-                    self.assertEqual(project.agents.deleted, ["session-1"])
+                    # The reply's own list isn't read, so its one record names no model. Its tokens still bound its
+                    # cost, so it counts at that ceiling and the run goes on, its cost said as "at most" (#985).
+                    self.assertEqual(code, 0)
+                    self.assertEqual([row["cost_usd"] for row in report["results"][0]["case_measurements"]],
+                                     [None, None])
+                    self.assertTrue(any(note.startswith("Spent at most $") for note in report["notes"]))
+                    self.assertEqual(project.agents.deleted, ["session-1", "session-2"])
 
     def test_lab_agents_are_the_names_the_lab_calls(self):
         self.assertIn("customer-support-escalation-agent", quick.lab_agents())
+
+    def test_a_routers_verified_model_list_bounds_the_cli_reservation_and_ceiling(self):
+        # #992: WORKBENCH_ROUTER_MODELS, as the Lab reads it, bounds an unnamed routed call and the reservation by the
+        # router's own models, so a cap the whole price list would refuse is enough.
+        prices = quick.datasets.load_json(quick.PRICES_PATH)
+        subset = ["gpt-4.1-mini", "gpt-5-mini"]
+        whole = quick.worst_case(prices, "model-router", 2, True)["usdAtMost"]
+        listed = quick.worst_case(prices, "model-router", 2, True, subset)["usdAtMost"]
+        self.assertLess(listed, whole)
+        cap = str((whole + listed) / 2)
+        argv = ["--agent", "contoso-support", "--version", "2", *questions(2, ("", "")), "--live",
+                "--max-cost-usd", cap, "--endpoint", ENDPOINT, "--output", str(self.output)]
+        project = FakeHostedProject([("", "same"), ("", "same")], model_setting="model-router")
+        code, _, err = run(argv, project)
+        self.assertEqual(code, 2)
+        self.assertIn("over your cap", err)
+        environ = {"WORKBENCH_ROUTER_MODELS": json.dumps({"model-router": subset})}
+        code, out, _ = run(argv, FakeHostedProject([("", "same"), ("", "same")], model_setting="model-router"),
+                           environ)
+        self.assertEqual(code, 0, out)
+        report = self.report()
+        self.assertTrue(any(note.startswith("Spent at most $") for note in report["notes"]))
+        self.assertIn(quick.pricing.LISTED_CEILING, " ".join(report["notes"]))
+        code, _, err = run(argv, project, {"WORKBENCH_ROUTER_MODELS": '{"model-router": []}'})
+        self.assertEqual(code, 2)
+        self.assertIn("WORKBENCH_ROUTER_MODELS must be", err)
 
     def test_a_hosted_session_created_after_its_question_timed_out_is_still_deleted(self):
         project = FakeHostedProject([], create_seconds=0.2)
@@ -695,7 +727,7 @@ class QuickCheckCliTest(unittest.TestCase):
         # #986: tokens of an unlisted model can be neither priced nor bounded, so the cap can't be kept.
         foundry = FakeFoundry([answered("fine", model="no-such-model-2026-01-01"), answered("never asked")],
                               model="model-router")
-        code, _, _ = self.live(foundry, expect=("", "", "", "", ""))
+        code, _, _ = self.live(foundry, expect=("", "", "", "", ""), cap="10")
         self.assertEqual(code, 1)
         report = self.report()
         self.assertIn(quick.STOP_NOTES["unpriced_usage"], report["notes"])

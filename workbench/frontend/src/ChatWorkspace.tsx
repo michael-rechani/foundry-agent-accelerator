@@ -6,7 +6,7 @@ import {
   selectedModelOverride,
 } from './benchmark-models'
 import { useWorkspaceConfig, type Agent } from './workspace-config'
-import { canPublishAgent, isEntraReadOnly } from './entra-access'
+import { canPublishAgent, isEntraAuth, isEntraReadOnly } from './entra-access'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ContinueDialog } from './ContinueDialog'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
@@ -1248,6 +1248,7 @@ export default function ChatWorkspace() {
             onChat={(item) => newChat(item.id, true)}
             onVoice={openVoiceFor}
             onTryExample={tryAgentExample}
+            liveExamples={config?.mode === 'private'}
             onCustomize={designer || canCreate ? customizeAgent : undefined}
             onEvaluate={evaluateTarget}
             onNewAgent={
@@ -1310,6 +1311,11 @@ export default function ChatWorkspace() {
             onEvidence={setCompareEvidence}
             saved={compareSelection}
             onSave={setCompareSelection}
+            entraSignIn={
+              config?.mode === 'private' &&
+              (config.user?.auth_mode === 'entra' ||
+                isEntraAuth(config.agent_creation))
+            }
           />
         ) : view === 'improve' ? (
           <BenchmarkImprove

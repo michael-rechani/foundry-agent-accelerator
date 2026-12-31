@@ -61,7 +61,7 @@ import {
   qualityOverBudget,
   questionsProblem,
   stateWords,
-  usd,
+  usdAtMost,
   usdApprox,
   usdOrUnknown,
   type EvaluateAgent,
@@ -1465,7 +1465,7 @@ export function EvaluateAgentView({
                       <dd>
                         {qualityUsd === null
                           ? 'Not available'
-                          : usd(qualityUsd)}
+                          : usdAtMost(qualityUsd)}
                       </dd>
                     </div>
                   )}
@@ -1479,7 +1479,7 @@ export function EvaluateAgentView({
                       {estimate.usdAtMost === null ||
                       (withQuality && qualityUsd === null)
                         ? 'Not available'
-                        : usd(estimate.usdAtMost + (qualityUsd ?? 0))}
+                        : usdAtMost(estimate.usdAtMost + (qualityUsd ?? 0))}
                     </dd>
                   </div>
                 </dl>

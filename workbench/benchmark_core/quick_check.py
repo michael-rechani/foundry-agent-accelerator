@@ -124,6 +124,23 @@ def runs_lab_runtime(name, version, lab_agents, digest):
             and _field(version, "runtime_digest") == digest)
 
 
+def cost_at_most(spent, unknown_at_most, unknown, unbounded):
+    """The most a run can have cost (its priced spend plus each unknown cost's ceiling, pricing.cost_at_most), or
+    None when no cost is unknown or any unknown cost had no ceiling (only a worst-case guess)."""
+    return None if not unknown or unbounded else spent + unknown_at_most
+
+
+def cost_at_most_note(at_most, unknown, deployment, candidates=None):
+    """Says a run's cost as "at most", for a run whose unknown costs all had a ceiling (`cost_at_most`)."""
+    if at_most is None:
+        return None
+    noun = "answer" if unknown == 1 else "answers"
+    note = (f"Spent at most ${pricing.round_up(at_most, 4):,.4f} at list prices. The exact cost of {unknown} {noun} is unknown because "
+            "Foundry didn't report the model behind every call, so each counts at the most its reported tokens can "
+            "have cost.")
+    return f"{note} {pricing.ceiling_note(candidates)}" if pricing.is_router(deployment) else note
+
+
 QUESTION_KEYS = frozenset({"question", "expectedPoint"})
 # A question is a plain string or an object with these keys.
 QUESTION_FIELDS = field_paths(QUESTION_KEYS)
@@ -161,12 +178,12 @@ def cases(questions):
                  for number, item in enumerate(questions, 1))
 
 
-def estimate(prices, model, turns, uses_tools, *, max_calls_with_tools):
+def estimate(prices, model, turns, uses_tools, *, max_calls_with_tools, candidates=None):
     """Calls and a dollar range for `turns` questions, with None dollars when the model has no list price."""
     return pricing.estimate(prices, model, turns,
                             likely_calls_per_turn=LIKELY_CALLS_WITH_TOOLS if uses_tools else 1,
                             max_calls_per_turn=max_calls_with_tools if uses_tools else 1,
-                            output_tokens=OUTPUT_TOKENS)
+                            output_tokens=OUTPUT_TOKENS, candidates=candidates)
 
 
 def read_reply(status, text, incomplete_reason):

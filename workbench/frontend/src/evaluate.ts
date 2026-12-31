@@ -114,6 +114,8 @@ export type EvaluateRun = {
   spentUsd: number | null
   unknownCostQuestions: number
   unknownCostEstimateUsd?: number
+  // The most the run can have cost: set when every unknown cost had a ceiling from its reported tokens.
+  costAtMostUsd?: number
   capUsd: number
   startedAt: string
   report: ExperimentReport | null
@@ -403,6 +405,7 @@ export function parseRun(value: unknown): EvaluateRun {
     ),
     unknownCostEstimateUsd:
       optionalAmount(value.unknownCostEstimateUsd) ?? undefined,
+    costAtMostUsd: optionalAmount(value.costAtMostUsd) ?? undefined,
     capUsd: optionalAmount(value.capUsd) ?? 0,
     startedAt: optionalText(value.startedAt),
     report: value.report ? parseReport(value.report) : null,
@@ -674,6 +677,16 @@ export function usd(value: number): string {
   return `$${value.toFixed(value < 10 ? 2 : 0)}`
 }
 
+// An upper bound, rounded up at the shown precision so it never says less than the bound: "$0.01" for any
+// amount up to a cent, then whole cents below $10 and whole dollars from there.
+export function usdAtMost(value: number): string {
+  if (value <= 0) return '$0.00'
+  const step = value <= 10 ? 100 : 1
+  // toPrecision drops float noise such as 0.07 * 100 = 7.000000000000001.
+  const up = Math.ceil(Number((value * step).toPrecision(12))) / step
+  return `$${up.toFixed(step === 100 && up < 10 ? 2 : 0)}`
+}
+
 // An estimate in words: "about $2.40", or "under $0.01" for a tiny amount.
 export const usdApprox = (value: number) =>
   value > 0 && value < 0.01 ? 'under $0.01' : `about ${usd(value)}`
@@ -763,6 +776,8 @@ export function runTiming(run: EvaluateRun, now: number) {
 
 // What a run has spent, in words, or null when none of it could be measured.
 export function spentWords(run: EvaluateRun): string | null {
+  if (run.unknownCostQuestions && run.costAtMostUsd !== undefined)
+    return `at most ${usdAtMost(run.costAtMostUsd)}`
   if (run.spentUsd === null) return null
   return `${run.unknownCostQuestions ? 'at least ' : ''}${usd(run.spentUsd)}`
 }
@@ -792,7 +807,10 @@ export function stoppedNotice(run: EvaluateRun): string {
 export function unknownCostNote(run: EvaluateRun): string {
   const count = run.unknownCostQuestions
   if (!count) return ''
-  return `The cost of ${count} ${count === 1 ? 'question' : 'questions'} is unknown. A worst-case estimate counts towards the cap instead.`
+  const questions = `${count} ${count === 1 ? 'question' : 'questions'}`
+  if (run.costAtMostUsd !== undefined)
+    return `Foundry didn't report enough usage detail to price ${questions} exactly. Each counts towards the cap at the most its reported tokens can have cost.`
+  return `The cost of ${questions} is unknown. A worst-case estimate counts towards the cap instead.`
 }
 
 export function spendSentence(run: EvaluateRun): string {

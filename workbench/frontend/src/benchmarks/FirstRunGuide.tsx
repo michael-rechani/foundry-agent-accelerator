@@ -43,6 +43,9 @@ export function FirstRunGuide({
   onLabAgents,
   onOpenRun,
   onConfigureRun,
+  compareLatest,
+  comparisonError,
+  onRetryComparison,
 }: {
   status: Read<{ enabled: boolean; reason: string; foundryProject: string }>
   agents: Read<FoundryAgent[]>
@@ -53,6 +56,11 @@ export function FirstRunGuide({
   onOpenRun: (item: SavedRun) => void
   // Opens Configure on the same target as a finished run.
   onConfigureRun: (item: SavedRun) => void
+  compareLatest: (
+    runId: string,
+  ) => { href: string; baseline: string } | undefined
+  comparisonError: string
+  onRetryComparison: () => void
 }) {
   const headingId = useId()
   const pinnedName =
@@ -72,6 +80,7 @@ export function FirstRunGuide({
   const steps = firstRunSteps({ status, agents, draft, pinRunnable, runs })
   const done = steps.filter((step) => step.state === 'done').length
   const latest = latestFinished(runs.value)
+  const comparison = latest && compareLatest(latest.runId)
   const active = runs.value?.find(
     (item) => item.state === 'queued' || item.state === 'running',
   )
@@ -152,17 +161,38 @@ export function FirstRunGuide({
             </button>
           </li>
           <li>
-            <strong>Run a comparable Benchmark</strong>
-            <span>
-              Choose the same saved suite version or Standard checks for each
-              agent or version you want to compare.
-            </span>
-            <button
-              className="inline-link"
-              onClick={() => onConfigureRun(latest)}
-            >
-              Configure another check
-            </button>
+            {comparison ? (
+              <>
+                <strong>Compare this result</strong>
+                <span>
+                  Use {comparison.baseline} as the baseline. Both runs used the
+                  same test set.
+                </span>
+                <a href={comparison.href}>Compare latest result</a>
+              </>
+            ) : (
+              <>
+                <strong>Run a comparable Benchmark</strong>
+                <span>
+                  Choose the same saved suite version or Standard checks for
+                  each agent or version you want to compare.
+                </span>
+                <button
+                  className="inline-link"
+                  onClick={() => onConfigureRun(latest)}
+                >
+                  Configure another check
+                </button>
+                {comparisonError && (
+                  <>
+                    <span role="status">{comparisonError}</span>
+                    <button className="inline-link" onClick={onRetryComparison}>
+                      Retry matching runs
+                    </button>
+                  </>
+                )}
+              </>
+            )}
           </li>
           <li>
             <strong>Compare over time</strong>

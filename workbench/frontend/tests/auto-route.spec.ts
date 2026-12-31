@@ -165,7 +165,7 @@ test('the Auto-route start screen offers one editable example without sending it
   await expect(example).toBeVisible()
   await expect(page.locator('#chat-billing')).toBeVisible()
   await expect(page.locator('.conversation-view')).not.toContainText(
-    /Try example|Voice Live|Customize|outage \+ billing|bulk order quote/,
+    /Load example prompt|Voice Live|Customize|outage \+ billing|bulk order quote/,
   )
 
   await expect(

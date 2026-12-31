@@ -264,12 +264,17 @@ export function latestTrackedRun(baseline: CompareRun, runs: CompareRun[]) {
   )
 }
 
-// Comparable runs grouped by what they asked: the dataset id and fingerprint together. The newest group first.
+// Match the server's test-set and evidence rules. Quick Checks are already marked unavailable.
 export function testSetGroups(runs: CompareRun[]): TestSetGroup[] {
   const groups = new Map<string, TestSetGroup>()
   for (const run of runs) {
     if (run.unavailable || !run.fingerprint) continue
-    const key = JSON.stringify([run.datasetId, run.fingerprint])
+    const key = JSON.stringify([
+      run.datasetId,
+      run.fingerprint,
+      run.mode,
+      run.evidenceClass,
+    ])
     const group = groups.get(key) ?? {
       key,
       datasetId: run.datasetId,

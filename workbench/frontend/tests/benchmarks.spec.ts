@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { docsScreenshot, guidedReview, screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
+import { comparisons, mockComparisons } from './helpers/compare-api'
 import { mockEvaluate, openStatus, run } from './helpers/evaluate-api'
 import { mockSuites, savedSuite } from './helpers/suites-api'
 import {
@@ -1027,6 +1028,51 @@ test('a finished Lab agent run unlocks next steps without Foundry, and configure
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     'created-my-agent',
   )
+})
+
+test('a finished run can open Compare with a compatible baseline from Overview', async ({
+  page,
+}) => {
+  const workspace = await openWorkspace(page)
+  await mockEvaluate(page, {
+    saved: [
+      {
+        runId: 'lab-run-support-v2',
+        agent: `foundry:${target}`,
+        state: 'done',
+        finishedAt,
+      },
+    ],
+    polls: [run({ agent: `foundry:${target}`, state: 'done' })],
+  })
+  const compare = await mockComparisons(page, {
+    failRunsOnce: true,
+    runs: {
+      runs: comparisons.runs.runs.filter((item) =>
+        ['lab-run-support-v1', 'lab-run-support-v2', 'lab-run-sales'].includes(
+          item.id,
+        ),
+      ),
+    },
+  })
+  await page.goto('/#benchmarks')
+  const next = page.getByRole('region', { name: 'What to do next' })
+  await expect(next.getByRole('status')).toContainText(
+    'The saved runs did not load.',
+  )
+  await next.getByRole('button', { name: 'Retry matching runs' }).click()
+  await expect(next).toContainText('Use Support agent v1 as the baseline.')
+  await next.getByRole('link', { name: 'Compare latest result' }).click()
+  await expect(
+    page.getByRole('region', { name: 'Within limits' }),
+  ).toBeVisible()
+  expect(compare.requests.at(-1)?.searchParams.get('ids')).toBe(
+    'lab-run-support-v1,lab-run-support-v2',
+  )
+  expect(compare.requests.at(-1)?.searchParams.get('baseline')).toBe(
+    'lab-run-support-v1',
+  )
+  expect(workspace.requests).toHaveLength(0)
 })
 
 test('the checklist reads saved runs again when a run it follows ends', async ({

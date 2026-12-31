@@ -22,6 +22,7 @@ export type CompareLink =
 export const missingTest = '?'
 // The repeat of a link that can't be read. No attempt has it, so the test stays and the repeat is said to be missing.
 export const missingRepeat = -1
+const returnParam = 'compare'
 
 const runId = /^[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9])){0,79}$/
 // No spaces, so a sentence such as a question can never travel as a test id.
@@ -112,6 +113,41 @@ export function compareLink(
   if (view.hidden.length) params.set('hide', view.hidden.join(','))
   const query = params.toString().replaceAll('%2C', ',')
   return { hash: `${viewHashes.compare}?${query}`, leftOut }
+}
+
+export function comparisonShareUrl(
+  page: URL,
+  hash: string,
+  entraSignIn: boolean,
+) {
+  const link = readCompareLink(hash)
+  if (!entraSignIn || !link || 'problem' in link)
+    return `${page.origin}${page.pathname}${hash}`
+  // Easy Auth receives the query, not the fragment. Only send the comparison
+  // settings to a fixed, same-origin return path. API requests still get 401.
+  const landing = new URLSearchParams({
+    [returnParam]: hash.slice(viewHashes.compare.length + 1),
+  })
+  const login = new URL('/.auth/login/aad', page.origin)
+  login.searchParams.set('post_login_redirect_uri', `/?${landing}`)
+  return login.href
+}
+
+export function comparisonReturnUrl(page: URL): URL | null {
+  const values = page.searchParams.getAll(returnParam)
+  if (!values.length) return null
+  const target = new URL(page.href)
+  target.searchParams.delete(returnParam)
+  if (!target.hash) {
+    // Let Compare show its existing invalid-link message rather than silently
+    // dropping a malformed return or applying settings from another route.
+    const query =
+      values.length === 1 && values[0] && !values[0].includes('#')
+        ? values[0]
+        : 'runs='
+    target.hash = `${viewHashes.compare}?${query}`
+  }
+  return target
 }
 
 // Null when the address is not a link to a comparison, such as plain #benchmarks/compare.
