@@ -8,7 +8,7 @@ import {
   openWorkspace,
   serviceStatus,
 } from './helpers/chat-lab'
-import { openPerformance, workspaceNav } from './helpers/navigation'
+import { openPerformance, openRequestLog } from './helpers/navigation'
 
 test('Operations Overview shows service health, when it was checked and re-checks on request', async ({
   page,
@@ -207,8 +207,7 @@ test('replies show reported tokens and Performance estimates cost from user rate
   await expect.poll(() => state.saves.length).toBe(1)
   expect(state.saves[0].turns[0].result.usage?.total_tokens).toBe(1500)
 
-  const nav = workspaceNav(page)
-  await nav.getByRole('button', { name: /^Request log/ }).click()
+  await openRequestLog(page)
   await expect(
     page.getByRole('table', { name: 'Request log' }).locator('tbody td').nth(4),
   ).toHaveText('1,500 tokens')
@@ -436,9 +435,7 @@ test('Operations Overview shows amber Slow probe badges and per-stage timings wi
     'Triage 0.3s · Specialist 9.1s',
   )
 
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Request log/ })
-    .click()
+  await openRequestLog(page)
   const rowCells = page
     .getByRole('table', { name: 'Request log' })
     .locator('tbody td')

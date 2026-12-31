@@ -3,7 +3,12 @@ import { docsScreenshot } from './fixtures'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
 import { support } from './helpers/catalog'
 import { openLibrary, openPreviewInChat } from './helpers/library-lab'
-import { openBuild, openChat, openPerformance } from './helpers/navigation'
+import {
+  openBuild,
+  openChat,
+  openPerformance,
+  openSharedHistory,
+} from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -124,7 +129,7 @@ test('designer details survive saving and are labeled unverified when reopened',
   await expect.poll(() => state.saves.length).toBe(1)
   expect(state.saves[0].turns[0].result.model_observation).toEqual(singleCall)
   await page.reload()
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await page.locator('.saved-open').click()
   const savedDetails = page.locator('.receipt-details')
   await savedDetails.locator('summary').click()

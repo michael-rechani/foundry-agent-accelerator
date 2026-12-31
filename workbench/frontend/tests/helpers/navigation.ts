@@ -3,6 +3,20 @@ import { expect, type Page } from '@playwright/test'
 export const workspaceNav = (page: Page) =>
   page.getByRole('navigation', { name: 'Workspace' })
 
+export type Section =
+  'Benchmarks' | 'Agents' | 'Chat' | 'Troubleshoot' | 'Developer tools'
+
+export const sectionToggle = (page: Page, name: Section) =>
+  workspaceNav(page).locator('button.nav-section-label', { hasText: name })
+
+// Unfolds a sidebar section so its pages can be reached.
+export async function openSection(page: Page, name: Section) {
+  if (name === 'Developer tools') await openSection(page, 'Troubleshoot')
+  const toggle = sectionToggle(page, name)
+  if ((await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click()
+}
+
 const navGroup = (page: Page, name: string) =>
   workspaceNav(page).getByRole('group', { name, exact: true })
 
@@ -14,24 +28,30 @@ export const buildNav = (page: Page) => navGroup(page, 'Agents')
 
 export const benchmarkNav = (page: Page) => navGroup(page, 'Benchmarks')
 
-export const benchmarkPage = (
-  page: Page,
-  name: 'Overview' | 'Results' | 'Compare' | 'Trends',
-) => benchmarkNav(page).getByRole('button', { name, exact: true })
+type BenchmarkPage = 'Overview' | 'Results' | 'Compare' | 'Trends'
+
+export const benchmarkPage = (page: Page, name: BenchmarkPage) =>
+  benchmarkNav(page).getByRole('button', { name, exact: true })
+
+export async function openBenchmarkPage(page: Page, name: BenchmarkPage) {
+  await openSection(page, 'Benchmarks')
+  await benchmarkPage(page, name).click()
+}
 
 export const hoodSwitch = (page: Page) =>
   page.getByRole('switch', { name: /Developer tools/ })
 
+// The pages listed by the open section.
 export const primaryNavItems = (page: Page) =>
   workspaceNav(page).locator(
-    '.nav-chat-row > button:first-child, .nav-section:not(.nav-quiet) > button',
+    '.nav-chat-row > button:first-child, .nav-section:not(.nav-sub) > button:not(.nav-section-label)',
   )
 
 export const waitForLab = (page: Page) =>
   expect(page.locator('.chat-topbar')).toBeVisible()
 
 export const openBenchmarks = (page: Page) =>
-  benchmarkPage(page, 'Overview').click()
+  openBenchmarkPage(page, 'Overview')
 
 export const newBenchmark = (page: Page) =>
   page
@@ -52,10 +72,12 @@ export async function openSetupStep(
 
 export const openEvaluate = (page: Page) => openSetupStep(page, 'Run')
 
-export const openAgentLibrary = (page: Page) =>
-  workspaceNav(page)
+export async function openAgentLibrary(page: Page) {
+  await openSection(page, 'Agents')
+  await workspaceNav(page)
     .getByRole('button', { name: 'Browse agents', exact: true })
     .click()
+}
 
 // Returns to the chat page the way a saved link would, keeping the conversation.
 export const openChat = (page: Page) => followLink(page, '#chat')
@@ -96,10 +118,12 @@ export async function revealAgentActions(page: Page, label: string) {
 }
 
 // Published agents live in the sidebar under Agents -> "Published agents".
-export const openMadeInLab = (page: Page) =>
-  buildNav(page)
+export async function openMadeInLab(page: Page) {
+  await openSection(page, 'Agents')
+  await buildNav(page)
     .getByRole('button', { name: /^Published agents/ })
     .click()
+}
 
 // Follows an in-app link the way a click on a saved link would.
 export const followLink = (page: Page, hash: string) =>
@@ -107,13 +131,34 @@ export const followLink = (page: Page, hash: string) =>
     window.location.hash = link
   }, hash)
 
-export const openPerformance = (page: Page) =>
-  workspaceNav(page)
+export async function openPerformance(page: Page) {
+  await openSection(page, 'Troubleshoot')
+  await workspaceNav(page)
     .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
+}
+
+export async function openLiveMap(page: Page) {
+  await openSection(page, 'Troubleshoot')
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Live map/ })
+    .click()
+}
+
+export async function openSharedHistory(page: Page) {
+  await openSection(page, 'Developer tools')
+  await page.getByRole('button', { name: /^Shared history/ }).click()
+}
+
+export async function openRequestLog(page: Page) {
+  await openSection(page, 'Developer tools')
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Request log/ })
+    .click()
+}
 
 export const openExperiments = (page: Page) =>
-  benchmarkPage(page, 'Results').click()
+  openBenchmarkPage(page, 'Results')
 
 // The Run step shows a summary of what Configure set up; changes happen in Configure.
 export async function editConfiguration(page: Page) {

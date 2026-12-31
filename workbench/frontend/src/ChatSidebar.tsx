@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  ChevronDown,
+  ChevronRight,
   FlaskConical,
   Layers3,
   Library,
   MessageSquare,
-  Network,
   Plus,
   Stethoscope,
   X,
@@ -27,13 +28,9 @@ type Item = {
   onSelect?: () => void
 }
 
-type Group = {
-  id: string
-  label?: string
-  icon?: LucideIcon
-  items: Item[]
-  quiet?: boolean
-}
+type Section = { id: string; label: string; items: Item[] }
+
+type Group = Section & { icon: LucideIcon; sub?: Section }
 
 export function ChatSidebar({
   title,
@@ -144,7 +141,11 @@ export function ChatSidebar({
         if (opener instanceof HTMLElement && opener.getClientRects().length)
           opener.focus()
         else
-          sidebar.querySelector<HTMLElement>('[aria-current="page"]')?.focus()
+          // The current page's section may be folded; its header stands in.
+          (
+            sidebar.querySelector<HTMLElement>('[aria-current="page"]') ??
+            sidebar.querySelector<HTMLElement>('[data-active] > button')
+          )?.focus()
       }
     }
   }, [mobileOpen, onCloseMobile])
@@ -191,68 +192,115 @@ export function ChatSidebar({
       items: [
         page('architecture', { alertCount: troubleshootAlertCount }),
         page('performance'),
+        page('infrastructure'),
       ],
-    },
-    {
-      id: 'architecture',
-      icon: Network,
-      items: [page('infrastructure', { label: 'Architecture' })],
-    },
-    {
-      id: 'developer',
-      label: 'Developer tools',
-      quiet: true,
-      items: [
-        page('operations'),
-        page('log', { count: requestCount }),
-        ...(historyEnabled
-          ? [
-              page('history', {
-                label: ownerScoped ? 'Recent chats' : 'Shared history',
-                count: historyCount,
-                enabled: !historyBusy,
-                onSelect: onHistory,
-              }),
-            ]
-          : []),
-      ],
+      sub: {
+        id: 'developer',
+        label: 'Developer tools',
+        items: [
+          page('operations'),
+          page('log', { count: requestCount }),
+          ...(historyEnabled
+            ? [
+                page('history', {
+                  label: ownerScoped ? 'Recent chats' : 'Shared history',
+                  count: historyCount,
+                  enabled: !historyBusy,
+                  onSelect: onHistory,
+                }),
+              ]
+            : []),
+        ],
+      },
     },
   ]
+  const pages = (group: Group) => [...group.items, ...(group.sub?.items ?? [])]
   const wanted = activeNavItem(view, fromCompare)
   // A bookmarked agent page the sidebar leaves out highlights Browse agents.
   const listed = groups.some((group) =>
-    group.items.some((item) => item.view === wanted),
+    pages(group).some((item) => item.view === wanted),
   )
   const active = !listed && agentViews.includes(view) ? 'library' : wanted
-  const holdsActive = (group: Group) =>
-    group.items.some((item) => item.view === active)
+  const holdsActive = (items: Item[]) =>
+    items.some((item) => item.view === active)
 
   function choose(action: () => void) {
     action()
     onCloseMobile?.()
   }
 
-  function renderItem(item: Item, Icon?: LucideIcon) {
+  const alertBadge = (count: number) => (
+    <span className="nav-alert-badge">
+      <span aria-hidden="true">{count}</span>
+      <span className="visually-hidden">
+        {`${count} ${count === 1 ? 'alert' : 'alerts'}`}
+      </span>
+    </span>
+  )
+
+  // Where the current page lives. A new benchmark's steps belong to Benchmarks
+  // without being listed there.
+  const current = {
+    section:
+      groups.find((group) => holdsActive(pages(group)))?.id ??
+      (active === 'setup' ? 'benchmarks' : undefined),
+    sub: groups.find((group) => group.sub && holdsActive(group.sub.items))?.sub
+      ?.id,
+  }
+  // Sections open on the current page until a header is clicked.
+  const [browsed, setBrowsed] = useState<{
+    view: View
+    section?: string
+    sub?: string
+  }>()
+  if (browsed && browsed.view !== view) setBrowsed(undefined)
+  const shown = browsed ?? { view, ...current }
+
+  function renderHeader(
+    section: Section,
+    level: 'section' | 'sub',
+    Icon?: LucideIcon,
+  ) {
+    const open = shown[level] === section.id
+    const Chevron = open ? ChevronDown : ChevronRight
+    const alerts = section.items.reduce(
+      (total, item) => total + (item.alertCount ?? 0),
+      0,
+    )
+    return (
+      <button
+        type="button"
+        className="nav-section-label"
+        aria-expanded={open}
+        onClick={() =>
+          setBrowsed({ ...shown, [level]: open ? undefined : section.id })
+        }
+      >
+        {Icon && <Icon size={16} aria-hidden="true" />}
+        <span id={`nav-section-${section.id}`}>{section.label}</span>
+        {!open && current[level] === section.id && (
+          <span className="visually-hidden">current section</span>
+        )}
+        {!open && alerts > 0 && alertBadge(alerts)}
+        <Chevron className="nav-chevron" size={14} aria-hidden="true" />
+      </button>
+    )
+  }
+
+  function renderItem(item: Item) {
     const label = item.label ?? crumbs[item.view][1]
     return (
       <button
         key={item.view}
         type="button"
-        className={Icon ? 'nav-top' : undefined}
         disabled={item.enabled === false}
         aria-current={item.view === active ? 'page' : undefined}
         onClick={() => choose(item.onSelect ?? (() => onView(item.view)))}
         title={label}
       >
-        {Icon && <Icon size={16} aria-hidden="true" />}
         <span>{label}</span>
         {item.alertCount ? (
-          <span className="nav-alert-badge">
-            <span aria-hidden="true">{item.alertCount}</span>
-            <span className="visually-hidden">
-              {`${item.alertCount} ${item.alertCount === 1 ? 'alert' : 'alerts'}`}
-            </span>
-          </span>
+          alertBadge(item.alertCount)
         ) : item.count !== undefined ? (
           <small>{item.count}</small>
         ) : null}
@@ -339,45 +387,49 @@ export function ChatSidebar({
           type="button"
           className="nav-new-benchmark"
           aria-current={active === 'setup' ? 'page' : undefined}
-          onClick={() => choose(() => onView('connect'))}
+          onClick={() => {
+            setBrowsed(undefined)
+            choose(() => onView('connect'))
+          }}
         >
           <Plus size={16} aria-hidden="true" />
           <span>New benchmark</span>
         </button>
         <nav aria-label="Workspace">
-          {groups
-            .filter((group) => !group.quiet || hood || holdsActive(group))
-            .map((group) => {
-              const Icon = group.icon
-              return (
-                <div
-                  key={group.id}
-                  className={
-                    group.quiet ? 'nav-section nav-quiet' : 'nav-section'
-                  }
-                  role={group.label ? 'group' : undefined}
-                  aria-labelledby={
-                    group.label ? `nav-section-${group.id}` : undefined
-                  }
-                  data-active={holdsActive(group) ? 'true' : undefined}
-                >
-                  {group.label && (
-                    <div
-                      className="nav-section-label"
-                      id={`nav-section-${group.id}`}
-                    >
-                      {Icon && <Icon size={16} aria-hidden="true" />}
-                      {group.label}
-                    </div>
-                  )}
-                  {group.items.map((item) =>
-                    item.view === 'chat'
-                      ? chatRow(item)
-                      : renderItem(item, group.label ? undefined : Icon),
-                  )}
-                </div>
-              )
-            })}
+          {groups.map((group) => {
+            const { sub } = group
+            return (
+              <div
+                key={group.id}
+                className="nav-section"
+                role="group"
+                aria-labelledby={`nav-section-${group.id}`}
+                data-active={current.section === group.id ? 'true' : undefined}
+              >
+                {renderHeader(group, 'section', group.icon)}
+                {shown.section === group.id && (
+                  <>
+                    {group.items.map((item) =>
+                      item.view === 'chat' ? chatRow(item) : renderItem(item),
+                    )}
+                    {sub && (hood || holdsActive(sub.items)) && (
+                      <div
+                        className="nav-section nav-sub"
+                        role="group"
+                        aria-labelledby={`nav-section-${sub.id}`}
+                        data-active={
+                          current.sub === sub.id ? 'true' : undefined
+                        }
+                      >
+                        {renderHeader(sub, 'sub')}
+                        {shown.sub === sub.id && sub.items.map(renderItem)}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )
+          })}
         </nav>
         <div className="sidebar-footer">
           {hood && foundryPortal && (
@@ -388,7 +440,7 @@ export function ChatSidebar({
           <label className="hood-switch">
             <span>
               Developer tools
-              <small>{hood ? 'Operations & logs' : 'Off'}</small>
+              <small>{hood ? 'Under Troubleshoot' : 'Off'}</small>
             </span>
             <input
               type="checkbox"

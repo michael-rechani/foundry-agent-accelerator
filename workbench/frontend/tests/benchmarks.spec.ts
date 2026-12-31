@@ -8,6 +8,7 @@ import {
   benchmarkPage,
   followLink,
   openBenchmarks,
+  openSection,
   openSetupStep,
   revealAgentActions,
   setupSteps,
@@ -594,6 +595,7 @@ for (const entry of ['Chat', 'Browse agents', 'Connect'] as const) {
         page.getByRole('region', { name: 'What will run' }),
       ).toContainText('support-agent v3')
     } else {
+      await openSection(page, entry === 'Chat' ? 'Chat' : 'Agents')
       await workspaceNav(page)
         .getByRole('button', {
           name: entry === 'Chat' ? 'Conversation' : entry,

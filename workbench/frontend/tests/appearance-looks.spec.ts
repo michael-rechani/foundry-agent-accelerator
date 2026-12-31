@@ -220,7 +220,9 @@ test('the Console look styles the sidebar buttons', async ({ page }) => {
   await openCreation(page)
   const { current, mono } = await page.evaluate(() => {
     const root = document.documentElement
-    const first = document.querySelector('.chat-sidebar nav button')!
+    const first = document.querySelector(
+      '.chat-sidebar nav .nav-section > button:not(.nav-section-label)',
+    )!
     const measure = (look: string) => {
       root.dataset.look = look
       const style = getComputedStyle(first)

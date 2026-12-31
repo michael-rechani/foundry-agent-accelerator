@@ -31,22 +31,23 @@ and `/#benchmarks/pricing` respectively. Other page links include
 `/#create` (**Agents** > **Start from a template**), `/#created`
 (**Agents** > **Published agents**), `/#architecture` or `/#troubleshoot`
 (**Troubleshoot** > **Live map**, directly reachable even when **Developer
-tools** is off), `/#infrastructure` (**Architecture**), `/#operations`
+tools** is off), `/#infrastructure` (**Troubleshoot** > **Architecture**), `/#operations`
 (**Operations**), `/#logs` (**Request log**), and `/#history`
 (**Recent chats** / **Shared history**). Older bookmarks keep working. Unknown
 bookmarks (`/#agents`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
 `/#review-...`) fall back gracefully to **Chat**.
 
-The navigation has these areas:
+The sidebar has four sections. Click a section to unfold or fold its pages;
+this doesn't leave the page you're on. Then select a page. The section that
+holds the current page opens by itself, and the Lab doesn't remember which
+sections you unfolded.
 
-| Area | What's in it |
+| Section | What's in it |
 | --- | --- |
-| **Benchmarks** | **Overview**, **Results**, **Compare**, **Trends**, and a **New benchmark** button. **Improve** opens from **Results** or **Compare**. |
+| **Benchmarks** | **Overview**, **Results**, **Compare**, and **Trends**. The **New benchmark** button sits above the sections, and **Improve** opens from **Results** or **Compare**. |
 | **Agents** | **Browse agents**, **Design in plain English**, **Start from a template**, and **Published agents**. |
-| **Chat** | **Conversation** and **Voice Live**. |
-| **Troubleshoot** | The live map, and **Performance & pricing**. |
-| **Architecture** | The infrastructure map. |
-| **Developer tools** | Diagnostics and technical detail. |
+| **Chat** | **Conversation**, **Voice Live**, and your latest saved chats. |
+| **Troubleshoot** | **Live map**, **Performance & pricing**, **Architecture** (the infrastructure map), and, with **Developer tools** on, a **Developer tools** subsection for diagnostics. |
 
 See the
 [Benchmarks overview screenshot](images/screenshots/lab-benchmarks-overview-dark.png).
@@ -95,15 +96,18 @@ See the
   (`/#build`, Agent designer + Split-Pane Live Agent Canvas), start from a
   template (`/#create`, when creation is on), and see published agents
   (`/#created`, when creation is on).
-- **Troubleshoot:** the live map, and **Performance & pricing**.
+- **Troubleshoot:** the live map, **Performance & pricing**, and
+  **Architecture**.
 
 Toggle **Developer tools** at the bottom of the sidebar to show models, token
 counts, execution details, setup commands, the diagnostics pages (**Operations**,
 **Request log**, and **Recent chats** / **Shared history** when history is
-enabled), and **Open project in Foundry** links (requires
-`WORKBENCH_FOUNDRY_PROJECT_ID`). **Benchmarks**, **Agents**, **Chat**,
-**Troubleshoot**, and **Architecture** stay available even when **Developer
-tools** is off. The Lab remembers your toggle choice in this browser.
+enabled) in a **Developer tools** subsection under **Troubleshoot**, and
+**Open project in Foundry** links (requires
+`WORKBENCH_FOUNDRY_PROJECT_ID`). **Benchmarks**, **Agents**, **Chat**, and
+**Troubleshoot** stay available even when **Developer tools** is off. A direct
+link to a diagnostics page shows the subsection either way. The Lab remembers
+your toggle choice in this browser.
 
 | Section | Page | What you do there |
 | --- | --- | --- |

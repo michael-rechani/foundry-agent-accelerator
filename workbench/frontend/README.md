@@ -77,13 +77,15 @@ setup there rather than copying it into a spec.
 (**Conversation** and **Voice Live**), **Benchmarks** (**Overview**, **Results**,
 **Compare**, **Trends**, and the **New benchmark** steps), **Agents** (**Browse
 agents**, **Design in plain English**, **Start from a template**, **Published
-agents**), **Troubleshoot** (**Live map**, **Performance & pricing**),
-**Architecture**, and **Developer tools** (**Operations**, **Request log**, and
-**Recent chats** / **Shared history**).
-`ChatSidebar.tsx` renders those groups, one **New benchmark** button, the latest
-saved chats under **Chat** (only when history is on), and a
-**Developer tools** switch (`under-the-hood.ts`) that reveals the developer
-pages and `hood-only` technical metadata. `LabGuide.tsx` surfaces real add-on
+agents**), and **Troubleshoot** (**Live map**, **Performance & pricing**,
+**Architecture**, and the **Developer tools** subsection: **Operations**,
+**Request log**, and **Recent chats** / **Shared history**).
+`ChatSidebar.tsx` renders those four sections as disclosure buttons that unfold
+without navigating (the current page's section opens by itself, and nothing is
+persisted), one **New benchmark** button, the latest saved chats under **Chat**
+(only when history is on), and a **Developer tools** switch
+(`under-the-hood.ts`) that reveals the developer pages and `hood-only`
+technical metadata. `LabGuide.tsx` surfaces real add-on
 packages from `add-on-catalog.json`, which
 `python addons/build_catalog.py --write` generates from the manifests in
 `addons/` without making any API calls.

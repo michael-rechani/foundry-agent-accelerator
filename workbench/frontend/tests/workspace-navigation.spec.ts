@@ -6,6 +6,7 @@ import {
   followLink,
   openBuild,
   openChat,
+  openSection,
   workspaceNav,
 } from './helpers/navigation'
 
@@ -65,6 +66,7 @@ test('workspace pages update their links and support reload and Back/Forward', a
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
+  await openSection(page, 'Troubleshoot')
   const liveMap = workspaceNav(page).getByRole('button', { name: /^Live map/ })
   await liveMap.click()
   await expect(page).toHaveURL(/#architecture$/)
