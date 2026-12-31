@@ -42,6 +42,9 @@ Pull request numbers link to the full discussion.
   Finance & Billing, Document Assistant, Purchasing & Orders). Where the Lab
   copy and the Foundry copy are both listed, a tag says "Runs in the Lab" or
   "In your Foundry". IDs and Foundry agent names don't change.
+- Compared runs that share a name keep the readable agent name next to their
+  date and time, and Results shows "Agent library", "Hosted agents" and
+  "Support triage" instead of internal IDs.
 - An open comparison shows its verdict first, with the run picker behind
   **Change runs** and **Track regressions** below. An inconclusive result says so
   once, with the next step.

@@ -175,6 +175,13 @@ function Picker({
     singles.some((group) => picked.includes(group.runs[0].id))
   const runRow = (run: CompareRun, extra?: string[], title?: string) => {
     const checked = picked.includes(run.id)
+    const tag = tagFor(run.agent ?? run.label)
+    // "Runs in the Lab" already says where a Lab run was made.
+    const detail = runDetail(
+      tag === 'Runs in the Lab' && run.origin === 'lab'
+        ? { ...run, origin: null }
+        : run,
+    )
     return (
       <li key={run.id}>
         <label className="cmp-run" title={title}>
@@ -188,12 +195,7 @@ function Picker({
           <span>
             <strong>{run.label}</strong>
             <small>
-              {[
-                runWhen(run),
-                tagFor(run.agent ?? run.label),
-                ...(extra ?? []),
-                runDetail(run),
-              ]
+              {[runWhen(run), tag, ...(extra ?? []), detail]
                 .filter(Boolean)
                 .join(' · ')}
             </small>
