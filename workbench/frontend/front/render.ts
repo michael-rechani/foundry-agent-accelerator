@@ -156,7 +156,7 @@ export function renderResult(evidence: Evidence) {
   <header class="result-head">
     <p class="kicker">Recorded result, ${longDate(agent.recordedOn)}</p>
     <h2 id="result-title">Both passed every run. Cost and time were far apart.</h2>
-    <p>One ${escape(agent.label.toLowerCase())} on two model setups, given the same ${agent.tests} tests ${agent.repeats} times each.</p>
+    <p>The ${escape(agent.label)} agent on two model setups, given the same ${agent.tests} tests ${agent.repeats} times each.</p>
   </header>
   <div class="matchup">
     ${side(router, 'a')}

@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs'
 
 export const reportFiles = {
-  'customer-support-escalation': 'Customer support agent',
-  'finance-contract-control': 'Finance contract agent',
+  'customer-support-escalation': 'Customer Support',
+  'finance-contract-control': 'Finance & Billing',
 } as const
 
 export const testNames: Record<string, string> = {

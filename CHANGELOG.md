@@ -32,6 +32,8 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- The public front page uses the Lab's agent names, Customer Support and
+  Finance & Billing, and its screenshots show the current Lab
 - Demo screens read more plainly: Compare lists test sets you can compare first
   and folds away those with one run, safety runs say how many attacks were
   resisted, typed questions show as "Question 1", a report counts answers rather
