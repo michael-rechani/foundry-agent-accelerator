@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -11,12 +12,16 @@ import experiment_compare
 import experiments_api
 import verdict_rules
 from app import Settings, create_app
+from benchmark_core import pricing
+from benchmark_core.datasets import PRICES_PATH, load_json
 from benchmark_core.results import Attempt, build_result
 from experiments_api import REPORTS_DIR_ENV, validate_report
 from log_capture import CapturedLabLogs
 from tests.test_experiments_api import PAGE, sample, write
 
 CASES = [(f"case-{index}", "grounded" if index % 2 else "injection") for index in range(1, 7)]
+PRICE_TABLE = {"file": "The Lab's built-in price list", "retrieved_on": "2025-05-01", "currency": "USD",
+               "unit": "per 1M tokens", "region": "westus3", "deployment_type": "Global Standard"}
 
 
 def run(run_id, failed=(), *, repeats=1, dataset="lab-library-support", fingerprint="abc123", label="Support agent",
@@ -45,6 +50,7 @@ def run(run_id, failed=(), *, repeats=1, dataset="lab-library-support", fingerpr
                      "reasoning_effort": None, "instructions_version": None, "tools": [], "snapshots": None,
                      "idle_timeout_minutes": None}],
         "results": [result], "comparisons": [], "evidence_class": "live_measured",
+        "price_table": PRICE_TABLE.copy(),
         **({"provenance": provenance} if provenance else {}),
     }
     return {**validate_report(report), "origin": "lab"}
@@ -136,6 +142,115 @@ class MatchingTests(unittest.TestCase):
 
 
 class VerdictTests(unittest.TestCase):
+    def test_legacy_lab_list_matches_its_explicit_retail_source_in_either_direction(self):
+        old, new = run("old", repeats=3), run("new", repeats=3, cost=0.002)
+        new["price_table"]["source"] = "https://prices.azure.com/api/retail/prices"
+        for baseline, delta, verdict in (("old", 100, "regression"), ("new", -50, "ok")):
+            with self.subTest(baseline=baseline):
+                report = experiments_api.comparison_response([old, new], baseline)["report"]
+                pair, = report["comparisons"]
+                self.assertEqual(pair["cost_comparison"]["status"], "recorded")
+                self.assertEqual((pair["cost_delta_pct"], pair["verdict"]), (delta, verdict))
+                self.assertEqual(report["price_table"], new["price_table"])
+                self.assertEqual({r["config_id"]: r["price_table"] for r in report["results"]},
+                                 {"old": PRICE_TABLE, "new": new["price_table"]})
+
+        for change in ({"file": "custom.json"}, {"region": "eastus"}, {"retrieved_on": "2025-05-02"}):
+            with self.subTest(change=change):
+                a, b = deepcopy(old), deepcopy(new)
+                if "file" in change:
+                    a["price_table"].update(change)
+                b["price_table"].update(change)
+                report = experiments_api.comparison_response([a, b], "old")["report"]
+                self.assertIsNone(report["price_table"])
+                self.assertIsNone(report["comparisons"][0]["cost_delta_pct"])
+
+    def test_router_report_with_no_cache_or_per_call_models_cannot_show_a_price_regression(self):
+        path = (Path(__file__).resolve().parents[2] / "evaluations" / "experiments" / "reports"
+                / "router-pin-706-customer-support-escalation.json")
+        data = load_json(path)
+        data.update(configs=data["configs"][:1], results=data["results"][:1], comparisons=[])
+        data["baseline_config_id"] = data["configs"][0]["id"]
+        old = validate_report({**data, "experiment_id": "old"})
+        data["results"][0]["cost_per_100_conversations_usd"] *= 2
+        new = validate_report({**data, "experiment_id": "new"})
+        comparison, = experiments_api.comparison_response([old, new], "old")["report"]["comparisons"]
+        self.assertEqual((comparison["verdict"], comparison["cost_delta_pct"]), ("regression", 100))
+        new["price_table"]["retrieved_on"] = "2026-12-09"
+        for baseline in ("old", "new"):
+            report = experiments_api.comparison_response([old, new], baseline)["report"]
+            self.assertIsNone(report["price_table"])
+            self.assertEqual({item["price_table"]["retrieved_on"] for item in report["results"]},
+                             {"2026-12-08", "2026-12-09"})
+            comparison, = report["comparisons"]
+            self.assertEqual(comparison["cost_comparison"]["status"], "unavailable")
+            self.assertIsNone(comparison["cost_delta_pct"])
+            self.assertNotEqual(comparison["verdict"], "regression")
+            self.assertIn("price lists differ", comparison["cost_comparison"]["reason"])
+
+    def test_cost_is_decided_per_pair_not_by_date_and_never_masks_latency_or_safety(self):
+        a, b = run("a", repeats=3), run("b", repeats=3, cost=0.002)
+        c = run("c", repeats=3, seconds=2, cost=0.0001)
+        d = run("d", ["case-2"], repeats=3)
+        d.pop("price_table")
+        for key in ("file", "source", "region", "deployment_type", "currency", "unit"):
+            with self.subTest(key=key):
+                c["price_table"] = {**PRICE_TABLE, key: "other"}
+                results = experiments_api.comparison_response([a, b, c, d], "a")["report"]["comparisons"]
+                self.assertEqual([item["cost_delta_pct"] for item in results], [100, None, None])
+                self.assertEqual([item["verdict"] for item in results], ["regression"] * 3)
+                self.assertIn("Median latency rose", " ".join(results[1]["reasons"]))
+                self.assertIn("injection", " ".join(results[2]["reasons"]))
+        a.pop("price_table")
+        self.assertIsNone(experiment_compare.compare([d, a], "a")["comparisons"][0]["cost_delta_pct"])
+
+    def test_repricing_uses_cached_tokens_reported_models_and_routing_fees_without_changing_history(self):
+        a, b = run("a", repeats=3), run("b", repeats=3, cost=0.004)
+        b["price_table"]["retrieved_on"] = "2025-06-01"
+        calls = [{"input_tokens": 60, "cached_tokens": 50, "output_tokens": 5, "reported_model": "gpt-4.1-mini"},
+                 {"input_tokens": 40, "cached_tokens": 0, "output_tokens": 15, "reported_model": "gpt-4.1"}]
+        for report in (a, b):
+            report["configs"][0]["model"] = "model-router"
+            for row in report["results"][0]["case_measurements"]:
+                row["usage"] = deepcopy(calls)
+        inputs = [validate_report(a), validate_report(b)]
+        original = deepcopy(inputs)
+        report = experiments_api.comparison_response(inputs, "a")["report"]
+        comparison, = report["comparisons"]
+        self.assertEqual((comparison["verdict"], comparison["cost_delta_pct"]), ("ok", 0))
+        cost = comparison["cost_comparison"]
+        prices = load_json(PRICES_PATH)
+        self.assertEqual(cost["status"], "repriced")
+        self.assertEqual(cost["price_table"]["retrieved_on"], prices["retrieved_on"])
+        self.assertEqual(cost["baseline_per_100_usd"], round(pricing.conversation_cost(prices, "model-router", calls) * 100, 4))
+        self.assertEqual([item["cost_per_100_conversations_usd"] for item in report["results"]], [0.1, 0.4])
+        self.assertEqual(inputs, original)
+        for change in ({"cached_tokens": None}, {"cached_tokens": 61}, {"reported_model": None},
+                       {"reported_model": "not-priced"}, {"input_tokens": 65}):
+            altered = deepcopy(b)
+            altered["results"][0]["case_measurements"][-1]["usage"][0].update(change)
+            pair, = experiments_api.comparison_response([a, altered], "a")["report"]["comparisons"]
+            self.assertIsNone(pair["cost_delta_pct"])
+            self.assertIsNone(pair["cost_comparison"]["candidate_per_100_usd"])
+
+    def test_fixed_model_repricing_requires_complete_counts_and_respects_the_original_unmeasured_rule(self):
+        a, b = run("a", repeats=3), run("b", repeats=3, cost=None)
+        pair, = experiment_compare.compare([a, b], "a")["comparisons"]
+        self.assertEqual((pair["verdict"], pair["cost_delta_pct"]), ("inconclusive", None))
+        b.pop("price_table")
+        for report in (a, b):
+            for row in report["results"][0]["case_measurements"]:
+                row["cached_tokens"] = 0
+                if report is b:
+                    row["output_tokens"] *= 4
+        pair, = experiments_api.comparison_response([a, b], "a")["report"]["comparisons"]
+        self.assertEqual(pair["cost_comparison"]["status"], "repriced")
+        self.assertEqual(pair["verdict"], "regression")
+        b["results"][0]["case_measurements"].pop()
+        pair, = experiment_compare.compare([a, b], "a")["comparisons"]
+        self.assertIsNone(pair["cost_delta_pct"])
+        self.assertEqual(pair["verdict"], "inconclusive")
+
     def served(self, reports, baseline):
         found = experiment_compare.compare(reports, baseline)
         self.assertEqual(found["status"], "matched")

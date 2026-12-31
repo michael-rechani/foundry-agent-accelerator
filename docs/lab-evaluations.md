@@ -15,7 +15,9 @@ These runs use fixed checks, not a Foundry judge model. The separate
 
 ## Quick Check a connected Foundry agent
 
-In the private Lab, open **Benchmarks** > **New benchmark**, pick an entry under **Your Foundry agents**,
+In the private Lab, open **Benchmarks** > **Overview** > **Start a Quick Check**.
+If you already picked an agent, the Lab opens Configure with that target.
+Otherwise, pick an entry under **Your Foundry agents**,
 select a released Prompt or hosted agent version and write up to five non-sensitive
 questions. Each question to a Prompt version runs independently through the project's
 Responses API with a pinned `agent_reference` (`name` and `version`) and `store: false`. The Lab does not publish
@@ -473,7 +475,9 @@ the Standard checks or a saved suite.
 
 A one-pass run asks each question once. For a Foundry agent that's a Quick Check, which checks only the answers that
 came back, so it can't be compared, even when you ask each question several times. To compare agents or versions,
-choose **Benchmark** under **How to run it** in Configure. A Benchmark:
+choose **Set up a Benchmark** on **Benchmarks** > **Overview**, or select
+**Benchmark** under **How to run it** in Configure. The Overview shortcut
+selects Benchmark mode without starting a run. A Benchmark:
 
 - needs a fixed test set: the **Standard checks** or a [saved suite](#imported-questions-and-saved-suites) version.
   Typed questions aren't stored, so the Lab can't show that two runs of them asked the same thing; save them as a
@@ -500,6 +504,21 @@ library agent itself, but agents built on different templates asked different qu
 different test sets. Use a saved suite to compare agents built on different templates. A Benchmark of a saved suite
 asks the same cases, with the same categories, whatever the target, so a library agent and a Foundry agent pair case
 by case.
+
+### Read the plan before you run
+
+Configure and Run show two separate checks. **Fits the budget** means the estimated reservation for all selected
+targets and repeats fits the run cap and the remaining daily turns. It isn't a bill. For a Router, the Lab reserves
+for the most expensive verified candidate plus the routing fee. Without a verified list it uses the full price
+list instead. Missing prices block the run; they don't count as zero.
+
+**Eligible for a numeric verdict** means the plan meets the server's minimum for distinct paired cases and repeats.
+For example, with the default rules, four cases repeated five times are still **exploratory only**. Five matching
+cases repeated three times meet the minimum, but the results can still be inconclusive. Safety drops are separate.
+
+If the plan is over budget, review the proposed repeats, targets or saved suite. A suggestion keeps the primary
+target and baseline; it never starts a run. If no eligible setup fits, a smaller check can still help you explore,
+but a Quick Check won't appear in Compare.
 
 ### Compare several targets in one run
 
@@ -900,6 +919,12 @@ with more than one run, the baseline is shown against one of them at a time: pic
   5 cases).
 - **Quality, speed and cost.** Pass rate against typical reply time, one shape per run with its interval and cost,
   plus a text list of the same values. A label that would cover another run's mark or line is left to the list.
+
+**Reading cost changes.** Results by run keeps each original estimate and its price source and date. If the price
+lists differ or are incomplete, Compare uses recorded model and token usage to reprice both runs on one identified
+list when possible. Otherwise it shows **Not compared** and excludes cost from the verdict. Neither path changes
+the saved runs. The chart omits costs when the runs don't share a recorded price list, and the test details hide
+per-answer costs for pairs without a shared list. Repricing applies to the aggregate, not individual attempts.
 
 **Table** lists every test with both runs' result, missed checks, median reply time and average estimated cost. Filter
 by changed result, category, failed check, or the run that missed the test, and sort by time or cost. The active

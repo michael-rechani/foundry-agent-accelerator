@@ -103,10 +103,13 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px 24px;
-  align-items: end;
+  align-items: center;
 }
 
-.benchmark-intro > div > p,
+.benchmark-intro h1 {
+  margin: 0;
+}
+
 .benchmark-lede {
   font-size: 18px;
 }
@@ -142,7 +145,7 @@
 }
 
 .benchmark-levels {
-  margin-top: 28px;
+  margin-top: 20px;
 }
 
 .benchmark-levels dl,
@@ -152,8 +155,8 @@
 
 .benchmark-levels dl > div {
   display: grid;
-  grid-template-columns: minmax(102px, 1fr) minmax(0, 3.5fr) minmax(110px, 1fr);
-  align-items: baseline;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) 180px;
+  align-items: center;
   gap: 16px;
   padding-block: 16px;
   border-top: 1px solid var(--line);
@@ -172,10 +175,9 @@
   color: var(--text-secondary);
 }
 
-.benchmark-levels .benchmark-level-status {
-  color: var(--muted);
-  font-size: 13px;
-  text-align: end;
+.benchmark-levels button {
+  width: 100%;
+  justify-content: center;
 }
 
 .benchmark-upcoming {
@@ -737,6 +739,22 @@
   font-size: 14px;
 }
 
+.first-run-done .first-run-body {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+
+.first-run-done,
+.first-run-later {
+  padding-block: 10px;
+}
+
+.benchmark-section-heading h2 {
+  margin-right: auto;
+}
+
 .first-run-actions {
   display: flex;
   flex-wrap: wrap;
@@ -745,8 +763,10 @@
   margin-top: 10px;
 }
 
-.first-run-actions .benchmark-action {
-  margin-top: 0;
+.first-run-actions .inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .first-run-after li {

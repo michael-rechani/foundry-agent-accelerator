@@ -10,6 +10,7 @@ import re
 
 import scoring_contract
 import verdict_rules
+from benchmark_core.comparison_cost import shared_price_table
 
 MIN_RUNS = 2
 MAX_RUNS = 4
@@ -134,7 +135,7 @@ def merged_report(reports, baseline_id):
     for report, label in zip(ordered, labels, strict=True):
         run_id = report["experiment_id"]
         configs.append({**report["configs"][0], "id": run_id, "label": label})
-        results.append({**report["results"][0], "config_id": run_id})
+        results.append({**report["results"][0], "config_id": run_id, "price_table": report.get("price_table")})
         for name, size in report["dataset"]["categories"].items():
             categories[name] = max(size, categories.get(name, 0))
         limits += [item for item in report["limits"] if item not in limits]
@@ -155,7 +156,7 @@ def merged_report(reports, baseline_id):
         "comparisons": [],
         "limits": limits[:50],
         "thresholds": verdict_rules.thresholds_from(),
-        "price_table": baseline.get("price_table"),
+        "price_table": shared_price_table([result["price_table"] for result in results]),
         "evidence_class": baseline.get("evidence_class"),
         "provenance": None,
     }

@@ -281,6 +281,8 @@ export type ExperimentResult = {
   cold_start_s: number | null
   tokens: { input_mean: number | null; output_mean: number | null } | null
   cost_per_100_conversations_usd: number | null
+  // A saved run in Compare keeps its own historical basis, even when it is unknown.
+  price_table?: PriceTable | null
   case_measurements?: CaseMeasurement[]
   failed_cases: FailedCase[]
   // Every question's outcome, counted. Older reports do not have it.
@@ -305,6 +307,13 @@ export type Comparison = {
   pass_rate_delta: number | null
   latency_p50_delta_pct: number | null
   cost_delta_pct: number | null
+  cost_comparison?: {
+    status: 'recorded' | 'repriced' | 'unavailable'
+    price_table: PriceTable | null
+    baseline_per_100_usd: number | null
+    candidate_per_100_usd: number | null
+    reason: string | null
+  }
   // undefined means the report does not have the field; null means it was not measured.
   cold_start_delta_pct: number | null | undefined
   category_deltas: Record<string, number | null> | null
@@ -335,6 +344,7 @@ export type Source = { kind: string | null; ref: string; note: string | null }
 
 export type PriceTable = {
   file: string | null
+  source?: string | null
   retrieved_on: string | null
   currency: string | null
   unit: string | null
@@ -743,6 +753,9 @@ function parseResult(
     cost_per_100_conversations_usd: measured(
       value.cost_per_100_conversations_usd,
     ),
+    ...('price_table' in value
+      ? { price_table: parsePriceTable(value.price_table) }
+      : {}),
     case_measurements: Array.isArray(value.case_measurements)
       ? value.case_measurements.map((row) =>
           parseCaseMeasurement(row, recorded),
@@ -818,6 +831,7 @@ function parseBootstrap(value: unknown): Bootstrap | undefined {
 
 function parseComparison(value: unknown): Comparison {
   if (!isObject(value)) fail('A comparison')
+  const cost = isObject(value.cost_comparison) ? value.cost_comparison : null
   const bootstrap = isObject(value.paired_pass_rate)
     ? parseBootstrap(value.paired_pass_rate.bootstrap)
     : undefined
@@ -827,7 +841,23 @@ function parseComparison(value: unknown): Comparison {
     vs: text(value.vs, 'A comparison baseline'),
     pass_rate_delta: measured(value.pass_rate_delta),
     latency_p50_delta_pct: measured(value.latency_p50_delta_pct),
-    cost_delta_pct: measured(value.cost_delta_pct),
+    cost_delta_pct:
+      cost?.status === 'unavailable' ? null : measured(value.cost_delta_pct),
+    ...(cost
+      ? {
+          cost_comparison: {
+            status: choice(
+              cost.status,
+              ['recorded', 'repriced', 'unavailable'] as const,
+              'A cost comparison',
+            ),
+            price_table: parsePriceTable(cost.price_table),
+            baseline_per_100_usd: measured(cost.baseline_per_100_usd),
+            candidate_per_100_usd: measured(cost.candidate_per_100_usd),
+            reason: optionalText(cost.reason),
+          },
+        }
+      : {}),
     cold_start_delta_pct:
       'cold_start_delta_pct' in value
         ? measured(value.cold_start_delta_pct)
@@ -888,6 +918,7 @@ function parsePriceTable(value: unknown): PriceTable | null {
   if (!isObject(value)) return null
   const table: PriceTable = {
     file: optionalText(value.file),
+    source: optionalText(value.source),
     retrieved_on: optionalText(value.retrieved_on),
     currency: optionalText(value.currency),
     unit: optionalText(value.unit),

@@ -67,6 +67,10 @@ export type TestSet = {
   label: string
   description: string
   caseCount: number
+  distinctCaseCount?: number
+  fingerprint?: string
+  perAnswerUsdAtMost?: number | null
+  routerBound?: 'verified' | 'full'
   estimate: Estimate
   own: OwnQuestions | null
   // How many of this agent's recent runs the likely cost was measured from, or 0 when it is assumed.
@@ -168,6 +172,9 @@ export type EvaluateStatus = {
   reason: string
   perRunCapUsd: number | null
   remainingTurns: number | null
+  verdictMinimum?: { cases: number; repeats: number }
+  benchmarkMinRepeats?: number
+  maxSuiteCases?: number
   // The connected Foundry project's name, when the Lab has one.
   foundryProject: string
   // Present only when a Lab admin lets people keep question and answer text.
@@ -223,6 +230,9 @@ const optionalAmount = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? value
     : null
+
+const positiveCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 
 function list(value: unknown, what: string): unknown[] {
   if (!Array.isArray(value)) fail(what)
@@ -328,6 +338,18 @@ export function parseTestSets(value: unknown): TestSet[] {
       label: text(item.label, 'A test set name'),
       description: optionalText(item.description),
       caseCount: Math.round(amount(item.caseCount, 'A test set size')),
+      ...(positiveCount(item.distinctCaseCount)
+        ? { distinctCaseCount: item.distinctCaseCount }
+        : {}),
+      ...(item.fingerprint
+        ? { fingerprint: optionalText(item.fingerprint) }
+        : {}),
+      ...(item.perAnswerUsdAtMost !== undefined
+        ? { perAnswerUsdAtMost: optionalAmount(item.perAnswerUsdAtMost) }
+        : {}),
+      ...(item.routerBound === 'verified' || item.routerBound === 'full'
+        ? { routerBound: item.routerBound }
+        : {}),
       estimate: parseEstimate(item.estimate),
       likelyFromRuns: Math.round(optionalAmount(item.likelyFromRuns) ?? 0),
       own:
@@ -453,12 +475,25 @@ export function parseSavedRuns(value: unknown): SavedRun[] {
 export function parseStatus(value: unknown): EvaluateStatus {
   if (!isObject(value)) fail('The status')
   const budget = isObject(value.budget) ? value.budget : {}
+  const minimum = value.verdictMinimum
   return {
     enabled: value.enabled === true,
     paused: value.paused === true,
     reason: optionalText(value.reason),
     perRunCapUsd: optionalAmount(value.perRunCapUsd),
     remainingTurns: optionalAmount(budget.remainingTurns),
+    ...(isObject(minimum) &&
+    positiveCount(minimum.cases) &&
+    positiveCount(minimum.repeats)
+      ? { verdictMinimum: { cases: minimum.cases, repeats: minimum.repeats } }
+      : {}),
+    ...(positiveCount(value.benchmarkMinRepeats) &&
+    value.benchmarkMinRepeats <= MAX_REPEATS
+      ? { benchmarkMinRepeats: value.benchmarkMinRepeats }
+      : {}),
+    ...(positiveCount(value.maxSuiteCases)
+      ? { maxSuiteCases: value.maxSuiteCases }
+      : {}),
     foundryProject: optionalText(value.foundryProject),
     keepText: isObject(value.keepText)
       ? {
@@ -638,8 +673,9 @@ export function questionsProblem(
 
 // How many times a Quick Check can ask each question; the server allows the same.
 export const MAX_REPEATS = 5
-// A Benchmark asks every question at least this often: the verdict rules need 3 repeats.
-export const BENCHMARK_MIN_REPEATS = 3
+// Older servers only accept Benchmarks with at least three repeats. Never infer verdict rules from this.
+export const benchmarkFloor = (status: EvaluateStatus | null) =>
+  status?.benchmarkMinRepeats ?? 3
 
 // The estimate for what will run: the set as listed, or the person's questions at the per-question price, once for
 // every time each question is asked.
@@ -656,7 +692,13 @@ export function estimateFor(
       calls: set.estimate.calls * repeats,
       callsAtMost: times(set.estimate.callsAtMost),
       usdLikely: times(set.estimate.usdLikely),
-      usdAtMost: times(set.estimate.usdAtMost),
+      // Match the server's multiplication order at the exact cap.
+      usdAtMost:
+        set.perAnswerUsdAtMost === undefined
+          ? times(set.estimate.usdAtMost)
+          : set.perAnswerUsdAtMost === null || set.estimate.usdAtMost === null
+            ? null
+            : set.perAnswerUsdAtMost * (set.caseCount * repeats),
     }
   }
   const { perQuestion } = set.own

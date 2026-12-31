@@ -1267,12 +1267,26 @@ export default function ChatWorkspace() {
               setEvaluateAgent('')
               setView('configure')
             }}
-            onConfigureRun={(item) => {
-              const next = draftForRun(benchmarkDraft, item.agent)
-              setBenchmarkDraft(next)
-              setEvaluateAgent(next.agent)
+            onSetup={(mode, item) => {
+              const next = item
+                ? draftForRun(benchmarkDraft, item.agent)
+                : benchmarkDraft
+              const benchmark = mode === 'benchmark'
+              updateBenchmarkDraft({
+                ...next,
+                benchmark,
+                testSet: benchmark && !next.suite ? 'standard' : 'custom',
+                repeats: benchmark ? next.repeats : 1,
+                compareWith: benchmark ? next.compareWith : [],
+                baseline: benchmark ? next.baseline : '',
+              })
               setEvaluateRunId('')
-              setView('configure')
+              setEvaluateComparisonId('')
+              setView(
+                mode === 'choose' || (!benchmark && !next.agent)
+                  ? 'connect'
+                  : 'configure',
+              )
             }}
             onRecorded={() => {
               setEvaluateRunId('')

@@ -31,6 +31,9 @@ export const testSets = [
     label: 'Standard check',
     description: 'The reviewed test questions for this kind of agent.',
     caseCount: 5,
+    distinctCaseCount: 5,
+    fingerprint: '0123456789abcdef',
+    perAnswerUsdAtMost: 0.04,
     estimate: { calls: 10, callsAtMost: 12, usdLikely: 0.05, usdAtMost: 0.2 },
   },
   {
@@ -56,6 +59,8 @@ export const openStatus = {
   enabled: true,
   paused: false,
   perRunCapUsd: 1,
+  benchmarkMinRepeats: 3,
+  verdictMinimum: { cases: 5, repeats: 3 },
   budget: { remainingTurns: 200 },
 }
 

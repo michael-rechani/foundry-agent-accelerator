@@ -2,7 +2,12 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Each run's numbers and words come from buildExport, so they match the single-report export and
 // follow the same redaction. Hidden runs are numbered in the order the page shows them.
-import type { ExperimentReport, Verdict } from '../../experiments.ts'
+import {
+  dollars,
+  type ExperimentReport,
+  type PriceTable,
+  type Verdict,
+} from '../../experiments.ts'
 import {
   agentHider,
   buildExport,
@@ -20,8 +25,10 @@ import {
 } from '../../evaluate-report/report-export.ts'
 import { caseOutcomes, subjectOf } from '../../evaluate-report/report-model.ts'
 import {
+  costExplanation,
   deltaRows,
   pairedSentence,
+  priceBasis,
   verdictMeaning,
   type PairedEvidence,
 } from './compare-model.ts'
@@ -36,6 +43,7 @@ export type ComparisonSide = {
   label: string | null
   version: string | null
   model: string
+  original_price_basis: string
 } & Pick<
   ReportExport,
   | 'pass_rate'
@@ -48,6 +56,7 @@ export type ComparisonSide = {
 >
 
 export type ComparedRun = ComparisonSide & {
+  cost_comparison: string
   verdict: { key: Verdict; label: string; meaning: string; notes: string[] }
   paired: string
 }
@@ -111,10 +120,44 @@ export function buildComparisonExport(
     hideAgent: agentHider(names, baselineConfig),
   }
 
+  // Source paths and URLs can identify people. Keep known public lists and
+  // assign stable labels to private sources so different lists stay distinct.
+  const sources = new Map<string, number>()
+  function publicBasis(table: PriceTable | null | undefined) {
+    if (!table || includeNames) return table
+    const key = JSON.stringify([table.file, table.source])
+    if (!sources.has(key)) sources.set(key, sources.size + 1)
+    const known =
+      table.file === "The Lab's built-in price list" ||
+      /^(?:workbench\/benchmark_core\/data\/)?model-prices-\d{4}-\d{2}\.json$/.test(
+        table.file ?? '',
+      )
+    return {
+      ...table,
+      file:
+        known &&
+        (!table.source ||
+          table.source === 'https://prices.azure.com/api/retail/prices')
+          ? table.file
+          : table.file || table.source
+            ? `Price source ${sources.get(key)}`
+            : null,
+      source: null,
+      retrieved_on: /^\d{4}-\d{2}-\d{2}$/.test(table.retrieved_on ?? '')
+        ? table.retrieved_on
+        : null,
+      currency: table.currency === 'USD' ? 'USD' : null,
+      unit: table.unit === 'per 1M tokens' ? table.unit : null,
+      region: null,
+      deployment_type: null,
+    }
+  }
+
   // The same hidden case gets the same number in every run.
   const caseNumbers = new Map<string, number>()
   const side = (from: ExperimentReport, id: string, doc: ReportExport) => {
-    const { result } = subjectOf(from, id)
+    const { result, comparison } = subjectOf(from, id)
+    const cost = comparison?.cost_comparison
     const cases = caseOutcomes(result?.failed_cases ?? []).map((row, index) => {
       const key = `${row.category}\u0000${row.caseId}`
       const number = caseNumbers.get(key) ?? caseNumbers.size + 1
@@ -131,11 +174,17 @@ export function buildComparisonExport(
       label: includeNames ? config.label : null,
       version: doc.target.version,
       model: doc.target.model,
+      original_price_basis: priceBasis(publicBasis(result?.price_table)),
       pass_rate: { ...doc.pass_rate, note: repeatWords(doc.pass_rate.note) },
       outcomes: doc.outcomes,
       metrics: doc.metrics.map((metric) => ({
         ...metric,
-        change: baselineWords(metric.change),
+        change:
+          metric.key === 'cost_per_100' &&
+          metric.change &&
+          cost?.status === 'repriced'
+            ? `Repriced: ${dollars(cost.baseline_per_100_usd)} to ${dollars(cost.candidate_per_100_usd)}; ${baselineWords(metric.change)}`
+            : baselineWords(metric.change),
       })),
       reliability: doc.reliability,
       kinds: doc.kinds,
@@ -149,16 +198,25 @@ export function buildComparisonExport(
   const baselineDoc = buildExport(alone, baselineConfig.id, shared)
   const baseline = side(alone, baselineConfig.id, baselineDoc)
   const docs = rows.map((row) => buildExport(report, row.id, shared))
-  const compared = rows.map((row, index): ComparedRun => ({
-    ...side(report, row.id, docs[index]),
-    verdict: {
-      key: row.verdict,
-      label: row.verdictLabel,
-      meaning: verdictMeaning[row.verdict],
-      notes: docs[index].verdict.notes,
-    },
-    paired: pairedSentence(row.paired),
-  }))
+  const compared = rows.map((row, index): ComparedRun => {
+    const cost = row.comparison?.cost_comparison
+    return {
+      ...side(report, row.id, docs[index]),
+      cost_comparison: costExplanation(
+        cost && {
+          ...cost,
+          price_table: publicBasis(cost.price_table) ?? null,
+        },
+      ),
+      verdict: {
+        key: row.verdict,
+        label: row.verdictLabel,
+        meaning: verdictMeaning[row.verdict],
+        notes: docs[index].verdict.notes,
+      },
+      paired: pairedSentence(row.paired),
+    }
+  })
 
   const inEveryRun = (row: { label: string; value: string }) =>
     docs.every((doc) =>
@@ -297,6 +355,19 @@ function sections(doc: ComparisonExport): Section[] {
     {
       title: 'Measures',
       blocks: [
+        {
+          caption:
+            'Original estimates use each run’s own price list. Cost changes use only comparable estimates.',
+          head: ['Run', 'Original price list', 'Basis for the cost change'],
+          rows: [
+            [doc.baseline.name, doc.baseline.original_price_basis, 'Baseline'],
+            ...doc.compared.map((run) => [
+              run.name,
+              run.original_price_basis,
+              run.cost_comparison,
+            ]),
+          ],
+        },
         {
           caption: 'Every measure by run, with its change from the baseline',
           head: ['Measure', ...runNames],

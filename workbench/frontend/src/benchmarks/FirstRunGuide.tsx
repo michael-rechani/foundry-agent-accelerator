@@ -5,7 +5,7 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
-import { viewHashes, type View } from '../navigation'
+import { viewHashes } from '../navigation'
 import { useFoundryVersions } from '../evaluate-client'
 import type { FoundryAgent, SavedRun } from '../evaluate'
 import {
@@ -17,6 +17,10 @@ import {
 } from './first-run'
 
 type Read<T> = { value: T | null; error: string; retry: () => void }
+export type StartTest = (
+  mode: 'choose' | 'quick' | 'benchmark',
+  item?: SavedRun,
+) => void
 
 function StepIcon({ state }: { state: StepState }) {
   if (state === 'done') return <CircleCheck size={20} aria-hidden="true" />
@@ -24,14 +28,6 @@ function StepIcon({ state }: { state: StepState }) {
   if (state === 'checking')
     return <LoaderCircle size={20} className="spin" aria-hidden="true" />
   return <span className="first-run-dot" aria-hidden="true" />
-}
-
-function Go({ to, children }: { to: View; children: string }) {
-  return (
-    <a className="benchmark-action" href={viewHashes[to]}>
-      {children} <ArrowRight size={17} aria-hidden="true" />
-    </a>
-  )
 }
 
 export function FirstRunGuide({
@@ -42,7 +38,7 @@ export function FirstRunGuide({
   foundryPortal,
   onLabAgents,
   onOpenRun,
-  onConfigureRun,
+  onSetup,
   compareLatest,
   comparisonError,
   onRetryComparison,
@@ -54,8 +50,7 @@ export function FirstRunGuide({
   foundryPortal?: string | null
   onLabAgents: () => void
   onOpenRun: (item: SavedRun) => void
-  // Opens Configure on the same target as a finished run.
-  onConfigureRun: (item: SavedRun) => void
+  onSetup: StartTest
   compareLatest: (
     runId: string,
   ) => { href: string; baseline: string } | undefined
@@ -84,7 +79,6 @@ export function FirstRunGuide({
   const active = runs.value?.find(
     (item) => item.state === 'queued' || item.state === 'running',
   )
-  const foundryChosen = draft.agent.startsWith('foundry:') && !!draft.version
 
   const actions = (step: FirstRunStep): ReactNode => {
     if (step.state === 'done' || step.state === 'checking') return null
@@ -122,10 +116,9 @@ export function FirstRunGuide({
         </button>
       )
     if (step.state === 'later') return null
-    if (step.id === 'choose') return <Go to="connect">Choose an agent</Go>
-    if (step.id === 'run') {
+    if (step.id === 'choose' || step.id === 'run') {
       // The Recent runs section below offers the retry for a failed run list.
-      if (runs.error) return null
+      if (step.id === 'run' && runs.error) return null
       if (active)
         return (
           <button className="eval-primary" onClick={() => onOpenRun(active)}>
@@ -133,9 +126,15 @@ export function FirstRunGuide({
           </button>
         )
       return (
-        <Go to={foundryChosen || draft.agent ? 'configure' : 'connect'}>
-          Set up a first Quick Check
-        </Go>
+        <button
+          className="inline-link"
+          onClick={() => onSetup(step.id === 'choose' ? 'choose' : 'quick')}
+        >
+          {step.id === 'choose'
+            ? 'Choose an agent'
+            : 'Set up a first Quick Check'}
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
       )
     }
     return null
@@ -179,9 +178,9 @@ export function FirstRunGuide({
                 </span>
                 <button
                   className="inline-link"
-                  onClick={() => onConfigureRun(latest)}
+                  onClick={() => onSetup('benchmark', latest)}
                 >
-                  Configure another check
+                  Benchmark this agent
                 </button>
                 {comparisonError && (
                   <>
@@ -222,8 +221,8 @@ export function FirstRunGuide({
         </p>
       </div>
       <p>
-        Each step shows what the Lab can see right now. Nothing here starts a
-        run or spends anything.
+        These steps guide your first Quick Check. Nothing runs until you
+        confirm.
       </p>
       <ol className="first-run-steps">
         {steps.map((step) => {

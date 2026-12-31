@@ -2,6 +2,7 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Rows come from the heatmap's own cells, so Compare and the heatmap can never disagree about an attempt.
 import {
+  comparisonFor,
   dollars,
   percent,
   resultFor,
@@ -16,7 +17,11 @@ import {
   type HeatmapColumn,
   type HeatmapRow,
 } from '../../evaluate-report/report-model.ts'
-import type { DeltaRow, SetupMetrics } from './compare-model.ts'
+import {
+  costExplanation,
+  type DeltaRow,
+  type SetupMetrics,
+} from './compare-model.ts'
 
 export type CaseState = 'passed' | 'failed' | 'mixed' | 'unknown'
 
@@ -179,10 +184,27 @@ export function compareTests(
   comparedId: string,
 ): { rows: TestRow[]; missing: number } {
   const { columns, rows } = caseHeatmap(report)
+  // Per-attempt costs are historical, not the pair's repriced aggregate. Don't
+  // rank them, draw comparative bars or pass them through to the trace.
+  const basis = comparisonFor(report, comparedId)?.cost_comparison
+  const hideCosts = basis && basis.status !== 'recorded'
   const tests = rows
     .map((row): TestRow => {
-      const baseline = testSide(row, columns, baselineId)
-      const compared = testSide(row, columns, comparedId)
+      const visible = hideCosts
+        ? {
+            ...row,
+            cells: row.cells.map((cell) =>
+              cell.measurement
+                ? {
+                    ...cell,
+                    measurement: { ...cell.measurement, cost_usd: null },
+                  }
+                : cell,
+            ),
+          }
+        : row
+      const baseline = testSide(visible, columns, baselineId)
+      const compared = testSide(visible, columns, comparedId)
       return {
         key: row.key,
         caseId: row.caseId,
@@ -421,9 +443,11 @@ export function conclusion(
     compared.p50 === null || baseline.p50 === null
       ? 'Reply time was not measured for both runs.'
       : `A typical reply took ${seconds(compared.p50)}, against ${seconds(baseline.p50)}.`,
-    compared.costPer100 === null || baseline.costPer100 === null
-      ? 'Cost was not measured for both runs.'
-      : `100 conversations cost an estimated ${dollars(compared.costPer100)}, against ${dollars(baseline.costPer100)}.`,
+    delta.comparison?.cost_comparison?.status !== 'recorded'
+      ? costExplanation(delta.comparison?.cost_comparison)
+      : compared.costPer100 === null || baseline.costPer100 === null
+        ? 'Cost was not measured for both runs.'
+        : `100 conversations cost an estimated ${dollars(compared.costPer100)}, against ${dollars(baseline.costPer100)}.`,
   ]
   return { name: title[0], rest: title[1], detail: sentences.join(' ') }
 }

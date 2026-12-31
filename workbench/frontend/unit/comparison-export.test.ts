@@ -34,6 +34,53 @@ function copy(includeNames: boolean, raw: unknown = fixtures.three) {
 }
 
 describe('comparison export', () => {
+  it('keeps original prices distinct from the shared list and excludes unverified savings', () => {
+    const raw = structuredClone(fixtures.three)
+    const [baseline, second, third] = raw.report.results
+    const [repriced, missing] = raw.report.comparisons
+    second.price_table = {
+      ...baseline.price_table,
+      file: 'private/customer-prices',
+      retrieved_on: '2025-05-02',
+    }
+    third.price_table = null
+    raw.report.price_table = null
+    repriced.cost_comparison = {
+      status: 'repriced',
+      baseline_per_100_usd: 0.7,
+      candidate_per_100_usd: 0.7,
+      price_table: {
+        file: 'model-prices-2026-12.json',
+        retrieved_on: '2026-12-08',
+      },
+    }
+    repriced.cost_delta_pct = 0
+    missing.cost_comparison = {
+      status: 'unavailable',
+      reason: 'Cost not compared: the price list is missing.',
+    }
+    const { doc, markdown, html, json } = copy(false, raw)
+    for (const text of [markdown, html, json]) {
+      assert.match(text, /2025-05-01/)
+      assert.match(text, /2025-05-02/)
+      assert.match(text, /model-prices-2026-12.json/)
+      assert.match(text, /Repriced per 100 conversations: baseline \$0.700/)
+      assert.match(
+        text,
+        /Repriced: \$0\.700 to \$0\.700; About the same as the baseline/,
+      )
+      assert.match(text, /Cost not compared/)
+      assert.doesNotMatch(text, /customer-prices/)
+    }
+    const metric = (index: number) =>
+      doc.compared[index].metrics.find((item) => item.key === 'cost_per_100')
+    assert.equal(metric(0)?.raw, 0.09)
+    assert.equal(metric(0)?.value, '$0.090')
+    assert.equal(metric(1)?.change, null)
+    assert.match(copy(true, raw).markdown, /customer-prices/)
+    assert.match(copy(true).markdown, /Same price list/)
+  })
+
   it('keeps every compared run and its verdict in each format', () => {
     const { doc, markdown, html, json } = copy(true)
     for (const [index, label, verdict] of [

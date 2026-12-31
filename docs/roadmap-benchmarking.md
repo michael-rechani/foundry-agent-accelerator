@@ -8,12 +8,24 @@ not a description of what ships today. Progress is tracked in
 
 ## What ships now
 
+Repository baseline: `82ef825a` (31 December 2026). This describes source,
+not the version deployed in any particular subscription. The
+[first comparison checklist](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1045)
+separates product work from live acceptance.
+
 | Area | Current behavior |
 | --- | --- |
 | Connect and run | Benchmarks discovers agents and pinned versions in the configured Foundry project. Lab and CLI Quick Checks share benchmark-core code. Optional private Cosmos storage checkpoints Lab runs and preserves partial results on interruption; saved suites are versioned and expire. |
 | Results and comparison | Results, Trends, and Compare report checked outcomes, latency, and estimated costs, including cost per passed task where measured. Compare matches runs on the same saved test set, shows the verdict and evidence first, and supports test-level inspection. |
 | Sharing and quality | Saved scorecards and comparisons offer redacted exports and presentation views. Optional Foundry quality scores count toward the run's estimate and cap; they aren't part of the deterministic Compare verdict. Kept answer text is opt-in, owner-only, and never stored in the scorecard. |
+| Router cost | [#992](https://github.com/michael-rechani/foundry-agent-accelerator/issues/992) bounds reservations using a verified candidate list. The setting needs [platform and Lab rollout checks](lab-release-and-rollback.md#release-a-change-that-also-needs-terraform); without it the Lab uses the full price list. This is distinct from [#985's recorded v8 checks](https://github.com/michael-rechani/foundry-agent-accelerator/issues/985#issuecomment-8203643717), which priced individual calls using reported models and tokens. Neither is a bill. |
 | Live readiness | The [fresh-install rehearsal](https://github.com/michael-rechani/foundry-agent-accelerator/issues/731) and [Cosmos recovery rehearsal](https://github.com/michael-rechani/foundry-agent-accelerator/issues/723) still require approved private test environments. See [Lab evaluation settings](lab-evaluations.md#settings) for what is off by default. |
+
+Completed slices in the tracker: S2, S4–S7, S10, S14–S16 and S18. The other
+slices remain open; some already have working features but still need their
+acceptance criteria checked.
+
+## Original planning snapshot
 
 Written against `main` at `4a2cd16c` (28 December 2026). Benchmark integrity (scoring consistency, stored versus
 recomputed verdicts, readiness wording, substring matching, failure taxonomy and small-sample guards) is being

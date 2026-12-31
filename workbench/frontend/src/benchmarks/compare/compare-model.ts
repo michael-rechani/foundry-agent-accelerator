@@ -9,6 +9,7 @@ import {
 } from '../../agent-names.ts'
 import {
   comparisonFor,
+  dollars,
   isUnmeasured,
   parseReport,
   resultFor,
@@ -16,6 +17,7 @@ import {
   type Comparison,
   type EvidenceClass,
   type ExperimentReport,
+  type PriceTable,
   type ReportMode,
   type ReportOrigin,
   type Verdict,
@@ -182,6 +184,20 @@ export function parseCompareResponse(value: unknown): CompareResponse {
   if (value.status !== 'matched')
     throw new Error('The comparison could not be read.')
   const report = parseReport(value.report)
+  // Older Compare responses attached only the baseline's list to the whole
+  // report. It cannot establish the basis of any other saved run.
+  for (const pair of report.comparisons) {
+    if (!pair.cost_comparison) {
+      pair.cost_delta_pct = null
+      pair.cost_comparison = {
+        status: 'unavailable',
+        price_table: null,
+        baseline_per_100_usd: null,
+        candidate_per_100_usd: null,
+        reason: 'Cost not compared: price basis unknown.',
+      }
+    }
+  }
   const paired: Record<string, PairedEvidence> = {}
   if (isObject(value.paired))
     for (const [id, entry] of Object.entries(value.paired)) {
@@ -314,10 +330,32 @@ export type SetupMetrics = {
   p50: number | null
   p95: number | null
   costPer100: number | null
+  priceBasis: string
   // Estimated cost per passed task. Null when cost or outcomes were not measured, or nothing passed.
   costPerSuccess: number | null
   // True when answers were checked but none passed, so there is no cost per passed task to give.
   noPasses: boolean
+}
+
+export function priceBasis(table: PriceTable | null | undefined) {
+  return [
+    [table?.file, table?.source].filter(Boolean).join(' · ') ||
+      'Price source not recorded',
+    table?.retrieved_on ?? 'Date not recorded',
+    table?.region,
+    table?.deployment_type,
+    [table?.currency, table?.unit].filter(Boolean).join(' '),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+export function costExplanation(cost: Comparison['cost_comparison']) {
+  if (!cost || cost.status === 'unavailable')
+    return cost?.reason ?? 'Cost not compared: price basis unknown.'
+  if (cost.status === 'recorded')
+    return `Same price list: ${priceBasis(cost.price_table)}.`
+  return `Repriced per 100 conversations: baseline ${dollars(cost.baseline_per_100_usd)}, compared run ${dollars(cost.candidate_per_100_usd)}. Both use ${priceBasis(cost.price_table)}.`
 }
 
 // The report's recorded cost per passed task (benchmark_core.results.build_result), null kept as null.
@@ -370,6 +408,7 @@ export function setupMetrics(report: ExperimentReport): SetupMetrics[] {
       p50: result?.latency_s?.p50 ?? null,
       p95: result?.latency_s?.p95 ?? null,
       costPer100: cost,
+      priceBasis: priceBasis(result?.price_table),
       costPerSuccess: perSuccess.value,
       noPasses: perSuccess.noPasses,
     }

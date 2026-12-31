@@ -3,6 +3,7 @@ import { guidedReview } from './fixtures'
 import { seedAppearance } from './helpers/appearance'
 import { openWorkspace } from './helpers/chat-lab'
 import {
+  agents,
   mockEvaluate,
   openStatus,
   run,
@@ -119,7 +120,7 @@ test('a Benchmark that would pass the cost cap cannot start', async ({
   ).toBeEnabled()
 })
 
-test('typed questions stay one pass and say how to make them comparable', async ({
+test('a Benchmark with typed questions needs an explicit switch to Quick Check', async ({
   page,
 }) => {
   const mock = await openRun(page, {
@@ -129,9 +130,14 @@ test('typed questions stay one pass and say how to make them comparable', async 
   await page.getByRole('radio', { name: /Your own questions/ }).check()
   await expect(benchmark(page)).toHaveCount(0)
   await expect(
-    page.getByText(/Save them as a suite to run a Benchmark you can compare/),
+    page.getByText(/A Benchmark needs Standard checks or a saved suite/),
   ).toBeVisible()
   await page.getByLabel('Your own test questions').fill('Where is my order?')
+  await expect(
+    page.getByRole('button', { name: 'Continue to Run' }),
+  ).toBeDisabled()
+  expect(mock.starts).toEqual([])
+  await page.getByRole('button', { name: 'Switch to Quick Check' }).click()
   await continueToRun(page)
   await expect(runSummary(page)).toContainText(
     'Save them as a suite to run a Benchmark you can compare',
@@ -139,6 +145,59 @@ test('typed questions stay one pass and say how to make them comparable', async 
   await page.getByRole('button', { name: 'Start evaluation' }).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).not.toHaveProperty('benchmark')
+})
+
+test('comparison budget and evidence change independently, with explicit repricing', async ({
+  page,
+}) => {
+  const mock = await openRun(page, {
+    status: {
+      ...openStatus,
+      perRunCapUsd: 1.6,
+      verdictMinimum: { cases: 5, repeats: 4 },
+    },
+    agents: [
+      ...agents,
+      { ...agents[0], id: 'other-target', label: 'Other target' },
+    ],
+  })
+  await benchmark(page).check()
+  await page.getByRole('checkbox', { name: 'Other target' }).check()
+  const plan = page.locator('.eval-plan')
+  await expect(plan).toContainText('Fits the budget')
+  await expect(plan).toContainText('Exploratory only: set at least 4 repeats')
+  await page.getByLabel('Repeats').selectOption('5')
+  await expect(plan).toContainText('Over budget')
+  await expect(plan).toContainText('Eligible for a numeric verdict')
+  await continueToRun(page)
+  const start = page.getByRole('button', { name: 'Start comparison' })
+  await expect(start).toBeDisabled()
+  await page.getByRole('button', { name: 'Use 4 repeats ($1.60)' }).click()
+  await expect(plan).toContainText('5 distinct cases × 4 repeats')
+  await expect(plan).toContainText('Fits the budget')
+  await expect(start).toBeEnabled()
+  expect(mock.starts).toEqual([])
+})
+
+test('changing agents keeps Benchmark mode and never falls back to examples', async ({
+  page,
+}) => {
+  const mock = await openRun(page)
+  await benchmark(page).check()
+  const agent = page.getByLabel('Agent', { exact: true })
+  await agent.selectOption('created-my-agent')
+  await expect(
+    page.getByRole('radio', { name: /Your own questions/ }),
+  ).toBeChecked()
+  await expect(
+    page.getByRole('button', { name: 'Continue to Run' }),
+  ).toBeDisabled()
+  await agent.selectOption(guidedReview.id)
+  await expect(
+    page.getByRole('radio', { name: /Standard check/ }),
+  ).toBeChecked()
+  await expect(benchmark(page)).toBeChecked()
+  expect(mock.starts).toEqual([])
 })
 
 test('a saved suite version can be run as a Benchmark', async ({ page }) => {
@@ -243,14 +302,28 @@ test('the run type and repeats work from the keyboard', async ({ page }) => {
   await expect(page.getByText('About 10 calls').first()).toBeVisible()
 })
 
-test('the Overview links to setting up a Benchmark', async ({ page }) => {
-  await openRun(page)
+test('Overview selects the requested run type without starting a run', async ({
+  page,
+}) => {
+  const mock = await openRun(page)
   await page.goto('/#benchmarks')
-  const link = page.getByRole('link', { name: 'Set up a Benchmark' })
-  await expect(link).toHaveAttribute('href', '#benchmarks/configure')
-  const levels = page.locator('.benchmark-levels')
-  await expect(levels.getByText('Coming next')).toHaveCount(0)
   await expect(
-    levels.getByRole('link', { name: 'Track regressions in Compare' }),
+    page.getByRole('link', { name: 'Track regressions in Compare' }),
   ).toHaveAttribute('href', '#benchmarks/compare')
+  await page.getByRole('button', { name: 'Set up a Benchmark' }).press('Enter')
+  await expect(page).toHaveURL(/#benchmarks\/configure$/)
+  await expect(benchmark(page)).toBeChecked()
+  await expect(page.getByLabel('Repeats')).toHaveValue('3')
+  await page.goBack()
+  await page.getByRole('button', { name: 'Start a Quick Check' }).click()
+  await expect(page).toHaveURL(/#benchmarks\/configure$/)
+  await expect(
+    page.getByRole('radio', { name: /^Your own questions/ }),
+  ).toBeChecked()
+  await expect(
+    page.getByRole('textbox', { name: 'Your own test questions' }),
+  ).toBeVisible()
+  await expect(benchmark(page)).toHaveCount(0)
+  await expect(page.getByLabel('Repeats')).toHaveCount(0)
+  expect(mock.starts).toEqual([])
 })

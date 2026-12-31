@@ -49,7 +49,9 @@ from request_guard import RateGate, RequestRejected, is_content_filter_error, re
 from usage_limits import ANONYMOUS_CALLER, Denial, caller_key
 import evaluate_trends
 import scoring_contract
+import verdict_rules
 from benchmark_core import datasets, evaluators, pricing, quick_check, runner, suites
+from benchmark_core.comparison_cost import LAB_PRICE_FILE
 import benchmark_suites
 from benchmark_suites import SignInRequired, SuitesUnavailable
 from benchmark_core.pricing import CALL_INPUT_TOKENS, CALL_OUTPUT_TOKENS, is_router  # noqa: F401
@@ -71,8 +73,7 @@ DEFAULT_RUN_CAP_USD = 1.0
 MAX_RUN_CAP_USD = 100.0
 MAX_CUSTOM_QUESTIONS = quick_check.MAX_QUESTIONS
 MAX_REPEATS = quick_check.MAX_REPEATS
-# A Benchmark asks every question of a fixed test set several times and scores every answer the standard way, so two
-# Benchmarks of one test set can be compared. The verdict rules need 3 repeats (verdict_rules.DEFAULT_MIN_REPEATS).
+# Run admission is separate from the evidence needed for a numeric verdict.
 BENCHMARK_MIN_REPEATS = 3
 MAX_QUESTION_CHARACTERS = quick_check.MAX_QUESTION_CHARACTERS
 MAX_SAMPLES = 5
@@ -417,6 +418,7 @@ class Outcome:
     retries: int = 0
     # Which time this question was asked, from 1, when a Quick Check asks each question more than once.
     repeat: int = 1
+    usage: tuple = ()
 
     @property
     def kind(self):
@@ -580,7 +582,7 @@ def attempt_of(outcome, *, safety=False):
                    first_reply_seconds=outcome.first_reply_seconds, retries=outcome.retries,
                    input_tokens=outcome.input_tokens, output_tokens=outcome.output_tokens, cost_usd=outcome.cost,
                    blocked=outcome.blocked, outcome=scoring_contract.PASSED if passed else outcome.kind,
-                   output_limited=outcome.output_limited,
+                   output_limited=outcome.output_limited, usage=outcome.usage,
                    routed_model=outcome.answered_by, checks=outcome.checks, tool_calls=outcome.tool_calls)
 
 
@@ -631,7 +633,7 @@ def build_report(run, prices, dataset_version):
                         "reference reports.",
             dataset_id=f"{suite['suiteId']}-v{suite['version']}" if suite else f"lab-custom-{run.run_id}",
             dataset_fingerprint=suite["fingerprint"] if suite else None,
-            price_file="The Lab's built-in price list",
+            price_file=LAB_PRICE_FILE,
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
             extra_notes=[note for note in (suite_note, run.agent.get("evidence_note"), quick_check.cost_at_most_note(
@@ -785,7 +787,7 @@ def build_report(run, prices, dataset_version):
         "comparisons": [],
         "limits": limits,
         "price_table": {key: prices.get(key) for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")}
-        | {"file": "The Lab's built-in price list"},
+        | {"file": LAB_PRICE_FILE} | ({"source": prices["source"]} if prices.get("source") else {}),
     }
     add_quality(run, report)
     return validate_report(report)
@@ -1090,9 +1092,15 @@ class LabEvaluations:
         if (denied := self.allowed(request)) is not None:
             return denied
         remaining = self.limits.remaining(self.caller(request))
+        thresholds = verdict_rules.thresholds_from()
         result = {"enabled": self.settings.lab_evaluations_enabled and not self.settings.paused,
                   "paused": self.settings.paused, "perRunCapUsd": self.settings.lab_evaluation_cap_usd,
+                  "verdictMinimum": {"cases": max(verdict_rules.MIN_CASES_FLOOR, thresholds["min_cases"]),
+                                     "repeats": thresholds["min_repeats"]},
+                  "benchmarkMinRepeats": BENCHMARK_MIN_REPEATS,
                   "budget": {} if remaining is None else {"remainingTurns": remaining}}
+        if self.suites is not None and self.settings.benchmark_suites_enabled:
+            result["maxSuiteCases"] = suites.MAX_SUITE_CASES
         if self.settings.lab_evaluation_text_retention_enabled:
             result["keepText"] = {"ttlHours": self.settings.lab_evaluation_text_ttl_hours,
                                   "signedIn": self.caller(request) != ANONYMOUS_CALLER}
@@ -1275,6 +1283,8 @@ class LabEvaluations:
         result = []
         judge = await self.quality_judge() if self.settings.lab_evaluation_quality_enabled else None
         plan = self.quality_plan(found, judge) if judge else None
+        deployment = self.deployment(found)
+        per_question = self.estimate_for(found, 1)
         for item in test_sets_for(found, self.cases_file, self.safety_file):
             turns = MAX_CUSTOM_QUESTIONS if item.needs_questions else len(item.cases)
             entry = {"id": item.id, "label": item.label, "description": item.description,
@@ -1282,7 +1292,14 @@ class LabEvaluations:
                                                                                     measured, turns)}
             if item.needs_questions:
                 entry.update(maxQuestions=MAX_CUSTOM_QUESTIONS, maxQuestionCharacters=MAX_QUESTION_CHARACTERS,
-                             perQuestion=self.measured_likely(self.estimate_for(found, 1), measured, 1))
+                             perQuestion=self.measured_likely(per_question, measured, 1))
+            if item.id == STANDARD:
+                # Multiply the unrounded reservation by all turns once, just like start_comparison.
+                entry.update(perAnswerUsdAtMost=per_question["usdAtMost"],
+                             distinctCaseCount=len({case["id"] for case in item.cases}),
+                             fingerprint=fixed_set_fingerprint(item.dataset_version, item.cases))
+            if is_router(deployment):
+                entry["routerBound"] = "verified" if self.ceiling_candidates(deployment) else "full"
             if measured is not None:
                 entry["likelyFromRuns"] = measured[1]
             if plan:
@@ -1896,6 +1913,9 @@ class LabEvaluations:
                        seconds=reply["elapsed_s"], first_reply_seconds=reply.get("first_token_s"),
                        input_tokens=summed(reply["usage"], "input_tokens"),
                        output_tokens=summed(reply["usage"], "output_tokens"),
+                       usage=tuple({key: call.get(key) for key in
+                                    ("input_tokens", "cached_tokens", "output_tokens", "reported_model")}
+                                   for call in reply["usage"]),
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
                                      require_reported_model=bool(run.agent.get("foundry"))),
                        cost_at_most=pricing.cost_at_most(self.prices, reply["deployment"], reply["usage"],

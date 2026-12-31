@@ -276,6 +276,26 @@ reasons as the Lab's Compare step. It labels an otherwise within-limits run
 improved only when the paired pass-rate interval is entirely above zero. It
 does not run either agent or write a report.
 
+**Reading costs in a saved comparison.** Each run keeps its original estimate
+and price list. Check the source and retrieval date next to the estimate;
+the date alone does not establish a match. Compare and `regression` check
+each run separately against the chosen baseline. Matching lists also agree
+on currency, token unit, region and deployment type. Older Lab reports named
+the built-in list without its Azure Retail Prices URL. Compare recognizes
+that specific pair when all other details match, not arbitrary missing sources.
+If the lists differ or are incomplete, both runs can instead be **repriced**
+offline on the named bundled list. The change and verdict then use those two estimates, not the
+historical figures. Exports show both repriced amounts beside the change and
+keep the original estimates. No saved report is changed.
+
+Repricing needs complete answered attempts, including cached input counts
+and a priced model. For routed traffic it needs individual calls, including
+tool rounds, to apply model rates and the router fee. A final router pick,
+token averages or a missing cache count are not enough. **Cost not compared**
+means no cost change, ranking or savings claim is supported. Other verdict
+checks still apply; a pass in this case says nothing about cost. Shared
+copies label private price sources instead of disclosing paths by default.
+
 ### End-to-end CI example
 
 The gate only reads two recorded reports, so the CI job needs no Azure
@@ -420,7 +440,9 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
   [`workbench/scoring_contract.py`](../workbench/scoring_contract.py), which
   the Lab uses too. An optional `case_measurements` array identifies each attempt by
   `case_id`, `category` and `repeat` (starting at 1), with `passed`, `latency_s`,
-  `input_tokens`, `output_tokens` and estimated list-price `cost_usd`. Anything
+  `input_tokens`, `output_tokens` and estimated list-price `cost_usd`. Optional
+  `cached_tokens` or per-call `usage` (input, cached and output token counts
+  and `reported_model`) support like-for-like cost comparisons. Anything
   not measured is `null`. New scored runs keep their outcome even when the case
   has no category. Library and pooled imports can also include the row's `agent`.
   The new fields are optional in schema v1: legacy outcomes are reconstructed

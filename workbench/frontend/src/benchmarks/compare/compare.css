@@ -779,6 +779,12 @@ text.cmp-axis {
   width: 32%;
 }
 
+.cmp-page .cmp-price-basis {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .cmp-setups td:nth-child(3),
 .cmp-setups td:nth-child(4) {
   width: 19%;

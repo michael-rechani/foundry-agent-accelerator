@@ -592,6 +592,37 @@ class FoundryQuickCheckTests(Harness):
 
 
 class ReadTests(Harness):
+    async def test_status_uses_the_comparison_minimum_not_the_run_floor(self):
+        client = self.build()
+        with patch.dict(verdict_rules.DEFAULT_THRESHOLDS, min_cases=7, min_repeats=4):
+            status = (await client.get("/api/evaluate/status")).json()
+            self.assertEqual(status["verdictMinimum"], {"cases": 7, "repeats": 4})
+            self.assertEqual(status["benchmarkMinRepeats"], lab.BENCHMARK_MIN_REPEATS)
+        with patch.dict(verdict_rules.DEFAULT_THRESHOLDS, min_cases=1):
+            status = (await client.get("/api/evaluate/status")).json()
+            self.assertEqual(status["verdictMinimum"]["cases"], verdict_rules.MIN_CASES_FLOOR)
+        self.assertEqual(self.calls, [])
+
+    async def test_router_preview_matches_the_start_reservation_with_and_without_verified_candidates(self):
+        self.agents = [{**AGENT, "tools": {"lookup": True}}, OWN]
+        for candidates, bound in ((None, "full"), (("gpt-4.1-mini",), "verified"), (("unpriced",), "verified")):
+            with self.subTest(candidates=candidates):
+                client = self.build(deployment="model-router",
+                                    router_models={"model-router": candidates} if candidates else {})
+                url = "/api/evaluate/test-sets"
+                standard, _, custom = (await client.get(url, params={"agent": AGENT["id"]})).json()
+                twin = (await client.get(url, params={"agent": OWN["id"]})).json()[0]
+                self.assertEqual(standard["fingerprint"], twin["fingerprint"])
+                self.assertEqual(standard["distinctCaseCount"], STANDARD_COUNT)
+                self.assertEqual((standard["routerBound"], custom["routerBound"]), (bound, bound))
+                per_answer = standard["perAnswerUsdAtMost"]
+                self.assertEqual(custom["perQuestion"]["usdAtMost"], per_answer)
+                turns = STANDARD_COUNT * 3
+                expected = lab.estimate(self.evaluations.prices, "model-router", turns, True, candidates=candidates)
+                self.assertEqual(None if per_answer is None else per_answer * turns,
+                                 expected["usdAtMost"])
+        self.assertEqual(self.calls, [])
+
     async def test_imported_simulation_offers_only_custom_questions(self):
         client = self.build()
         sets = (await client.get("/api/evaluate/test-sets", params={"agent": lab.IMPORTED})).json()
@@ -2080,6 +2111,21 @@ class ComparisonTests(Harness):
         client = self.build(cap=5.0, limits=self.limits)
         self.assertEqual((await self.start_comparison(client, ["document-intake", OWN["id"]])).status_code, 429)
         self.assertEqual(self.calls, [])
+
+    async def test_comparison_accepted_at_the_exact_previewed_cap(self):
+        client = self.build()
+        targets = [AGENT["id"], OWN["id"]]
+        total = 0
+        for target in targets:
+            standard = (await client.get("/api/evaluate/test-sets", params={"agent": target})).json()[0]
+            total += standard["perAnswerUsdAtMost"] * (standard["caseCount"] * 3)
+        self.evaluations.settings = replace(self.evaluations.settings, lab_evaluation_cap_usd=total - 1e-10)
+        self.assertEqual((await self.start_comparison(client, targets)).status_code, 429)
+        self.assertEqual(self.calls, [])
+        self.evaluations.settings = replace(self.evaluations.settings, lab_evaluation_cap_usd=total)
+        started = await self.start_comparison(client, targets)
+        self.assertEqual(started.status_code, 202, started.text)
+        await self.comparison_done(client, started.json()["comparisonId"])
 
     async def test_a_comparison_holds_the_callers_one_run_slot_between_targets(self):
         release = asyncio.Event()

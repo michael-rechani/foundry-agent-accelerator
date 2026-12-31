@@ -80,7 +80,7 @@
   min-height: 0;
   padding-bottom: 8px;
 }
-/* The one primary action sits above the list, so it never scrolls away. */
+/* Keep the shortcut in reach without competing with the Chat composer. */
 .nav-new-benchmark {
   display: flex;
   align-items: center;
@@ -97,6 +97,15 @@
 }
 .nav-new-benchmark:hover:not(:disabled) {
   background: var(--accent-fill-hover);
+}
+.nav-new-benchmark[data-secondary] {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--line-strong);
+}
+.nav-new-benchmark[data-secondary]:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 .nav-new-benchmark[aria-current] {
   box-shadow:
