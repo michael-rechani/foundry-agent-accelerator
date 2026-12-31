@@ -119,9 +119,8 @@ When discovery fails, the message names the cause and who can fix it:
 | `foundry_network_unreachable` (503)   | Connection, DNS or timeout failure.                                                                | Lab admin checks the project's private endpoint and `privatelink.services.ai.azure.com` resolution from the Lab's network. |
 | `foundry_discovery_unavailable` (503) | Any other Foundry error.                                                                           | Retry; ask the Lab admin if it persists.                                                                                   |
 
-Model deployments ([#907](https://github.com/michael-rechani/foundry-agent-accelerator/issues/907)) and customer endpoints
-([#896](https://github.com/michael-rechani/foundry-agent-accelerator/issues/896)) will reuse the same evidence vocabulary
-from `workbench/evaluation_capabilities.py`.
+[Customer endpoints](customer-endpoints.md) show the same available, estimated and not available groups. Model deployments
+([#907](https://github.com/michael-rechani/foundry-agent-accelerator/issues/907)) will reuse them too.
 
 Review the token-cost estimate before starting. The Lab uses the model deployment
 reported by the selected version and refuses a start with `no_list_price` when that
@@ -269,7 +268,7 @@ the charts, daily averages and comparisons.
 | `WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED` | `true` offers the per-run **Quality scores** option. Unset or `false` keeps it off. See [Quality scores from Foundry evaluators](#quality-scores-from-foundry-evaluators). |
 | `WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT` | Optional chat model deployment in the connected project for quality scores. Unset picks the cheapest listed-price chat deployment that isn't a router. Quality scores are unavailable when the Lab can't read the judge deployment's underlying model and price it. |
 | `WORKBENCH_ROUTER_MODELS` | Optional JSON object mapping each Model Router deployment to the model names it may route to, for example `{"model-router": ["gpt-4.1", "gpt-5-mini"]}`. Bounds the cost of a routed call that names no model, and each question's reservation, by the dearest of those instead of the dearest model in the price list. Terraform sets it from the platform's Azure-verified `model_router_models` output, or from `router_models`. Unset means the whole price list. A malformed value stops the Lab from starting. The CLI Quick Check (`evaluations/experiments.py quick`) reads the same variable. A model with no list price makes runs on that router refused with `no_list_price`. |
-| `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
+| `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Terraform sets both from `customer_endpoints` and `customer_endpoint_allowed_hosts`. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
 For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
 options. To opt in from the Lab Terraform root (`workbench/infra`), add these to the ignored Lab tfvars:

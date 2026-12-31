@@ -66,6 +66,19 @@ default_agent        = "customer-support-escalation"
 # benchmark_suites_enabled                = true
 # Drafting adds billable model calls and requires both saved suites and evaluations. See docs/lab-evaluations.md.
 # benchmark_drafting_enabled              = true
+# Optional: authorized customer-owned HTTPS endpoints Quick Check can call over a private path that already exists.
+# Checks send questions to that system, which may bill for them. Never put a key here. See docs/customer-endpoints.md.
+# customer_endpoint_allowed_hosts = ["agent.contoso.internal"]
+# customer_endpoints = [{
+#   id          = "contoso-support"
+#   label       = "Contoso support API"
+#   url         = "https://agent.contoso.internal/v1/responses"
+#   protocol    = "responses"
+#   auth        = { type = "managed-identity", scope = "api://contoso-agent-api/.default" }
+#   price_model = "gpt-4.1-mini"
+# }]
+# Only for auth type "key-vault": gives the Lab identity read access to that one secret.
+# customer_endpoint_secret_resource_ids = ["/subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name>"]
 
 # Optional: Azure Front Door Premium in front of the Lab, limited to your own public IP. Off by default, public, and
 # billed per profile (see docs/lab-configuration-and-cost.md). Keep your real address in ignored deployment inputs.

@@ -14,6 +14,12 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Customer endpoints appear in Evaluate, in their own group, with what a check
+  can measure and the endpoint's limits. Terraform can now set them up with
+  `customer_endpoints`, `customer_endpoint_allowed_hosts` and an optional role
+  on single Key Vault secrets. All are empty by default
+  ([guide](docs/customer-endpoints.md),
+  [#922](https://github.com/michael-rechani/foundry-agent-accelerator/issues/922)).
 - Compare's Table has a **Columns** control to hide or show each run's result,
   reply time and cost, and **Copy link** opens the same runs, view, filters,
   sort, open test and columns for anyone with access to those runs

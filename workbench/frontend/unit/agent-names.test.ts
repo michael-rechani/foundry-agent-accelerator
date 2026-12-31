@@ -32,6 +32,10 @@ describe('one name per agent', () => {
 
   it('keeps a person’s own agent name', () => {
     assert.equal(agentDisplayName('my-own-agent'), 'my-own-agent')
+    assert.equal(
+      agentDisplayName('endpoint:contoso-support'),
+      'Customer endpoint: contoso-support',
+    )
   })
 
   it('names sample suites and tags only agents found in both places', () => {

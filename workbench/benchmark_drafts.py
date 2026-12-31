@@ -31,6 +31,7 @@ from fastapi.responses import JSONResponse
 
 from agent_templates import TEMPLATES
 from benchmark_core import datasets, pricing, suites
+from customer_endpoints import PREFIX as ENDPOINT_PREFIX
 from draft_cases import (CASE_WRITER_INSTRUCTIONS, MAX_CASES, MIN_CASES, CaseDraftError, case_prompt,
                          parse_cases)
 from draft_revision import is_test_fact, squash
@@ -301,7 +302,7 @@ class BenchmarkDrafts:
             if (not isinstance(pasted, str) or not MIN_SOURCE_CHARACTERS <= len(pasted.strip()) <= MAX_SOURCE_CHARACTERS
                     or suites.CONTROL.search(pasted)):
                 return None, "needs_instructions"
-        if agent_id == IMPORTED or agent_id.startswith(FOUNDRY_PREFIX):
+        if agent_id == IMPORTED or agent_id.startswith((FOUNDRY_PREFIX, ENDPOINT_PREFIX)):
             # The Lab holds no instructions for these, so the person supplies them. Their tools aren't known.
             return ((pasted.strip(), ()), None) if pasted is not None else (None, "needs_instructions")
         if pasted is not None:

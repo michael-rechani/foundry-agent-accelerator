@@ -61,6 +61,25 @@ const start = (page: Page) =>
 const next = (page: Page) =>
   page.getByRole('button', { name: 'Continue to Run' })
 
+const customerEndpoint = {
+  id: 'endpoint:contoso-support',
+  label: 'Customer endpoint: Contoso support API',
+  kind: 'customer-endpoint',
+  protocol: 'responses',
+  auth: 'managed-identity',
+  priceModel: 'gpt-4.1-mini',
+  timeoutSeconds: 60,
+  maxOutputTokens: 1000,
+  maxCallsPerDay: 50,
+  evidence: {
+    answers: 'measured',
+    latency: 'measured',
+    tokens: 'measured when the endpoint reports usage, otherwise unavailable',
+    cost: 'estimated at the gpt-4.1-mini list price',
+    tools: 'unavailable',
+  },
+}
+
 for (const mode of ['light', 'dark']) {
   test(`Foundry Quick Check selects a pinned version and shows a stopped scorecard (${mode})`, async ({
     page,
@@ -619,6 +638,55 @@ for (const mode of ['light', 'dark']) {
       page.getByText(/No agents in the connected Foundry project/),
     ).toBeVisible()
     expect(mock.starts).toEqual([])
+  })
+
+  test(`a customer endpoint is its own group and says what a check can measure (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    const mock = await openConfigureView(page, {
+      customerEndpoints: [customerEndpoint],
+    })
+    const picker = page.getByLabel('Agent', { exact: true })
+    await expect(
+      picker.locator('optgroup[label="Customer endpoints"] option'),
+    ).toHaveText(['Contoso support API'])
+    await picker.selectOption(customerEndpoint.id)
+    const ready = page.getByRole('region', {
+      name: 'What this check can measure',
+    })
+    await expect(ready).toContainText(
+      'Not contacted yet. The first call happens when you start the check, over the Responses contract, with the Lab’s managed identity.',
+    )
+    const group = (words: string) =>
+      ready.locator('.eval-ready-group').filter({
+        has: page.getByText(words, { exact: true }),
+      })
+    await expect(group('Available').locator('dd')).toHaveText(
+      'Answer checks, Reply time, Token usage',
+    )
+    await expect(group('Estimated').locator('dd')).toHaveText('Cost')
+    await expect(group('Not available').locator('dd')).toHaveText('Tool calls')
+    await expect(ready).toContainText(
+      'Limits: a 60-second timeout and 1,000 output tokens per answer, 50 calls a day.',
+    )
+    await expect(page.getByRole('button', { name: /^Chat with/ })).toHaveCount(
+      0,
+    )
+    await expect(page.locator('.benchmark-target')).toContainText(
+      'Target: Customer endpoint: contoso-support',
+    )
+    await shot(page, testInfo, `customer-endpoint-${mode}`)
+
+    await page.getByLabel('Your own test questions').fill('What is the SLA?')
+    await next(page).click()
+    await start(page).click()
+    await expect.poll(() => mock.starts.length).toBe(1)
+    expect(mock.starts[0]).toMatchObject({
+      agent: customerEndpoint.id,
+      testSetId: 'custom',
+      customQuestions: ['What is the SLA?'],
+    })
   })
 
   test(`Foundry versions show what a Quick Check can measure, or why it can't run (${mode})`, async ({
@@ -2140,4 +2208,51 @@ test('without the Lab setting there is no option to keep text', async ({
   await expect(
     page.getByRole('checkbox', { name: /Keep question and answer text/ }),
   ).toHaveCount(0)
+})
+
+test('questions typed for one agent are not carried to a customer endpoint, and none configured shows nothing', async ({
+  page,
+}) => {
+  await openConfigureView(page)
+  const picker = page.getByLabel('Agent', { exact: true })
+  await expect(picker.locator('option').first()).toBeAttached()
+  await expect(
+    picker.locator('optgroup[label="Customer endpoints"]'),
+  ).toHaveCount(0)
+
+  await page.route('**/api/evaluate/endpoints', (route) =>
+    route.fulfill({ json: [customerEndpoint] }),
+  )
+  await openConfigureView(page, { customerEndpoints: [customerEndpoint] })
+  await page.getByText('Your own questions', { exact: true }).click()
+  await page.getByLabel('Your own test questions').fill('Internal only?')
+  await picker.selectOption(customerEndpoint.id)
+  await expect(page.getByLabel('Your own test questions')).toHaveValue('')
+})
+
+test('a customer endpoint list that fails does not block other agents', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  await mockEvaluate(page, { customerEndpoints: [customerEndpoint] })
+  const pattern = '**/api/evaluate/endpoints'
+  await page.route(pattern, (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: 'busy', message: 'x' } },
+    }),
+  )
+  await openEvaluate(page)
+  await expect(start(page)).toBeEnabled()
+  await editConfiguration(page)
+  await expect(page.getByRole('alert')).toContainText(
+    'Customer endpoints did not load.',
+  )
+  await page.unroute(pattern)
+  await page.getByRole('button', { name: 'Reload customer endpoints' }).click()
+  await expect(
+    page
+      .getByLabel('Agent', { exact: true })
+      .locator('optgroup[label="Customer endpoints"]'),
+  ).toBeAttached()
 })
