@@ -61,6 +61,8 @@ export type KpiTileProps = {
   value: ReactNode
   // What the number counts, for example "typical reply".
   unit: string
+  // Where the number comes from, for example a badge that opens to explain it.
+  basis?: ReactNode
   // Small print under the unit.
   note?: string | null
   // A DeltaPill for the corner.
@@ -81,6 +83,7 @@ export function KpiTile({
   tone = 'blue',
   value,
   unit,
+  basis,
   note,
   pill,
   caption,
@@ -129,6 +132,7 @@ export function KpiTile({
           )}
         </svg>
       )}
+      {basis}
       {note && <p className="ev-tile-note">{note}</p>}
       {caption && <p className="ev-tile-delta">{caption}</p>}
     </li>
