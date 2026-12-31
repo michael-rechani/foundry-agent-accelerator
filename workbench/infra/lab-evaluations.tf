@@ -194,6 +194,10 @@ resource "azurerm_cosmosdb_sql_container" "evaluation_runs" {
     indexing_mode = "consistent"
     excluded_path { path = "/*" }
   }
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "azurerm_cosmosdb_sql_role_assignment" "evaluation_runs" {

@@ -1104,6 +1104,8 @@ function Invoke-PlatformStage {
     $overlay = "subscription_id = `"$Subscription`"`nlocation        = `"$Location`"`n"
     if ($zone) { $overlay += "blob_private_dns_zone_id = `"$zone`"`n" }
     $overlay += "base_name       = `"$BaseName`"`nenvironment     = `"$Environment`"`n"
+    # New installs only: moving these on an existing install replaces its management network.
+    $overlay += "jumpbox_location = `"$Location`"`napi_management_location = `"$Location`"`n"
     # Recommended hardening for new installs (terraform/README.md, "Hardening options").
     $overlay += "log_analytics_daily_quota_gb = 1`nenable_jumpbox_subnet_nsg = true`nenable_private_endpoints_subnet_nsg = true`nenable_agent_services_subnet_nsg = true`n"
     Write-NewFile $overlayPath $overlay

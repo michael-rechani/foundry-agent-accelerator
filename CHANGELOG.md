@@ -32,6 +32,14 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- Terraform now refuses to delete the Lab's optional `evaluation_runs` Cosmos DB
+  container. Turning `lab_evaluation_durable_storage_enabled` off makes the plan
+  fail instead of deleting saved runs and suites
+  ([#1014](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1014)).
+- The platform inputs `deploy.ps1` writes for a new install now put the
+  management network and API Management in the region you choose. They used to
+  stay in `westus3`
+  ([#1013](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1013)).
 - The sidebar is calmer. It has four sections (Benchmarks, Agents, Chat,
   Troubleshoot) that fold and unfold without leaving your page, and the section
   you're in opens by itself. Architecture and Developer tools now sit under
