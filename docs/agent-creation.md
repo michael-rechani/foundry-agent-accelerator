@@ -155,7 +155,7 @@ The Lab ships four flagship templates under
 | **Document Assistant** | Pasted policies, memos, or forms plus questions or extraction fields | Grounded policy Q&A with exact section citations or structured table/JSON (`null` for missing values) | None (native Prompt Agent) |
 | **Purchasing & Orders** | Purchase request or transcript with SKU/catalog/policy IDs, budget cap, vendor quotes | Bulk-discount quote math, budget/split-order/3-quote gates, tax flags, unsent draft | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` |
 
-<img alt="The Create from a template page: three numbered steps, four flagship template cards with icons, model chips, and tools labels, and a task description box below" src="images/screenshots/lab-create-agent-dark.png">
+<img alt="The Start from a template page: three numbered steps, four template cards with Customer Support selected, a task description box, and a Review setup button" src="images/screenshots/lab-create-agent-dark.png">
 
 [View full size](images/screenshots/lab-create-agent-dark.png)
 

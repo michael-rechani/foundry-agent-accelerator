@@ -361,6 +361,33 @@ test('Evaluate has a sample-size badge that explains itself and closes with Esca
   await expect(note).toHaveCount(0)
 })
 
+test('each headline number says where it comes from, on hover and from the keyboard', async ({
+  page,
+}) => {
+  await openEvaluate(page, { measured: true })
+  const badge = (name: string) =>
+    tile(page, name).getByRole('button', { name: new RegExp(`^${name}: `) })
+  await expect(badge('Quality')).toHaveText('Measured')
+  await expect(badge('Speed')).toHaveText('Measured')
+  await expect(badge('Estimated cost')).toHaveText('Estimate')
+  await expect(badge('Estimated cost')).toHaveAttribute(
+    'title',
+    'Token counts times list prices. It is not a bill.',
+  )
+  await badge('Estimated cost').focus()
+  await page.keyboard.press('Enter')
+  const reason = page.getByRole('group', {
+    name: 'Where estimated cost comes from',
+  })
+  await expect(reason).toContainText('It is not a bill.')
+  await page.keyboard.press('Escape')
+  await expect(reason).toHaveCount(0)
+  await expect(badge('Estimated cost')).toBeFocused()
+
+  await pickSetup(page, 'Imported run (partial data)')
+  await expect(badge('Estimated cost')).toHaveText('Unavailable')
+})
+
 test('Evaluate lists the results by kind of test and marks safety checks', async ({
   page,
 }) => {

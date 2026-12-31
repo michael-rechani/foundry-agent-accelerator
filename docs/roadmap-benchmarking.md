@@ -21,9 +21,9 @@ separates product work from live acceptance.
 | Router cost | [#992](https://github.com/michael-rechani/foundry-agent-accelerator/issues/992) bounds reservations using a verified candidate list. The setting needs [platform and Lab rollout checks](lab-release-and-rollback.md#release-a-change-that-also-needs-terraform); without it the Lab uses the full price list. This is distinct from [#985's recorded v8 checks](https://github.com/michael-rechani/foundry-agent-accelerator/issues/985#issuecomment-8203643717), which priced individual calls using reported models and tokens. Neither is a bill. |
 | Live readiness | The [fresh-install rehearsal](https://github.com/michael-rechani/foundry-agent-accelerator/issues/731) and [Cosmos recovery rehearsal](https://github.com/michael-rechani/foundry-agent-accelerator/issues/723) still require approved private test environments. See [Lab evaluation settings](lab-evaluations.md#settings) for what is off by default. |
 
-Completed slices in the tracker: S2, S4–S7, S10, S14–S16 and S18. The other
-slices remain open; some already have working features but still need their
-acceptance criteria checked.
+Completed slices in the tracker: S2–S7, S9, S10 and S13–S18. S1 and S8 are built
+but still need a live check. S11 and S12 need roles or identities that haven't
+been approved.
 
 ## Original planning snapshot
 

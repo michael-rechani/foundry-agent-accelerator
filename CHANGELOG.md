@@ -20,6 +20,9 @@ Pull request numbers link to the full discussion.
   on single Key Vault secrets. All are empty by default
   ([guide](docs/customer-endpoints.md),
   [#922](https://github.com/michael-rechani/foundry-agent-accelerator/issues/922)).
+- Each headline number on a scorecard says whether it was measured, estimated,
+  unavailable or not assessed. Hover over the label, or select it, to see why
+  ([#900](https://github.com/michael-rechani/foundry-agent-accelerator/issues/900)).
 - Compare's Table has a **Columns** control to hide or show each run's result,
   reply time and cost, and **Copy link** opens the same runs, view, filters,
   sort, open test and columns for anyone with access to those runs

@@ -28,7 +28,7 @@ import {
   statusAgainst,
   type DeltaTone,
 } from './charts'
-import { ConfidenceBadge } from './ConfidenceBadge'
+import { BasisBadge, ConfidenceBadge } from './ConfidenceBadge'
 import { CaseRow } from './CaseTrace'
 import { CaseSummary } from './CaseSummary'
 import { allPassedTotal } from './case-summary'
@@ -38,6 +38,7 @@ import {
   type CaseOutcome,
   confidenceFor,
   latencyRows,
+  metricBasis,
   modelSegments,
   answeredBy,
   originLabels,
@@ -194,10 +195,12 @@ const provenTone = (subject: Subject, tone: DeltaTone): DeltaTone =>
 
 function Tiles({
   subject,
+  evidence,
   quickCheck,
   labRun,
 }: {
   subject: Subject
+  evidence: ExperimentReport['evidence_class']
   quickCheck: boolean
   labRun: boolean
 }) {
@@ -208,6 +211,13 @@ function Tiles({
   )
   const tally = quickCheckTally(quickCheck ? quickCheckOutcomes(subject) : [])
   const uncheckedNote = tally.uncheckedNote
+  const values = {
+    quality: quickCheck
+      ? tally.checked || null
+      : (subject.result?.pass_rate?.mean ?? null),
+    speed: subject.result?.latency_s?.p50 ?? null,
+    cost: subject.result?.cost_per_100_conversations_usd ?? null,
+  }
   const partial = list.some(
     (item) => item.value === null && (!quickCheck || item.key !== 'quality'),
   )
@@ -262,6 +272,12 @@ function Tiles({
                 : labRun && item.key === 'quality'
                   ? ''
                   : item.unit
+            }
+            basis={
+              <BasisBadge
+                metric={item.label}
+                basis={metricBasis(item.key, values[item.key], evidence)}
+              />
             }
             note={
               quickCheck
@@ -718,6 +734,7 @@ export function Scorecard({
       />
       <Tiles
         subject={subject}
+        evidence={report.evidence_class}
         quickCheck={quickCheck}
         labRun={origin === 'lab'}
       />
