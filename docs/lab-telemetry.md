@@ -79,6 +79,10 @@ Notes:
 
 ### Attributes
 
+Spans use the same attributes, and add `gen_ai.provider.name` (always `microsoft.foundry`) on `invoke_agent` and
+`error.type` on failure, with the values listed for `obs.error.code`. See
+[Open standards](open-standards.md#export-traces) for how they follow the OpenTelemetry GenAI conventions.
+
 Each attribute is checked against a fixed shape or list before it is used. A value that does not fit becomes
 `unknown`, or the attribute is left out.
 

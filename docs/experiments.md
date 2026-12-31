@@ -830,6 +830,14 @@ See [Evaluations](evaluations.md) and the
 The [private runner runbook](experiments-private-runs.md) gives the capped
 commands and evidence steps for the next live runs.
 
+#### Your own evaluator
+
+`experiments.py score` runs your own Python function on a finished
+experiment's saved answers and adds its scores as another advisory column,
+labeled `External` with the file, function and a hash of the code. It is
+offline and doesn't call the agent again. See
+[Use your own evaluator](open-standards.md#use-your-own-evaluator).
+
 ## Foundry evaluation tools
 
 Microsoft Foundry has its own evaluation options. This repo doesn't set up or

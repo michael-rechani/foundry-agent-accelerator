@@ -11,6 +11,7 @@ Quick Check, which checks only answers that came back, also leaves out blocked a
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -45,6 +46,12 @@ LABELS = {
     ERROR_INCOMPLETE: "incomplete reply",
     ERROR_UNREACHABLE: "agent unreachable",
 }
+
+# An evaluator column whose `source` starts with this came from the user's own code, not a Foundry evaluator. It has
+# no judge deployment, because the Lab can't know what that code used.
+EXTERNAL_PREFIX = "External "
+# Each evaluator scale with its lowest and highest mean. pass/fail is the share that passed.
+EVALUATOR_SCALES = {"1-5": (1, 5), "0-1": (0, 1), "pass/fail": (0, 1)}
 
 # The only check names a report may record for one answer, each with pass or fail. They name a kind of check, never
 # its expected text or anything the answer said. The first two are Quick Check's; the rest are case_scoring's.
@@ -124,6 +131,24 @@ def rate_problem(counts, mean, scoring_mode):
         return None if mean is None else "pass_rate is set, but no answer was scored"
     if mean is None or abs(mean - expected) > RATE_TOLERANCE:
         return f"pass_rate.mean must be passed / scored = {expected:.4f}, not {mean}"
+    return None
+
+
+def external_score(value):
+    """(scale, number) for a score from an external evaluator: true or false is pass/fail, and a number is 0 to 1."""
+    if isinstance(value, bool):
+        return "pass/fail", int(value)
+    if not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
+        raise ValueError("an external evaluator's score must be true, false or a number from 0 to 1")
+    return "0-1", value
+
+
+def evaluator_source_problem(entry):
+    """Why an evaluator column's source and judge don't fit together, or None. Only external columns have no judge."""
+    external = entry["source"].startswith(EXTERNAL_PREFIX)
+    if external == ("judge_deployment" in entry):
+        return ("an external evaluator can't name a judge deployment" if external
+                else "a Foundry evaluator needs its judge deployment")
     return None
 
 

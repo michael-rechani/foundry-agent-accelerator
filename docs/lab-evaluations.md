@@ -611,7 +611,8 @@ run more than 5 questions, name it and choose **Save as suite**:
   that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (after any quotes already there). CSV import
   removes exactly that one quote, so the round trip is lossless and the exported file stays within the import
   limit; a hand-made CSV cell such as `'=total` imports as
-  `=total`. JSONL is written unchanged.
+  `=total`. JSONL is written unchanged. See [Open standards](open-standards.md#export-and-import-datasets) for using the
+  file with other tools.
 
 The shared parser is `workbench/benchmark_core/suites.py`. It uses the same CSV rules as the command-line Quick
 Check's `--questions-file`, which can switch to it later.

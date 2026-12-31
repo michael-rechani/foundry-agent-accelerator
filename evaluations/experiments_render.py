@@ -84,11 +84,12 @@ def _evaluator_notes(results, keys):
     for result in results.values():
         for key in keys:
             if entry := (result.get("evaluator_scores") or {}).get(key):
-                sources.setdefault(f"{entry['label']}: {entry['source']} on {entry['judge_deployment']}",
+                judge = f" on {entry['judge_deployment']}" if "judge_deployment" in entry else ""
+                sources.setdefault(f"{entry['label']}: {entry['source']}{judge}",
                                    entry.get("reason") if entry["status"] == "unavailable" else None)
-    lines = ["Evaluator columns are advisory scores from Foundry's built-in evaluators, each judged by a model. "
-             "They don't change pass rates or verdicts. \"incomplete\" means Foundry didn't score every submitted "
-             "answer; \"unavailable\" means the run didn't capture the evidence the evaluator needs."]
+    lines = ["Evaluator columns are advisory scores. They don't change pass rates or verdicts. Foundry's built-in "
+             "evaluators are judged by a model; one marked External is your own code. \"incomplete\" means not every "
+             "answer got a score; \"unavailable\" means the run didn't capture the evidence the evaluator needs."]
     lines += [f"- {source}" + (f" ({reason})" if reason else "") for source, reason in sources.items()]
     return lines
 

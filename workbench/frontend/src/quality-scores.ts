@@ -1,9 +1,10 @@
-// Optional quality scores from Foundry's built-in evaluators (#905): parsing and plain wording.
+// Optional quality scores from Foundry's built-in evaluators (#905), or from the user's own evaluator
+// (#934): parsing and plain wording.
 // They are advisory: they never change pass/fail or a verdict. Uses erasable TypeScript only so
 // `node --test` can import it directly.
 import { formatPercent } from './format-percent.ts'
 
-export type QualityScale = '1-5' | 'pass/fail'
+export type QualityScale = '1-5' | '0-1' | 'pass/fail'
 
 // What the Lab offers, from the status answer. Absent when a Lab admin has not turned quality scores on.
 export type QualityOption = {
@@ -61,6 +62,8 @@ export type QualityDelta = {
   mean: number | null
   delta: number | null
   reason: string
+  // Set only for an external evaluator.
+  source?: string
 }
 
 type Obj = Record<string, unknown>
@@ -80,7 +83,7 @@ const wholeCount = (value: unknown) => {
   return found === null ? 0 : Math.round(found)
 }
 const scaleOf = (value: unknown): QualityScale =>
-  value === 'pass/fail' ? 'pass/fail' : '1-5'
+  value === 'pass/fail' || value === '0-1' ? value : '1-5'
 const states: QualityState[] = [
   'pending',
   'scoring',
@@ -193,6 +196,7 @@ export function parseQualityDeltas(
               mean: finite(item.mean),
               delta: finite(item.delta),
               reason: text(item.reason),
+              ...(text(item.source) ? { source: text(item.source) } : {}),
             },
           ]
         : [],
@@ -208,7 +212,10 @@ export const qualityStatusWords: Record<EvaluatorScore['status'], string> = {
   unavailable: 'Not available',
 }
 
-// A mean on its scale: "4.25 of 5", or "80% passed" for a pass/fail evaluator. Null when there is
+// The user's own code rather than a Foundry evaluator (EXTERNAL_PREFIX in workbench/scoring_contract.py).
+export const isExternal = (source: string) => source.startsWith('External ')
+
+// A mean on its scale: "4.25 of 5", "0.82 of 1", or "80% passed" for a pass/fail evaluator. Null when there is
 // no number to show, so a missing score is never shown as 0.
 export function qualityValue(
   scale: QualityScale,
@@ -217,7 +224,7 @@ export function qualityValue(
   if (mean === null) return null
   return scale === 'pass/fail'
     ? `${formatPercent(mean)} passed`
-    : `${mean.toFixed(2)} of 5`
+    : `${mean.toFixed(2)} of ${scale === '0-1' ? 1 : 5}`
 }
 
 // An evaluator's score as the report shows it: measured scores only, never a number for one that
@@ -225,7 +232,7 @@ export function qualityValue(
 export const scoreText = (score: EvaluatorScore) =>
   score.status === 'measured' ? qualityValue(score.scale, score.mean) : null
 
-// A change in score: "+0.25" on the 1-5 scale, "+10 points" for the share passed.
+// A change in score: "+0.25" on the 1-5 and 0-1 scales, "+10 points" for the share passed.
 export function qualityDeltaText(scale: QualityScale, delta: number): string {
   const sign = delta > 0 ? '+' : delta < 0 ? '−' : ''
   if (scale === 'pass/fail') {

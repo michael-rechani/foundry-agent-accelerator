@@ -2332,6 +2332,118 @@ class CliTests(unittest.TestCase):
                                         "judge": {"deployment": "gpt-5-mini", "evaluators": evaluators}})
             self.assertIn(message, str(raised.exception))
 
+    def scored_setup(self, directory):
+        """A finished two-config run with its transcripts, as the paths `score` takes."""
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+
+        @contextlib.contextmanager
+        def open_client(endpoint):
+            yield foundry.send
+
+        definition = self.write_experiment(directory)
+        report, transcripts = Path(directory) / "report.json", Path(directory) / "answers.jsonl"
+        code, text = quiet(experiments.main, ["run", str(definition), "--live", "--max-cost-usd", "5", "--output",
+                                              str(report), "--transcripts", str(transcripts)],
+                           open_client=open_client, clock=clock, sleep=clock.sleep,
+                           environ={lr.ENV_ENDPOINT: ENDPOINT})
+        self.assertEqual(code, 0, text)
+        return definition, report, transcripts
+
+    def score(self, directory, setup, body, *extra, function="mine"):
+        definition, report, transcripts = setup
+        code_file = Path(directory) / "mine.py"
+        code_file.write_text(f"def mine(*, inputs, outputs, reference_outputs):\n    {body}\n", encoding="utf-8")
+        return self.main("score", str(report), "--definition", str(definition), "--transcripts", str(transcripts),
+                         "--evaluator", f"{code_file}:{function}", *map(str, extra))
+
+    def test_an_external_evaluator_is_its_own_labeled_column_and_moves_nothing_else(self):
+        with tempfile.TemporaryDirectory() as directory:
+            setup = self.scored_setup(directory)
+            output, details = Path(directory) / "scored.json", Path(directory) / "details.jsonl"
+            body = ('assert inputs["question"] and inputs["history"] == [] and reference_outputs["checks"]; '
+                    'return {"key": "my_score", "score": 0.5, "comment": "QUOTE " + outputs["answer"], "extra": 1}')
+            code, text = self.score(directory, setup, body, "--output", output, "--details", details)
+            self.assertEqual(code, 0, text)
+            before, after = er.load_report(setup[1]), er.load_report(output)
+            rows = [json.loads(line) for line in details.read_text(encoding="utf-8").splitlines()]
+            self.assertNotIn("QUOTE", output.read_text(encoding="utf-8") + text)
+        self.assertEqual(er.errors(after), [])
+        self.assertEqual(len(rows), 8)  # two configs x two cases x two repeats
+        self.assertTrue(all(row["score"] == 0.5 and row["comment"].startswith("QUOTE ") for row in rows))
+        for result in after["results"]:
+            entry = result.pop("evaluator_scores")["my_score"]
+            self.assertRegex(entry["source"], r"^External mine\.py:mine sha256:[0-9a-f]{12}$")
+            self.assertNotIn("judge_deployment", entry)
+            self.assertEqual((entry["label"], entry["scale"], entry["status"], entry["mean"], entry["scored"]),
+                             ("My score", "0-1", "measured", 0.5, 4))
+        self.assertIn("External evaluator my_score", after["notes"].pop())
+        self.assertEqual(after, before)
+
+    def test_an_external_evaluator_that_fails_or_misbehaves_never_leaves_a_misleading_column(self):
+        with tempfile.TemporaryDirectory() as directory:
+            setup = self.scored_setup(directory)
+            original = setup[1].read_bytes()
+            for body, message in (
+                    ('return {"key": "mine", "score": 1.5}', "from 0 to 1"),
+                    ('return {"key": "mine", "score": float("nan")}', "from 0 to 1"),
+                    ('return {"key": "mine"}', "must return"),
+                    ('return {"key": "task_completion", "score": True}', "belongs to a Foundry evaluator"),
+                    ('return {"key": "a b", "score": True}', "key must be"),
+                    ('return {"key": "k" + str(sum(map(ord, inputs["question"]))), "score": True}', "more than one key"),
+                    ('raise ValueError("SECRET " + outputs["answer"])', "scored no answers")):
+                code, text = self.score(directory, setup, body, "--overwrite")
+                self.assertEqual(code, 2, text)
+                self.assertIn(message, text)
+                self.assertNotIn("SECRET", text)
+                self.assertEqual(setup[1].read_bytes(), original)
+            code, text = self.score(directory, setup, 'return {"key": "mine", "score": True}')
+            self.assertEqual(code, 2)
+            self.assertIn("--overwrite", text)
+            # One answer with no score: the column says so instead of showing a mean of the rest.
+            body = ('state = mine.__dict__; state["calls"] = state.get("calls", 0) + 1; '
+                    'return {"key": "mine", "score": None if state["calls"] == 1 else True}')
+            code, text = self.score(directory, setup, body, "--overwrite")
+            self.assertEqual(code, 0, text)
+            first, second = (r["evaluator_scores"]["mine"] for r in er.load_report(setup[1])["results"])
+            self.assertEqual((first["status"], first["mean"], first["scored"], first["sent"]),
+                             ("incomplete", None, 3, 4))
+            self.assertEqual((second["status"], second["mean"], second["scale"]), ("measured", 1, "pass/fail"))
+            # Scoring again replaces the column and its note.
+            code, text = self.score(directory, setup, 'return {"key": "mine", "score": False}', "--overwrite")
+            self.assertEqual(code, 0, text)
+            report = er.load_report(setup[1])
+            self.assertEqual([r["evaluator_scores"]["mine"]["mean"] for r in report["results"]], [0, 0])
+            self.assertEqual(sum(note.startswith("External evaluator mine") for note in report["notes"]), 1)
+            self.assertIn("External mine.py:mine sha256:", "\n".join(experiments_render.render(report)))
+
+    def test_scoring_refuses_transcripts_that_are_not_from_the_reports_run(self):
+        body = 'return {"key": "mine", "score": True}'
+        with tempfile.TemporaryDirectory() as directory:
+            setup = self.scored_setup(directory)
+            lines = setup[2].read_text(encoding="utf-8").splitlines()
+            row = json.loads(lines[0])
+            for changed, message in ((lines[1:], "don't match the report"),
+                                     ([*lines, lines[0]], "more than once"),
+                                     ([json.dumps({**row, "repeat": 9}), *lines[1:]], "not in this report"),
+                                     ([json.dumps({**row, "turns": []}), *lines[1:]], "line 1 is not a transcript")):
+                setup[2].write_text("\n".join(changed), encoding="utf-8")
+                code, text = self.score(directory, setup, body, "--overwrite")
+                self.assertEqual(code, 2, text)
+                self.assertIn(message, text)
+            setup[2].write_text("\n".join(lines), encoding="utf-8")
+            other = self.write_experiment(directory, dataset={"id": "library-v4", "limit": 1})
+            code, text = self.score(directory, (other, *setup[1:]), body, "--overwrite")
+            self.assertEqual(code, 2, text)
+            self.assertIn("test cases are not the ones", text)
+
+    def test_only_an_external_column_may_leave_out_its_judge(self):
+        entry = {"label": "Mine", "source": "External mine.py:mine sha256:0123456789ab", "scale": "0-1",
+                 "status": "measured", "mean": 0.5, "stdev": None, "scored": 4, "sent": 4}
+        self.assertEqual(er._evaluator_problems("x", entry), [])
+        self.assertIn("can't name a judge", er._evaluator_problems("x", {**entry, "judge_deployment": "nano"})[0])
+        self.assertIn("needs its judge", er._evaluator_problems("x", {**entry, "source": "Foundry builtin.x"})[0])
+
     def test_the_report_rejects_an_evaluator_mean_without_every_score(self):
         entry = {"label": "Relevance", "source": "Foundry builtin.relevance", "judge_deployment": "gpt-5-mini",
                  "scale": "1-5", "status": "measured", "mean": 4, "stdev": None, "scored": 3, "sent": 4}

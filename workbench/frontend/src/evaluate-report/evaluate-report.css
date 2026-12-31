@@ -939,6 +939,13 @@
     background-position: -300% 0;
   }
 }
+.ev-quality-source {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
 .ev-quality-table .ev-quality-note {
   color: var(--text-secondary);
   white-space: normal;

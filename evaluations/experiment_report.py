@@ -278,7 +278,9 @@ def _evaluator_problems(where, score):
         return [f"{where}: measured needs a score for every sent answer"]
     if score["status"] == "unavailable" and score["sent"]:
         return [f"{where}: an unavailable evaluator was sent answers"]
-    low, high = (1, 5) if score["scale"] == "1-5" else (0, 1)
+    if problem := scoring_contract.evaluator_source_problem(score):
+        return [f"{where}: {problem}"]
+    low, high = scoring_contract.EVALUATOR_SCALES[score["scale"]]
     if measured and not low - EPSILON <= mean <= high + EPSILON:
         return [f"{where}: mean {mean} is outside the {score['scale']} scale"]
     return []

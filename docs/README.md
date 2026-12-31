@@ -75,6 +75,7 @@ and makes billable model calls. Both use example data.
 | [Agent monitoring](../terraform/monitoring/README.md) | Connect metadata-only agent traces to private Application Insights. |
 | [Observability integration](observability-integration.md) | Connect Foundry and Lab GenAI telemetry to Azure AI Observatory (Managed Grafana). |
 | [Lab telemetry metrics](lab-telemetry.md) | Send opt-in, metadata-only OpenTelemetry metrics to any OTLP endpoint or Collector for Prometheus and Grafana. |
+| [Open standards](open-standards.md) | Export traces and datasets in open formats, and score experiments with your own evaluator. |
 | [APIM AI Gateway](ai-gateway.md) | Route opt-in direct model and MCP calls through APIM Standard/Premium v2. |
 
 ### Build and customize

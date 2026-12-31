@@ -190,11 +190,11 @@ def compare(reports, baseline_id):
 
 
 def quality_deltas(report, baseline_id):
-    """Per compared run, each Foundry evaluator's mean against the baseline's: {run id: {evaluator: entry}}.
+    """Per compared run, each evaluator's mean against the baseline's: {run id: {evaluator: entry}}.
 
-    A delta is shown only when both runs measured that evaluator on the same scale with the same judge deployment;
-    otherwise it is None with the reason. Quality scores are advisory and never change a verdict. Empty when no run
-    has quality scores.
+    A delta is shown only when both runs measured that evaluator on the same scale with the same judge deployment,
+    or, for an external evaluator, with the same code; otherwise it is None with the reason. Quality scores are
+    advisory and never change a verdict. Empty when no run has quality scores.
     """
     results = {result["config_id"]: result for result in report["results"]}
     baseline = results[baseline_id].get("evaluator_scores") or {}
@@ -210,10 +210,19 @@ def quality_deltas(report, baseline_id):
             entry = {"label": label, "scale": (now or before)["scale"],
                      "baseline": before["mean"] if before else None, "mean": now["mean"] if now else None,
                      "delta": None}
+            external = [score["source"] for score in (now, before)
+                        if score and score["source"].startswith(scoring_contract.EXTERNAL_PREFIX)]
+            if external:
+                entry["source"] = external[0]
             if before is None or now is None:
                 entry["reason"] = f"Only one of the two runs has {label} scores."
             elif before["status"] != "measured" or now["status"] != "measured":
                 entry["reason"] = f"{label} was not measured in both runs."
+            elif external:
+                if (before["source"], before["scale"]) == (now["source"], now["scale"]):
+                    entry["delta"] = round(now["mean"] - before["mean"], 2)
+                else:
+                    entry["reason"] = f"{label} was scored by different evaluators or versions of one."
             elif before["scale"] != now["scale"] or before["judge_deployment"] != now["judge_deployment"]:
                 entry["reason"] = f"{label} was judged by different deployments or on different scales."
             elif not all(before.get(key) and before.get(key) == now.get(key)

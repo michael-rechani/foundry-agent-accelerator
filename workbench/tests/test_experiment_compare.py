@@ -335,6 +335,22 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(plain["quality"], {})
         self.assertEqual([c["verdict"] for c in served["comparisons"]], ["ok"])
 
+    def test_an_external_evaluator_is_compared_only_with_the_same_version_of_itself(self):
+        def scored(name, mean, digest, scale="0-1"):
+            report = run(name, repeats=3)
+            report["results"][0]["evaluator_scores"] = {"brief": {
+                "label": "Brief", "source": f"External mine.py:brief sha256:{digest}", "scale": scale,
+                "mean": mean, "stdev": None, "scored": 6, "sent": 6, "status": "measured"}}
+            return report
+
+        same, served = self.served([scored("a", 0.5, "a" * 12), scored("b", 0.75, "a" * 12)], "a")
+        changed, _ = self.served([scored("a", 0.5, "a" * 12), scored("b", 0.75, "b" * 12)], "a")
+        self.assertEqual(same["quality"]["b"]["brief"]["delta"], 0.25)
+        self.assertEqual(same["quality"]["b"]["brief"]["source"], "External mine.py:brief sha256:" + "a" * 12)
+        self.assertIsNone(changed["quality"]["b"]["brief"]["delta"])
+        self.assertIn("different evaluators or versions", changed["quality"]["b"]["brief"]["reason"])
+        self.assertEqual([c["verdict"] for c in served["comparisons"]], ["ok"])
+
 
 class FixtureTests(unittest.TestCase):
     def test_the_frontend_fixture_is_what_the_routes_serve(self):

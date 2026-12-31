@@ -14,6 +14,13 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- `experiments.py score` runs your own evaluator, a Python function that
+  returns a key, score and comment, on a finished experiment's saved answers.
+  Its scores appear as their own column, labeled with their source, and never
+  change a pass rate or verdict. Lab spans now set `gen_ai.provider.name`, and
+  `error.type` on failure, to follow the OpenTelemetry GenAI conventions. See
+  [Open standards](docs/open-standards.md)
+  ([#934](https://github.com/michael-rechani/foundry-agent-accelerator/issues/934)).
 - Customer endpoints appear in Evaluate, in their own group, with what a check
   can measure and the endpoint's limits. Terraform can now set them up with
   `customer_endpoints`, `customer_endpoint_allowed_hosts` and an optional role

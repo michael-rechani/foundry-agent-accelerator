@@ -539,9 +539,10 @@ function QualityDeltas({
     <section className="cmp-section" aria-labelledby="cmp-quality-title">
       <h2 id="cmp-quality-title">Quality scores against the baseline</h2>
       <p>
-        Means from Foundry&rsquo;s built-in evaluators. They are advisory and
-        never change a verdict. A change is shown only when both runs were
-        scored on the same scale by the same judge deployment.
+        Means from each run&rsquo;s evaluators. They are advisory and never
+        change a verdict. A change is shown only when both runs were scored on
+        the same scale by the same judge, or by the same version of your own
+        evaluator.
       </p>
       {Object.entries(quality).map(([runId, rows], index) => {
         const titleId = `cmp-quality-run-${index}`
@@ -561,7 +562,14 @@ function QualityDeltas({
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.key}>
-                      <th scope="row">{row.label}</th>
+                      <th scope="row">
+                        {row.label}
+                        {row.source && (
+                          <span className="cmp-quality-source">
+                            {row.source}
+                          </span>
+                        )}
+                      </th>
                       <td>
                         {qualityValue(row.scale, row.baseline) ?? missing}
                       </td>

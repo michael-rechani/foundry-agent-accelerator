@@ -180,19 +180,17 @@ def _judge(entry, where):
     }
 
 
-EVALUATOR_SCALES = frozenset({"1-5", "pass/fail"})
 EVALUATOR_STATUSES = frozenset({"measured", "incomplete", "unavailable"})
 
 
 def _evaluator_score(entry, where):
-    """One advisory Foundry evaluator column. It never sets pass/fail or a verdict; missing evidence is unavailable."""
+    """One advisory evaluator column, Foundry's or external. It never sets pass/fail or a verdict; missing evidence is unavailable."""
     entry = _object(entry, where)
-    scale = _choice(entry.get("scale"), f"{where}.scale", EVALUATOR_SCALES)
-    high = 5.0 if scale == "1-5" else 1.0
+    scale = _choice(entry.get("scale"), f"{where}.scale", frozenset(scoring_contract.EVALUATOR_SCALES))
+    high = float(scoring_contract.EVALUATOR_SCALES[scale][1])
     score = {
         "label": _text(entry.get("label"), f"{where}.label", 80),
         "source": _text(entry.get("source"), f"{where}.source", 120),
-        "judge_deployment": _text(entry.get("judge_deployment"), f"{where}.judge_deployment", 120),
         "scale": scale,
         "status": _choice(entry.get("status"), f"{where}.status", EVALUATOR_STATUSES),
         "mean": _nullable(_number, entry.get("mean"), f"{where}.mean", 0.0, high),
@@ -200,9 +198,11 @@ def _evaluator_score(entry, where):
         "scored": _count(entry.get("scored"), f"{where}.scored"),
         "sent": _count(entry.get("sent"), f"{where}.sent"),
     }
-    for key in ("judge_model", "judge_model_version"):
+    for key in ("judge_deployment", "judge_model", "judge_model_version"):
         if key in entry:
             score[key] = _text(entry[key], f"{where}.{key}", 120)
+    if problem := scoring_contract.evaluator_source_problem(score):
+        raise ReportError(f"{where}: {problem}")
     if score["scored"] > score["sent"]:
         raise ReportError(f"{where}.scored can't be more than sent")
     if (score["status"] == "measured") != (score["mean"] is not None):
