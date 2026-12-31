@@ -298,8 +298,10 @@ and daily turn limits. With local files, runs survive a process restart if the d
 of the container's filesystem. With durable storage enabled, Terraform provisions a billable 400 RU/s container in the existing
 private, Entra-only Cosmos DB account and gives the existing Lab identity **Cosmos DB Built-in Data Contributor**
 on only that container. No new storage account, endpoint, mount, or key is needed. The Lab lists the newest 20 stored
-runs and any still active. Cosmos DB expires stored runs after 30 days. Local reports are not migrated. Turning durable
-storage off in Terraform deletes the container and its saved reports.
+runs and any still active. Cosmos DB expires stored runs after 30 days. Local reports are not migrated. Terraform
+guards the container with `prevent_destroy`, so setting `lab_evaluation_durable_storage_enabled` back to `false` makes
+the plan fail instead of deleting the container and its saved reports. To remove it on purpose, follow the
+[reviewed deletion process](remove-the-lab.md#resources-terraform-wont-delete).
 
 The Run page polls the existing run URL every two seconds and keeps the run ID in the page link. Reload the page or
 open the link in another tab to see the same saved cases, elapsed time, estimated time left, and estimated token cost

@@ -125,7 +125,7 @@ not as something to remove.
 | Root | Guarded by `prevent_destroy` | Not guarded |
 | --- | --- | --- |
 | `platform` | Cosmos DB account, agent storage account and its private endpoint, platform Log Analytics workspace, private DNS zones, and, if you use them, the state-backend private endpoint and the jumpbox VM with its VM access extension | Foundry account, project and model deployments; AI Search; the private endpoints for Foundry, AI Search, Cosmos DB and Azure Monitor; and everything else in this root |
-| `lab` | Container App, `history` database and container in Cosmos DB, Lab Log Analytics workspace | The `evaluation_runs` container in Cosmos DB (if you turned it on), container registry and its private endpoint, and everything else in this root |
+| `lab` | Container App, `history` database and container in Cosmos DB, the `evaluation_runs` container in Cosmos DB (if you turned it on), Lab Log Analytics workspace | Container registry and its private endpoint, and everything else in this root |
 
 Foundry and AI Search come from a pinned module that has no `prevent_destroy`,
 and Terraform doesn't let this repo add it from outside the module. For the other

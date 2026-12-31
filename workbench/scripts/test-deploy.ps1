@@ -222,8 +222,11 @@ try {
     Assert-Equal 'rg-custom-state' (Get-TfvarsValue (Join-Path $bootstrapDir 'dev.tfvars') 'resource_group_name') 'bootstrap honors the chosen state resource group'
     Assert-Equal 'westus3' (Get-TfvarsValue (Join-Path $bootstrapDir 'dev.tfvars') 'location') 'bootstrap defaults to westus3'
     Remove-Item -LiteralPath $overlayPath
-    $BaseName = 'custom'; $Environment = 'test'
+    $BaseName = 'custom'; $Environment = 'test'; $Location = 'southcentralus'
     Invoke-PlatformStage
+    foreach ($regionInput in 'location', 'jumpbox_location', 'api_management_location') {
+        Assert-Equal 'southcentralus' (Get-TfvarsValue $overlayPath $regionInput) "new platform inputs put $regionInput in the chosen region"
+    }
     Assert-Equal 'custom' (Get-TfvarsValue $overlayPath 'base_name') 'new platform inputs honor the chosen base name'
     Assert-Equal 'test' (Get-TfvarsValue $overlayPath 'environment') 'new platform inputs honor the chosen environment'
 

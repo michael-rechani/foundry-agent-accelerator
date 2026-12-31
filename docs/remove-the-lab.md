@@ -35,7 +35,7 @@ money if you stop partway.
 ## Resources Terraform won't delete
 
 `prevent_destroy = true` makes `terraform destroy` and any plan that replaces
-the resource fail. There are 22 such blocks in the repo (some are gated by
+the resource fail. There are 23 such blocks in the repo (some are gated by
 `count` or `for_each`). Find them with:
 
 ```powershell
@@ -52,6 +52,7 @@ git grep -n "prevent_destroy" -- "*.tf"
 | | Jumpbox VM `azapi_resource.jumpbox` and `jumpbox_vm_access` (only if enabled) | `jumpbox.tf` (2 blocks) |
 | Lab (`workbench/infra`) | Container App `azurerm_container_app.this` | `main.tf` |
 | | Cosmos DB database and container `history` | `history.tf` (2 blocks) |
+| | Cosmos DB container `evaluation_runs` (only if durable evaluation storage is on) | `lab-evaluations.tf` |
 | | Lab Log Analytics workspace `azapi_resource.logs` | `monitoring.tf` |
 | Bastion (`terraform/bastion`) | Subnet, public IP, Bastion host | `main.tf` (3 blocks) |
 | Monitoring (`terraform/monitoring`) | Application Insights `azapi_resource.insights` | `main.tf` |
@@ -59,8 +60,7 @@ git grep -n "prevent_destroy" -- "*.tf"
 | Runner plan access | Reader role assignments `azurerm_role_assignment.reader` | `main.tf` |
 | Bootstrap (`terraform/bootstrap`) | Shared blob DNS zone, state storage account, state container, state private endpoint | `main.tf` (4 blocks) |
 
-That is 8 + 4 + 3 + 1 + 1 + 1 + 4 = 22 blocks. (The review that prompted this
-page said "about 23". The grep above counts 22.)
+That is 8 + 5 + 3 + 1 + 1 + 1 + 4 = 23 blocks.
 
 The roots' READMEs say what to do instead of bypassing a guard: use a
 **separately reviewed deletion process**
