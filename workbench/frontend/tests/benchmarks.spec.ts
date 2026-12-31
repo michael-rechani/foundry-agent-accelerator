@@ -776,9 +776,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       polls: [quickCheckResult],
     })
     await page.goto('/#benchmarks')
-    await expect(page.getByRole('main')).toContainText(
-      'To compare agents or versions, run a Benchmark with the same test set for each.',
-    )
+    const choices = page.getByRole('region', { name: 'Start a test' })
+    await expect(choices).toContainText('Compare agents or versions')
+    await expect(choices).toContainText('This result won’t appear in Compare.')
     await expect(checklist(page)).toContainText('2 of 4 done')
     await expect(step(page, 'The Lab can run checks')).toContainText('Done')
     await expect(step(page, 'Find your Foundry agents')).toContainText(
@@ -794,7 +794,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     ).toBeVisible()
     await screenshot(page, testInfo, `first-run-landing-${colorScheme}.png`)
 
-    await choose.getByRole('link', { name: 'Choose an agent' }).click()
+    await choose.getByRole('button', { name: 'Choose an agent' }).click()
     await page
       .getByRole('combobox', { name: 'Foundry agent', exact: true })
       .selectOption('support-agent')
@@ -949,7 +949,7 @@ test('Connect pins a runnable hosted version and explains one it cannot run', as
   await expect(choose).not.toContainText('Done')
   await expect(choose).not.toContainText('version 2')
   await expect(
-    choose.getByRole('link', { name: 'Choose an agent' }),
+    choose.getByRole('button', { name: 'Choose an agent' }),
   ).toBeVisible()
   await openSetupStep(page, 'Configure')
   await expect(page.getByLabel('Foundry version')).toHaveValue('1')
@@ -1021,7 +1021,7 @@ test('a finished Lab agent run unlocks next steps without Foundry, and configure
   const next = page.getByRole('region', { name: 'What to do next' })
   await expect(next).toBeVisible()
   await expect(checklist(page)).toHaveCount(0)
-  await next.getByRole('button', { name: 'Configure another check' }).click()
+  await next.getByRole('button', { name: 'Benchmark this agent' }).click()
   await expect(
     page.getByRole('heading', { name: 'Configure your check' }),
   ).toBeVisible()

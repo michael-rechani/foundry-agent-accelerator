@@ -11,8 +11,9 @@ import random
 from collections import defaultdict
 
 import scoring_contract
+from benchmark_core.comparison_cost import compare_costs
 
-VERDICT_RULES_VERSION = 5
+VERDICT_RULES_VERSION = 6
 
 # The paired pass-rate interval: a percentile bootstrap over distinct cases, with a fixed seed so a report can be
 # recomputed exactly. When several candidates are compared with one baseline, each interval is widened
@@ -315,7 +316,8 @@ def _p50(result):
     return (result.get("latency_s") or {}).get("p50")
 
 
-def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, baseline_agent=None, comparisons=1):
+def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, baseline_agent=None, comparisons=1,
+                 configs=None):
     """One result against the baseline's: the deltas, a verdict and the reasons for it.
 
     Optional measurements may be missing or null; they count as not measured. `comparisons` is how many
@@ -327,8 +329,14 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
     cand_rate, base_rate = _rate(candidate), _rate(baseline)
     rate_delta = None if cand_rate is None or base_rate is None else cand_rate - base_rate
     latency_delta = pct_change(_p50(candidate), _p50(baseline))
-    cost_delta = pct_change(candidate.get("cost_per_100_conversations_usd"),
-                            baseline.get("cost_per_100_conversations_usd"))
+    # A single experiment shares one list. Independently saved runs carry a list per result,
+    # including explicit null for legacy runs. Re-evaluate each pair when the baseline changes.
+    cost = None
+    before_cost, now_cost = (result.get("cost_per_100_conversations_usd") for result in (baseline, candidate))
+    if "price_table" in baseline or "price_table" in candidate:
+        cost = compare_costs(baseline, candidate, configs or {}, case_outcomes)
+        before_cost, now_cost = cost["baseline_per_100_usd"], cost["candidate_per_100_usd"]
+    cost_delta = pct_change(now_cost, before_cost)
     cold_delta = pct_change(candidate.get("cold_start_s"), baseline.get("cold_start_s"))
     category_deltas = {name: round(rate - baseline["category_pass_rates"][name], 4)
                        for name, rate in candidate["category_pass_rates"].items()
@@ -379,10 +387,12 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
         ("median latency", "Median latency", latency_delta, limits["max_p50_latency_increase_pct"],
          _p50(baseline), _p50(candidate), _seconds),
         ("cost", "Cost per 100 conversations", cost_delta, limits["max_cost_increase_pct"],
-         baseline.get("cost_per_100_conversations_usd"), candidate.get("cost_per_100_conversations_usd"), _dollars),
+         before_cost, now_cost, _dollars),
         ("cold start", "Cold start", cold_delta, limits["max_cold_start_increase_pct"],
          baseline.get("cold_start_s"), candidate.get("cold_start_s"), _seconds),
     ):
+        if label == "cost" and cost and cost["status"] == "unavailable":
+            continue
         status, text = _relative_limit(noun, delta, limit, before, now, show)
         if status == BREACH:
             (held if enough else doubtful).append(text)
@@ -405,6 +415,12 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
             fine.append("mean judge score")
 
     reasons = [*safety, *unmatched_safety, *held, *doubtful]
+    if cost and cost["reason"]:
+        reasons.append(cost["reason"])
+    if cost and cost["status"] == "repriced":
+        table = cost["price_table"]
+        reasons.append(f"Both runs repriced with {table['file']} ({table['retrieved_on']}); "
+                       "original estimates are not used for the cost change.")
     if not pairs:
         reasons.append("Descriptive only: complete, matching scored case rows are unavailable.")
     elif not enough:
@@ -456,6 +472,7 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
         "pass_rate_delta": rounded(rate_delta, 4),
         "latency_p50_delta_pct": rounded(latency_delta, 1),
         "cost_delta_pct": rounded(cost_delta, 1),
+        **({"cost_comparison": cost} if cost else {}),
         "verdict": verdict,
         "reasons": reasons,
         "cold_start_delta_pct": rounded(cold_delta, 1),
@@ -474,10 +491,10 @@ def compare_all(report, baseline_id=None, thresholds=None):
     if baseline_id not in results:
         raise ValueError(f"baseline {baseline_id!r} is not one of the configs: {', '.join(results)}")
     limits = thresholds_from(thresholds)
-    agents = {config["id"]: config["agent"] for config in report["configs"]}
+    configs = {config["id"]: config for config in report["configs"]}
     comparisons = len(results) - 1
-    return [compare_pair(result, results[baseline_id], limits, comparisons=comparisons,
-                         candidate_agent=agents[config_id], baseline_agent=agents[baseline_id])
+    return [compare_pair(result, results[baseline_id], limits, comparisons=comparisons, configs=configs,
+                         candidate_agent=configs[config_id]["agent"], baseline_agent=configs[baseline_id]["agent"])
             for config_id, result in results.items() if config_id != baseline_id]
 
 

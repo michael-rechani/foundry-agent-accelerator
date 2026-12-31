@@ -276,6 +276,15 @@
 .eval-estimate .exp-notice {
   margin: 0;
 }
+.eval-plan {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.eval-plan .eval-secondary {
+  justify-self: start;
+}
 @container (min-width: 700px) {
   .eval-form {
     grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);

@@ -312,6 +312,61 @@ test('labels safety evidence and does not infer a missing cost', async ({
   await expect(cost).toContainText('Baseline: $0.120')
 })
 
+test('separates repricing and missing price evidence from original estimates', async ({
+  page,
+}) => {
+  await openCompare(page, {
+    edit: ({
+      report,
+    }: {
+      report: { results: object[]; comparisons: object[] }
+    }) => {
+      Object.assign(report.results[1], {
+        price_table: { file: 'Earlier list', retrieved_on: '2025-04-01' },
+      })
+      Object.assign(report.results[2], { price_table: null })
+      Object.assign(report.comparisons[0], {
+        cost_delta_pct: 0,
+        cost_comparison: {
+          status: 'repriced',
+          price_table: { file: 'Shared rates', retrieved_on: '2026-12-08' },
+          baseline_per_100_usd: 0.1,
+          candidate_per_100_usd: 0.1,
+        },
+      })
+      Object.assign(report.comparisons[1], {
+        cost_delta_pct: null,
+        cost_comparison: {
+          status: 'unavailable',
+          reason: 'Cost not compared: a price list is missing.',
+        },
+      })
+    },
+  })
+  await compare(page, [
+    'Support agent v1',
+    'Support agent v2',
+    'Support agent v3',
+  ])
+  const summary = page.locator('.cmp-conclusion')
+  await expect(summary).toContainText('Repriced per 100 conversations')
+  await expect(summary).toContainText('Shared rates · 2026-12-08')
+  await expect(summary).not.toContainText('25% lower')
+  const table = page.getByRole('table', { name: 'Results by run' })
+  await expect(table).toContainText(
+    "The Lab's built-in price list · 2025-05-01",
+  )
+  await expect(table).toContainText('Earlier list · 2025-04-01')
+  await expect(table).toContainText('$0.090')
+  await expect(table).toContainText('Price source not recorded')
+  await page.getByRole('radio', { name: /Support agent v3/ }).check()
+  await expect(summary).toContainText(
+    'Cost not compared: a price list is missing.',
+  )
+  await expect(summary).toContainText('Excluded from the verdict')
+  await expect(page.locator('.cmp-tradeoff')).not.toContainText('$')
+})
+
 test('shows a regression from the verdict rules and compares the chosen run', async ({
   page,
 }) => {

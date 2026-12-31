@@ -136,7 +136,7 @@ export function firstRunSteps({
                 ? `Chosen: ${chosen}.`
                 : tested
                   ? `Your latest run tested ${tested.label ? agentDisplayName(tested.label) : display(tested.agent)}.`
-                  : 'Choose the agent and the exact version to test, so every result names what was checked.',
+                  : 'Pick a version so you can tell which one answered.',
     },
     foundryPin
       ? typeof pinRunnable === 'string'
@@ -164,7 +164,7 @@ export function firstRunSteps({
               ? 'A run is in progress. Follow it live from Run.'
               : ended
                 ? 'Your last run ended before it finished, so it has no full result. Run it again.'
-                : 'Ask a few questions, review the estimated cost, then start. You can stop at any time.',
+                : 'Add questions and review the cost before you start.',
     },
     runs.error
       ? 'attention'

@@ -58,7 +58,21 @@ comparison reports in `evaluations/experiments/reports/`, so they show without
 JavaScript. `npm run screenshots:front` retakes its product pictures in
 `front/screens/` from the built Lab with sample data. The tour build enables a
 browser-only API transport and packages selected fields from the same
-recorded answers and scorecards used in the Lab. It scans the bundled tour
+recorded answers and scorecards used in the Lab. Chat replays a sample answer;
+Evaluate and Trends share one scorecard per agent, not a time series.
+
+The tour's `#benchmarks/compare` route uses separate public
+`router-pin-706-<agent>` reports for Customer Support, Finance & Billing and
+Purchasing & Orders. `scripts/tour-data.mjs` uses the Lab's comparison helpers
+to match the default router and the GPT-4.1 mini pin within each report,
+select a revealing repeat, and package only the displayed evidence. Document
+Assistant has no such pair. Links keep the agent, case and repeat in the hash.
+The reports retain timings and check findings, **not the two replies**.
+Never substitute the Chat recording. A passing check is not a correctness
+guarantee, and repeat numbers index independent attempts. Estimated costs
+use the report's shared historical USD rate card, not today's prices.
+
+The build scans the bundled tour
 for tenant, subscription, hostname, and contact identifiers before upload.
 Run `npm run test:pages` after the Pages build to test the pages
 without a backend or test-intercepted network requests.

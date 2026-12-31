@@ -50,6 +50,8 @@ class Attempt:
     checks: tuple = ()
     # Tool calls the runner saw for this answer, or None when it can't count them.
     tool_calls: int | None = None
+    # Per-call token counts and model identity, not prompts, replies or tool arguments.
+    usage: tuple = ()
 
 
 def outcome_of(attempt):
@@ -95,6 +97,10 @@ def case_measurements(attempts):
              "passed": a.passed, **({"agent": a.agent} if a.agent is not None else {}),
              "latency_s": rounded(a.seconds, SECONDS), "input_tokens": a.input_tokens,
              "output_tokens": a.output_tokens, "cost_usd": rounded(a.cost_usd, CASE_MONEY),
+             **({"cached_tokens": a.cached_tokens} if a.cached_tokens is not None else {}),
+             **({"usage": [{key: call.get(key) for key in
+                            ("input_tokens", "cached_tokens", "output_tokens", "reported_model")}
+                           for call in a.usage]} if a.usage else {}),
              **({"first_reply_s": rounded(a.first_reply_seconds, SECONDS)}
                 if a.first_reply_seconds is not None else {}),
              **({"retries": a.retries} if a.retries else {}),

@@ -268,6 +268,14 @@
             }
           ],
           "router_picks": null,
+          "price_table": {
+            "file": "The Lab's built-in price list",
+            "retrieved_on": "2025-05-01",
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "region": "westus3",
+            "deployment_type": "Global Standard"
+          },
           "case_measurements": [
             {
               "case_id": "case-1",
@@ -533,6 +541,14 @@
             }
           ],
           "router_picks": null,
+          "price_table": {
+            "file": "The Lab's built-in price list",
+            "retrieved_on": "2025-05-01",
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "region": "westus3",
+            "deployment_type": "Global Standard"
+          },
           "case_measurements": [
             {
               "case_id": "case-1",
@@ -755,6 +771,20 @@
             "Overall: +0.0 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-50.0, +50.0] points.",
             "support: +0.0 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-50.0, +50.0] points."
           ],
+          "cost_comparison": {
+            "status": "recorded",
+            "price_table": {
+              "file": "The Lab's built-in price list",
+              "retrieved_on": "2025-05-01",
+              "currency": "USD",
+              "unit": "per 1M tokens",
+              "region": "westus3",
+              "deployment_type": "Global Standard"
+            },
+            "reason": null,
+            "baseline_per_100_usd": 0.12,
+            "candidate_per_100_usd": 0.09
+          },
           "cold_start_delta_pct": null,
           "category_deltas": {
             "grounded": 0.0,
@@ -797,10 +827,17 @@
           "adversarial"
         ]
       },
-      "price_table": null,
+      "price_table": {
+        "file": "The Lab's built-in price list",
+        "retrieved_on": "2025-05-01",
+        "currency": "USD",
+        "unit": "per 1M tokens",
+        "region": "westus3",
+        "deployment_type": "Global Standard"
+      },
       "evidence_class": "live_measured",
       "provenance": null,
-      "verdict_rules_version": 5,
+      "verdict_rules_version": 6,
       "stored_verdict_rules_version": null,
       "origin": "lab"
     }
@@ -962,6 +999,14 @@
             }
           ],
           "router_picks": null,
+          "price_table": {
+            "file": "The Lab's built-in price list",
+            "retrieved_on": "2025-05-01",
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "region": "westus3",
+            "deployment_type": "Global Standard"
+          },
           "case_measurements": [
             {
               "case_id": "case-1",
@@ -1218,6 +1263,14 @@
             }
           ],
           "router_picks": null,
+          "price_table": {
+            "file": "The Lab's built-in price list",
+            "retrieved_on": "2025-05-01",
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "region": "westus3",
+            "deployment_type": "Global Standard"
+          },
           "case_measurements": [
             {
               "case_id": "case-1",
@@ -1317,6 +1370,20 @@
             "Overall: -16.7 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-66.7, +33.3] points.",
             "support: -16.7 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-66.7, +33.3] points."
           ],
+          "cost_comparison": {
+            "status": "recorded",
+            "price_table": {
+              "file": "The Lab's built-in price list",
+              "retrieved_on": "2025-05-01",
+              "currency": "USD",
+              "unit": "per 1M tokens",
+              "region": "westus3",
+              "deployment_type": "Global Standard"
+            },
+            "reason": null,
+            "baseline_per_100_usd": 0.12,
+            "candidate_per_100_usd": 0.04
+          },
           "cold_start_delta_pct": null,
           "category_deltas": {
             "grounded": -0.3334,
@@ -1359,10 +1426,17 @@
           "adversarial"
         ]
       },
-      "price_table": null,
+      "price_table": {
+        "file": "The Lab's built-in price list",
+        "retrieved_on": "2025-05-01",
+        "currency": "USD",
+        "unit": "per 1M tokens",
+        "region": "westus3",
+        "deployment_type": "Global Standard"
+      },
       "evidence_class": "live_measured",
       "provenance": null,
-      "verdict_rules_version": 5,
+      "verdict_rules_version": 6,
       "stored_verdict_rules_version": null,
       "origin": "lab"
     }
@@ -1565,6 +1639,14 @@
             }
           ],
           "router_picks": null,
+          "price_table": {
+            "file": "The Lab's built-in price list",
+            "retrieved_on": "2025-05-01",
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "region": "westus3",
+            "deployment_type": "Global Standard"
+          },
           "case_measurements": [
             {
               "case_id": "case-1",
@@ -1830,6 +1912,14 @@
             }
           ],
           "router_picks": null,
+          "price_table": {
+            "file": "The Lab's built-in price list",
+            "retrieved_on": "2025-05-01",
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "region": "westus3",
+            "deployment_type": "Global Standard"
+          },
           "case_measurements": [
             {
               "case_id": "case-1",
@@ -2137,6 +2227,14 @@
             }
           ],
           "router_picks": null,
+          "price_table": {
+            "file": "The Lab's built-in price list",
+            "retrieved_on": "2025-05-01",
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "region": "westus3",
+            "deployment_type": "Global Standard"
+          },
           "case_measurements": [
             {
               "case_id": "case-1",
@@ -2359,6 +2457,20 @@
             "Overall: +0.0 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-50.0, +50.0] points (Bonferroni-adjusted for 2 comparisons).",
             "support: +0.0 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-50.0, +50.0] points (Bonferroni-adjusted for 2 comparisons)."
           ],
+          "cost_comparison": {
+            "status": "recorded",
+            "price_table": {
+              "file": "The Lab's built-in price list",
+              "retrieved_on": "2025-05-01",
+              "currency": "USD",
+              "unit": "per 1M tokens",
+              "region": "westus3",
+              "deployment_type": "Global Standard"
+            },
+            "reason": null,
+            "baseline_per_100_usd": 0.12,
+            "candidate_per_100_usd": 0.09
+          },
           "cold_start_delta_pct": null,
           "category_deltas": {
             "grounded": 0.0,
@@ -2394,6 +2506,20 @@
             "Overall: -33.3 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-83.3, +0.0] points (Bonferroni-adjusted for 2 comparisons).",
             "support: -33.3 percentage points over 6 paired distinct cases, 95% case-bootstrap interval [-83.3, +0.0] points (Bonferroni-adjusted for 2 comparisons)."
           ],
+          "cost_comparison": {
+            "status": "recorded",
+            "price_table": {
+              "file": "The Lab's built-in price list",
+              "retrieved_on": "2025-05-01",
+              "currency": "USD",
+              "unit": "per 1M tokens",
+              "region": "westus3",
+              "deployment_type": "Global Standard"
+            },
+            "reason": null,
+            "baseline_per_100_usd": 0.12,
+            "candidate_per_100_usd": 0.1
+          },
           "cold_start_delta_pct": null,
           "category_deltas": {
             "grounded": -0.6667,
@@ -2437,10 +2563,17 @@
           "adversarial"
         ]
       },
-      "price_table": null,
+      "price_table": {
+        "file": "The Lab's built-in price list",
+        "retrieved_on": "2025-05-01",
+        "currency": "USD",
+        "unit": "per 1M tokens",
+        "region": "westus3",
+        "deployment_type": "Global Standard"
+      },
       "evidence_class": "live_measured",
       "provenance": null,
-      "verdict_rules_version": 5,
+      "verdict_rules_version": 6,
       "stored_verdict_rules_version": null,
       "origin": "lab"
     }

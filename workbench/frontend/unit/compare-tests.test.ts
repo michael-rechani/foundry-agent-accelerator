@@ -53,6 +53,33 @@ const measured = (result: unknown) =>
   (result as { case_measurements: Saved[] }).case_measurements
 
 describe('compared tests', () => {
+  it('keeps historical costs but removes unlike prices from rankings and the headline', () => {
+    const raw = structuredClone(fixture.matched)
+    const comparison = raw.report.comparisons[0]
+    raw.report.results[1].price_table = null
+    comparison.cost_comparison = {
+      status: 'unavailable',
+      reason: 'Cost not compared: a price list is missing.',
+    }
+    const response = parseCompareResponse(raw)
+    assert.ok(response.status === 'matched')
+    const [baseline, candidate] = setupMetrics(response.report)
+    assert.equal(candidate.costPer100, 0.09)
+    assert.match(candidate.priceBasis, /Price source not recorded/)
+    const [delta] = deltaRows(response.report, response.paired)
+    assert.equal(delta.cost, null)
+    assert.match(
+      conclusion(delta, baseline, candidate).detail,
+      /Cost not compared/,
+    )
+    const [test] = testsOf(response).rows
+    assert.equal(test.baseline.cost, null)
+    assert.equal(test.compared.cost, null)
+    assert.equal(test.compared.attempts[0].cell.measurement?.cost_usd, null)
+    assert.ok(test.compared.time)
+    assert.ok(response.report.results[1].case_measurements?.[0].cost_usd)
+  })
+
   it('calls a test worse or better only on a clean break', () => {
     const { rows, missing } = testsOf(matched())
     assert.equal(missing, 0)

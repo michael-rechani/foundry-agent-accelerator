@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import { ExportControls } from '../../evaluate-report/ExportMenu'
 import { withAgentNames } from '../../agent-names'
 import {
+  costExplanation,
   deltaRows,
   setupMetrics,
   testSetName,
@@ -247,6 +248,13 @@ export function ResultViews({
         role="tabpanel"
         aria-labelledby={`cmp-tab-${view.view}`}
       >
+        {view.view !== 'summary' && (
+          <p className="cmp-quiet cmp-price-basis">
+            {costExplanation(delta.comparison?.cost_comparison)}{' '}
+            {delta.comparison?.cost_comparison?.status !== 'recorded' &&
+              'Per-answer costs are hidden. See Summary for the original estimates.'}
+          </p>
+        )}
         {view.view === 'summary' && (
           <SummaryView
             report={report}

@@ -57,8 +57,6 @@ function LegendShape({ shape }: { shape: Shape }) {
 
 const shortLabel = (label: string) =>
   label.length > 28 ? `${label.slice(0, 27)}…` : label
-const costNote = (row: SetupMetrics) =>
-  `${dollars(row.costPer100)} / 100${row.baseline ? ' · baseline' : ''}`
 
 // Labels may use the plot and a little of its margins, but not the axis numbers.
 const labelArea = {
@@ -73,10 +71,16 @@ const labelArea = {
 export function TradeOffChart({
   rows,
   comparedId,
+  showCost,
 }: {
   rows: SetupMetrics[]
   comparedId: string
+  showCost: boolean
 }) {
+  const costNote = (row: SetupMetrics) =>
+    [showCost && `${dollars(row.costPer100)} / 100`, row.baseline && 'baseline']
+      .filter(Boolean)
+      .join(' · ')
   const tone = (row: SetupMetrics): Tone =>
     row.baseline ? 'baseline' : row.id === comparedId ? 'compared' : 'other'
   const titleId = useId()
@@ -110,13 +114,15 @@ export function TradeOffChart({
       row.interval
         ? ` (95% interval ${percent(row.interval.low)}–${percent(row.interval.high)})`
         : ''
-    }, ${seconds(row.p50)} typical reply, ${dollars(row.costPer100)} per 100 conversations`
+    }, ${seconds(row.p50)} typical reply${showCost ? `, ${dollars(row.costPer100)} per 100 conversations` : ''}`
   return (
     <figure className="cmp-tradeoff">
       <p>
         Higher is better quality and further left is faster. Bars show each pass
-        rate’s 95% interval: when bars overlap, the runs may not differ. Cost is
-        in the list below, and by each point where it fits.
+        rate’s 95% interval: when bars overlap, the runs may not differ.{' '}
+        {showCost
+          ? 'Cost is in the list below, and by each point where it fits.'
+          : 'Original estimates do not share a verified price basis.'}
       </p>
       {plotted.length === 0 ? (
         <p className="cmp-quiet">

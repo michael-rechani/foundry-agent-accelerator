@@ -424,12 +424,14 @@ export function TrendsView({
   onOpenRun,
   onEvaluate,
   agentLabels = {},
+  agentSelection,
 }: {
   onOpenRun: (run: OpenRun) => void
   // Opens "Evaluate an agent" from the empty state.
   onEvaluate?: () => void
   // Display names for agent slugs; a slug with no name is shown as it is.
   agentLabels?: Record<string, string>
+  agentSelection?: { id: string; onChange: (id: string) => void }
 }) {
   const trends = useTrends()
   const [picked, setPicked] = useState<TrendFilters>({
@@ -442,7 +444,10 @@ export function TrendsView({
 
   const ready = trends.status === 'ready' ? trends.result : null
   const data = ready?.kind === 'ok' ? ready.data : null
-  const filters = data ? settle(data, picked) : picked
+  const selection = agentSelection
+    ? { ...picked, agent: agentSelection.id }
+    : picked
+  const filters = data ? settle(data, selection) : selection
   const place = placeTags(data?.agents ?? [])
   const label = (id: string) =>
     [agentDisplayName(agentLabels[id] ?? id), place(id)]
@@ -486,6 +491,29 @@ export function TrendsView({
           <button type="button" className="ev-button" onClick={trends.retry}>
             Check again
           </button>
+        </div>
+      ) : agentSelection &&
+        !data.points.some((point) => point.agent === agentSelection.id) ? (
+        <div className="ev-empty" role="status">
+          <h2>No recorded run for {label(agentSelection.id)}</h2>
+          <label className="ev-field">
+            Choose an agent with a recording
+            <select
+              value=""
+              onChange={(event) => agentSelection.onChange(event.target.value)}
+            >
+              <option value="" disabled>
+                Choose an agent
+              </option>
+              {[...new Set(data.points.map((point) => point.agent))].map(
+                (id) => (
+                  <option key={id} value={id}>
+                    {label(id)}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
         </div>
       ) : empty ? (
         <div className="ev-empty" role="status">
@@ -532,13 +560,14 @@ export function TrendsView({
               Agent
               <select
                 value={filters.agent}
-                onChange={(event) =>
+                onChange={(event) => {
+                  agentSelection?.onChange(event.target.value)
                   change({
                     agent: event.target.value,
                     testSet: ALL_TEST_SETS,
                     setup: ALL_SETUPS,
                   })
-                }
+                }}
               >
                 {data.agents.map((id) => (
                   <option key={id} value={id} title={id}>

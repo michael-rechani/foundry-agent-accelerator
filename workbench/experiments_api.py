@@ -28,6 +28,7 @@ from fastapi import APIRouter, Request
 import experiment_compare
 import scoring_contract
 import verdict_rules
+from benchmark_core.comparison_cost import PRICE_FIELDS, TOKEN_FIELDS
 from library_rules import is_int, is_number
 from request_guard import RateGate, api_error, request_allowed
 
@@ -327,6 +328,18 @@ def _case_measurements(entries, where, repeats, case_count):
         # Kept only when it is a real yes or no, so an older report still loads.
         if isinstance(entry.get("passed"), bool):
             measurement["passed"] = entry["passed"]
+        if "cached_tokens" in entry:
+            measurement["cached_tokens"] = _nullable(_count, entry["cached_tokens"], f"{spot}.cached_tokens", 1_000_000_000)
+        if "usage" in entry:
+            measurement["usage"] = []
+            for pos, call in enumerate(_list(entry["usage"], f"{spot}.usage", 1000)):
+                name = f"{spot}.usage[{pos}]"
+                call = _object(call, name)
+                measurement["usage"].append({
+                    **{key: _nullable(_count, call.get(key), f"{name}.{key}", 1_000_000_000) for key in TOKEN_FIELDS},
+                    "reported_model": _nullable(_text, call.get("reported_model"), f"{name}.reported_model", 120,
+                                                required=False),
+                })
         if "output_limited" in entry:
             if not isinstance(entry["output_limited"], bool):
                 raise ReportError(f"{spot}.output_limited must be a boolean")
@@ -376,6 +389,8 @@ def _result(entry, where, config_ids, legacy_quick_check=False):
         ],
         "router_picks": None if picks is None else _mapping(picks, f"{where}.router_picks", 50, 120, _count),
     }
+    if "price_table" in entry:
+        result["price_table"] = _nullable(_price_table, entry["price_table"], f"{where}.price_table")
     if "case_measurements" in entry:
         result["case_measurements"] = _case_measurements(
             entry["case_measurements"], f"{where}.case_measurements", result["repeats"], result["case_count"])
@@ -447,6 +462,16 @@ def _comparison(entry, where, config_ids):
         "verdict": _choice(entry.get("verdict"), f"{where}.verdict", VERDICTS),
         "reasons": _texts(entry.get("reasons", []), f"{where}.reasons", 20, 500),
     }
+    if "cost_comparison" in entry:
+        name = f"{where}.cost_comparison"
+        cost = _object(entry["cost_comparison"], name)
+        comparison["cost_comparison"] = {
+            "status": _choice(cost.get("status"), f"{name}.status", ("recorded", "repriced", "unavailable")),
+            "price_table": _nullable(_price_table, cost.get("price_table"), f"{name}.price_table"),
+            "reason": _nullable(_text, cost.get("reason"), f"{name}.reason", 500),
+            **{key: _nullable(_number, cost.get(key), f"{name}.{key}")
+               for key in ("baseline_per_100_usd", "candidate_per_100_usd")},
+        }
     if "cold_start_delta_pct" in entry:
         comparison["cold_start_delta_pct"] = _nullable(
             _number, entry["cold_start_delta_pct"], f"{where}.cold_start_delta_pct", -1e6, 1e6)
@@ -493,7 +518,7 @@ def _price_table(entry, where):
     entry = _object(entry, where)
     return {
         key: _nullable(_text, entry.get(key), f"{where}.{key}", 200, required=False)
-        for key in ("file", "retrieved_on", "currency", "unit", "region", "deployment_type")
+        for key in ("file", *PRICE_FIELDS, "source") if key != "source" or key in entry
     }
 
 

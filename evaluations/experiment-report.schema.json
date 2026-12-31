@@ -54,19 +54,21 @@
     "thresholds": {"$ref": "#/$defs/thresholds"},
     "verdict_rules_version": {"type": "integer", "minimum": 1, "description": "The version of the verdict rules (workbench/verdict_rules.py) that produced the stored comparisons. Missing on reports made before versioning."},
     "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}},
+    "price_table": {"$ref": "#/$defs/price_table"}
+  },
+  "$defs": {
     "price_table": {
       "type": ["object", "null"],
       "properties": {
         "file": {"type": "string"},
+        "source": {"type": "string"},
         "retrieved_on": {"type": "string"},
         "currency": {"type": "string"},
         "unit": {"type": "string"},
         "region": {"type": "string"},
         "deployment_type": {"type": "string"}
       }
-    }
-  },
-  "$defs": {
+    },
     "slug": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
     "nullable_number": {"type": ["number", "null"]},
     "unit_or_null": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
@@ -217,6 +219,7 @@
           }
         },
         "cost_per_100_conversations_usd": {"$ref": "#/$defs/nonneg_or_null"},
+        "price_table": {"$ref": "#/$defs/price_table", "description": "Original basis for one saved run in a merged comparison. Null when unknown."},
         "case_measurements": {
           "type": "array",
           "items": {
@@ -231,6 +234,20 @@
               "latency_s": {"$ref": "#/$defs/nonneg_or_null"},
               "input_tokens": {"type": ["integer", "null"], "minimum": 0},
               "output_tokens": {"type": ["integer", "null"], "minimum": 0},
+              "cached_tokens": {"type": ["integer", "null"], "minimum": 0},
+              "usage": {
+                "type": "array",
+                "description": "Usage per model call, including tool rounds. Missing counts must not be assumed zero.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "reported_model": {"type": ["string", "null"]},
+                    "input_tokens": {"type": ["integer", "null"], "minimum": 0},
+                    "cached_tokens": {"type": ["integer", "null"], "minimum": 0},
+                    "output_tokens": {"type": ["integer", "null"], "minimum": 0}
+                  }
+                }
+              },
               "cost_usd": {"$ref": "#/$defs/nonneg_or_null"}
             }
           }
@@ -268,6 +285,17 @@
         "pass_rate_delta": {"$ref": "#/$defs/nullable_number"},
         "latency_p50_delta_pct": {"$ref": "#/$defs/nullable_number"},
         "cost_delta_pct": {"$ref": "#/$defs/nullable_number"},
+        "cost_comparison": {
+          "type": "object",
+          "required": ["status", "price_table", "baseline_per_100_usd", "candidate_per_100_usd", "reason"],
+          "properties": {
+            "status": {"enum": ["recorded", "repriced", "unavailable"]},
+            "price_table": {"$ref": "#/$defs/price_table"},
+            "baseline_per_100_usd": {"$ref": "#/$defs/nonneg_or_null"},
+            "candidate_per_100_usd": {"$ref": "#/$defs/nonneg_or_null"},
+            "reason": {"type": ["string", "null"]}
+          }
+        },
         "verdict": {"enum": ["ok", "regression", "inconclusive"]},
         "reasons": {"type": "array", "items": {"type": "string"}},
         "cold_start_delta_pct": {"$ref": "#/$defs/nullable_number"},

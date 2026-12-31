@@ -17,6 +17,7 @@ import {
 import {
   compareNextStep,
   completionNotes,
+  costExplanation,
   otherRegressions,
   pairedSentence,
   verdictMeaning,
@@ -82,9 +83,19 @@ function Conclusion({
     timeChange !== null && seconds(Math.abs(timeChange)) !== '0 s'
       ? `${seconds(Math.abs(timeChange))} ${timeChange > 0 ? 'slower' : 'faster'}`
       : null
+  const basis = delta.comparison?.cost_comparison
+  const unavailable = !basis || basis.status === 'unavailable'
+  const before =
+    basis?.status === 'repriced'
+      ? basis.baseline_per_100_usd
+      : baseline.costPer100
+  const now =
+    basis?.status === 'repriced'
+      ? basis.candidate_per_100_usd
+      : compared.costPer100
   const costNote =
-    compared.costPer100 !== null &&
-    baseline.costPer100 !== null &&
+    now !== null &&
+    before !== null &&
     delta.cost &&
     delta.cost.direction !== 'flat'
       ? `${delta.cost.text.replace(/^[+−-]/, '')} ${delta.cost.direction === 'down' ? 'lower' : 'higher'}`
@@ -117,12 +128,19 @@ function Conclusion({
           </dd>
         </div>
         <div>
-          <dt>Est. cost / 100 conversations</dt>
-          <dd className="cmp-evidence-value">{dollars(compared.costPer100)}</dd>
+          <dt>
+            {basis?.status === 'repriced' ? 'Repriced' : 'Est. cost'} / 100
+            conversations
+          </dt>
+          <dd className="cmp-evidence-value">
+            {unavailable ? 'Not compared' : dollars(now)}
+          </dd>
           <dd>
-            {costNote
-              ? `${costNote} than baseline (${dollars(baseline.costPer100)})`
-              : `Baseline: ${dollars(baseline.costPer100)}`}
+            {unavailable
+              ? 'Excluded from the verdict'
+              : costNote
+                ? `${costNote} than baseline (${dollars(before)})`
+                : `Baseline: ${dollars(before)}`}
           </dd>
         </div>
         <div>
@@ -138,6 +156,7 @@ function Conclusion({
           )}
         </div>
       </dl>
+      <p className="cmp-quiet cmp-price-basis">{costExplanation(basis)}</p>
       <div className="cmp-next">
         {delta.verdict !== 'ok' && (
           <p>{compareNextStep(delta, baseline.label)}</p>
@@ -214,11 +233,13 @@ function Caveats({
 
 function SetupTable({
   rows,
+  sharedPrices,
   comparedId,
   missed,
   onOpen,
 }: {
   rows: SetupMetrics[]
+  sharedPrices: boolean
   comparedId: string
   missed: (row: SetupMetrics) => number
   onOpen: OpenTests
@@ -238,8 +259,8 @@ function SetupTable({
             <th scope="col">Run</th>
             <th scope="col">Answers passed</th>
             <th scope="col">Typical reply time</th>
-            <th scope="col">Est. cost / 100 conversations</th>
-            <th scope="col">Est. cost / passed task</th>
+            <th scope="col">Original est. cost / 100 conversations</th>
+            <th scope="col">Original est. cost / passed task</th>
           </tr>
         </thead>
         <tbody>
@@ -313,7 +334,10 @@ function SetupTable({
                 </td>
                 <td>
                   <strong>{dollars(row.costPer100)}</strong>
-                  <Bar value={row.costPer100} max={dearest} tone={tone} />
+                  {sharedPrices && (
+                    <Bar value={row.costPer100} max={dearest} tone={tone} />
+                  )}
+                  <small className="cmp-price-basis">{row.priceBasis}</small>
                 </td>
                 <td>
                   {row.costPerSuccess !== null
@@ -470,9 +494,18 @@ function DeltaTable({
             </div>
             <div>
               <dt>Est. cost</dt>
-              <dd>{change(row, row.cost)}</dd>
+              <dd>
+                {row.comparison?.cost_comparison?.status === 'unavailable'
+                  ? 'Not compared'
+                  : change(row, row.cost)}
+              </dd>
             </div>
           </dl>
+          {several && (
+            <p className="cmp-quiet cmp-price-basis">
+              {costExplanation(row.comparison?.cost_comparison)}
+            </p>
+          )}
           <p className="cmp-paired">{pairedSentence(row.paired)}</p>
           {row.comparison && row.comparison.reasons.length > 0 && (
             <details>
@@ -582,6 +615,9 @@ export function SummaryView({
   headingRef: HeadingRef
   onOpen: OpenTests
 }) {
+  const sharedPrices = deltas.every(
+    (row) => row.comparison?.cost_comparison?.status === 'recorded',
+  )
   return (
     <>
       <Conclusion
@@ -602,6 +638,7 @@ export function SummaryView({
         </p>
         <SetupTable
           rows={metrics}
+          sharedPrices={sharedPrices}
           comparedId={compared.id}
           missed={missed}
           onOpen={onOpen}
@@ -631,8 +668,14 @@ export function SummaryView({
         />
       )}
       <section className="cmp-section" aria-labelledby="cmp-tradeoff-title">
-        <h2 id="cmp-tradeoff-title">Quality, speed and cost</h2>
-        <TradeOffChart rows={metrics} comparedId={compared.id} />
+        <h2 id="cmp-tradeoff-title">
+          {sharedPrices ? 'Quality, speed and cost' : 'Quality and speed'}
+        </h2>
+        <TradeOffChart
+          rows={metrics}
+          comparedId={compared.id}
+          showCost={sharedPrices}
+        />
       </section>
     </>
   )

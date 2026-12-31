@@ -109,6 +109,9 @@ export function ComparisonSlides({
                       {metric && (
                         <span>{metricStatusLabels[metric.status]}</span>
                       )}
+                      {key === 'cost_per_100' && (
+                        <span>Original: {side.original_price_basis}</span>
+                      )}
                       {key === 'pass_rate' && side.pass_rate.inconclusive && (
                         <span>Too many errors to interpret the pass rate.</span>
                       )}
@@ -164,6 +167,9 @@ export function ComparisonSlides({
                     <strong>{metric?.change ?? 'Unavailable'}</strong>
                     {metric?.change && (
                       <span>{metricStatusLabels[metric.status]}</span>
+                    )}
+                    {key === 'cost_per_100' && (
+                      <span>{run.cost_comparison}</span>
                     )}
                   </td>
                 )

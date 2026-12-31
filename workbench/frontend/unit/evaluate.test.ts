@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parseReportList } from '../src/experiments.ts'
+import { benchmarkAdvice, planUsd } from '../src/benchmarks/run-plan.ts'
 import {
   blockedStart,
   caseLabel,
@@ -65,6 +66,136 @@ const open: EvaluateStatus = {
   foundryProject: '',
   keepText: null,
 }
+
+describe('Benchmark preflight', () => {
+  const status = parseStatus({
+    enabled: true,
+    verdictMinimum: { cases: 5, repeats: 3 },
+    benchmarkMinRepeats: 3,
+    perRunCapUsd: 3,
+  })
+  const pair = ['one', 'two'].map((id) => ({ id, set: custom }))
+
+  it('uses the unrounded reservation at the exact cap, not likely cost or display precision', () => {
+    const [standard] = parseTestSets([
+      {
+        ...set,
+        caseCount: 5,
+        perAnswerUsdAtMost: 0.04,
+        estimate: { ...estimate, usdAtMost: 0.2 },
+      },
+    ])
+    const both = sumEstimates([
+      estimateFor(standard, 0, 3),
+      estimateFor(standard, 0, 3),
+    ])
+    assert.equal(both.usdAtMost, 1.2)
+    assert.equal(blockedStart({ ...status, perRunCapUsd: 1.2 }, both, 30), null)
+    assert.equal(
+      blockedStart({ ...status, perRunCapUsd: 1.199999 }, both, 30)?.problem,
+      'over_budget',
+    )
+    assert.equal(planUsd(15.1234), '$15.1234')
+  })
+
+  it('counts distinct cases independently of repeats, with server-supplied minimums', () => {
+    const changed = {
+      ...status,
+      verdictMinimum: { cases: 6, repeats: 4 },
+      perRunCapUsd: 5,
+    }
+    const cases = benchmarkAdvice(changed, pair, 'one', 5, 5, 0)
+    assert.match(cases.evidence, /Exploratory only.*6 distinct cases/)
+    assert.doesNotMatch(cases.evidence, /set at least/)
+    assert.equal(cases.suite?.cases, 6)
+    const repeats = benchmarkAdvice(changed, pair, 'one', 6, 3, 0)
+    assert.match(repeats.evidence, /set at least 4 repeats/)
+    assert.equal(repeats.choice?.repeats, 4)
+    const eligible = benchmarkAdvice(changed, pair, 'one', 6, 4, 0)
+    assert.match(eligible.evidence, /Eligible.*inconclusive/)
+    assert.equal(eligible.choice, undefined)
+    const unknown = benchmarkAdvice(open, pair, 'one', 10, 5, 0)
+    assert.match(unknown.evidence, /requirements unavailable/)
+  })
+
+  it('offers only plans that fit both limits and retain the primary and baseline', () => {
+    const three = [...pair, { id: 'base', set: custom }]
+    const reduced = benchmarkAdvice(status, three, 'base', 5, 5, 0)
+    assert.deepEqual(reduced.choice, {
+      targets: ['one', 'base'],
+      repeats: 3,
+      usd: 3,
+    })
+
+    it('prices a smaller saved suite from Standard only if suites are available', () => {
+      const targets = pair.map(({ id }) => ({
+        id,
+        set: { ...set, perAnswerUsdAtMost: 0.1 },
+      }))
+      const suggestion = benchmarkAdvice(
+        { ...status, maxSuiteCases: 50 },
+        targets,
+        'one',
+        10,
+        3,
+        0,
+      )
+      assert.equal(suggestion.suite?.usd, 3)
+      assert.equal(
+        benchmarkAdvice(status, targets, 'one', 10, 3, 0).suite,
+        undefined,
+      )
+    })
+    const smaller = benchmarkAdvice(status, pair, 'one', 9, 3, 0)
+    assert.equal(smaller.suite?.usd, 3)
+    assert.equal(smaller.suite?.cases, 5)
+    for (const limits of [{ perRunCapUsd: 2.99 }, { remainingTurns: 29 }]) {
+      const none = benchmarkAdvice(
+        { ...status, ...limits },
+        pair,
+        'one',
+        9,
+        3,
+        0,
+      )
+      assert.match(
+        none.unavailable ?? '',
+        /No eligible setup.*exploratory only/,
+      )
+      assert.equal(none.choice, undefined)
+      assert.equal(none.suite, undefined)
+    }
+  })
+
+  it('never proposes a plan with unknown prices or mismatched Standard checks', () => {
+    const [unpriced] = parseTestSets([
+      {
+        ...custom,
+        maxQuestions: 5,
+        perQuestion: { ...own.perQuestion, usdAtMost: null },
+        routerBound: 'full',
+      },
+    ])
+    const unpricedPlan = benchmarkAdvice(
+      status,
+      [pair[0], { id: 'other', set: unpriced }],
+      'one',
+      5,
+      5,
+      0,
+    )
+    assert.equal(unpricedPlan.choice, undefined)
+    assert.equal(unpricedPlan.unavailable, undefined)
+    const mismatch = pair.map(({ id }) => ({
+      id,
+      set: { ...set, fingerprint: id },
+    }))
+    assert.equal(
+      benchmarkAdvice(status, mismatch, 'one', 10, 3, 0).compatible,
+      false,
+    )
+  })
+})
 
 describe('evaluate parsing', () => {
   it('reads preserved cases and freezes elapsed time on interruption', () => {

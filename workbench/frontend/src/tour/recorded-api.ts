@@ -1,8 +1,41 @@
+type TourSetup = {
+  name: string
+  served: string
+  passes: number
+  runs: number
+  repeats: number
+  medianSeconds: number
+  costPer100: number | null
+  attempts: {
+    repeat: number
+    outcome: 'passed' | 'failed_check'
+    reason?: string
+    seconds: number
+  }[]
+}
+
+export type TourComparison = {
+  recordedOn: string
+  cases: number
+  basis: string | null
+  setups: [TourSetup, TourSetup]
+  verdict: 'inconclusive' | 'regression'
+  finding: string
+  caseId: string
+  title: string
+  check: string
+  prompt: string
+  repeat: number
+}
+
 export type TourAgent = {
   id: string
   label: string
   description: string
+  title: string
+  question: string
   prompt: string
+  comparison: TourComparison | null
 }
 
 export type TourAnswer = {
@@ -47,12 +80,17 @@ export function recordedResponse(
   const method = options.method ?? 'GET'
   if (method === 'GET' && path === '/api/tour/agents')
     return Response.json(
-      data.map(({ id, label, description, prompt }) => ({
-        id,
-        label,
-        description,
-        prompt,
-      })),
+      data.map(
+        ({ id, label, description, title, question, prompt, comparison }) => ({
+          id,
+          label,
+          description,
+          title,
+          question,
+          prompt,
+          comparison,
+        }),
+      ),
     )
   if (method === 'GET' && path.startsWith('/api/evaluate/trends?')) {
     return Response.json({
@@ -61,6 +99,7 @@ export function recordedResponse(
         runId: id,
         finishedAt: `${evaluation.testedOn}T00:00:00Z`,
         agent: id,
+        model: evaluation.model,
         testSet: 'Flagship acceptance cases',
         origin: 'reference',
         cases: evaluation.cases,

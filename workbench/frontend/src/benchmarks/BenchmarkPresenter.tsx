@@ -152,6 +152,13 @@ export function BenchmarkPresenter({
               Pass rate reflects configured checks, not correctness in
               production. Cost uses list prices, not a bill.
             </p>
+            {comparison && (
+              <p>
+                Original price lists: baseline{' '}
+                {comparison.baseline.original_price_basis}; compared run{' '}
+                {comparison.runs[0].original_price_basis}.
+              </p>
+            )}
           </>
         ) : slide === 2 ? (
           view.compared && view.measured ? (
@@ -170,7 +177,12 @@ export function BenchmarkPresenter({
                   .map((metric) => (
                     <tr key={metric.key}>
                       <th scope="row">{metric.label}</th>
-                      <td>{metric.change ?? 'Unavailable'}</td>
+                      <td>
+                        {metric.change ?? 'Unavailable'}
+                        {comparison && metric.key === 'cost_per_100' && (
+                          <p>{comparison.runs[0].cost_comparison}</p>
+                        )}
+                      </td>
                       <td>
                         {metric.change
                           ? metricStatusLabels[metric.status]

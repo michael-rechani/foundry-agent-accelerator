@@ -392,6 +392,9 @@ export function ChatSidebar({
         <button
           type="button"
           className="nav-new-benchmark"
+          data-secondary={
+            current.section === 'chat' || view === 'benchmarks' || undefined
+          }
           aria-current={active === 'setup' ? 'page' : undefined}
           onClick={() => {
             setBrowsed(undefined)

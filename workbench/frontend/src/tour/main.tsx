@@ -1,8 +1,10 @@
 import {
   ArrowRight,
+  Columns2,
   FlaskConical,
   LibraryBig,
   MessageSquare,
+  Play,
   TrendingUp,
 } from 'lucide-react'
 import { StrictMode, useEffect, useRef, useState } from 'react'
@@ -11,6 +13,7 @@ import { agentIcons, fallbackAgentIcon } from '../agent-icons'
 import { TrendsView } from '../evaluate-report/trends/TrendsView'
 import MarkdownText from '../MarkdownText'
 import { errorBody, requestJson } from '../request'
+import { Comparison, comparePath, SamplePrompt, support } from './Comparison'
 import type { TourAgent, TourAnswer, TourEvaluation } from './recorded-api'
 import '../chat/tokens.css'
 import '../chat/base.css'
@@ -23,13 +26,19 @@ const tabs = [
   { id: 'library', label: 'Agents', icon: LibraryBig },
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'evaluate', label: 'Evaluate', icon: FlaskConical },
+  { id: comparePath, label: 'Compare', icon: Columns2 },
   { id: 'trends', label: 'Trends', icon: TrendingUp },
 ] as const
 type View = (typeof tabs)[number]['id']
 
-function currentView(): View {
-  return tabs.find(({ id }) => location.hash === `#${id}`)?.id ?? 'library'
+function currentView() {
+  const [path, params] = location.hash.slice(1).split('?')
+  const view = tabs.find(({ id }) => path === id)?.id ?? 'library'
+  return { view, query: new URLSearchParams(params) }
 }
+
+const href = (view: View, id: string) =>
+  `#${view}?agent=${encodeURIComponent(id)}`
 
 async function tourRequest<T>(
   path: string,
@@ -69,13 +78,21 @@ function AgentPicker({
   onPick,
 }: {
   agents: TourAgent[]
-  agent: TourAgent
+  agent?: TourAgent
   onPick: (id: string) => void
 }) {
   return (
     <label className="tour-picker">
       Sample agent
-      <select value={agent.id} onChange={(event) => onPick(event.target.value)}>
+      <select
+        value={agent?.id ?? ''}
+        onChange={(event) => onPick(event.target.value)}
+      >
+        {!agent && (
+          <option value="" disabled>
+            Choose an agent
+          </option>
+        )}
         {agents.map(({ id, label }) => (
           <option key={id} value={id}>
             {label}
@@ -86,19 +103,27 @@ function AgentPicker({
   )
 }
 
-function Chat({ agent }: { agent: TourAgent }) {
-  const [selected, setSelected] = useState(false)
+type Reply = TourAnswer & { label: string }
+
+function Chat({
+  agent,
+  answer,
+  setAnswer,
+}: {
+  agent: TourAgent
+  answer: Reply | null
+  setAnswer: (answer: Reply | null) => void
+}) {
   const [busy, setBusy] = useState(false)
-  const [answer, setAnswer] = useState<(TourAnswer & { label: string }) | null>(
-    null,
-  )
   const [error, setError] = useState('')
   const reply = useRef<HTMLElement>(null)
   const prompt = useRef<HTMLButtonElement>(null)
   const restarting = useRef(false)
   useEffect(() => {
-    if (answer) reply.current?.focus()
-    else if (restarting.current) {
+    if (answer) {
+      reply.current?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    } else if (restarting.current) {
       restarting.current = false
       prompt.current?.focus()
     }
@@ -109,14 +134,10 @@ function Chat({ agent }: { agent: TourAgent }) {
     setError('')
     try {
       setAnswer(
-        await tourRequest<TourAnswer & { label: string }>(
-          'chat',
-          AbortSignal.timeout(5000),
-          {
-            method: 'POST',
-            body: JSON.stringify({ agent: agent.id, prompt: agent.prompt }),
-          },
-        ),
+        await tourRequest<Reply>('chat', AbortSignal.timeout(5000), {
+          method: 'POST',
+          body: JSON.stringify({ agent: agent.id, prompt: agent.prompt }),
+        }),
       )
     } catch (problem) {
       setError(
@@ -131,64 +152,59 @@ function Chat({ agent }: { agent: TourAgent }) {
 
   return (
     <>
-      <p>{agent.description}</p>
-      {answer ? (
-        <>
-          <details className="tour-panel">
-            <summary>Your prompt</summary>
-            <p className="tour-prompt">{agent.prompt}</p>
-          </details>
-          <article
-            ref={reply}
-            className="tour-panel tour-reply"
-            aria-label="Recorded reply"
-            tabIndex={-1}
-          >
-            <p className="tour-caption">{answer.label}</p>
-            <MarkdownText text={answer.text} />
-          </article>
-          <button
-            className="tour-action"
-            type="button"
-            onClick={() => {
-              restarting.current = true
-              setAnswer(null)
-              setSelected(false)
-            }}
-          >
-            Start over
-          </button>
-        </>
-      ) : (
-        <section className="tour-panel" aria-labelledby="tour-prompts">
-          <h2 id="tour-prompts">Suggested prompts</h2>
-          <p>Choose the recorded example, then send it to see the answer.</p>
+      <section
+        className="tour-panel tour-scenario"
+        aria-labelledby="tour-scenario"
+      >
+        <h2 id="tour-scenario">{agent.title}</h2>
+        <p>{agent.question}</p>
+        <SamplePrompt key={answer?.caseId} prompt={agent.prompt} />
+        {!answer && (
           <button
             ref={prompt}
-            className="tour-action"
-            type="button"
-            onClick={() => setSelected(true)}
-          >
-            Use suggested prompt
-          </button>
-          {selected && (
-            <textarea
-              aria-label="Selected prompt"
-              rows={9}
-              value={agent.prompt}
-              readOnly
-            />
-          )}
-          <button
             className="tour-action tour-primary"
             type="button"
-            disabled={!selected || busy}
+            disabled={busy}
             onClick={() => void send()}
           >
-            Send <ArrowRight size={16} aria-hidden="true" />
+            <Play size={16} aria-hidden="true" /> Replay answer
           </button>
-          {error && <p role="alert">{error}</p>}
-        </section>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+      {answer && (
+        <article
+          ref={reply}
+          className="tour-panel tour-reply"
+          aria-label="Recorded reply"
+          tabIndex={-1}
+        >
+          <div className="tour-next">
+            <a
+              className="tour-action tour-primary"
+              href={href(agent.comparison ? comparePath : 'evaluate', agent.id)}
+            >
+              {agent.comparison
+                ? 'Compare two other setups'
+                : 'See saved evaluation'}
+              <ArrowRight size={16} aria-hidden="true" />
+            </a>
+            <button
+              className="tour-action"
+              type="button"
+              onClick={() => {
+                restarting.current = true
+                setAnswer(null)
+              }}
+            >
+              Start over
+            </button>
+          </div>
+          <p className="tour-caption">{answer.label}</p>
+          <div className="tour-answer">
+            <MarkdownText text={answer.text} />
+          </div>
+        </article>
       )}
     </>
   )
@@ -227,7 +243,7 @@ function Evaluation({ agent }: { agent: TourAgent }) {
           <dd>{data.medianSeconds} s</dd>
         </div>
         <div>
-          <dt>Average cost per answer</dt>
+          <dt>Est. average cost per answer</dt>
           <dd>${data.averageCostUsd.toFixed(4)}</dd>
         </div>
       </dl>
@@ -256,18 +272,29 @@ function Evaluation({ agent }: { agent: TourAgent }) {
 }
 
 export function Tour() {
-  const [view, setView] = useState(currentView)
-  const [picked, setPicked] = useState('')
+  const [{ view, query }, setView] = useState(currentView)
+  const [replay, setReplay] = useState<{ id: string; answer: Reply } | null>(
+    null,
+  )
+  const heading = useRef<HTMLHeadingElement>(null)
   const { data: agents, error } = useTourData<TourAgent[]>('agents')
-  const agent = agents?.find(({ id }) => id === picked) ?? agents?.[0]
+  const picked = query.get('agent') ?? support
+  const agent = agents?.find(({ id }) => id === picked)
   useEffect(() => {
     const sync = () => setView(currentView())
     window.addEventListener('hashchange', sync)
     return () => window.removeEventListener('hashchange', sync)
   }, [])
-  function go(next: View, id?: string) {
-    if (id) setPicked(id)
-    location.hash = next
+  const detail =
+    view === comparePath && (query.has('case') || query.has('repeat'))
+  useEffect(() => {
+    if (view === comparePath && agents) {
+      heading.current?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    }
+  }, [view, detail, agents])
+  function go(next: View, id: string) {
+    location.hash = href(next, id)
   }
 
   return (
@@ -284,14 +311,14 @@ export function Tour() {
         </a>
       </div>
       <header className="tour-header">
-        <a className="tour-brand" href="#library">
+        <a className="tour-brand" href={href('library', picked)}>
           Foundry Agent Lab
         </a>
         <nav aria-label="Lab tour">
           {tabs.map(({ id, label, icon: Icon }) => (
             <a
               key={id}
-              href={`#${id}`}
+              href={href(id, picked)}
               aria-current={view === id ? 'page' : undefined}
             >
               <Icon size={17} aria-hidden="true" /> {label}
@@ -299,19 +326,30 @@ export function Tour() {
           ))}
         </nav>
       </header>
-      {error || !agents || !agent ? (
+      {error || !agents ? (
         <main className="tour-main">
           <p role={error ? 'alert' : 'status'}>
             {error || 'Loading the tour…'}
           </p>
         </main>
+      ) : !agent ? (
+        <main className="tour-main">
+          <div className="tour-heading">
+            <h1>No recording for the agent in this link</h1>
+            <AgentPicker agents={agents} onPick={(id) => go(view, id)} />
+          </div>
+        </main>
       ) : view === 'trends' ? (
         <div className="tour-main">
           <p className="tour-caption">
-            One saved evaluation per agent. These examples show a snapshot, not
-            a change over time.
+            <strong>{agent.label}</strong> · One saved evaluation per agent.
+            This is a snapshot, not a change over time.
           </p>
           <TrendsView
+            agentSelection={{
+              id: agent.id,
+              onChange: (id) => go('trends', id),
+            }}
             agentLabels={Object.fromEntries(
               agents.map(({ id, label }) => [id, label]),
             )}
@@ -319,15 +357,17 @@ export function Tour() {
           />
         </div>
       ) : (
-        <main className="tour-main">
+        <main className={`tour-main${view === comparePath ? ' cmp-page' : ''}`}>
           <div className="tour-heading">
             <div>
-              <h1>
+              <h1 ref={heading} tabIndex={-1}>
                 {view === 'library'
                   ? 'Browse agents'
-                  : view === 'chat'
-                    ? 'Chat'
-                    : 'Evaluate'}
+                  : view === comparePath
+                    ? `${detail ? 'Case evidence' : 'Compare setups'}: ${agent.label}`
+                    : view === 'chat'
+                      ? 'Chat'
+                      : 'Evaluate'}
               </h1>
               {view === 'library' && (
                 <p>
@@ -337,7 +377,11 @@ export function Tour() {
               )}
             </div>
             {view !== 'library' && (
-              <AgentPicker agent={agent} agents={agents} onPick={setPicked} />
+              <AgentPicker
+                agent={agent}
+                agents={agents}
+                onPick={(id) => go(view, id)}
+              />
             )}
           </div>
           {view === 'library' ? (
@@ -364,7 +408,16 @@ export function Tour() {
               })}
             </ul>
           ) : view === 'chat' ? (
-            <Chat key={agent.id} agent={agent} />
+            <Chat
+              key={agent.id}
+              agent={agent}
+              answer={replay?.id === agent.id ? replay.answer : null}
+              setAnswer={(answer) =>
+                setReplay(answer && { id: agent.id, answer })
+              }
+            />
+          ) : view === comparePath ? (
+            <Comparison key={agent.id} agent={agent} query={query} />
           ) : (
             <Evaluation key={agent.id} agent={agent} />
           )}

@@ -9,7 +9,7 @@ import {
 import { isFinal, stateWords, usdApprox, type SavedRun } from '../evaluate'
 import { formatPercent } from '../format-percent.ts'
 import { agentDisplayName, placeTags } from '../agent-names.ts'
-import { FirstRunGuide } from './FirstRunGuide'
+import { FirstRunGuide, type StartTest } from './FirstRunGuide'
 import { useCompareRuns } from './compare/ComparePage'
 import { compareLink } from './compare/compare-link'
 import { testSetGroups } from './compare/compare-model'
@@ -136,14 +136,14 @@ export function BenchmarkOverview({
   foundryPortal,
   onLabAgents,
   onOpenRun,
-  onConfigureRun,
+  onSetup,
   onRecorded,
 }: {
   draft: { agent: string; version: string }
   foundryPortal?: string | null
   onLabAgents: () => void
   onOpenRun: (item: SavedRun) => void
-  onConfigureRun: (item: SavedRun) => void
+  onSetup: StartTest
   onRecorded: () => void
 }) {
   const [savedKey, setSavedKey] = useState(0)
@@ -198,17 +198,41 @@ export function BenchmarkOverview({
     <main className="secondary-view benchmark-page">
       <div className="benchmark-width">
         <header className="benchmark-intro">
-          <div>
-            <h1>Benchmarks</h1>
-            <p>
-              Use a Quick Check to spot issues. To compare agents or versions,
-              run a Benchmark with the same test set for each.
-            </p>
-          </div>
+          <h1>Benchmarks</h1>
           <button type="button" className="inline-link" onClick={onRecorded}>
             Browse recorded scorecards
           </button>
         </header>
+        <section className="benchmark-levels" aria-label="Start a test">
+          <dl>
+            <div>
+              <dt>Compare agents or versions</dt>
+              <dd>
+                Repeat the same Standard checks or saved suite on each target.
+              </dd>
+              <dd>
+                <button
+                  className="eval-primary"
+                  onClick={() => onSetup('benchmark')}
+                >
+                  Set up a Benchmark
+                </button>
+              </dd>
+            </div>
+            <div>
+              <dt>Spot-check one agent</dt>
+              <dd>Try a few questions. This result won’t appear in Compare.</dd>
+              <dd>
+                <button
+                  className="eval-secondary"
+                  onClick={() => onSetup('quick')}
+                >
+                  Start a Quick Check
+                </button>
+              </dd>
+            </div>
+          </dl>
+        </section>
         <FirstRunGuide
           status={status}
           agents={foundryAgents}
@@ -217,7 +241,7 @@ export function BenchmarkOverview({
           foundryPortal={foundryPortal}
           onLabAgents={onLabAgents}
           onOpenRun={onOpenRun}
-          onConfigureRun={onConfigureRun}
+          onSetup={onSetup}
           compareLatest={compareLatest}
           comparisonError={comparable.error}
           onRetryComparison={comparable.retry}
@@ -228,6 +252,7 @@ export function BenchmarkOverview({
         >
           <div className="benchmark-section-heading">
             <h2 id="benchmark-recent">Recent runs</h2>
+            <a href={viewHashes.compare}>Track regressions in Compare</a>
             <a href={viewHashes.trends}>View all in Trends</a>
           </div>
           <p>
@@ -280,44 +305,6 @@ export function BenchmarkOverview({
               </tbody>
             </table>
           )}
-        </section>
-        <section
-          className="benchmark-levels"
-          aria-labelledby="benchmark-levels"
-        >
-          <h2 id="benchmark-levels">Choose the depth of your test</h2>
-          <dl>
-            <div>
-              <dt>Quick Check</dt>
-              <dd>
-                Try a few questions against a supported agent. Use it to spot
-                issues, not to draw a release conclusion.
-              </dd>
-              <dd className="benchmark-level-status">
-                <a href={viewHashes.connect}>Start a Quick Check</a>
-              </dd>
-            </div>
-            <div>
-              <dt>Benchmark</dt>
-              <dd>
-                Ask a saved suite or the Standard checks several times, scored
-                the same way every time, so you can compare targets.
-              </dd>
-              <dd className="benchmark-level-status">
-                <a href={viewHashes.configure}>Set up a Benchmark</a>
-              </dd>
-            </div>
-            <div>
-              <dt>Regression</dt>
-              <dd>
-                Pin a saved run as the baseline. Compare then checks the newest
-                later run of the same agent and test set against it.
-              </dd>
-              <dd className="benchmark-level-status">
-                <a href={viewHashes.compare}>Track regressions in Compare</a>
-              </dd>
-            </div>
-          </dl>
         </section>
       </div>
     </main>

@@ -9,6 +9,7 @@ see [Upgrade the Lab](upgrading.md).
 
 ## In this guide
 
+- [Release a change that also needs Terraform](#release-a-change-that-also-needs-terraform)
 - [Prepare a Model Router rollback](#prepare-a-model-router-rollback)
 - [Deploy a new image from GitHub Actions](#deploy-a-new-image-from-github-actions)
   - [Which path to use](#which-path-to-use)
@@ -24,6 +25,108 @@ see [Upgrade the Lab](upgrading.md).
   - [Roll back](#roll-back)
   - [What causes Terraform drift](#what-causes-terraform-drift)
 - [Recover after a subscription suspension](#recover-after-a-subscription-suspension)
+
+## Release a change that also needs Terraform
+
+Use these gates for an existing private Lab when an image depends on new
+platform outputs or Lab settings. A successful **Validate** run and a published
+Pages tour prove neither that the private configuration changed nor that the
+new image serves traffic. The image workflow does **not** run these plans.
+
+### Record the starting point
+
+Keep one private record per environment. Start each field as **pending**.
+Keep plan contents, state, input files, sign-in URLs and environment values
+out of GitHub issues and public logs.
+
+| Record | Required evidence |
+| --- | --- |
+| Target | Environment, confirmed subscription and backend keys, reviewed `main` SHA and successful Validate run for that SHA |
+| Before | Sole active, ready revision serving traffic, exact running digest from [step 1](#1-record-the-running-image), current cap and recovery owner |
+| Platform and Lab, separately | Input revision, full refresh result, intended changes vs. drift, reviewer, approval scope/time and resulting state or no-change confirmation |
+| Image | Approved source, expected current digest, candidate digest from the private build, actual deployed digest and serving revision |
+| Acceptance | Router and cap checks, sign-in round trip, reviewer and time, or explicit blocker and last known good revision |
+
+Use a clean checkout on the approved private host. Confirm that the existing
+backend configuration, platform inputs, Lab inputs and `image.auto.tfvars`
+belong to this environment. Stop if any are missing or ambiguous: `deploy.ps1`
+can create defaults on a new install. Check for unreviewed Terraform CLI or
+variable overrides. Confirm private DNS, state read/lock rights and resource
+refresh access before planning. Do not grant roles or change networking to
+make a plan pass. See [#1009](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1009)
+for the separate policy-only plan and telemetry drift investigation.
+
+### Review one root at a time
+
+Use the existing approved backend arguments below, including any non-default
+resource group, naming and region arguments for that installation. Backend
+initialization requires its own approval. These are separate operator steps,
+not an unattended script.
+
+```powershell
+$target = @{
+  Subscription = '<subscription-id>'
+  Environment = '<environment>'
+  StateResourceGroup = '<state-resource-group>'
+  StateAccount = '<account>'
+  StateContainer = '<container>'
+  ApproveBackendInitialization = $true
+}
+.\deploy.ps1 @target -Stage platform -PlanOnly
+```
+
+1. **Platform.** Require a successful full refresh. A summary followed by an
+   access error is a failed plan. Stop on unexpected or unrelated changes,
+   replacements or deletes. Do not target resources, disable refresh, or
+   reuse a policy-only approval for a new output. For changes, obtain explicit
+   approval for this environment and stage. Re-run that stage without
+   `-PlanOnly` only under that approval. The helper creates a **new** plan:
+   inspect it before typing `apply`. If anything differs, decline and seek
+   fresh review. Confirm the resulting outputs in the correct remote state.
+2. **Lab.** Only now run `.\deploy.ps1 @target -Stage lab -PlanOnly`.
+   Check the Lab consumes that platform state. For a Router rollout compare
+   the deployment keys and complete model sets in `model_router_models` with
+   the proposed `WORKBENCH_ROUTER_MODELS`. Check for `router_models`
+   overrides and confirm the evaluation cap is unchanged. An empty fallback
+   is not evidence that the narrower bounds are active. Apply the same stop
+   and reapproval rules with **separate Lab approval**. If platform outputs
+   change, discard the Lab review and plan again.
+3. **Image.** Re-read the running digest and revision after the configuration
+   change. An environment update can create a revision without changing the
+   image. Require a healthy starting point and separate rollout approval,
+   then use [Deploy Lab image](#deploy-a-new-image-from-github-actions).
+   Recheck `main`, Validate and the current digest before dispatch. If the
+   source, environment or digest changed, stop and review again. Record the
+   actual pushed digest; a previous dry run is not a pin for a later build.
+4. **Acceptance.** Verify the intended digest on the sole healthy, ready
+   revision serving traffic. Privately compare its Router map with the
+   approved sets and `WORKBENCH_LAB_EVALUATION_CAP_USD` with the prior cap.
+   With an existing non-sensitive comparison, copy a link to a specific
+   baseline, candidate, case and repeat. Open it in a fresh signed-out browser
+   profile and sign in. Confirm all four selections and the view survive;
+   also confirm expired requests offer sign-in rather than an unreadable
+   response ([#1031](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1031)).
+   If this cannot be exercised, record **pending**, not passed. No model
+   call is necessary.
+
+If acceptance fails, stop promotion. Follow [image rollback](#roll-back) for
+an image regression. That does **not** restore Terraform settings: review a
+corrective plan for configuration drift, checking compatibility with the
+previous image before switching back. Never undo unrelated changes.
+
+### Rehearse the gates offline
+
+Walk through this example without dispatching anything. The workflow's
+**Dry run** below is different: it builds and pushes to a private registry.
+
+| Simulated input | Required decision |
+| --- | --- |
+| Pages is green, private revision still serves the previous digest | Record the old revision; release is pending. |
+| Platform shows three changes, then refresh fails | Reject the partial plan. No Lab plan, apply or rollout. |
+| Platform output was approved but the new plan includes unrelated telemetry | Decline the prompt. Investigate separately and re-plan. |
+| Approved platform output changes after Lab review | Invalidate the Lab plan and review against the new state. |
+| Both roots verified, but the current digest no longer matches | Stop before dispatch and establish a new rollback point. |
+| New image healthy, but Router set differs or sign-in loses the case | Keep acceptance open. Diagnose configuration or routing before promotion. |
 
 ## Prepare a Model Router rollback
 
@@ -72,7 +175,8 @@ recorded current immutable image digest, and confirmation checkbox. An optional
 
 | Situation | Use |
 | --- | --- |
-| A normal Lab release of a `main` commit that passed `Validate`. | The workflow. It signs in without secrets, uses only the narrow **Lab image deployer** role, and restores the previous image if the new one fails. |
+| Platform outputs or Lab settings also change. | [Review both roots first](#release-a-change-that-also-needs-terraform). Neither image path substitutes for a plan. |
+| An image-only Lab release of a `main` commit that passed `Validate`. | The workflow. It signs in without secrets, uses only the narrow **Lab image deployer** role, and restores the previous image if the new one fails. |
 | You moved to a new tenant or subscription, or want to check the workflow works. | The workflow with **Dry run** ticked. |
 | The workflow can't run: the `lab-deploy` variables are stale, `terraform/identity` isn't applied, the runner can't be started, or the change isn't on `main` yet. | The [manual runbook](#redeploy-the-lab-image-fast-from-the-private-runner). |
 

@@ -31,6 +31,8 @@ import { DraftPanel } from './benchmarks/DraftPanel'
 import type { SuiteChoice } from './benchmarks/suites'
 import { starterQuestions } from './benchmarks/first-run'
 import { RunSummary } from './benchmarks/RunSummary'
+import { RunPlan } from './benchmarks/RunPlan'
+import { benchmarkAdvice, planUsd } from './benchmarks/run-plan'
 import {
   EvaluateError,
   problemText,
@@ -54,7 +56,7 @@ import {
   MAX_COMPARISON_TARGETS,
   sumEstimates,
   countLabel,
-  BENCHMARK_MIN_REPEATS,
+  benchmarkFloor,
   foundryTarget,
   isFinal,
   ownQuestions,
@@ -332,6 +334,7 @@ export function EvaluateAgentView({
   const questionsId = useId()
   const questionsHintId = useId()
   const blockId = useId()
+  const planId = useId()
   const keepTextHintId = useId()
   const repeatsId = useId()
   const repeatsHintId = useId()
@@ -476,7 +479,12 @@ export function EvaluateAgentView({
     pickedAgent === initialAgent
   const testSets = useTestSets(target)
   const sets = testSets.value ?? []
-  const set = sets.find((item) => item.id === pickedSet) ?? sets[0]
+  const set =
+    sets.find((item) => item.id === pickedSet) ??
+    (benchmark
+      ? (sets.find((item) => item.id === 'standard') ??
+        sets.find((item) => item.own))
+      : sets[0])
   const saved = useSavedRuns(runId === null, String(savedKey))
 
   const own = set?.own ?? null
@@ -486,21 +494,23 @@ export function EvaluateAgentView({
   const questionCount = chosenSuite ? chosenSuite.caseCount : questions.length
   const questionIssue = chosenSuite ? '' : questionsProblem(questions, own)
   // Repeats are a Quick Check option: each of your questions asked again, in a new conversation every time.
-  // A Benchmark asks a fixed test set (the Standard checks or a saved suite version) at least 3 times.
+  // A requested Benchmark must never silently become a one-pass run.
   const canBenchmark = set?.id === 'standard' || !!chosenSuite
+  const needsFixedSet = benchmark && !canBenchmark
   const isBenchmark = canBenchmark && benchmark
+  const minRepeats = benchmarkFloor(status.value)
   const asked = isBenchmark
-    ? Math.max(repeats, BENCHMARK_MIN_REPEATS)
+    ? Math.max(repeats, minRepeats)
     : foundry && own
       ? repeats
       : 1
   const benchmarkRepeatChoices = Array.from(
-    { length: MAX_REPEATS - BENCHMARK_MIN_REPEATS + 1 },
-    (_, offset) => BENCHMARK_MIN_REPEATS + offset,
+    { length: MAX_REPEATS - minRepeats + 1 },
+    (_, offset) => minRepeats + offset,
   )
   // A Benchmark can also ask the same questions of up to 3 more targets, one after another.
   const compareCandidates: { id: string; label: string }[] =
-    !isBenchmark || !target || !set
+    !isBenchmark || !target || !set || agent?.kind === 'imported'
       ? []
       : [
           ...(foundry && chosenSuite
@@ -536,6 +546,7 @@ export function EvaluateAgentView({
     compareCandidates.some((item) => item.id === id),
   )
   const comparing = extras.length > 0
+  const missingTarget = isBenchmark && extras.length !== extraTargets.length
   const allTargets = [target, ...extras]
   const baseline = allTargets.includes(baselineTarget) ? baselineTarget : target
   const targetLabel = (id: string) =>
@@ -560,19 +571,23 @@ export function EvaluateAgentView({
     }
     return () => abort.abort()
   }, [extrasKey])
-  const single = set ? estimateFor(set, questionCount, asked) : null
-  const extraEstimates = extras.map((id) => {
-    const found = extraSets[id]?.find((item) => item.id === set?.id)
-    return found ? estimateFor(found, questionCount, asked) : null
+  const targets = allTargets.flatMap((id) => {
+    const found =
+      id === target ? set : extraSets[id]?.find((item) => item.id === set?.id)
+    return found ? [{ id, set: found }] : []
   })
-  const extrasMissing = extras.some((id) => extraSets[id] === null)
+  const extrasMissing = extras.some(
+    (id) =>
+      extraSets[id] !== undefined && !targets.some((item) => item.id === id),
+  )
   const estimate =
-    single && comparing
-      ? extraEstimates.every((item) => item !== null)
-        ? sumEstimates([single, ...extraEstimates])
-        : null
-      : single
-  const answers = (own ? questionCount : (set?.caseCount ?? 0)) * asked
+    !needsFixedSet && !missingTarget && targets.length === allTargets.length
+      ? sumEstimates(
+          targets.map((item) => estimateFor(item.set, questionCount, asked)),
+        )
+      : null
+  const cases = own ? questionCount : (set?.caseCount ?? 0)
+  const answers = cases * asked
   const qualityOption = status.value?.qualityScores
   // Quality scores are for a single-target run; a Benchmark over several targets doesn't offer them.
   const withQuality = qualityScores && !!qualityOption?.available && !comparing
@@ -586,6 +601,36 @@ export function EvaluateAgentView({
     qualityUsd,
     withQuality,
   )
+  const advice =
+    isBenchmark && status.value && estimate
+      ? benchmarkAdvice(
+          status.value,
+          targets,
+          baseline,
+          cases,
+          asked,
+          withQuality
+            ? qualityUsdAtMost(set?.qualityEstimate, 1, qualityOption)
+            : 0,
+        )
+      : null
+  const reservation =
+    estimate?.usdAtMost == null || (withQuality && qualityUsd === null)
+      ? null
+      : estimate.usdAtMost + (qualityUsd ?? 0)
+  const cap = status.value?.perRunCapUsd
+  const showBlock =
+    blocked &&
+    !(
+      advice &&
+      (blocked.problem === 'over_budget' || blocked.problem === 'no_list_price')
+    )
+  const switchToCheck = () => {
+    if (set) setPickedSet(set.id)
+    setBenchmark(false)
+    setRepeats(1)
+    setStartError('')
+  }
   const labelFor = (id: string) =>
     agentDisplayName(
       id.startsWith('foundry:')
@@ -603,16 +648,22 @@ export function EvaluateAgentView({
     (importedBlueprint?.spec.instructions.trim().length ?? 0) < 10
       ? 'The imported instructions need at least 10 characters for this test run.'
       : ''
-  const ready =
+  const configured =
     !!target &&
     !!set &&
-    !!status.value &&
+    !needsFixedSet &&
+    !missingTarget &&
+    advice?.compatible !== false &&
     !questionIssue &&
+    !(own && !questionCount)
+  const ready =
+    configured &&
+    !!status.value &&
+    (!benchmark || cap != null) &&
     !importedIssue &&
-    !(own && !questionCount) &&
     !blocked &&
     !starting &&
-    (!comparing || !!estimate)
+    !!estimate
 
   const back = () => {
     onRunOpened('')
@@ -623,8 +674,7 @@ export function EvaluateAgentView({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (stage === 'configure') {
-      if (target && set && !questionIssue && !(own && !questionCount))
-        onContinue?.()
+      if (configured) onContinue?.()
       return
     }
     if (!agent || !set || !ready) return
@@ -757,9 +807,11 @@ export function EvaluateAgentView({
                         : `${set.label} \u00b7 ${countLabel(set.caseCount, 'question')}`
                 }
                 runType={
-                  isBenchmark
-                    ? `Benchmark \u00b7 each question asked ${asked} times, every answer counted`
-                    : `${foundry ? 'Quick Check' : 'One pass'} \u00b7 each question asked ${asked === 1 ? 'once' : `${asked} times`}`
+                  needsFixedSet
+                    ? 'Benchmark · choose Standard checks or a saved suite'
+                    : isBenchmark
+                      ? `Benchmark \u00b7 each question asked ${asked} times, every answer counted`
+                      : `${foundry ? 'Quick Check' : 'One pass'} \u00b7 each question asked ${asked === 1 ? 'once' : `${asked} times`}`
                 }
                 note={
                   set && !canBenchmark && own
@@ -835,7 +887,7 @@ export function EvaluateAgentView({
                             }
                             setPickedAgent(event.target.value)
                             setPickedVersion('')
-                            setPickedSet('')
+                            setPickedSet(benchmark ? 'standard' : '')
                             setStartError('')
                           }}
                         >
@@ -1254,7 +1306,7 @@ export function EvaluateAgentView({
                     )}
                   </section>
                 )}
-                {set && (
+                {set && !needsFixedSet && (
                   <div className="eval-step eval-run-step">
                     {canBenchmark ? (
                       <fieldset
@@ -1268,11 +1320,7 @@ export function EvaluateAgentView({
                               type="radio"
                               name="eval-run-type"
                               checked={!isBenchmark}
-                              onChange={() => {
-                                setBenchmark(false)
-                                setRepeats(1)
-                                setStartError('')
-                              }}
+                              onChange={switchToCheck}
                             />
                             <span className="visually-hidden">Run type: </span>
                             {foundry ? 'Quick Check' : 'One pass'}
@@ -1284,9 +1332,7 @@ export function EvaluateAgentView({
                               checked={isBenchmark}
                               onChange={() => {
                                 setBenchmark(true)
-                                setRepeats(
-                                  Math.max(repeats, BENCHMARK_MIN_REPEATS),
-                                )
+                                setRepeats(Math.max(repeats, minRepeats))
                                 setStartError('')
                               }}
                             />
@@ -1408,7 +1454,7 @@ export function EvaluateAgentView({
                 </span>
                 Check the cost, then start
               </h2>
-              {stage === 'configure' && foundry && own && !isBenchmark && (
+              {stage === 'configure' && foundry && own && !benchmark && (
                 <div className="eval-field eval-repeats">
                   <label htmlFor={repeatsId}>Ask each question</label>
                   <select
@@ -1433,12 +1479,47 @@ export function EvaluateAgentView({
                   </p>
                 </div>
               )}
-              {comparing && (
+              {needsFixedSet && set && (
+                <div
+                  className="exp-notice eval-notice"
+                  id={planId}
+                  role="status"
+                >
+                  A Benchmark needs Standard checks or a saved suite.{' '}
+                  {own
+                    ? 'Choose a saved suite or save your questions as a suite to compare them.'
+                    : 'Choose Standard checks or open Your own questions to use a saved suite.'}{' '}
+                  <button
+                    type="button"
+                    className="inline-link"
+                    onClick={switchToCheck}
+                  >
+                    Switch to Quick Check
+                  </button>
+                </div>
+              )}
+              {missingTarget && (
+                <div
+                  className="exp-notice eval-notice"
+                  id={planId}
+                  role="status"
+                >
+                  Not all selected targets are available for these checks.{' '}
+                  <button
+                    type="button"
+                    className="inline-link"
+                    onClick={() => setExtraTargets(extras)}
+                  >
+                    Remove unavailable targets
+                  </button>
+                </div>
+              )}
+              {comparing && !missingTarget && (
                 <p className="eval-hint">
                   For all {allTargets.length} targets together.
                 </p>
               )}
-              {comparing && !estimate && (
+              {comparing && !estimate && !missingTarget && (
                 <p className="eval-hint" role="status">
                   {extrasMissing
                     ? 'The cost of another target did not load. Remove it or try again later.'
@@ -1471,38 +1552,49 @@ export function EvaluateAgentView({
                   )}
                   <div>
                     <dt>
-                      {foundry
-                        ? 'Token cost estimate for the cap'
-                        : 'Most it could cost'}
+                      {isBenchmark
+                        ? 'Reservation'
+                        : foundry
+                          ? 'Token cost estimate for the cap'
+                          : 'Most it could cost'}
                     </dt>
                     <dd>
-                      {estimate.usdAtMost === null ||
-                      (withQuality && qualityUsd === null)
+                      {reservation === null
                         ? 'Not available'
-                        : usdAtMost(estimate.usdAtMost + (qualityUsd ?? 0))}
+                        : isBenchmark
+                          ? planUsd(reservation)
+                          : usdAtMost(reservation)}
                     </dd>
                   </div>
+                  {isBenchmark && (
+                    <div>
+                      <dt>Run cap</dt>
+                      <dd>{cap == null ? 'Not available' : planUsd(cap)}</dd>
+                    </div>
+                  )}
                 </dl>
-              ) : (
+              ) : !comparing && !benchmark ? (
                 <p className="exp-quiet">
                   Pick an agent and a test set to see the cost.
                 </p>
-              )}
-              {!!estimate?.usdLikely && (
+              ) : null}
+              {!!estimate?.usdLikely && !isBenchmark && (
                 <p className="eval-hint">
                   {set?.likelyFromRuns
                     ? `Likely cost is this agent's measured cost per question in its last ${set.likelyFromRuns === 1 ? 'run' : `${set.likelyFromRuns} runs`}.`
                     : 'Likely cost assumes typical question and answer sizes; it is replaced by measured cost after a run.'}
                 </p>
               )}
-              {estimate?.usdLikely === null &&
+              {!isBenchmark &&
+                estimate?.usdLikely === null &&
                 blocked?.problem !== 'no_list_price' && (
                   <p className="eval-hint">
                     This agent&rsquo;s model has no list price, so the Lab
                     cannot work out a cost.
                   </p>
                 )}
-              {status.value?.perRunCapUsd != null &&
+              {!benchmark &&
+                status.value?.perRunCapUsd != null &&
                 estimate?.usdAtMost !== null && (
                   <p className="eval-hint">
                     {foundry ? (
@@ -1524,7 +1616,7 @@ export function EvaluateAgentView({
                   Checking whether running is available&hellip;
                 </p>
               ) : null}
-              {blocked && (
+              {showBlock && (
                 <p
                   id={blockId}
                   role="status"
@@ -1545,37 +1637,44 @@ export function EvaluateAgentView({
                   )}
                 </p>
               )}
-              {qualityOption && !comparing && (
-                <div className="eval-quality-option">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={withQuality}
-                      disabled={!qualityOption.available}
-                      onChange={(event) => {
-                        setQualityScores(event.target.checked)
-                        setStartError('')
-                      }}
-                      aria-describedby={qualityHintId}
-                    />
-                    Quality scores
-                  </label>
-                  <p id={qualityHintId} className="eval-hint">
-                    {qualityOption.available
-                      ? `Off by default. Adds Foundry’s built-in evaluators, judged by the ${qualityOption.judgeDeployment ?? 'judge'} deployment. The judge model is billed, and its cost counts toward the run’s cap. Foundry keeps the evaluation rows in your project. Scores are advisory and don’t change pass or fail.`
-                      : qualityOption.reason ||
-                        'Quality scores are not available in this Lab right now.'}
-                  </p>
-                  {withQuality && estimate && (
-                    <p className="eval-hint">
-                      The{' '}
-                      {foundry ? 'estimate for the cap' : 'most it could cost'}{' '}
-                      includes quality scores. Likely cost is for the
-                      agent&rsquo;s answers only.
+              {qualityOption &&
+                !comparing &&
+                !needsFixedSet &&
+                !missingTarget && (
+                  <div className="eval-quality-option">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={withQuality}
+                        disabled={!qualityOption.available}
+                        onChange={(event) => {
+                          setQualityScores(event.target.checked)
+                          setStartError('')
+                        }}
+                        aria-describedby={qualityHintId}
+                      />
+                      Quality scores
+                    </label>
+                    <p id={qualityHintId} className="eval-hint">
+                      {qualityOption.available
+                        ? `Off by default. Adds Foundry’s built-in evaluators, judged by the ${qualityOption.judgeDeployment ?? 'judge'} deployment. The judge model is billed, and its cost counts toward the run’s cap. Foundry keeps the evaluation rows in your project. Scores are advisory and don’t change pass or fail.`
+                        : qualityOption.reason ||
+                          'Quality scores are not available in this Lab right now.'}
                     </p>
-                  )}
-                </div>
-              )}
+                    {withQuality && estimate && (
+                      <p className="eval-hint">
+                        The{' '}
+                        {isBenchmark
+                          ? 'reservation'
+                          : foundry
+                            ? 'estimate for the cap'
+                            : 'most it could cost'}{' '}
+                        includes quality scores. Likely cost is for the
+                        agent&rsquo;s answers only.
+                      </p>
+                    )}
+                  </div>
+                )}
               {stage !== 'configure' &&
                 !comparing &&
                 status.value?.keepText && (
@@ -1598,20 +1697,42 @@ export function EvaluateAgentView({
                     </p>
                   </div>
                 )}
+              {advice && status.value && (
+                <RunPlan
+                  id={planId}
+                  status={status.value}
+                  reservation={reservation}
+                  targets={targets}
+                  turns={answers * allTargets.length}
+                  advice={advice}
+                  targetLabel={targetLabel}
+                  starting={starting}
+                  onChoose={(choice) => {
+                    setExtraTargets(choice.targets.slice(1))
+                    setRepeats(choice.repeats)
+                    setStartError('')
+                  }}
+                />
+              )}
+              {!benchmark && estimate && cases > 0 && (own || canBenchmark) && (
+                <p className="eval-hint">
+                  Exploratory only. A numeric verdict needs matching Benchmarks.
+                </p>
+              )}
               <div className="eval-actions">
                 <button
                   type="submit"
                   className="eval-primary"
-                  disabled={
-                    stage === 'configure'
-                      ? !target ||
-                        !set ||
-                        !!questionIssue ||
-                        !!(own && !questionCount)
-                      : !ready
-                  }
+                  disabled={stage === 'configure' ? !configured : !ready}
                   aria-describedby={
-                    blocked || !status.value ? blockId : undefined
+                    [
+                      showBlock || !status.value ? blockId : '',
+                      advice || missingTarget || (set && needsFixedSet)
+                        ? planId
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ') || undefined
                   }
                 >
                   {starting ? (
@@ -1629,7 +1750,7 @@ export function EvaluateAgentView({
                       ? 'Starting\u2026'
                       : comparing
                         ? 'Start comparison'
-                        : isBenchmark
+                        : benchmark
                           ? 'Start Benchmark'
                           : foundry
                             ? 'Start Quick Check'
