@@ -22,6 +22,14 @@ describe('one name per agent', () => {
     assert.equal(agentDisplayName('sample-travel@3'), 'sample-travel v3')
   })
 
+  it('keeps what tells two compared runs of one agent apart', () => {
+    for (const suffix of [' · 2026-12-30 14:14', ' · 2026-12-30 14:14 (2)'])
+      assert.equal(
+        agentDisplayName(`document-intake-prompt-agent@2${suffix}`),
+        `Document Assistant v2${suffix}`,
+      )
+  })
+
   it('keeps a person’s own agent name', () => {
     assert.equal(agentDisplayName('my-own-agent'), 'my-own-agent')
   })

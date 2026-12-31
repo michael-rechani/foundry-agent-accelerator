@@ -40,6 +40,7 @@ const matches = (
   if (!needle) return true
   const hay = [
     item.title,
+    ...item.agents,
     ...item.agents.map((slug) => agentDisplayName(labels[slug] ?? slug)),
   ]
   return hay.some((text) => text.toLowerCase().includes(needle))

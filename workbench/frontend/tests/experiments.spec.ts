@@ -592,7 +592,7 @@ test('Evaluate narrows the reports to one agent when more than one agent has rep
   await expect(agent.locator('option')).toHaveText([
     'All agents',
     'Document Assistant',
-    'support-triage',
+    'Support triage',
   ])
   await expect(rail(page).locator('.ev-card')).toHaveCount(2)
   await agent.selectOption('support-triage')

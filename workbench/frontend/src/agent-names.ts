@@ -35,13 +35,27 @@ const byAlias = new Map(
 
 export const sampleName = (text: string) => byAlias.get(text)
 
+// Saved reports name a few groups of agents by id only.
+const groups = new Map([
+  ['agent-library', 'Agent library'],
+  ['hosted-flagship-agents', 'Hosted agents'],
+  ['support-triage', 'Support triage'],
+])
+
+// What experiment_compare.py adds to tell two compared runs of one name apart.
+const runSuffix = / · \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?: \(\d+\))?$/
+
 // An agent's name from its label or id: "foundry:document-intake-prompt-agent@2" is "Document Assistant v2".
 // A person's own agent keeps its own name.
 export function agentDisplayName(text: string): string {
-  const [, name, version] = /^(?:foundry:)?(.+?)(?:@(\d+))?$/.exec(text) ?? []
+  const suffix = runSuffix.exec(text)?.[0] ?? ''
+  const [, name, version] =
+    /^(?:foundry:)?(.+?)(?:@(\d+))?$/.exec(
+      text.slice(0, text.length - suffix.length),
+    ) ?? []
   if (!name) return text
-  const shown = sampleName(name) ?? name
-  return version ? `${shown} v${version}` : shown
+  const shown = sampleName(name) ?? groups.get(name) ?? name
+  return `${version ? `${shown} v${version}` : shown}${suffix}`
 }
 
 const inFoundry = (agent: string) =>
