@@ -133,6 +133,7 @@ export function ChatTopbar({
   const isConversationView = view === 'chat' || view === 'build'
   const showChatActions = isConversationView && (started || !!onCreateThis)
   const home = sectionHome(view)
+  const [section, page, subsection] = crumbs[view]
 
   return (
     <header className="chat-topbar">
@@ -154,16 +155,22 @@ export function ChatTopbar({
           <nav className="topbar-crumbs" aria-label="Breadcrumb">
             <ol>
               <li>
-                {!detail && home ? (
+                {home && (!detail || subsection) ? (
                   <button type="button" onClick={() => onView(home)}>
-                    {crumbs[view][0]}
+                    {section}
                   </button>
                 ) : (
-                  <span>{crumbs[view][0]}</span>
+                  <span>{section}</span>
                 )}
                 <ChevronRight size={14} aria-hidden="true" />
               </li>
-              <li aria-current="page">{detail || crumbs[view][1]}</li>
+              {subsection && (
+                <li>
+                  {subsection}
+                  <ChevronRight size={14} aria-hidden="true" />
+                </li>
+              )}
+              <li aria-current="page">{detail || page}</li>
             </ol>
           </nav>
         )}
