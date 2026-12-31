@@ -8,6 +8,7 @@ import {
   isFinal,
   knownProblem,
   parseEvaluateAgents,
+  parseCustomerEndpoints,
   parseFoundryAgents,
   parseFoundryVersions,
   parseComparison,
@@ -154,6 +155,14 @@ export const useFoundryAgents = (needed: boolean) =>
     'agents?source=foundry',
     parseFoundryAgents,
     'Foundry agents did not load. Try again.',
+  )
+
+export const useCustomerEndpoints = (needed: boolean) =>
+  useLoaded(
+    needed ? 'endpoints' : null,
+    'endpoints',
+    parseCustomerEndpoints,
+    'Customer endpoints did not load. Try again.',
   )
 
 export const useFoundryVersions = (agent: string) =>

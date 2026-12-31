@@ -1,6 +1,11 @@
 // Before a Quick Check: is the target reachable, and which evidence can this run actually produce?
-import { CircleAlert, CircleCheck } from 'lucide-react'
-import type { EvidenceItem, EvidenceStatus, FoundryVersion } from './evaluate'
+import { CircleAlert, CircleCheck, Globe } from 'lucide-react'
+import type {
+  CustomerEndpoint,
+  EvidenceItem,
+  EvidenceStatus,
+  FoundryVersion,
+} from './evaluate'
 
 const groups: { status: EvidenceStatus; words: string }[] = [
   { status: 'available', words: 'Available' },
@@ -32,6 +37,68 @@ function Detail({ item }: { item: EvidenceItem }) {
         <span className="eval-evidence-next">Next: {item.next}</span>
       )}
     </li>
+  )
+}
+
+function Measures({ evidence }: { evidence: EvidenceItem[] }) {
+  return (
+    <>
+      <h3 id="eval-ready-title" className="eval-ready-title">
+        What this check can measure
+      </h3>
+      <dl className="eval-ready-groups">
+        {groups.map(({ status }) => {
+          const items = evidence.filter((item) => item.status === status)
+          if (!items.length) return null
+          return (
+            <div key={status} className="eval-ready-group">
+              <dt>
+                <Status status={status} />
+              </dt>
+              <dd>{items.map((item) => item.label).join(', ')}</dd>
+            </div>
+          )
+        })}
+      </dl>
+      <details className="eval-ready-details">
+        <summary>Why, and what you can do about the gaps</summary>
+        <ul>
+          {evidence.map((item) => (
+            <Detail key={item.id} item={item} />
+          ))}
+        </ul>
+      </details>
+    </>
+  )
+}
+
+export function EndpointReadiness({
+  endpoint,
+}: {
+  endpoint: CustomerEndpoint
+}) {
+  return (
+    <section className="eval-ready" aria-labelledby="eval-ready-title">
+      <p className="eval-ready-connection eval-ready-uncalled">
+        <Globe aria-hidden="true" size={15} />
+        <span>
+          <strong>Not contacted yet.</strong> The first call happens when you
+          start the check, over the{' '}
+          {endpoint.protocol === 'responses' ? 'Responses' : 'Chat Completions'}{' '}
+          contract, with{' '}
+          {endpoint.auth === 'managed-identity'
+            ? 'the Lab’s managed identity'
+            : 'a key the Lab reads from Key Vault'}
+          .
+        </span>
+      </p>
+      <Measures evidence={endpoint.evidence} />
+      <p className="eval-ready-text">
+        Limits: a {endpoint.timeoutSeconds}-second timeout and{' '}
+        {endpoint.maxOutputTokens.toLocaleString('en-US')} output tokens per
+        answer, {endpoint.maxCallsPerDay.toLocaleString('en-US')} calls a day.
+      </p>
+    </section>
   )
 }
 
@@ -74,33 +141,7 @@ export function FoundryReadiness({
           {version.model ? ` (${version.model})` : ''} within the last minute.
         </span>
       </p>
-      <h3 id="eval-ready-title" className="eval-ready-title">
-        What this check can measure
-      </h3>
-      <dl className="eval-ready-groups">
-        {groups.map(({ status }) => {
-          const items = version.evidence.filter(
-            (item) => item.status === status,
-          )
-          if (!items.length) return null
-          return (
-            <div key={status} className="eval-ready-group">
-              <dt>
-                <Status status={status} />
-              </dt>
-              <dd>{items.map((item) => item.label).join(', ')}</dd>
-            </div>
-          )
-        })}
-      </dl>
-      <details className="eval-ready-details">
-        <summary>Why, and what you can do about the gaps</summary>
-        <ul>
-          {version.evidence.map((item) => (
-            <Detail key={item.id} item={item} />
-          ))}
-        </ul>
-      </details>
+      <Measures evidence={version.evidence} />
     </section>
   )
 }

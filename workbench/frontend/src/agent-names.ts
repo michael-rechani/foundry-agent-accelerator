@@ -48,7 +48,7 @@ export const isAgentGroup = (id: string) => groups.has(id)
 const runSuffix = / · \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?: \(\d+\))?$/
 
 // An agent's name from its label or id: "foundry:document-intake-prompt-agent@2" is "Document Assistant v2".
-// A person's own agent keeps its own name.
+// "endpoint:contoso" is "Customer endpoint: contoso". A person's own agent keeps its own name.
 export function agentDisplayName(text: string): string {
   const suffix = runSuffix.exec(text)?.[0] ?? ''
   const [, name, version] =
@@ -56,7 +56,10 @@ export function agentDisplayName(text: string): string {
       text.slice(0, text.length - suffix.length),
     ) ?? []
   if (!name) return text
-  const shown = sampleName(name) ?? groups.get(name) ?? name
+  const shown =
+    sampleName(name) ??
+    groups.get(name) ??
+    name.replace(/^endpoint:/, 'Customer endpoint: ')
   return `${version ? `${shown} v${version}` : shown}${suffix}`
 }
 

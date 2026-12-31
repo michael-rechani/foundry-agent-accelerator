@@ -490,3 +490,143 @@ run "reject_a_limit_above_the_lab_maximum" {
 
   expect_failures = [var.daily_turns_per_lab]
 }
+
+run "customer_endpoints_are_off_by_default" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled = true
+  }
+
+  assert {
+    condition = length(azurerm_role_assignment.customer_endpoint_secret) == 0 && length([
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.name
+      if startswith(env.name, "WORKBENCH_CUSTOMER_ENDPOINT")
+    ]) == 0
+    error_message = "With no customer endpoints the Lab must get no endpoint settings and no secret access."
+  }
+}
+
+run "customer_endpoints_reach_the_app_with_one_secret_role" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled         = true
+    customer_endpoint_allowed_hosts = ["agent.contoso.internal"]
+    customer_endpoints = [
+      {
+        id          = "contoso-support"
+        label       = "Contoso support API"
+        url         = "https://agent.contoso.internal/v1/responses"
+        protocol    = "responses"
+        auth        = { type = "managed-identity", scope = "api://contoso-agent-api/.default" }
+        price_model = "gpt-4.1-mini"
+      },
+      {
+        id                = "contoso-orders"
+        label             = "Contoso orders API"
+        url               = "https://agent.contoso.internal:8443/chat"
+        protocol          = "chat-completions"
+        auth              = { type = "key-vault", secret_uri = "https://kv-contoso.vault.azure.net/secrets/orders-key", header = "api-key" }
+        price_model       = "gpt-4.1-mini"
+        max_calls_per_day = 5
+      },
+    ]
+    customer_endpoint_secret_resource_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-contoso/secrets/orders-key"]
+  }
+
+  assert {
+    condition = jsondecode(one([
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.value if env.name == "WORKBENCH_CUSTOMER_ENDPOINTS"
+      ])) == [
+      {
+        id          = "contoso-support"
+        label       = "Contoso support API"
+        url         = "https://agent.contoso.internal/v1/responses"
+        protocol    = "responses"
+        auth        = { type = "managed-identity", scope = "api://contoso-agent-api/.default" }
+        price_model = "gpt-4.1-mini"
+      },
+      {
+        id                = "contoso-orders"
+        label             = "Contoso orders API"
+        url               = "https://agent.contoso.internal:8443/chat"
+        protocol          = "chat-completions"
+        auth              = { type = "key-vault", secret_uri = "https://kv-contoso.vault.azure.net/secrets/orders-key", header = "api-key" }
+        price_model       = "gpt-4.1-mini"
+        max_calls_per_day = 5
+      },
+    ]
+    error_message = "The app must get each endpoint exactly as set, with unset options left out."
+  }
+
+  assert {
+    condition = one([
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.value if env.name == "WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS"
+    ]) == "agent.contoso.internal"
+    error_message = "The app must get the separate host allow-list."
+  }
+
+  assert {
+    condition     = [for role in azurerm_role_assignment.customer_endpoint_secret : role.scope] == ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-contoso/secrets/orders-key"]
+    error_message = "The Lab identity must read only the one endpoint secret."
+  }
+}
+
+run "reject_a_customer_endpoint_host_outside_the_allow_list" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled         = true
+    customer_endpoint_allowed_hosts = ["agent.contoso.internal"]
+    customer_endpoints = [{
+      id          = "contoso-support"
+      label       = "Contoso support API"
+      url         = "https://agent.contoso.internal@elsewhere.example/v1/responses"
+      protocol    = "responses"
+      auth        = { type = "managed-identity", scope = "api://contoso-agent-api/.default" }
+      price_model = "gpt-4.1-mini"
+    }]
+  }
+
+  expect_failures = [var.customer_endpoints]
+}
+
+run "reject_a_customer_endpoint_scope_for_another_service" {
+  command = plan
+
+  variables {
+    lab_evaluations_enabled         = true
+    customer_endpoint_allowed_hosts = ["agent.contoso.internal"]
+    customer_endpoints = [{
+      id          = "contoso-support"
+      label       = "Contoso support API"
+      url         = "https://agent.contoso.internal/v1/responses"
+      protocol    = "responses"
+      auth        = { type = "managed-identity", scope = "https://management.azure.com/.default" }
+      price_model = "gpt-4.1-mini"
+    }]
+  }
+
+  expect_failures = [var.customer_endpoints]
+}
+
+run "reject_an_ip_address_in_the_customer_endpoint_allow_list" {
+  command = plan
+
+  variables {
+    customer_endpoint_allowed_hosts = ["10.1.2.3"]
+  }
+
+  expect_failures = [var.customer_endpoint_allowed_hosts]
+}
+
+run "reject_access_to_a_secret_no_customer_endpoint_uses" {
+  command = plan
+
+  variables {
+    customer_endpoint_secret_resource_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-contoso/secrets/unrelated"]
+  }
+
+  expect_failures = [var.customer_endpoint_secret_resource_ids]
+}

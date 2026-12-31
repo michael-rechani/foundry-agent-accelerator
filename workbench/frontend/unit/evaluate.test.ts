@@ -10,6 +10,7 @@ import {
   ownQuestions,
   parseEvaluateAgents,
   parseComparison,
+  parseCustomerEndpoints,
   parseFoundryVersions,
   parseRun,
   parseSavedRuns,
@@ -375,6 +376,43 @@ describe('evaluate parsing', () => {
         .keepText,
       false,
     )
+  })
+
+  it('reads customer endpoints, drops anything it does not know, and rejects bad entries', () => {
+    const endpoint = {
+      id: 'endpoint:contoso-support',
+      label: 'Customer endpoint: Contoso support API',
+      kind: 'customer-endpoint',
+      protocol: 'responses',
+      auth: 'managed-identity',
+      priceModel: 'gpt-4.1-mini',
+      timeoutSeconds: 60,
+      maxOutputTokens: 1000,
+      maxCallsPerDay: 50,
+      url: 'https://agent.contoso.internal/v1/responses',
+      evidence: {
+        answers: 'measured',
+        latency: 'measured',
+        tokens: 'measured when the endpoint reports usage',
+        cost: 'estimated at the gpt-4.1-mini list price',
+        tools: 'unavailable',
+      },
+    }
+    const [parsed] = parseCustomerEndpoints([endpoint])
+    assert.deepEqual(
+      parsed.evidence.map((item) => item.status),
+      ['available', 'available', 'available', 'estimated', 'unavailable'],
+    )
+    assert.match(parsed.evidence[3].detail, /gpt-4\.1-mini list price/)
+    assert.doesNotMatch(JSON.stringify(parsed), /contoso\.internal/)
+    for (const broken of [
+      { id: 'contoso-support' },
+      { protocol: 'soap' },
+      { auth: 'password' },
+      { maxCallsPerDay: 0 },
+      { priceModel: '' },
+    ])
+      assert.throws(() => parseCustomerEndpoints([{ ...endpoint, ...broken }]))
   })
 
   it('reads a Foundry version profile and stays safe with older replies', () => {

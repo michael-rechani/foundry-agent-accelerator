@@ -14,6 +14,12 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Customer endpoints appear in Evaluate, in their own group, with what a check
+  can measure and the endpoint's limits. Terraform can now set them up with
+  `customer_endpoints`, `customer_endpoint_allowed_hosts` and an optional role
+  on single Key Vault secrets. All are empty by default
+  ([guide](docs/customer-endpoints.md),
+  [#922](https://github.com/michael-rechani/foundry-agent-accelerator/issues/922)).
 - Each headline number on a scorecard says whether it was measured, estimated,
   unavailable or not assessed. Hover over the label, or select it, to see why
   ([#900](https://github.com/michael-rechani/foundry-agent-accelerator/issues/900)).

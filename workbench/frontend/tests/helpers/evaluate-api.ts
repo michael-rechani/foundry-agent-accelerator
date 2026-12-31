@@ -130,6 +130,7 @@ export type EvaluateMock = {
   agents?: unknown
   foundryAgents?: unknown
   foundryVersions?: unknown
+  customerEndpoints?: unknown
   testSets?: unknown
   status?: unknown
   saved?: unknown
@@ -188,12 +189,13 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
         ? json({ error: { code: 'busy', message: 'x' } }, 503)
         : json(options.agents ?? agents)
     }
+    if (path === '/endpoints') return json(options.customerEndpoints ?? [])
     if (path === '/status') return json(options.status ?? openStatus)
     if (path === '/test-sets') {
       state.testSetRequests.push(url.searchParams.get('agent') ?? '')
       const id = url.searchParams.get('agent')
       const ids =
-        id === 'imported-blueprint' || id?.startsWith('foundry:')
+        id === 'imported-blueprint' || /^(foundry|endpoint):/.test(id ?? '')
           ? ['custom']
           : agents.find((item) => item.id === id)?.testSetIds
       const all = options.testSets ?? testSets

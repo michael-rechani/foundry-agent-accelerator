@@ -366,7 +366,7 @@ class DraftTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         # An agent without tools can't be expected to call one, so its grounded case expects none.
         no_tools = {**CASES[0], "checks": {"must_include": ["ACCT-DEMO-4091"]}}
         self.reply(json.dumps({"cases": [no_tools, *CASES[1:]]}))
-        for agent in ("imported-blueprint", "foundry:support@3"):
+        for agent in ("imported-blueprint", "foundry:support@3", "endpoint:contoso-support"):
             with self.subTest(agent=agent):
                 response = await self.draft(client, agent=agent)
                 self.assertEqual(response.json()["error"]["code"], "needs_instructions")

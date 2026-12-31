@@ -10,7 +10,7 @@ import {
   Square,
 } from 'lucide-react'
 import { LabRunReport } from './evaluate-report/LabRunReport'
-import { FoundryReadiness } from './EvaluateCapabilities'
+import { EndpointReadiness, FoundryReadiness } from './EvaluateCapabilities'
 import type { ImportedBlueprint } from './bundle-import'
 import { crumbs } from './navigation'
 import type { BenchmarkDraft } from './benchmarks/benchmark-draft'
@@ -38,6 +38,7 @@ import {
   problemText,
   startRun,
   stopRun,
+  useCustomerEndpoints,
   useEvaluateAgents,
   useEvaluateRun,
   useEvaluateStatus,
@@ -58,6 +59,7 @@ import {
   countLabel,
   benchmarkFloor,
   foundryTarget,
+  isEndpoint,
   isFinal,
   ownQuestions,
   qualityOverBudget,
@@ -387,6 +389,7 @@ export function EvaluateAgentView({
 
   const agents = useEvaluateAgents(true)
   const foundryAgents = useFoundryAgents(runId === null)
+  const endpoints = useCustomerEndpoints(runId === null)
   const status = useEvaluateStatus(true)
   const list: EvaluateAgent[] = [
     ...(agents.value ?? []),
@@ -394,6 +397,12 @@ export function EvaluateAgentView({
       id: `foundry:${item.name}`,
       label: item.name,
       kind: 'foundry',
+      testSetIds: ['custom'],
+    })),
+    ...(endpoints.value ?? []).map((item): EvaluateAgent => ({
+      id: item.id,
+      label: item.label,
+      kind: 'endpoint',
       testSetIds: ['custom'],
     })),
     ...(importedBlueprint
@@ -415,9 +424,13 @@ export function EvaluateAgentView({
     [agentDisplayName(item.label), place(agentKey(item))]
       .filter(Boolean)
       .join(' · ')
+  const endpointPending = isEndpoint(pickedAgent) && !endpoints.value
   const agent: EvaluateAgent | undefined =
     list.find((item) => item.id === pickedAgent) ??
-    (pickedAgent.startsWith('foundry:') ? undefined : list[0])
+    (pickedAgent.startsWith('foundry:') || endpointPending
+      ? undefined
+      : list[0])
+  const endpoint = endpoints.value?.find((item) => item.id === agent?.id)
   const foundry = agent?.kind === 'foundry'
   const foundryName = foundry ? agent.label : ''
   const foundryRecord = foundryAgents.value?.find(
@@ -475,6 +488,7 @@ export function EvaluateAgentView({
   const unknownRequested =
     !!initialAgent &&
     agents.value !== null &&
+    !endpointPending &&
     !list.some((item) => item.id === initialAgent) &&
     pickedAgent === initialAgent
   const testSets = useTestSets(target)
@@ -533,11 +547,13 @@ export function EvaluateAgentView({
                   label: `${agentDisplayName(item.name)} v${item.latestVersion}`,
                 }))
             : []),
-          ...(agents.value ?? [])
+          ...list
             .filter(
               (item) =>
                 item.id !== target &&
-                (item.kind === 'library' || item.kind === 'own') &&
+                (item.kind === 'library' ||
+                  item.kind === 'own' ||
+                  item.kind === 'endpoint') &&
                 item.testSetIds.includes(set.id),
             )
             .map((item) => ({ id: item.id, label: optionName(item) })),
@@ -880,7 +896,9 @@ export function EvaluateAgentView({
                           onChange={(event) => {
                             if (
                               foundry ||
-                              event.target.value.startsWith('foundry:')
+                              endpoint ||
+                              event.target.value.startsWith('foundry:') ||
+                              isEndpoint(event.target.value)
                             ) {
                               setQuestionText('')
                               setExpectedPoints(new Map())
@@ -941,6 +959,18 @@ export function EvaluateAgentView({
                               ))}
                             </optgroup>
                           )}
+                          {!!endpoints.value?.length && (
+                            <optgroup label="Customer endpoints">
+                              {endpoints.value.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.label.replace(
+                                    /^Customer endpoint: /,
+                                    '',
+                                  )}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
                           {list.some((item) => item.kind === 'imported') && (
                             <optgroup label="Imported blueprint">
                               {list
@@ -976,7 +1006,7 @@ export function EvaluateAgentView({
                           agent is shown.
                         </p>
                       )}
-                      {agent && agent.kind !== 'imported' && !foundry && (
+                      {(agent?.kind === 'library' || agent?.kind === 'own') && (
                         <p className="eval-links">
                           <button
                             type="button"
@@ -1017,6 +1047,23 @@ export function EvaluateAgentView({
                       agent here, or deploy a Prompt agent in Foundry first.
                     </p>
                   ) : null}
+                  {endpoints.error && (
+                    <Problem
+                      text={endpoints.error}
+                      onRetry={endpoints.retry}
+                      retryLabel="Reload customer endpoints"
+                    />
+                  )}
+                  {endpoint && (
+                    <>
+                      <p className="eval-hint">
+                        The Lab sends each question to this customer-run API and
+                        reads only the final reply. This is not practice mode,
+                        so use questions the endpoint owner has approved.
+                      </p>
+                      <EndpointReadiness endpoint={endpoint} />
+                    </>
+                  )}
                   {foundry && (
                     <>
                       <p className="eval-hint">
@@ -1169,7 +1216,9 @@ export function EvaluateAgentView({
                         key={`${agent.id}@${version?.version ?? ''}`}
                         agentId={agent.id}
                         needsInstructions={
-                          agent.kind === 'imported' || agent.kind === 'foundry'
+                          agent.kind === 'imported' ||
+                          agent.kind === 'foundry' ||
+                          agent.kind === 'endpoint'
                         }
                         presetInstructions={
                           agent.kind === 'imported'

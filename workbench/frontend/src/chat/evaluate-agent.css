@@ -566,6 +566,9 @@
   margin-top: 2px;
   color: var(--ev-pass);
 }
+.eval-ready-uncalled svg {
+  color: var(--muted);
+}
 .eval-ready-connection strong {
   color: var(--text);
   font-weight: 600;

@@ -13,7 +13,7 @@ import {
 export type EvaluateAgent = {
   id: string
   label: string
-  kind: 'library' | 'own' | 'imported' | 'foundry'
+  kind: 'library' | 'own' | 'imported' | 'foundry' | 'endpoint'
   testSetIds: string[]
 }
 
@@ -43,6 +43,20 @@ export type FoundryVersion = {
   // A prompt version's own instructions, sent only when question drafting is on, to prefill it.
   instructions?: string
 }
+
+// An HTTPS API a customer runs. The Lab never sends the page its URL, scope or secret reference.
+export type CustomerEndpoint = {
+  id: string
+  label: string
+  protocol: 'responses' | 'chat-completions'
+  auth: 'managed-identity' | 'key-vault'
+  timeoutSeconds: number
+  maxOutputTokens: number
+  maxCallsPerDay: number
+  evidence: EvidenceItem[]
+}
+
+export const isEndpoint = (id: string) => id.startsWith('endpoint:')
 
 export const foundryTarget = (name: string, version: string) =>
   `foundry:${name}@${version}`
@@ -289,6 +303,83 @@ function parseEvidence(value: unknown): EvidenceItem[] {
         next: optionalText(item.next),
       },
     ]
+  })
+}
+
+const endpointEvidence: [
+  key: string,
+  label: string,
+  detail: string,
+  next: string,
+][] = [
+  [
+    'answers',
+    'Answer checks',
+    'The Lab checks the final reply for the words you expect.',
+    '',
+  ],
+  [
+    'latency',
+    'Reply time',
+    'The full round trip from the Lab to the endpoint and back.',
+    '',
+  ],
+  [
+    'tokens',
+    'Token usage',
+    'Shown only when the endpoint reports usage in its reply.',
+    'If it stays unknown, ask the endpoint owner to return usage.',
+  ],
+  ['cost', 'Cost', '', 'Compare with the endpoint owner’s own bill.'],
+  [
+    'tools',
+    'Tool calls',
+    'The Lab sees only the reply, not the tools the agent used.',
+    'Check tool use in the endpoint’s own logs.',
+  ],
+]
+
+export function parseCustomerEndpoints(value: unknown): CustomerEndpoint[] {
+  return list(value, 'The customer endpoint list').map((item) => {
+    if (!isObject(item)) fail('A customer endpoint')
+    const id = text(item.id, 'A customer endpoint id')
+    if (!isEndpoint(id)) fail('A customer endpoint id')
+    const count = (limit: unknown) =>
+      positiveCount(limit) ? limit : fail('A customer endpoint limit')
+    const evidence = isObject(item.evidence) ? item.evidence : {}
+    return {
+      id,
+      label: text(item.label, 'A customer endpoint name'),
+      protocol:
+        item.protocol === 'responses' || item.protocol === 'chat-completions'
+          ? item.protocol
+          : fail('A customer endpoint contract'),
+      auth:
+        item.auth === 'managed-identity' || item.auth === 'key-vault'
+          ? item.auth
+          : fail('A customer endpoint credential'),
+      timeoutSeconds:
+        amount(item.timeoutSeconds, 'A customer endpoint limit') ||
+        fail('A customer endpoint limit'),
+      maxOutputTokens: count(item.maxOutputTokens),
+      maxCallsPerDay: count(item.maxCallsPerDay),
+      evidence: endpointEvidence.map(([key, label, detail, next]) => {
+        const words = optionalText(evidence[key])
+        return {
+          id: key,
+          label,
+          status: words.startsWith('measured')
+            ? 'available'
+            : words.startsWith('estimated')
+              ? 'estimated'
+              : 'unavailable',
+          detail:
+            detail ||
+            `Uses the ${text(item.priceModel, 'A customer endpoint price model')} list price your Lab admin chose, not what the endpoint owner pays.`,
+          next,
+        }
+      }),
+    }
   })
 }
 

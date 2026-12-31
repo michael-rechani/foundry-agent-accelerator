@@ -153,6 +153,7 @@ class ConfigurationTests(unittest.TestCase):
             (f"https://{HOST}/v1#frag", HOST),
             ("https://169.254.169.254/metadata", "169.254.169.254"),
             ("https://127.0.0.1/v1", "127.0.0.1"),
+            ("https://10.1.2.3/v1", "10.1.2.3"),
             ("https://localhost/v1", "localhost"),
             ("https://[::ffff:169.254.169.254]/v1", HOST),
         ):

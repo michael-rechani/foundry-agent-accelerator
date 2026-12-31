@@ -255,8 +255,8 @@ def parse_allowed_hosts(raw):
     for item in (raw or "").split(","):
         host = item.strip().lower()
         if host:
-            if not HOST_NAME.fullmatch(host):
-                raise EndpointConfigError(f"{ALLOWED_HOSTS_ENV} must list host names, separated by commas")
+            if not HOST_NAME.fullmatch(host) or host.rsplit(".", 1)[-1].isdigit():
+                raise EndpointConfigError(f"{ALLOWED_HOSTS_ENV} must list host names, not IP addresses, separated by commas")
             hosts.add(host)
     return frozenset(hosts)
 
