@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { dateLabel, isUnmeasured, type ReportSummary } from '../experiments'
-import { agentDisplayName } from '../agent-names'
+import { agentDisplayName, isAgentGroup } from '../agent-names'
 import { StackedBar } from './charts'
 import {
   listReadiness,
@@ -40,7 +40,8 @@ const matches = (
   if (!needle) return true
   const hay = [
     item.title,
-    ...item.agents,
+    // A group's id was what people saw and searched before it got a readable name.
+    ...item.agents.filter(isAgentGroup),
     ...item.agents.map((slug) => agentDisplayName(labels[slug] ?? slug)),
   ]
   return hay.some((text) => text.toLowerCase().includes(needle))

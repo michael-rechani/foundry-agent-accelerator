@@ -42,6 +42,8 @@ const groups = new Map([
   ['support-triage', 'Support triage'],
 ])
 
+export const isAgentGroup = (id: string) => groups.has(id)
+
 // What experiment_compare.py adds to tell two compared runs of one name apart.
 const runSuffix = / · \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?: \(\d+\))?$/
 
