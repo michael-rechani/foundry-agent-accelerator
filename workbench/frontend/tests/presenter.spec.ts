@@ -95,7 +95,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
     await expect(verdicts.getByRole('listitem')).toHaveCount(1)
     await expect(verdicts).toContainText('Within limits')
-    await expect(verdicts).toContainText('not proof that it is better')
+    await expect(verdicts).toContainText('not proof of improvement')
     await expect(slide).toContainText('6 tests × 3 repeats per run')
     await expect(slide).toContainText('What was tested')
     await expect(slide).toContainText('not to production readiness')
