@@ -103,6 +103,7 @@ test('the customer view has four sections, and developer diagnostics stay hidden
     'aria-current',
     'page',
   )
+  await openSection(page, 'Troubleshoot')
   await expect(developer).toHaveCount(0)
   expect(
     await page.evaluate(() =>
@@ -138,6 +139,15 @@ test('deep links to Architecture and the request log open their ancestors', asyn
   await sectionToggle(page, 'Troubleshoot').click()
   await expect(primaryNavItems(page)).toHaveCount(0)
   await expect(page).toHaveURL(/#logs$/)
+
+  // Another deep link into the same page reopens the folded section.
+  await followLink(page, '#architecture?trace=one')
+  await sectionToggle(page, 'Troubleshoot').click()
+  await followLink(page, '#architecture?trace=two')
+  await expect(sectionToggle(page, 'Troubleshoot')).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
 
   // A new benchmark's steps belong to Benchmarks.
   await followLink(page, '#benchmarks/run')

@@ -73,6 +73,7 @@
 }
 .chat-sidebar nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 4px;
   overflow-y: auto;
@@ -104,6 +105,7 @@
 }
 .nav-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
 }
 .nav-section-label {

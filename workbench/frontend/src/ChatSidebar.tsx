@@ -254,6 +254,12 @@ export function ChatSidebar({
     sub?: string
   }>()
   if (browsed && browsed.view !== view) setBrowsed(undefined)
+  // A link to other content on the same page reopens the current section too.
+  useEffect(() => {
+    const reset = () => setBrowsed(undefined)
+    window.addEventListener('hashchange', reset)
+    return () => window.removeEventListener('hashchange', reset)
+  }, [])
   const shown = browsed ?? { view, ...current }
 
   function renderHeader(

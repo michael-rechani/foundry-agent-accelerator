@@ -156,7 +156,7 @@
 }
 :root[data-look='aurora'] .nav-section-label {
   font: 600 10px/1.6 var(--mono);
-  letter-spacing: 0.18em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 :root[data-look='aurora'] .chat-sidebar nav button {
