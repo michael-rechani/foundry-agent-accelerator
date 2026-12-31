@@ -8,6 +8,7 @@ import {
   newBenchmark,
   openAgentLibrary,
   openEvaluate,
+  openSection,
   primaryNavItems,
   revealAgentActions,
   setupSteps,
@@ -81,14 +82,10 @@ test('the Lab opens on Benchmarks and redirects explicit Evaluate and legacy Sta
   await expect(
     page.getByRole('heading', { level: 1, name: 'Benchmarks' }),
   ).toBeVisible()
-  await expect(primaryNavItems(page)).toContainText([
-    'Overview',
-    'Results',
-    'Browse agents',
-    'Conversation',
-    'Live map',
-    'Architecture',
-  ])
+  await expect(primaryNavItems(page)).toContainText(['Overview', 'Results'])
+  await expect(
+    workspaceNav(page).locator('button.nav-section-label'),
+  ).toContainText(['Benchmarks', 'Agents', 'Chat', 'Troubleshoot'])
   await expect(benchmarkPage(page, 'Overview')).toHaveAttribute(
     'aria-current',
     'page',
@@ -119,6 +116,7 @@ test('existing measurement screens are reachable from the sidebar and setup step
       'Performance & pricing',
     ],
   ] as const) {
+    if (hash === 'pricing') await openSection(page, 'Troubleshoot')
     await entry.click()
     await expect(page).toHaveURL(new RegExp(`#benchmarks/${hash}$`))
     await expect(entry).toHaveAttribute('aria-current', 'page')

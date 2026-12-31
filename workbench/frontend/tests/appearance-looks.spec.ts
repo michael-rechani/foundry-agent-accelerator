@@ -220,7 +220,9 @@ test('the Console look styles the sidebar buttons', async ({ page }) => {
   await openCreation(page)
   const { current, mono } = await page.evaluate(() => {
     const root = document.documentElement
-    const first = document.querySelector('.chat-sidebar nav button')!
+    const first = document.querySelector(
+      '.chat-sidebar nav .nav-section > button:not(.nav-section-label)',
+    )!
     const measure = (look: string) => {
       root.dataset.look = look
       const style = getComputedStyle(first)
@@ -250,6 +252,27 @@ test('the Console look styles the sidebar buttons', async ({ page }) => {
     padding: '8px 12px 8px 36px',
     minHeight: '36px',
   })
+
+  // A folded section with an alert badge must fit the narrowest sidebar.
+  await page.setViewportSize({ width: 1000, height: 700 })
+  const overflow = await page.evaluate(
+    (ids) => {
+      const header = document.querySelector(
+        '.nav-section-label:has(> #nav-section-troubleshoot)',
+      )!
+      const badge = document.createElement('span')
+      badge.className = 'nav-alert-badge'
+      badge.textContent = '12'
+      header.lastElementChild!.before(badge)
+      const nav = document.querySelector('.chat-sidebar nav')!
+      return ids.map((id) => {
+        document.documentElement.dataset.look = id
+        return `${id} ${nav.scrollWidth - nav.clientWidth} ${header.scrollWidth - header.clientWidth}`
+      })
+    },
+    looks.map((item) => item.id),
+  )
+  expect(overflow).toEqual(looks.map((item) => `${item.id} 0 0`))
 })
 
 test('template cards stay legible in dark mode for every accent', async ({

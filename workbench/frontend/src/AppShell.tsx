@@ -20,8 +20,10 @@ export function AppShell({
   const previousView = useRef(view)
 
   useEffect(() => {
-    const [section, page] = crumbs[view]
-    document.title = `${page} · ${section} · ${title || 'Foundry Agent Lab'}`
+    const [section, page, subsection] = crumbs[view]
+    document.title = [page, subsection, section, title || 'Foundry Agent Lab']
+      .filter(Boolean)
+      .join(' · ')
   }, [view, title])
 
   useEffect(() => {

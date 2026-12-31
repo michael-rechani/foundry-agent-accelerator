@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { guidedReview } from './fixtures'
 import { openSteps, openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
-import { openChat } from './helpers/navigation'
+import { openChat, openSection, openSharedHistory } from './helpers/navigation'
 
 test('sharing details sit in the composer and the top bar has no shared-lab badge', async ({
   page,
@@ -145,7 +145,7 @@ test('save, reopen, follow up, update and delete shared history', async ({
     page.getByText('Saved / shared', { exact: true }).filter({ visible: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await page.locator('.saved-open').click()
   const storedSteps = await openSteps(page)
   await expect(storedSteps.locator('.answer-step-state')).toHaveText([
@@ -174,7 +174,7 @@ test('save, reopen, follow up, update and delete shared history', async ({
   expect(state.updates).toEqual(['v1'])
   expect(state.saves[1].turns.every((turn) => !('stored' in turn))).toBeTruthy()
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await page
     .getByRole('button', { name: 'Delete Review synthetic APP-1' })
     .click()
@@ -221,7 +221,7 @@ test('history timeout releases controls without losing the draft', async ({
   await page.clock.install()
   await openWorkspace(page, { stalledHistory: true })
   await page.getByRole('textbox', { name: 'Message' }).fill('Keep this draft')
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await expect(page.getByText('Loading history...')).toBeVisible()
   await page.clock.runFor(45001)
   await expect(page.getByRole('status')).toContainText(
@@ -266,6 +266,7 @@ test('Entra owner-scoped history uses account-private copy and surfaces sign-in 
     'Only your signed-in Microsoft Entra account can access your saved chats and your saved reviews.',
   )
   await expect(privacy).not.toContainText('Anyone with access to this Lab can')
+  await openSection(page, 'Developer tools')
   const historyButton = page.getByRole('button', { name: /^Recent chats/ })
   await expect(historyButton).toBeVisible()
   await historyButton.click()

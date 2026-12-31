@@ -109,6 +109,13 @@ export const benchmarkViews: View[] = [
 export const buildViews: View[] = ['build', 'create', 'created']
 // Everything in the Agents group.
 export const agentViews: View[] = ['library', ...buildViews]
+const troubleshootPages: View[] = [
+  'performance',
+  'infrastructure',
+  'history',
+  'operations',
+  'log',
+]
 
 // A sidebar destination; 'setup' is the New benchmark button.
 export type NavItem =
@@ -125,15 +132,15 @@ export function activeNavItem(view: View, fromCompare = false): NavItem {
 // Where the section name in the breadcrumb leads.
 export function sectionHome(view: View): View | null {
   if (view === 'voice') return 'chat'
-  if (view === 'performance') return 'architecture'
+  if (troubleshootPages.includes(view)) return 'architecture'
   if (agentViews.includes(view)) return view === 'library' ? null : 'library'
   if (benchmarkViews.includes(view))
     return view === 'benchmarks' ? null : 'benchmarks'
   return null
 }
 
-// Breadcrumb trail for the top bar: section, then page.
-export const crumbs: Record<View, [string, string]> = {
+type Breadcrumb = [section: string, page: string, subsection?: string]
+export const crumbs: Record<View, Breadcrumb> = {
   benchmarks: ['Benchmarks', 'Overview'],
   connect: ['Benchmarks', 'Connect'],
   configure: ['Benchmarks', 'Configure'],
@@ -150,8 +157,8 @@ export const crumbs: Record<View, [string, string]> = {
   create: ['Agents', 'Start from a template'],
   created: ['Agents', 'Published agents'],
   architecture: ['Troubleshoot', 'Live map'],
-  infrastructure: ['Architecture', 'Infrastructure map'],
-  history: ['Developer tools', 'Shared history'],
-  operations: ['Developer tools', 'Operations'],
-  log: ['Developer tools', 'Request log'],
+  infrastructure: ['Troubleshoot', 'Architecture'],
+  history: ['Troubleshoot', 'Shared history', 'Developer tools'],
+  operations: ['Troubleshoot', 'Operations', 'Developer tools'],
+  log: ['Troubleshoot', 'Request log', 'Developer tools'],
 }

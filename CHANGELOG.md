@@ -32,6 +32,10 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- The sidebar is calmer. It has four sections (Benchmarks, Agents, Chat,
+  Troubleshoot) that fold and unfold without leaving your page, and the section
+  you're in opens by itself. Architecture and Developer tools now sit under
+  Troubleshoot.
 - The public front page uses the Lab's agent names, Customer Support and
   Finance & Billing, and its screenshots show the current Lab
 - Demo screens read more plainly: Compare lists test sets you can compare first
@@ -57,8 +61,7 @@ Pull request numbers link to the full discussion.
   an evidence row that states nothing.
 - When your sign-in has expired, Compare and benchmark runs say "Your sign-in
   expired. Refresh the page to sign in again." instead of a generic error.
-- Lab navigation is simpler. The sidebar has one group per job (Benchmarks,
-  Agents, Chat, Troubleshoot and Developer tools) and one **New benchmark**
+- Lab navigation is simpler. The sidebar has one group per job and one **New benchmark**
   button, numbered steps appear only while you set one up, the infrastructure
   map has its own page, and each page has one name ("Agent library" is now
   **Browse agents**, "Analyze" and "Experiments" are now **Results**). Old

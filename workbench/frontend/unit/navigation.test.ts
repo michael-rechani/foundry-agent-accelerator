@@ -106,6 +106,9 @@ describe('workspace links', () => {
   it('sends the breadcrumb section back to that section', () => {
     assert.equal(sectionHome('voice'), 'chat')
     assert.equal(sectionHome('performance'), 'architecture')
+    assert.equal(sectionHome('architecture'), null)
+    for (const hash of ['#infrastructure', '#operations', '#logs', '#history'])
+      assert.equal(sectionHome(viewForHash(hash)), 'architecture', hash)
     assert.equal(sectionHome('created'), 'library')
     assert.equal(sectionHome('experiments'), 'benchmarks')
     assert.equal(sectionHome('evaluate'), 'benchmarks')
@@ -123,7 +126,7 @@ describe('workspace links', () => {
       '#created': ['created', 'Agents'],
       '#architecture': ['architecture', 'Troubleshoot'],
       '#troubleshoot': ['architecture', 'Troubleshoot'],
-      '#infrastructure': ['infrastructure', 'Architecture'],
+      '#infrastructure': ['infrastructure', 'Troubleshoot'],
       '#benchmarks': ['benchmarks', 'Benchmarks'],
       '#benchmarks/connect': ['setup', 'Benchmarks'],
       '#benchmarks/configure': ['setup', 'Benchmarks'],
@@ -133,9 +136,9 @@ describe('workspace links', () => {
       '#benchmarks/improve': ['experiments', 'Benchmarks'],
       '#benchmarks/history': ['trends', 'Benchmarks'],
       '#benchmarks/pricing': ['performance', 'Troubleshoot'],
-      '#operations': ['operations', 'Developer tools'],
-      '#logs': ['log', 'Developer tools'],
-      '#history': ['history', 'Developer tools'],
+      '#operations': ['operations', 'Troubleshoot'],
+      '#logs': ['log', 'Troubleshoot'],
+      '#history': ['history', 'Troubleshoot'],
     }
     for (const [hash, [item, section]] of Object.entries(expected)) {
       const view = viewForHash(hash)

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { openWorkspace, send } from './helpers/chat-lab'
+import { openSharedHistory } from './helpers/navigation'
 
 test('a tester can rate an answer, change it, clear it, export it and save it', async ({
   page,
@@ -91,7 +92,7 @@ test('a tester can rate an answer, change it, clear it, export it and save it', 
   expect(state.saves[1].turns[1].rating).toEqual({ value: 'up' })
 
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await page.locator('.saved-open').click()
   const reopened = page.locator('.turn')
   await expect(

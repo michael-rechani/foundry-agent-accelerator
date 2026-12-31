@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { support, templates } from './helpers/catalog'
 import { openLibrary, openPreviewInChat } from './helpers/library-lab'
-import { followLink, openChat, workspaceNav } from './helpers/navigation'
+import { followLink, openChat, openRequestLog } from './helpers/navigation'
 
 test('preview explains that nothing is published and catalog failures can be retried', async ({
   page,
@@ -18,9 +18,7 @@ test('preview explains that nothing is published and catalog failures can be ret
   state.failCatalog = false
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.locator('.creation-template')).toHaveCount(templates.length)
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Request log/ })
-    .click()
+  await openRequestLog(page)
   await expect(page.locator('.secondary-view')).toContainText(/preview/i)
 })
 

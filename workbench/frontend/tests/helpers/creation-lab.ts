@@ -13,6 +13,8 @@ import { mockApi } from './mock-api'
 import {
   followLink,
   openMadeInLab,
+  openSection,
+  openSharedHistory,
   waitForLab,
   workspaceNav,
 } from './navigation'
@@ -504,6 +506,10 @@ export async function navigate(page: Page, name: string) {
   }
   if (name === 'Chat') {
     return followLink(page, '#chat')
+  }
+  if (name === 'Shared history') return openSharedHistory(page)
+  if (name === 'Operations' || name === 'Request log') {
+    await openSection(page, 'Developer tools')
   }
   await workspaceNav(page).getByRole('button', { name, exact: true }).click()
 }

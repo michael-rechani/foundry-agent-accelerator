@@ -73,6 +73,7 @@
 }
 .chat-sidebar nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 4px;
   overflow-y: auto;
@@ -104,6 +105,7 @@
 }
 .nav-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
 }
 .nav-section-label {
@@ -119,14 +121,11 @@
   color: var(--muted);
   flex-shrink: 0;
 }
-.nav-quiet {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
+.nav-sub {
+  margin-top: 4px;
 }
-.nav-quiet > .nav-section-label {
+.chat-sidebar .nav-sub > .nav-section-label {
   font-size: 12px;
-  color: var(--muted);
 }
 .nav-chat-group {
   display: grid;
@@ -214,16 +213,32 @@
 .chat-sidebar
   nav
   .nav-section[role='group']
-  button:not(.nav-recent, .nav-new-chat) {
+  button:not(.nav-section-label, .nav-recent, .nav-new-chat) {
   padding-left: 36px;
 }
-.chat-sidebar nav button.nav-top {
+.chat-sidebar nav button.nav-section-label {
   color: var(--text);
-  font-weight: 600;
 }
-.nav-top > svg {
+.chat-sidebar nav .nav-section .nav-sub > button.nav-section-label {
+  padding-left: 36px;
   color: var(--muted);
-  flex-shrink: 0;
+}
+.chat-sidebar nav .nav-section .nav-sub > button:not(.nav-section-label) {
+  padding-left: 48px;
+}
+.nav-chevron {
+  margin-left: auto;
+}
+.nav-alert-badge + .nav-chevron {
+  margin-left: 0;
+}
+/* A folded section still shows it holds the current page. */
+.chat-sidebar
+  nav
+  .nav-section[data-active]
+  > .nav-section-label[aria-expanded='false'] {
+  color: var(--accent-strong);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .chat-sidebar nav button:hover:not(:disabled) {
   background: var(--surface-hover);
@@ -234,9 +249,6 @@
   color: var(--accent-strong);
   box-shadow: inset 3px 0 var(--accent);
   font-weight: 600;
-}
-.nav-top[aria-current] > svg {
-  color: var(--accent);
 }
 .chat-sidebar nav button:focus-visible {
   outline-offset: -2px;

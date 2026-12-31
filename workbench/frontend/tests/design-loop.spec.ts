@@ -7,7 +7,7 @@ import {
   operatorKey,
   templates,
 } from './helpers/creation-lab'
-import { buildNav } from './helpers/navigation'
+import { buildNav, openSection } from './helpers/navigation'
 
 // Start without stored choices, as a first-time visitor would.
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -768,6 +768,7 @@ test('discarding a saved conversation still warns about its local spec-card work
   const { card } = await openPanel(page)
   const panel = await runAll(card, 3)
   await page.getByRole('button', { name: 'Save to shared history' }).click()
+  await openSection(page, 'Chat')
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Spec-card tests')

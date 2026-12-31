@@ -5,6 +5,8 @@ import {
   buildNav,
   openAgentLibrary,
   openChat,
+  openLiveMap,
+  openSection,
   revealAgentActions,
   workspaceNav,
 } from './helpers/navigation'
@@ -213,9 +215,7 @@ for (const width of [1000, 1440]) {
           })
         },
       )
-      await workspaceNav(page)
-        .getByRole('button', { name: /^Live map/ })
-        .click()
+      await openLiveMap(page)
       const toolbar = page.getByRole('toolbar', {
         name: 'Troubleshooting actions',
       })
@@ -243,6 +243,7 @@ for (const width of [1000, 1440]) {
       await expect(health).toHaveAttribute('data-health', 'healthy')
       await expect(run).toBeEnabled()
       expect(refreshes).toBe(2)
+      await openSection(page, 'Chat')
       await workspaceNav(page)
         .getByRole('button', { name: 'Conversation', exact: true })
         .click()

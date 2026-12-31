@@ -14,7 +14,7 @@ import {
   templates,
 } from './helpers/creation-lab'
 import { expectFitsViewport } from './helpers/layout'
-import { buildNav, workspaceNav } from './helpers/navigation'
+import { buildNav, openSection, workspaceNav } from './helpers/navigation'
 import { creationCapability, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 
@@ -137,11 +137,6 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   await expect(
     page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeDisabled()
-  for (const label of ['Operations', 'Browse agents', 'Shared history']) {
-    await expect(
-      workspaceNav(page).getByRole('button', { name: label, exact: true }),
-    ).toBeVisible()
-  }
   await expect(
     buildNav(page).getByRole('button', {
       name: 'Start from a template',
@@ -152,8 +147,14 @@ test('creation is the entry point with four flagship jobs and usable navigation'
     buildNav(page).getByRole('button', { name: /^Published agents\s*0$/ }),
   ).toBeVisible()
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
-  ).toHaveCount(0)
+    buildNav(page).getByRole('button', { name: 'Browse agents', exact: true }),
+  ).toBeVisible()
+  await openSection(page, 'Developer tools')
+  for (const label of ['Operations', 'Shared history']) {
+    await expect(
+      workspaceNav(page).getByRole('button', { name: label, exact: true }),
+    ).toBeVisible()
+  }
   await expect(
     workspaceNav(page).getByRole('button', { name: 'Document reviews' }),
   ).toHaveCount(0)

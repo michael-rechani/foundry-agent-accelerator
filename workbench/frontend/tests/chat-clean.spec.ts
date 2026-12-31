@@ -9,6 +9,7 @@ import {
   landingActions,
   openBuild,
   openChat,
+  openSharedHistory,
   tryNav,
 } from './helpers/navigation'
 
@@ -415,7 +416,7 @@ test('designer conversation exports and survives saving, reopening, updating and
     animations: 'disabled',
   })
   await hoodSwitch(page).check()
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await expect(page.getByText('No saved conversations')).toBeVisible()
   await expect(
     page.getByText('Chats are not saved automatically.', { exact: false }),
@@ -451,7 +452,7 @@ test('designer conversation exports and survives saving, reopening, updating and
 
   await editor(page).fill('')
   await page.reload()
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await expect(page.locator('.saved-open')).toContainText('Agent designer')
   await page.locator('.saved-open').click()
   await expect(page.locator('.assistant-message')).toHaveCount(2)
@@ -477,7 +478,7 @@ test('designer conversation exports and survives saving, reopening, updating and
   await expect(page.locator('.save-state')).toHaveText('Saved / shared')
   expect(state.updates).toEqual(['v1'])
   expect(state.document?.turns).toHaveLength(3)
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+  await openSharedHistory(page)
   await page.getByRole('button', { name: /^Delete I want an agent/ }).click()
   await page.getByRole('button', { name: 'Delete for everyone' }).click()
   await expect(page.getByText('No saved conversations')).toBeVisible()

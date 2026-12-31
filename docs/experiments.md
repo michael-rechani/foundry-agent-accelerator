@@ -544,7 +544,9 @@ python evaluations/experiments.py import (Get-ChildItem evaluations/experiments/
 
 ### See reports in the Lab
 
-**Benchmarks** > **Results** (`/#benchmarks/results`) is always in the sidebar. It shows
+**Benchmarks** > **Results** (`/#benchmarks/results`) is in the sidebar's
+**Benchmarks** section: if it's folded, click **Benchmarks** to unfold it, then
+select **Results**. It shows
 a report as an agent scorecard. The header names the agent, the test set
 (cases and repeats), the date and where the report came from, with a plain
 statement of the verdict: within limits, not enough evidence or outside

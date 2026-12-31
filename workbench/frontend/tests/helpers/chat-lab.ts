@@ -3,7 +3,7 @@ import { guidedReview } from '../fixtures'
 import { catalog } from './catalog'
 import { labConfig, modeFor } from './lab-config'
 import { mockApi } from './mock-api'
-import { workspaceNav } from './navigation'
+import { openSection, workspaceNav } from './navigation'
 import { type Receipt, type Turn } from '../../src/conversation-types'
 import { type Config } from '../../src/workspace-config'
 
@@ -255,6 +255,7 @@ export async function send(page: Page, text = 'Review synthetic APP-1') {
 }
 
 export async function openOverview(page: Page) {
+  await openSection(page, 'Developer tools')
   await workspaceNav(page)
     .getByRole('button', { name: 'Operations', exact: true })
     .click()
