@@ -36,6 +36,8 @@ import {
   confidenceFor,
   kindRows,
   latencyRows,
+  metricStatus,
+  metricStatusLabels,
   originLabels,
   quickCheckOutcomes,
   quickCheckTally,
@@ -49,6 +51,7 @@ import {
   subjectOf,
   tiles,
   unmeasuredVerdictNote,
+  type MetricStatus,
   type ReportOrigin,
 } from './report-model.ts'
 import { builtInSetName } from '../agent-names.ts'
@@ -75,15 +78,7 @@ export type ExportOptions = {
   hideAgent?: ReturnType<typeof agentHider>
 }
 
-export type MetricStatus =
-  'measured' | 'estimated' | 'unavailable' | 'unverified'
-
-export const metricStatusLabels: Record<MetricStatus, string> = {
-  measured: 'Measured',
-  estimated: 'Estimate',
-  unavailable: 'Unavailable',
-  unverified: 'Not assessed',
-}
+export { metricStatusLabels, type MetricStatus }
 
 // One row of the scorecard's Reliability panel. `value` reads "Not measured" when it wasn't.
 export type ExportReliability = {
@@ -568,7 +563,7 @@ export function buildExport(
 
   // Measured, estimated and unavailable values, each labeled.
   const status = (value: number | null, kind: MetricStatus): MetricStatus =>
-    value === null ? 'unavailable' : unmeasured ? 'unverified' : kind
+    metricStatus(value, kind, evidence)
   const latency = latencyRows(result, subject.referenceResult)
   const latencyBy = (key: string) => latency.find((row) => row.key === key)!
   const metrics: ExportMetric[] = [

@@ -16,6 +16,7 @@ import {
   isBlockedReason,
   kindRows,
   latencyRows,
+  metricBasis,
   listReadiness,
   modelSegments,
   passRateLimit,
@@ -940,5 +941,20 @@ describe('chart data', () => {
       ['baseline-mini'],
     )
     assert.ok(rows.every((row) => row.passRate === null || row.passRate > 0))
+  })
+})
+
+describe('where a headline number comes from', () => {
+  it('separates measured, estimated, missing and copied numbers', () => {
+    assert.equal(metricBasis('quality', 0, 'live_measured').status, 'measured')
+    assert.equal(metricBasis('cost', 1.2, 'live_measured').status, 'estimated')
+    // A missing value stays missing, even in a report whose numbers are made up.
+    assert.equal(
+      metricBasis('speed', null, 'illustrative').status,
+      'unavailable',
+    )
+    const copied = metricBasis('cost', 1.2, 'transcribed')
+    assert.equal(copied.status, 'unverified')
+    assert.match(copied.reason, /copied from a summary/)
   })
 })

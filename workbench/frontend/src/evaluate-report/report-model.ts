@@ -19,6 +19,7 @@ import {
   comparisonFor,
   dollars,
   errorSummary,
+  evidenceMeanings,
   excludedOutcomes,
   INFRASTRUCTURE,
   isSafetyCategory,
@@ -355,6 +356,53 @@ export function passRateLimit(
   const drop = report.thresholds?.max_pass_rate_drop
   if (typeof mean !== 'number' || typeof drop !== 'number') return null
   return { value: trim(Math.max(0, mean - drop), 4), label: 'Lowest accepted' }
+}
+
+export type MetricStatus =
+  'measured' | 'estimated' | 'unavailable' | 'unverified'
+
+export const metricStatusLabels: Record<MetricStatus, string> = {
+  measured: 'Measured',
+  estimated: 'Estimate',
+  unavailable: 'Unavailable',
+  unverified: 'Not assessed',
+}
+
+// How far a number can be trusted. The scorecard and its export both use this rule.
+export const metricStatus = (
+  value: number | null,
+  kind: MetricStatus,
+  evidence?: EvidenceClass | null,
+): MetricStatus =>
+  value === null ? 'unavailable' : isUnmeasured(evidence) ? 'unverified' : kind
+
+export type MetricBasis = { status: MetricStatus; reason: string }
+
+const basisReasons = {
+  quality: 'Counted from the answers that were checked in this run.',
+  speed: 'Timed from the replies in this run.',
+  cost: 'Token counts times list prices. It is not a bill.',
+}
+
+// Says where a headline number comes from, or why there isn't one.
+export function metricBasis(
+  key: Tile['key'],
+  value: number | null,
+  evidence?: EvidenceClass | null,
+): MetricBasis {
+  const status = metricStatus(
+    value,
+    key === 'cost' ? 'estimated' : 'measured',
+    evidence,
+  )
+  if (status === 'unavailable')
+    return {
+      status,
+      reason: 'This report has no value for it. That does not mean zero.',
+    }
+  if (status === 'unverified' && evidence)
+    return { status, reason: evidenceMeanings[evidence] }
+  return { status, reason: basisReasons[key] }
 }
 
 export type Tile = {
