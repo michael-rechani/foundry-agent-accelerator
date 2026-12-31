@@ -86,6 +86,23 @@ describe('compare picker', () => {
     assert.throws(() => parseCompareResponse({ status: 'other' }))
   })
 
+  it('keeps runs of the same test set apart when their mode or evidence differs', () => {
+    const baseline = parseCompareRuns(fixture.runs).find(
+      (run) => run.id === 'lab-run-support-v1',
+    )
+    assert.ok(baseline)
+    const groups = testSetGroups([
+      baseline,
+      { ...baseline, id: 'imported', mode: 'imported' },
+      {
+        ...baseline,
+        id: 'recorded-evidence',
+        evidenceClass: 'recorded_from_live',
+      },
+    ])
+    assert.equal(groups.length, 3)
+  })
+
   it('names test sets for people instead of showing raw ids', () => {
     const suite = `suite-${'e2c9c4c0'.repeat(4)}`
     const names = testSetNamesFrom(

@@ -105,6 +105,12 @@ export async function tryExampleWithAgent(page: Page, label: string) {
   await openAgentLibrary(page)
   await page
     .getByRole('button', { name: `Try an example with ${label}`, exact: true })
+    .or(
+      page.getByRole('button', {
+        name: `Load example prompt for ${label}`,
+        exact: true,
+      }),
+    )
     .click()
 }
 

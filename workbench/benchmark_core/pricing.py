@@ -7,8 +7,10 @@ Every cost here is an estimate at list prices, never a billed amount.
 """
 from __future__ import annotations
 
+import json
 import re
 import statistics
+from decimal import ROUND_CEILING, Decimal
 
 # A model name's date or version suffix, which the price list leaves out: -2026-09-29 or -0613.
 DATE_SUFFIX = re.compile(r"-(?:20\d{2}-\d{2}-\d{2}|\d{4})$")
@@ -117,6 +119,53 @@ def _is_count(value):
 # Said wherever a routed call that named no model is counted at its ceiling.
 CEILING_ASSUMPTION = ("A routing deployment's own model list can't be read here, so a routed call that named no model "
                       "is counted at the dearest model in the price list, plus the router fee.")
+# Said instead when the deployment's own model list was configured (WORKBENCH_ROUTER_MODELS).
+LISTED_CEILING = ("A routed call that named no model is counted at the dearest model its routing deployment may "
+                  "route to, as configured for this Lab from the deployment's verified model list, plus the router fee.")
+
+
+def ceiling_note(candidates):
+    """Which assumption bounded a routed call that named no model."""
+    return LISTED_CEILING if candidates else CEILING_ASSUMPTION
+
+
+def round_up(value, places):
+    """`value` rounded up to `places` decimals, for showing or saving an upper bound: rounding one to the nearest
+    could say less than a run can have cost. The cap's own arithmetic stays unrounded."""
+    return float(Decimal(repr(value)).quantize(Decimal(1).scaleb(-places), rounding=ROUND_CEILING))
+
+
+ROUTER_MODELS_ENV = "WORKBENCH_ROUTER_MODELS"
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+
+
+def parse_router_models(raw):
+    """WORKBENCH_ROUTER_MODELS: a JSON object mapping each router deployment to the model names it may route to
+    (Terraform's verified model_router_models). Unset or blank is {}, so every router falls back to
+    CEILING_ASSUMPTION. Anything malformed raises ValueError rather than being read as a narrower list."""
+    if raw is None or not raw.strip():
+        return {}
+    message = f"{ROUTER_MODELS_ENV} must be a JSON object mapping deployment names to nonempty lists of model names"
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as problem:
+        raise ValueError(message) from problem
+    if not isinstance(value, dict):
+        raise ValueError(message)
+    result = {}
+    for deployment, models in value.items():
+        if (not _NAME.fullmatch(deployment) or not isinstance(models, list) or not models
+                or not all(isinstance(model, str) and _NAME.fullmatch(model) for model in models)
+                or len(set(models)) != len(models)):
+            raise ValueError(message)
+        result[deployment] = tuple(models)
+    return result
+
+
+def router_models_for(router_models, deployment):
+    """The configured models `deployment` may route to, as ceiling candidates, or None when it isn't listed."""
+    models = (router_models or {}).get(deployment) if deployment else None
+    return list(models) if models else None
 
 
 def ceiling_models(prices, candidates=None):
@@ -170,22 +219,24 @@ def router_candidates(prices):
 
 
 def estimate(prices, deployment, turns, *, likely_calls_per_turn=1, max_calls_per_turn=1,
-             output_tokens=CALL_OUTPUT_TOKENS, likely_tokens=None):
+             output_tokens=CALL_OUTPUT_TOKENS, likely_tokens=None, candidates=None):
     """Calls and a dollar range, with an unrounded upper bound for budget decisions.
 
-    `likely_tokens` is an optional (input, output) size of a typical call for the likely figure only; the upper
-    bound always uses CALL_INPUT_TOKENS and `output_tokens`."""
+    The likely estimate uses typical tokens and candidates (or the default router models). The reservation
+    uses the same model set as the cost bound for an unnamed routed reply, at the estimate's token allowance.
+    """
     likely_calls, most_calls = turns * likely_calls_per_turn, turns * max_calls_per_turn
-    models = router_candidates(prices) if is_router(deployment) else [deployment]
-    costs = [call_cost(prices, model, CALL_INPUT_TOKENS, 0, output_tokens, routed=is_router(deployment))
-             for model in models]
-    typical = costs if likely_tokens is None else [
-        call_cost(prices, model, likely_tokens[0], 0, likely_tokens[1], routed=is_router(deployment))
-        for model in models]
+    routed = is_router(deployment)
+
+    typical_input, typical_output = likely_tokens or (CALL_INPUT_TOKENS, output_tokens)
+    likely_models = (candidates or router_candidates(prices)) if routed else [deployment]
+    likely = [cost for model in likely_models
+              if (cost := call_cost(prices, model, typical_input, 0, typical_output, routed=routed)) is not None]
+    bound_models = ceiling_models(prices, candidates) if routed else [deployment]
+    most = [call_cost(prices, model, CALL_INPUT_TOKENS, 0, output_tokens, routed=routed) for model in bound_models]
     result = {"calls": likely_calls, "callsAtMost": most_calls, "usdLikely": None, "usdAtMost": None}
-    costs = [cost for cost in costs if cost is not None]
-    typical = [cost for cost in typical if cost is not None]
-    if costs and typical:
-        result["usdLikely"] = round(statistics.mean(typical) * likely_calls, 4)
-        result["usdAtMost"] = (max(costs) * max_calls_per_turn) * turns
+    if likely:
+        result["usdLikely"] = round(statistics.mean(likely) * likely_calls, 4)
+    if most and None not in most:
+        result["usdAtMost"] = (max(most) * max_calls_per_turn) * turns
     return result

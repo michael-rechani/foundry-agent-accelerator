@@ -39,8 +39,13 @@ test('the Pages tour works at 1280px without sending any API requests', async ({
   )
   await page.getByRole('button', { name: 'Send' }).click()
   const reply = page.getByRole('article', { name: 'Recorded reply' })
+  await expect(reply).toBeFocused()
   await expect(reply).toContainText('No model was called.')
   await expect(reply).toContainText('Enterprise Premier')
+  await page.getByRole('button', { name: 'Start over' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Use suggested prompt' }),
+  ).toBeFocused()
 
   await page.getByRole('link', { name: 'Evaluate' }).click()
   const results = page.getByRole('region', { name: 'Saved evaluation results' })
@@ -61,6 +66,46 @@ test('the Pages tour works at 1280px without sending any API requests', async ({
   )
   expect(requests).toEqual([])
   expect(errors).toEqual([])
+})
+
+test('Tour Trends fits a 1024px desktop with a visible keyboard outline in dark mode', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/lab-tour/#trends')
+  await expect(page.getByText('Quality', { exact: true }).first()).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    1024,
+  )
+  const trends = page.getByRole('link', { name: 'Trends', exact: true })
+  await trends.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(trends).toBeFocused()
+  await expect(trends).toHaveCSS('outline-width', '2px')
+  const contrast = await trends.evaluate((element) => {
+    const luminance = (color: string) => {
+      const channels = color
+        .match(/\d+/g)!
+        .slice(0, 3)
+        .map((value) => {
+          const channel = Number(value) / 255
+          return channel <= 0.04045
+            ? channel / 12.92
+            : ((channel + 0.055) / 1.055) ** 2.4
+        })
+      return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    }
+    const outline = luminance(getComputedStyle(element).outlineColor)
+    const header = luminance(
+      getComputedStyle(element.closest('.tour-header')!).backgroundColor,
+    )
+    return (
+      (Math.max(outline, header) + 0.05) / (Math.min(outline, header) + 0.05)
+    )
+  })
+  expect(contrast).toBeGreaterThanOrEqual(3)
 })
 
 test('the front page shows the recorded result without scripts', async ({

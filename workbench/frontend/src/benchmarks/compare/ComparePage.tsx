@@ -1,7 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { CreationError, creationRequest } from '../../agent-creation-client'
-import { dateLabel, percent, verdictLabels } from '../../experiments'
+import {
+  dateLabel,
+  evidenceWords,
+  percent,
+  verdictLabels,
+} from '../../experiments'
 import { experimentProblem } from '../../experiments-client'
 import { viewHashes } from '../../navigation'
 import { originLabels } from '../../evaluate-report/report-model'
@@ -20,6 +25,7 @@ import {
   testSetNamesFrom,
   type CompareResponse,
   type CompareRun,
+  type TestSetGroup,
   type TestSetNames,
 } from './compare-model'
 import { placeTags } from '../../agent-names'
@@ -32,22 +38,26 @@ import './compare.css'
 
 type Query = { ids: string[]; baseline: string }
 
-function useCompareRuns() {
+export function useCompareRuns(refresh = 0, enabled = true) {
   const [runs, setRuns] = useState<CompareRun[] | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    if (!enabled) return
     const abort = new AbortController()
     void creationRequest('comparisons/runs', {}, abort.signal)
       .then((value) => {
-        if (!abort.signal.aborted) setRuns(parseCompareRuns(value))
+        if (abort.signal.aborted) return
+        setRuns(parseCompareRuns(value))
+        setError('')
       })
       .catch((problem) => {
-        if (!abort.signal.aborted)
-          setError(experimentProblem(problem, 'The saved runs did not load.'))
+        if (abort.signal.aborted) return
+        setRuns(null)
+        setError(experimentProblem(problem, 'The saved runs did not load.'))
       })
     return () => abort.abort()
-  }, [attempt])
+  }, [attempt, enabled, refresh])
   return {
     runs,
     error,
@@ -143,6 +153,8 @@ function runDetail(run: CompareRun) {
 
 function Picker({
   runs,
+  groups,
+  selectedGroups,
   picked,
   baseline,
   onToggle,
@@ -151,6 +163,8 @@ function Picker({
   names,
 }: {
   runs: CompareRun[]
+  groups: TestSetGroup[]
+  selectedGroups: TestSetGroup[]
   picked: string[]
   baseline: string
   onToggle: (id: string) => void
@@ -160,12 +174,11 @@ function Picker({
 }) {
   const baselineId = useId()
   const hintId = useId()
-  const groups = testSetGroups(runs)
   const unavailable = runs.filter((run) => run.unavailable)
   const byId = new Map(runs.map((run) => [run.id, run]))
   const tagFor = placeTags(runs.map((run) => run.agent ?? run.label))
   const full = picked.length >= MAX_RUNS
-  const ready = picked.length >= MIN_RUNS
+  const ready = picked.length >= MIN_RUNS && selectedGroups.length === 1
   const comparable = groups.filter((group) => group.runs.length >= MIN_RUNS)
   const singles = groups.filter((group) => group.runs.length < MIN_RUNS)
   const [showSingles, setShowSingles] = useState(false)
@@ -173,7 +186,12 @@ function Picker({
     showSingles ||
     comparable.length === 0 ||
     singles.some((group) => picked.includes(group.runs[0].id))
-  const runRow = (run: CompareRun, extra?: string[], title?: string) => {
+  const runRow = (
+    group: TestSetGroup,
+    run: CompareRun,
+    extra?: string[],
+    title?: string,
+  ) => {
     const checked = picked.includes(run.id)
     const tag = tagFor(run.agent ?? run.label)
     // "Runs in the Lab" already says where a Lab run was made.
@@ -188,7 +206,12 @@ function Picker({
           <input
             type="checkbox"
             checked={checked}
-            disabled={!checked && full}
+            disabled={
+              !checked &&
+              (full ||
+                (selectedGroups.length > 0 &&
+                  (selectedGroups.length !== 1 || selectedGroups[0] !== group)))
+            }
             onChange={() => onToggle(run.id)}
           />
           <span className="visually-hidden">Pick </span>
@@ -208,10 +231,16 @@ function Picker({
     <section className="cmp-picker" aria-labelledby="cmp-picker-title">
       <h2 id="cmp-picker-title">Pick runs to compare</h2>
       <p id={hintId}>
-        Pick {MIN_RUNS} to {MAX_RUNS} saved runs. Runs are grouped by test set:
-        only runs that asked the same questions can be judged against each
-        other.
+        Pick {MIN_RUNS} to {MAX_RUNS} saved runs from one group. Compare needs
+        the same test set and the same kind of evidence.
       </p>
+      {selectedGroups.length > 0 && (
+        <p className="cmp-quiet" role="status">
+          {selectedGroups.length > 1
+            ? 'The selection spans groups that cannot be compared. Uncheck runs until only one group is selected.'
+            : 'Only runs from the selected group can be added. Clear the selection to switch groups.'}
+        </p>
+      )}
       {groups.length === 0 ? (
         <div className="benchmark-empty">
           <h3>No runs can be compared yet</h3>
@@ -228,9 +257,7 @@ function Picker({
       ) : (
         <>
           <h3 className="cmp-ready">
-            {comparable.length
-              ? 'Ready to compare'
-              : 'No test set has two runs yet'}
+            {comparable.length ? 'Ready to compare' : 'No matching runs yet'}
           </h3>
           {comparable.map((group) => (
             <fieldset key={group.key} className="cmp-group">
@@ -239,9 +266,12 @@ function Picker({
                 <span>
                   {' · '}
                   {group.runs.length} runs
+                  {group.runs[0].evidenceClass
+                    ? ` · ${evidenceWords[group.runs[0].evidenceClass]}`
+                    : ''}
                 </span>
               </legend>
-              <ul>{group.runs.map((run) => runRow(run))}</ul>
+              <ul>{group.runs.map((run) => runRow(group, run))}</ul>
             </fieldset>
           ))}
           {singles.length > 0 && (
@@ -253,8 +283,8 @@ function Picker({
               <summary>
                 {singles.length}{' '}
                 {singles.length === 1
-                  ? 'test set has only one run'
-                  : 'test sets have only one run'}
+                  ? 'group has only one run'
+                  : 'groups have only one run'}
               </summary>
               <p className="cmp-quiet">
                 To compare one, run the same test set again as a Benchmark.
@@ -262,6 +292,7 @@ function Picker({
               <ul>
                 {singles.map((group) =>
                   runRow(
+                    group,
                     group.runs[0],
                     [testSetName(group.datasetId, names)],
                     `Fingerprint ${group.fingerprint}`,
@@ -317,7 +348,9 @@ function Picker({
           >
             {ready
               ? `Compare ${picked.length} runs`
-              : `Pick ${MIN_RUNS - picked.length} more`}
+              : selectedGroups.length > 1
+                ? 'Select one group'
+                : `Pick ${MIN_RUNS - picked.length} more`}
           </button>
           <p className="cmp-quiet" aria-live="polite">
             {picked.length} of {MAX_RUNS} picked
@@ -553,11 +586,13 @@ export function ComparePage({
   onEvidence,
   saved,
   onSave,
+  entraSignIn,
 }: {
   onEvidence?: (evidence: BenchmarkEvidence | null) => void
   // The picks and the last comparison, kept by the workspace so presenter view can return to them.
   saved?: CompareSelection | null
   onSave?: (selection: CompareSelection) => void
+  entraSignIn: boolean
 }) {
   const list = useCompareRuns()
   const names = useTestSetNames()
@@ -620,13 +655,15 @@ export function ComparePage({
     focusInPane(heading, results ? 16 : 0, results)
   }, [query, result, failure])
   const runs = list.runs
+  const groups = useMemo(() => testSetGroups(runs ?? []), [runs])
   // A link can name runs the picker has no checkbox for; they can't be picked.
   const pickable = runs
-    ? testSetGroups(runs).flatMap((group) => group.runs.map((run) => run.id))
+    ? new Set(groups.flatMap((group) => group.runs.map((run) => run.id)))
     : null
-  const selected = pickable
-    ? picked.filter((id) => pickable.includes(id))
-    : picked
+  const selected = pickable ? picked.filter((id) => pickable.has(id)) : picked
+  const selectedGroups = groups.filter((group) =>
+    group.runs.some((run) => selected.includes(run.id)),
+  )
   const chosenBaseline = selected.includes(baseline)
     ? baseline
     : ([...selected].sort((a, b) => {
@@ -686,13 +723,18 @@ export function ComparePage({
   ) : (
     <Picker
       runs={runs}
+      groups={groups}
+      selectedGroups={selectedGroups}
       picked={selected}
       baseline={chosenBaseline}
       onToggle={(id) =>
         setPicked(
           selected.includes(id)
             ? selected.filter((item) => item !== id)
-            : selected.length < MAX_RUNS
+            : selected.length < MAX_RUNS &&
+                (selectedGroups.length === 0 ||
+                  (selectedGroups.length === 1 &&
+                    selectedGroups[0].runs.some((run) => run.id === id)))
               ? [...selected, id]
               : selected,
         )
@@ -702,6 +744,7 @@ export function ComparePage({
         showResult.current = false
         if (
           query &&
+          selectedGroups.length === 1 &&
           query.ids.length === selected.length &&
           selected.every((item) => query.ids.includes(item))
         ) {
@@ -711,6 +754,7 @@ export function ComparePage({
         }
       }}
       onCompare={() => {
+        if (selected.length < MIN_RUNS || selectedGroups.length !== 1) return
         showResult.current = true
         setChanging(false)
         setView(firstView)
@@ -764,6 +808,7 @@ export function ComparePage({
         headingRef={resultHeading}
         view={view}
         onView={setView}
+        entraSignIn={entraSignIn}
       />
     ))
 

@@ -2,9 +2,18 @@
 
 [Home](../README.md) / [Docs](README.md) / Benchmarking roadmap
 
-This is a plan, not a description of what ships today. It assesses the Foundry Agent Lab against the goal of a
-private, self-service agent benchmarking platform built on Microsoft Foundry, and splits the work into reviewable
-slices. Progress is tracked in [#898](https://github.com/michael-rechani/foundry-agent-accelerator/issues/898); each slice has its own issue.
+The gap analysis and numbered slices below are the original planning snapshot,
+not a description of what ships today. Progress is tracked in
+[#898](https://github.com/michael-rechani/foundry-agent-accelerator/issues/898).
+
+## What ships now
+
+| Area | Current behavior |
+| --- | --- |
+| Connect and run | Benchmarks discovers agents and pinned versions in the configured Foundry project. Lab and CLI Quick Checks share benchmark-core code. Optional private Cosmos storage checkpoints Lab runs and preserves partial results on interruption; saved suites are versioned and expire. |
+| Results and comparison | Results, Trends, and Compare report checked outcomes, latency, and estimated costs, including cost per passed task where measured. Compare matches runs on the same saved test set, shows the verdict and evidence first, and supports test-level inspection. |
+| Sharing and quality | Saved scorecards and comparisons offer redacted exports and presentation views. Optional Foundry quality scores count toward the run's estimate and cap; they aren't part of the deterministic Compare verdict. Kept answer text is opt-in, owner-only, and never stored in the scorecard. |
+| Live readiness | The [fresh-install rehearsal](https://github.com/michael-rechani/foundry-agent-accelerator/issues/731) and [Cosmos recovery rehearsal](https://github.com/michael-rechani/foundry-agent-accelerator/issues/723) still require approved private test environments. See [Lab evaluation settings](lab-evaluations.md#settings) for what is off by default. |
 
 Written against `main` at `4a2cd16c` (28 December 2026). Benchmark integrity (scoring consistency, stored versus
 recomputed verdicts, readiness wording, substring matching, failure taxonomy and small-sample guards) is being
@@ -21,7 +30,7 @@ reviewed separately. This page only marks where that work gates a slice (**⛔ i
 
 ---
 
-## 1. Where the Lab stands today (one paragraph)
+## 1. Where the Lab stood at the snapshot
 
 The Lab already has two evaluation engines that don't share code:
 

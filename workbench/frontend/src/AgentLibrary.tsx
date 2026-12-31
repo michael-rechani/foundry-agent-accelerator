@@ -44,6 +44,7 @@ export function AgentLibrary({
   onChat,
   onVoice,
   onTryExample,
+  liveExamples,
   onCustomize,
   onEvaluate,
   onNewAgent,
@@ -62,6 +63,7 @@ export function AgentLibrary({
   onVoice: (templateId: string) => void
   // Opens a chat with an example loaded, without sending it.
   onTryExample?: (agent: Agent, scenario?: DemoScenario) => void
+  liveExamples: boolean
   onCustomize?: (agent: Agent) => void
   // Opens Evaluate with this agent already chosen.
   onEvaluate: (agentId: string) => void
@@ -286,11 +288,13 @@ export function AgentLibrary({
                     <button
                       type="button"
                       className="showcase-action try-card-action-primary try-card-action-example"
-                      aria-label={`Try an example with ${row.label}`}
+                      aria-label={`${liveExamples ? 'Load example prompt for' : 'Try an example with'} ${row.label}`}
                       disabled={disabled}
                       onClick={() => onTryExample(row.agent, example)}
                     >
-                      <span>Try example</span>
+                      <span>
+                        {liveExamples ? 'Load example prompt' : 'Try example'}
+                      </span>
                       <ArrowRight size={13} aria-hidden="true" />
                     </button>
                   )}

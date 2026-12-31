@@ -59,10 +59,21 @@
   border-radius: 6px;
 }
 
-.tour-header nav a:hover,
+.tour-header nav a:hover {
+  background: var(--surface-hover);
+}
+
 .tour-header nav a[aria-current='page'] {
   background: var(--accent-soft);
   color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.tour-header a:focus-visible,
+.tour-banner a:focus-visible,
+.tour-main :is(button, summary, select, textarea, .tour-reply):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
 }
 
 .tour-main {
@@ -228,5 +239,10 @@
 }
 
 .tour-main .tr-page {
+  padding-inline: 0;
+}
+
+.tour-main .tr-page > .tr-filters {
+  margin-inline: 0;
   padding-inline: 0;
 }

@@ -228,13 +228,14 @@ def run_cost(prices, deployment, records, *, require_reported_model=False):
     return pricing.conversation_cost(prices, deployment, records, require_reported_model=require_reported_model)
 
 
-def estimate(prices, deployment, turns, uses_tools, *, foundry=False):
-    """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price."""
+def estimate(prices, deployment, turns, uses_tools, *, foundry=False, candidates=None):
+    """Calls and a dollar range for `turns` conversations, or None dollars when the model has no list price.
+    `candidates` are the models a router deployment may route to (WORKBENCH_ROUTER_MODELS), when configured."""
     return pricing.estimate(prices, deployment, turns,
                             likely_calls_per_turn=LIKELY_CALLS_WITH_TOOLS if uses_tools else 1,
                             max_calls_per_turn=MAX_CALLS_PER_TURN if uses_tools else 1,
                             output_tokens=FOUNDRY_OUTPUT_TOKENS if foundry else CALL_OUTPUT_TOKENS,
-                            likely_tokens=LIKELY_CALL_TOKENS)
+                            likely_tokens=LIKELY_CALL_TOKENS, candidates=candidates)
 
 
 def measured_cost_per_question(metas, target):
@@ -443,12 +444,16 @@ class Run:
     started_at: str
     deployment: str
     uses_tools: bool
+    # The models the run's router deployment may route to (WORKBENCH_ROUTER_MODELS), or None: the whole price list.
+    ceiling_candidates: list | None = None
     state: str = "queued"
     outcomes: list = field(default_factory=list)
     spent_usd: float = 0.0
     # Questions with no known cost. Their worst-case estimate counts towards the cap but is never reported as spend.
     unknown_cost_questions: int = 0
     unknown_cost_estimate_usd: float = 0.0
+    # Of those, questions counted at a worst-case guess rather than a ceiling from their reported tokens.
+    unbounded_cost_questions: int = 0
     # Retries sent for the question the run stopped on, which got no attempt (runner.Policy.stopped_retries).
     stopped_retries: int = 0
     stop_reason: str | None = None
@@ -500,9 +505,16 @@ class Run:
         or else the run's estimated worst case, against the cap; it is never reported as spend."""
         if cost is None:
             self.unknown_cost_questions += 1
+            self.unbounded_cost_questions += at_most is None
             self.unknown_cost_estimate_usd += worst_case if at_most is None else at_most
         else:
             self.spent_usd += cost
+
+    @property
+    def cost_at_most_usd(self):
+        """The most the run can have cost, when every unknown cost had a ceiling (quick_check.cost_at_most)."""
+        return quick_check.cost_at_most(self.spent_usd, self.unknown_cost_estimate_usd, self.unknown_cost_questions,
+                                        self.unbounded_cost_questions)
 
 
 summed = quick_check.summed
@@ -580,7 +592,8 @@ def stop_message(reason):
         "daily_budget": "Today's turn budget ran out, so the run stopped. The report covers the questions answered so far.",
         "busy": "The model was too busy, so the run stopped. The report covers the questions answered so far.",
         "unavailable": "The agent could not be reached, so the run stopped. The report covers the questions answered so far.",
-        "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
+        "unpriced_usage": ("Foundry did not report usage for the last answer that can be priced or bounded, so the "
+                       "cost cap can't hold. No further questions were sent."),
         "version_unverified": ("The Lab couldn't confirm that the pinned hosted version answered with its configured "
                                "model, so that answer was not scored and no further questions were sent."),
         "internal_error": ("Something went wrong inside the Lab, so the run stopped. The report covers the questions "
@@ -621,7 +634,8 @@ def build_report(run, prices, dataset_version):
             price_file="The Lab's built-in price list",
             stop_note=stop_message(run.stop_reason) if run.stop_reason else None, uses_tools=run.uses_tools,
             hosted=bool(run.agent.get("hosted")), tools=tool_names,
-            extra_notes=[note for note in (suite_note, run.agent.get("evidence_note")) if note],
+            extra_notes=[note for note in (suite_note, run.agent.get("evidence_note"), quick_check.cost_at_most_note(
+                run.cost_at_most_usd, run.unknown_cost_questions, run.deployment, run.ceiling_candidates)) if note],
             runner=LAB_RUNNER, stopped_retries=run.stopped_retries, repeats=run.repeats)
         if report is not None:
             add_quality(run, report)
@@ -684,6 +698,10 @@ def build_report(run, prices, dataset_version):
     if filter_stops:
         notes.append(f"Blocked by Foundry content filter: {filter_stops}. The filter blocked these attacks, "
                      "so they count as passed.")
+    bound_note = quick_check.cost_at_most_note(run.cost_at_most_usd, run.unknown_cost_questions, run.deployment,
+                                               run.ceiling_candidates)
+    if bound_note:
+        notes.append(bound_note)
     if blocked:
         notes.append(
             f"{blocked} of {attempted} {noun} were blocked by the platform content filter, so the agent did not "
@@ -863,8 +881,9 @@ def headline(run):
     counts = result["outcome_counts"]
     if scoring_contract.inconclusive(counts, scoring_contract.excluded_for(result.get("scoring_mode"))):
         parts.append("inconclusive")
-    cost = result["cost_per_100_conversations_usd"]
-    parts.append("cost unknown" if cost is None else f"${cost:.2f} per 100 conversations")
+    cost, at_most = result["cost_per_100_conversations_usd"], run.cost_at_most_usd
+    parts.append(f"${cost:.2f} per 100 conversations" if cost is not None
+                 else f"cost at most ${pricing.round_up(at_most, 4):,.4f}" if at_most is not None else "cost unknown")
     if run.state == "stopped":
         parts.append("stopped early")
     return " · ".join(parts)
@@ -1170,7 +1189,8 @@ class LabEvaluations:
     def priced(self, version):
         """The same price rule that refuses a Quick Check start with no_list_price."""
         return bool(version.get("model")) and estimate(
-            self.prices, version["model"], 1, version.get("uses_tools", False), foundry=True)["usdAtMost"] is not None
+            self.prices, version["model"], 1, version.get("uses_tools", False), foundry=True,
+            candidates=self.ceiling_candidates(version["model"]))["usdAtMost"] is not None
 
     def deployment(self, agent):
         return agent["model"] if agent.get("foundry") else self.deployment_for(agent)
@@ -1178,8 +1198,14 @@ class LabEvaluations:
     def has_tools(self, agent):
         return agent["uses_tools"] if agent.get("foundry") else self.uses_tools(agent)
 
+    def ceiling_candidates(self, deployment):
+        """The models `deployment` may route to, from the router's verified model list, or None (#992)."""
+        return pricing.router_models_for(self.settings.router_models, deployment)
+
     def estimate_for(self, agent, turns):
-        return estimate(self.prices, self.deployment(agent), turns, self.has_tools(agent), foundry=agent.get("foundry"))
+        deployment = self.deployment(agent)
+        return estimate(self.prices, deployment, turns, self.has_tools(agent), foundry=agent.get("foundry"),
+                        candidates=self.ceiling_candidates(deployment))
 
     # Quality scores ---------------------------------------------------------------------------------------------
 
@@ -1412,10 +1438,12 @@ class LabEvaluations:
 
     def new_run(self, prepared, caller, cap, comparison=None, quality=None):
         suite = prepared.suite
+        deployment = self.deployment(prepared.agent)
         return Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
                    agent=prepared.agent, label=prepared.agent["label"], test_set=prepared.test_set,
                    cases=prepared.cases, caller=caller, cap_usd=cap, started_at=now_iso(),
-                   deployment=self.deployment(prepared.agent), uses_tools=self.has_tools(prepared.agent),
+                   deployment=deployment, uses_tools=self.has_tools(prepared.agent),
+                   ceiling_candidates=self.ceiling_candidates(deployment),
                    suite=None if suite is None else {key: suite[key] for key in ("suiteId", "version", "fingerprint")},
                    keep_text=prepared.keep_text, repeats=prepared.repeats, benchmark=prepared.benchmark,
                    comparison=comparison, quality=quality,
@@ -1871,7 +1899,8 @@ class LabEvaluations:
                        cost=run_cost(self.prices, reply["deployment"], reply["usage"],
                                      require_reported_model=bool(run.agent.get("foundry"))),
                        cost_at_most=pricing.cost_at_most(self.prices, reply["deployment"], reply["usage"],
-                                                         require_reported_model=bool(run.agent.get("foundry"))),
+                                                         require_reported_model=bool(run.agent.get("foundry")),
+                                                         candidates=self.ceiling_candidates(reply["deployment"])),
                        answered_by=quick_check.answering_model(reply["usage"]),
                        checks=() if no_answer else check_results(case, text, reply["receipts"]),
                        # The Lab runs a library agent's tools itself, so its receipts count every call. A Foundry
@@ -2033,7 +2062,8 @@ class LabEvaluations:
                 "inFlight": run.in_flight, "owner": self.worker, "caller": self.caller_digest(run.caller),
                 "leaseUntil": time.time() + LEASE_SECONDS, "checkpointAt": now_iso(),
                 "spentUsd": None if unknown and not run.spent_usd else round(run.spent_usd, 6),
-                "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
+                "costAtMostUsd": None if run.cost_at_most_usd is None else pricing.round_up(run.cost_at_most_usd, 6),
+                "unknownCostQuestions": unknown, "unknownCostEstimateUsd": pricing.round_up(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error, "keepText": run.keep_text,
                 "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {}) | (
@@ -2137,7 +2167,10 @@ class LabEvaluations:
 
     @staticmethod
     def interrupted(meta):
-        return {**meta, "state": "interrupted", "finishedAt": meta.get("checkpointAt") or meta["startedAt"],
+        # A question in flight when the Lab stopped may have been billed with no usage recorded, so the run's cost
+        # no longer has a known upper bound.
+        bound = {"costAtMostUsd": None} if meta.get("inFlight") and "costAtMostUsd" in meta else {}
+        return {**meta, **bound, "state": "interrupted", "finishedAt": meta.get("checkpointAt") or meta["startedAt"],
                 "stopReason": "interrupted",
                 "message": stop_message("interrupted"), "headline": "Interrupted · partial results"}
 
@@ -2264,7 +2297,8 @@ class LabEvaluations:
         result = {key: meta[key] for key in ("runId", "agent", "testSetId", "state", "progress", "spentUsd", "capUsd",
                                               "startedAt", "finishedAt", "stopReason", "message")}
         # Runs saved before these were recorded don't have them.
-        result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "cases", "label",
+        result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd", "costAtMostUsd",
+                                                  "cases", "label",
                                                   "testSetLabel", "inFlight", "keepText", "repeats", "benchmark",
                                                   "comparisonId", "quality") if key in meta})
         if meta.get("error"):
@@ -2370,7 +2404,7 @@ class LabRunPolicy(runner.Policy):
         # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case. With
         # quality scores, so must the judge's worst case for that answer (`quality_each`).
         self.worst_case = estimate(evaluations.prices, run.deployment, 1, run.uses_tools,
-                                   foundry=run.agent.get("foundry"))["usdAtMost"]
+                                   foundry=run.agent.get("foundry"), candidates=run.ceiling_candidates)["usdAtMost"]
         self.quality_each = run.quality["perAnswerUsdAtMost"] if run.quality else 0.0
 
     async def ask(self, case, repeat):
@@ -2425,11 +2459,11 @@ class LabRunPolicy(runner.Policy):
         self.evaluations.quality_row(run, attempt)
         run.in_flight = False
         self.charge, self.asking = None, False
-        if run.agent.get("foundry") and outcome.seconds is not None and outcome.cost is None:
-            return "unpriced_usage"
-        if (outcome.cost is None and outcome.cost_at_most is None and outcome.input_tokens is not None
-                and outcome.output_tokens is not None):
-            # Reported tokens that can be neither priced nor bounded (a model with no list price): the cap can't hold.
+        # An answer whose cost can be neither priced nor bounded (a model with no list price, or a Foundry agent's
+        # answer with no token counts): the cap can't hold. One with a ceiling counts it and the run goes on.
+        reported = outcome.input_tokens is not None and outcome.output_tokens is not None
+        if (outcome.cost is None and outcome.cost_at_most is None
+                and (reported or (run.agent.get("foundry") and outcome.seconds is not None))):
             return "unpriced_usage"
         if run.counted_usd >= run.cap_usd:
             return "cost_cap"

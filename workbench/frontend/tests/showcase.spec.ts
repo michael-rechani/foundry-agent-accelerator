@@ -154,8 +154,13 @@ test('loading a demo preserves unsaved work until confirmed and never auto-sends
   await expect(page.locator('.demo-run-guide')).toContainText(
     'Expected findings, not a live result',
   )
+  const sendMessage = page.getByRole('button', { name: 'Send message' })
+  await expect(page.getByText('Live reply · may incur charges')).toBeVisible()
+  await expect(sendMessage).toHaveAccessibleDescription(
+    'Live reply · may incur charges',
+  )
   expect(state.requests).toEqual([])
-  await page.getByRole('button', { name: 'Send message' }).click()
+  await sendMessage.click()
   await expect.poll(() => state.requests.length).toBe(1)
   expect(state.requests[0]).toEqual({
     agent_id: guidedReview.id,
@@ -426,7 +431,7 @@ test('library actions keep a clear hierarchy and readable contrast across looks'
     await expect(row.locator('.library-more summary')).toBeVisible()
     await expect(row.locator('.library-more button:visible')).toHaveCount(0)
     await expect(row.locator('.try-card-action-primary')).toHaveText(
-      'Try example',
+      'Load example prompt',
     )
   }
   const summary = rows.nth(0).locator('.library-more summary')
@@ -444,7 +449,7 @@ test('library actions keep a clear hierarchy and readable contrast across looks'
 
   const firstActions = rows.nth(0).locator('.library-actions button')
   await expect(firstActions).toHaveText([
-    'Try example',
+    'Load example prompt',
     'Chat',
     'Voice',
     'Evaluate',
@@ -452,10 +457,10 @@ test('library actions keep a clear hierarchy and readable contrast across looks'
   ])
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-primary'),
-  ).toHaveText('Try example')
+  ).toHaveText('Load example prompt')
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-example'),
-  ).toHaveText('Try example')
+  ).toHaveText('Load example prompt')
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-remix'),
   ).toHaveText('Customize')

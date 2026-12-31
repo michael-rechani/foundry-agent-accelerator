@@ -8,6 +8,7 @@ import {
   runTiming,
   unknownCostNote,
   usd,
+  usdAtMost,
   type EvaluateRun,
 } from '../evaluate'
 import { seconds } from '../experiments'
@@ -75,8 +76,12 @@ export function RunProgress({
         <div>
           <dt>Estimated token cost / cap</dt>
           <dd>
-            {run.spentUsd === null ? 'Unknown' : usd(run.spentUsd)} /{' '}
-            {usd(run.capUsd)}
+            {run.unknownCostQuestions && run.costAtMostUsd !== undefined
+              ? `At most ${usdAtMost(run.costAtMostUsd)}`
+              : run.spentUsd === null
+                ? 'Unknown'
+                : usd(run.spentUsd)}{' '}
+            / {usd(run.capUsd)}
           </dd>
           {showMeter && (
             <meter
@@ -92,7 +97,7 @@ export function RunProgress({
         <p className="eval-hint">
           {unknownCostNote(run)}
           {run.unknownCostEstimateUsd
-            ? ` ${usd(run.unknownCostEstimateUsd)} of the cap is reserved for unknown costs.`
+            ? ` ${usdAtMost(run.unknownCostEstimateUsd)} of the cap is reserved for unknown costs.`
             : ''}
           {interruptedCall
             ? ' The question in flight may have incurred additional cost.'

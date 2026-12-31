@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { openWorkspace } from './helpers/chat-lab'
 import { mockComparisons } from './helpers/compare-api'
+import { creationCapability } from './helpers/lab-config'
 import { benchmarkPage, openBenchmarks } from './helpers/navigation'
 
 test.use({
@@ -11,8 +12,15 @@ test.use({
 const runs =
   'runs=lab-run-support-v1,lab-run-support-v2&base=lab-run-support-v1'
 
-async function openCompare(page: Page) {
-  await openWorkspace(page)
+async function openCompare(page: Page, entra = false) {
+  await openWorkspace(
+    page,
+    entra
+      ? {
+          config: { agent_creation: creationCapability({ entra: 'readonly' }) },
+        }
+      : undefined,
+  )
   const state = await mockComparisons(page)
   await page.route('**/api/evaluate/runs/*/text', (route) =>
     route.fulfill({ status: 404, json: { error: 'text_not_found' } }),
@@ -182,6 +190,62 @@ test('says plainly what a link asks for that isn’t there', async ({ page }) =>
   )
   await expect(page.locator('.cmp-results')).toHaveCount(0)
   expect(state.requests).toHaveLength(asked)
+})
+
+test('an Entra share link restores the selected test after the login return', async ({
+  page,
+}) => {
+  await openCompare(page, true)
+  await compareTwo(page)
+  await follow(
+    page,
+    `${runs}&vs=lab-run-support-v2&view=side&group=grounded&case=case-1&repeat=2`,
+  )
+  await expect(page.getByRole('button', { name: /^Repeat 2/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  const canonical = page.url()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text
+        },
+      },
+    })
+  })
+  await page.getByRole('button', { name: 'Copy link' }).click()
+  await expect(page.locator('.cmp-copy [role=status]')).toHaveText(
+    'Link copied.',
+  )
+  const copied = new URL(
+    (await page.locator('body').getAttribute('data-copied')) ?? '',
+  )
+  expect(copied.pathname).toBe('/.auth/login/aad')
+  const returnTo = copied.searchParams.get('post_login_redirect_uri')
+  expect(returnTo).toMatch(/^\/\?compare=/)
+  await page.route('**/.auth/login/aad?*', (route) =>
+    route.fulfill({ status: 302, headers: { location: returnTo ?? '' } }),
+  )
+
+  await page.goto('/#benchmarks')
+  await page.goto(copied.href)
+  await expect(page).toHaveURL(canonical)
+  await expect(page.getByRole('button', { name: /^Repeat 2/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.reload()
+  await expect(page).toHaveURL(canonical)
+  await expect(page.getByRole('button', { name: /^Repeat 2/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.goBack()
+  await expect(page).toHaveURL(/#benchmarks$/)
 })
 
 test('keeps a link honest while the comparison changes', async ({ page }) => {

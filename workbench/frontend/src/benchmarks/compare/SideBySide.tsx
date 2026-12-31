@@ -63,8 +63,8 @@ function AnswerText({
       <p className="ev-quiet">
         Answer text isn’t available for this run. The Lab doesn’t save it unless
         the person who runs the check asks to keep it, and then only they can
-        see it, for a limited time. Everything else that was recorded is shown
-        above.
+        see it, for a limited time. The recorded checks and measures are still
+        available below.
       </p>
     )
   // An attempt without a repeat number can't be matched to one kept answer.
@@ -369,6 +369,27 @@ export function SideBySide({
           </div>
         ))}
       </div>
+      <section className="cmp-pair" aria-label="Question and answer">
+        <h3>Question and answer</h3>
+        <div>
+          {sides.map((side) => (
+            <div
+              key={runs[side].id}
+              role="group"
+              aria-label={`${tags[side]}: ${runs[side].label}`}
+              className={`cmp-pair-side cmp-tone-${side}`}
+            >
+              <AnswerText
+                key={runs[side].id}
+                runId={runs[side].id}
+                row={row}
+                attempt={attempts[side]}
+                origin={origin}
+              />
+            </div>
+          ))}
+        </div>
+      </section>
       {both('Outcome and checks', (_, { cell }) => (
         <>
           <p className="cmp-outcome">
@@ -402,27 +423,6 @@ export function SideBySide({
         ),
         'cmp-side-trace',
       )}
-      <section className="cmp-pair" aria-label="Question and answer">
-        <h3>Question and answer</h3>
-        <div>
-          {sides.map((side) => (
-            <div
-              key={runs[side].id}
-              role="group"
-              aria-label={`${tags[side]}: ${runs[side].label}`}
-              className={`cmp-pair-side cmp-tone-${side}`}
-            >
-              <AnswerText
-                key={runs[side].id}
-                runId={runs[side].id}
-                row={row}
-                attempt={attempts[side]}
-                origin={origin}
-              />
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   )
 }

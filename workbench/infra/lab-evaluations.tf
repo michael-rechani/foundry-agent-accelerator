@@ -16,6 +16,21 @@ variable "lab_evaluation_cap_usd" {
   }
 }
 
+variable "router_models" {
+  type        = map(list(string))
+  default     = null
+  description = "Model names each Model Router deployment may route to, keyed by deployment name, for example { \"model-router\" = [\"gpt-4.1\", \"gpt-5-mini\"] }. The Lab prices a routed call that names no model, and reserves each question, at the dearest of these, instead of the dearest model in its whole price list. Null reads the platform's verified model_router_models output; {} uses the whole price list. List only models the router really can pick: a missing one lets a run cost more than its cap."
+  validation {
+    condition = var.router_models == null ? true : alltrue(flatten([
+      for deployment, models in var.router_models : concat(
+        [can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", deployment)), length(models) > 0, length(models) == length(distinct(models))],
+        [for model in models : can(regex("^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$", model))],
+      )
+    ]))
+    error_message = "router_models maps valid deployment names to nonempty lists of distinct model names."
+  }
+}
+
 variable "lab_evaluation_durable_storage_enabled" {
   type        = bool
   default     = false

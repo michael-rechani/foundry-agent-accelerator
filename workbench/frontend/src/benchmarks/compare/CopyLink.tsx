@@ -1,22 +1,29 @@
 import { useEffect, useState } from 'react'
 import { Check, Link2 } from 'lucide-react'
 import { viewHashes } from '../../navigation'
+import { comparisonShareUrl } from './compare-link'
 
 // Keeps the address in step with what's on screen, and copies it.
 export function CopyLink({
   hash,
   leftOut,
   opened,
+  entraSignIn,
 }: {
   hash: string
   leftOut: string[]
   // The view is still exactly what a link asked for.
   opened: boolean
+  entraSignIn: boolean
 }) {
   const [copied, setCopied] = useState<{ url: string; ok: boolean } | null>(
     null,
   )
-  const url = `${window.location.origin}${window.location.pathname}${hash}`
+  const url = comparisonShareUrl(
+    new URL(window.location.href),
+    hash,
+    entraSignIn,
+  )
   useEffect(() => {
     const current = window.location.hash
     if (current.split('?')[0] !== viewHashes.compare) return

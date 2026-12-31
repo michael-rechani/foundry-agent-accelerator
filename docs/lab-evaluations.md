@@ -54,8 +54,11 @@ A hosted version runs only when the Lab can tie each answer to it:
   session the reply names instead is deleted too.
 - The model comes only from the hosted agent's `FOUNDRY_MODEL_NAME` setting, which
   this repository's publishers set. No other hosted setting is read or returned.
-  The cost cap budgets the version as a tool-using agent. If the agent doesn't report
-  priceable usage, the run stops with `unpriced_usage`. If it reports a different model
+  The cost cap budgets the version as a tool-using agent. An answer whose cost can't be
+  priced exactly but whose token counts bound it counts at that ceiling (see the cost cap
+  below), and the run goes on, with its cost shown as "at most". An answer with no token
+  counts, or one that names a model with no list price, stops the run with
+  `unpriced_usage`. If it reports a different model
   than `FOUNDRY_MODEL_NAME` (ignoring case and a date suffix), the reply didn't come from
   the configuration the start check priced: the answer isn't scored, its cost is still
   counted, and the run stops with `version_unverified`. When `FOUNDRY_MODEL_NAME` is a
@@ -68,8 +71,8 @@ A hosted version runs only when the Lab can tie each answer to it:
   build (`source_sha256` or `workbench_runtime_hash` in its metadata). Then each call
   is priced at its model plus the router fee, with the same token checks as the Lab's
   own reviews. Any other agent could write that list itself, and matching token totals
-  don't prove which models ran, so its reply names no priceable model and the run stops
-  with `unpriced_usage`. The digest is metadata written by whoever publishes the
+  don't prove which models ran, so its reply names no priceable model and counts at the
+  router's ceiling. The digest is metadata written by whoever publishes the
   version, not proof of where it came from: this trust rests on project write access,
   since only identities that can write to the project can publish a version, and the
   cost cap guards spend rather than defending against project admins. The command line
@@ -222,7 +225,7 @@ new session pinned to the version, which is deleted afterwards (with any other s
 reply names). An answer counts only when the reply names that session and the configured model
 (or, for a router, the model it picked, priced with the router fee).
 Otherwise the run stops with the answer unscored, and its cost is still counted. The run also
-stops on the Lab's other rules: the cap, an answer without priceable usage, two unreachable
+stops on the Lab's other rules: the cap, an answer whose cost can be neither priced nor bounded, two unreachable
 answers in a row, a model still busy after its retries, a refused sign-in, or Ctrl+C. The report covers the
 questions answered so far.
 
@@ -248,22 +251,23 @@ the charts, daily averages and comparisons.
 
 ## Settings
 
-| Environment variable                                                        | Meaning                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WORKBENCH_LAB_EVALUATIONS_ENABLED`                                         | `true` allows starting runs. Unset or `false` keeps it off. Any other value stops the Lab from starting.                                                                                                                                                                                                                                                          |
-| `WORKBENCH_LAB_EVALUATION_CAP_USD`                                          | Hard cost cap per run in US dollars, above 0 and at most 100. Default `1.00`.                                                                                                                                                                                                                                                                                     |
-| `WORKBENCH_LAB_EVALUATION_RUN_SLOTS`                                        | Maximum active runs in the Lab (1–20). Default `3`.                                                                                                                                                                                                                                                                                                               |
-| `WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER`                             | Maximum active runs for one caller (1–20), also bounded by the Lab-wide maximum. Default `1`.                                                                                                                                                                                                                                                                     |
-| `WORKBENCH_LAB_EVALUATION_RUNS_DIR`                                         | Local directory for progress and reports. Default: a temporary folder. Use a persistent directory for a single Lab process that needs to keep results across restarts.                                                                                                                                                                                            |
-| `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER`                            | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`.                                                                                                                                                               |
-| `WORKBENCH_BENCHMARK_SUITES_ENABLED`                                        | `true` lets signed-in people save imported questions as named suites shared in the Lab. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`. Unset or `false` keeps saving off; importing and previewing still work. See [Imported questions and saved suites](#imported-questions-and-saved-suites).                                                                    |
-| `WORKBENCH_BENCHMARK_DRAFTING_ENABLED`                                      | `true` lets signed-in people draft questions with the Lab's model and approve them into a saved suite. Requires `WORKBENCH_BENCHMARK_SUITES_ENABLED=true` and `WORKBENCH_LAB_EVALUATIONS_ENABLED=true`. Unset or `false` keeps it off. See [Drafted questions with approval](#drafted-questions-with-approval).                                                   |
-| `WORKBENCH_BENCHMARK_SUITE_TTL_DAYS`                                        | Days each saved suite version is kept, from 1 to 365. Default `30`.                                                                                                                                                                                                                                                                                               |
-| `WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED`                           | `true` lets a signed-in person keep a run's question and answer text in memory to read in case details. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`; the Lab won't start without it. Unset or `false` keeps it off. See [Keep question and answer text](#keep-question-and-answer-text).                                                                         |
-| `WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS`                                   | Hours kept text stays in memory, from 1 to 24. Default `24`.                                                                                                                                                                                                                                                                                                      |
-| `WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED`                                  | `true` offers the per-run **Quality scores** option. Unset or `false` keeps it off. See [Quality scores from Foundry evaluators](#quality-scores-from-foundry-evaluators).                                                                                                                                                                                        |
-| `WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT`                                 | Optional chat model deployment in the connected Foundry project that judges quality scores. Unset picks the cheapest listed-price chat deployment that isn't a router. A router can't be the judge. The Lab reads the deployment's underlying model from the project and prices the judge from it; when it can't read that model, quality scores are unavailable. |
-| `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md).                                                                                                                                                              |
+| Environment variable | Meaning |
+| --- | --- |
+| `WORKBENCH_LAB_EVALUATIONS_ENABLED` | `true` allows starting runs. Unset or `false` keeps it off. Any other value stops the Lab from starting. |
+| `WORKBENCH_LAB_EVALUATION_CAP_USD` | Hard cost cap per run in US dollars, above 0 and at most 100. Default `1.00`. |
+| `WORKBENCH_LAB_EVALUATION_RUN_SLOTS` | Maximum active runs in the Lab (1–20). Default `3`. |
+| `WORKBENCH_LAB_EVALUATION_RUN_SLOTS_PER_CALLER` | Maximum active runs for one caller (1–20), also bounded by the Lab-wide maximum. Default `1`. |
+| `WORKBENCH_LAB_EVALUATION_RUNS_DIR` | Local directory for progress and reports. Default: a temporary folder. Use a persistent directory for a single Lab process that needs to keep results across restarts. |
+| `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER` | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. |
+| `WORKBENCH_BENCHMARK_SUITES_ENABLED` | `true` lets signed-in people save imported questions as named suites shared in the Lab. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`. Unset or `false` keeps saving off; importing and previewing still work. See [Imported questions and saved suites](#imported-questions-and-saved-suites). |
+| `WORKBENCH_BENCHMARK_DRAFTING_ENABLED` | `true` lets signed-in people draft questions with the Lab's model and approve them into a saved suite. Requires `WORKBENCH_BENCHMARK_SUITES_ENABLED=true` and `WORKBENCH_LAB_EVALUATIONS_ENABLED=true`. Unset or `false` keeps it off. See [Drafted questions with approval](#drafted-questions-with-approval). |
+| `WORKBENCH_BENCHMARK_SUITE_TTL_DAYS` | Days each saved suite version is kept, from 1 to 365. Default `30`. |
+| `WORKBENCH_LAB_EVALUATION_TEXT_RETENTION_ENABLED` | `true` lets a signed-in person keep a run's question and answer text in memory to read in case details. Requires `WORKBENCH_ENTRA_AUTH_ENABLED=true`; the Lab won't start without it. Unset or `false` keeps it off. See [Keep question and answer text](#keep-question-and-answer-text). |
+| `WORKBENCH_LAB_EVALUATION_TEXT_TTL_HOURS` | Hours kept text stays in memory, from 1 to 24. Default `24`. |
+| `WORKBENCH_LAB_EVALUATION_QUALITY_ENABLED` | `true` offers the per-run **Quality scores** option. Unset or `false` keeps it off. See [Quality scores from Foundry evaluators](#quality-scores-from-foundry-evaluators). |
+| `WORKBENCH_LAB_EVALUATION_JUDGE_DEPLOYMENT` | Optional chat model deployment in the connected project for quality scores. Unset picks the cheapest listed-price chat deployment that isn't a router. Quality scores are unavailable when the Lab can't read the judge deployment's underlying model and price it. |
+| `WORKBENCH_ROUTER_MODELS` | Optional JSON object mapping each Model Router deployment to the model names it may route to, for example `{"model-router": ["gpt-4.1", "gpt-5-mini"]}`. Bounds the cost of a routed call that names no model, and each question's reservation, by the dearest of those instead of the dearest model in the price list. Terraform sets it from the platform's Azure-verified `model_router_models` output, or from `router_models`. Unset means the whole price list. A malformed value stops the Lab from starting. The CLI Quick Check (`evaluations/experiments.py quick`) reads the same variable. A model with no list price makes runs on that router refused with `no_list_price`. |
+| `WORKBENCH_CUSTOMER_ENDPOINTS`, `WORKBENCH_CUSTOMER_ENDPOINT_ALLOWED_HOSTS` | Optional. Authorized customer-owned HTTPS endpoints that Quick Check can call, and the host allow-list they must match. Unset means none. See [Evaluate a customer endpoint](customer-endpoints.md). |
 
 For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
 options. To opt in from the Lab Terraform root (`workbench/infra`), add these to the ignored Lab tfvars:
@@ -273,6 +277,19 @@ lab_evaluations_enabled                = true
 lab_evaluation_cap_usd                 = 1
 lab_evaluation_durable_storage_enabled = true
 ```
+
+The router's model list needs no tfvars when the Lab reads the platform state (`platform_state`): apply the
+platform root (`terraform`) first so it publishes `model_router_models`, then apply the Lab. Without platform state,
+or to override it, set the list yourself. Name only models the router really can pick; a missing one lets a run cost
+more than its cap:
+
+```hcl
+router_models = {
+  "model-router" = ["gpt-4o-mini", "gpt-4.1-nano", "gpt-4.1-mini", "gpt-4.1", "gpt-5-mini", "gpt-5.1", "..."]
+}
+```
+
+`router_models = {}` keeps the whole price list.
 
 Running and durable storage are independent and both default off. Enabling runs uses the existing model deployments
 and daily turn limits. With local files, runs survive a process restart if the directory survives, but not replacement
@@ -366,16 +383,22 @@ lab_evaluation_quality_scores_enabled = true
   report so far.
 - **Cost cap.** A run is refused with `over_budget` when its worst-case estimate is over the cap. While it runs, it
   stops before a question whose worst-case estimate could pass the cap, and stops once the amount counted reaches it.
+  For a model-router deployment, the worst case of a question is priced at the dearest model the router may
+  route to, the same model a routed call that names no model is counted at afterwards (below), so a question the
+  cap admits can never be counted dearer than it reserved. The models are the router's verified model list
+  (`WORKBENCH_ROUTER_MODELS`, below) when it is configured, else every model in the price list. With the platform's
+  default router list the dearest is `gpt-6-sol`, and a tool-using hosted Quick Check question reserves about
+  $0.24. With the whole price list it is `gpt-6-astra`, about $1.18, which the default $1.00 cap refuses (#992).
   - A model with no list price is refused with `no_list_price`, because the cap can't be enforced. No model call is
     made and no daily turn is used.
   - A question's cost is unknown when its reply has no token counts, reports an unlisted model, fails, or is cut off.
     It counts toward the cap separately from list-price estimates based on reported token usage. Neither figure is
     a billing total.
   - An unknown cost counts at the most its reported tokens can have cost, when they were reported, with all
-    input priced as uncached. A model-router reply that names no model counts at the dearest model in the price
-    list, plus the router fee: the Lab can't read which models a routing deployment may pick, and a deployment's
-    own model list can include dearer models than the default. The question's cost stays unknown. Only the cap
-    counts it.
+    input priced as uncached. A model-router reply that names no model counts at the dearest model the router may
+    route to, plus the router fee: its verified model list when `WORKBENCH_ROUTER_MODELS` lists it, else the
+    dearest model in the price list, because a deployment's own model list can include dearer models than the
+    default. The report note says which. The question's cost stays unknown. Only the cap counts it.
   - A library agent's hosted reply names the agent, not the model, and sums every model call of the question.
     The Lab's hosted runtime therefore lists each call's model and token counts in the reply's `lab_model_calls`
     metadata (names and counts only). It always replaces or removes any value already there, so a caller's own
@@ -387,7 +410,17 @@ lab_evaluation_quality_scores_enabled = true
     model the router's own routing trace says answered it, when exactly one model did; otherwise it keeps the
     router's name and counts at that ceiling.
   - When reported tokens can be neither priced nor bounded (for example, a reply names a model with no list
-    price), the run stops with `unpriced_usage` before asking another question.
+    price), the run stops with `unpriced_usage` before asking another question. A Foundry Quick Check answer with
+    no token counts stops it the same way. An answer with a ceiling never stops a run on its own (#985).
+  - When every unknown cost had a ceiling, the run's spend is shown as "at most" the priced spend plus those
+    ceilings, in the progress line, the run list and the report notes, which name the ceiling's assumption. A
+    worst-case estimate is a guess, not a bound, so a run that used one shows no "at most" figure. Every shown or
+    saved upper bound is rounded up at its precision, never to the nearest; the cap's own arithmetic is unrounded.
+    A run interrupted with a question in flight shows no "at most" figure, because that question may have been
+    billed with no usage recorded.
+  - Even the Lab's own agents can't always be priced exactly. When model-router answers with several tool calls
+    at once, the service names only the router and sends no routing trace for that call, so it counts at the
+    ceiling.
   - With no token counts, the question counts at the worst-case estimate. That assumes a typical call size, not
     the largest possible one, so a very long question or reply can cost more than its estimate.
 - **Concurrency.** By default, up to three active runs per Lab and one per signed-in caller (`busy`). Without sign-in,
@@ -765,7 +798,7 @@ trace. New Lab reports keep reply time, input and output token counts, and estim
 attempted case, including passes. Missing measurements stay unknown, not zero. Cost is labeled **Estimated cost** on
 the scorecard and in Trends: it is token counts times list prices, not a bill. A reply that reports no cached-token
 count has no cost, because cached input has its own price. Like any unknown cost, it counts toward the run's cap at
-its worst case, and a Foundry Quick Check stops with `unpriced_usage`. When a report has no matching
+its ceiling (all input priced as uncached), and the run goes on. When a report has no matching
 case record, the trace labels the run median time and average tokens and cost instead. Blocked cases show no
 answer measurements. The trace does not show the question or the answer.
 
@@ -826,8 +859,12 @@ choose a baseline (the oldest picked run by default), and the Lab judges every o
 verdict rules Results serves ([`workbench/verdict_rules.py`](../workbench/verdict_rules.py)). Once a comparison is
 open, its verdict comes first, and **Change runs** opens the run picker again.
 
-Runs are compared only when they asked the same questions. The picker groups runs by test set **and** fingerprint,
-and the server refuses runs whose dataset ids or fingerprints differ, or that were made or measured differently. A
+Runs are compared only when they asked the same questions and used the same
+kind of evidence. The picker groups runs by test set, fingerprint, run mode,
+and evidence type. It only lets you add runs from the selected group. From
+Benchmarks Overview, **Compare latest result** opens the latest finished run
+against another completed run in the same group when one is available. The
+server still refuses runs that differ in these settings or were scored differently. A
 refused comparison says why (for example, different test sets, or different versions of the same saved suite
 `suite-<id>-v<N>`) and shows no verdict. These runs can never be compared, and the picker lists them with the reason:
 
@@ -876,14 +913,19 @@ so Table says how many it can't list. The **Failure heatmap** across every run i
 the keyboard, **Test** and **Change** always stay, and hiding the sorted column goes back to name order. The choice
 lasts while the comparison is open and is part of its link.
 
-**Side by side** opens one test for both runs: outcome, checks, time, cost, tokens, recorded steps, and the question
-and answer. **Previous test** and **Next test** follow Table's filters and order. When a test ran more than once, pick
+**Side by side** opens one test for both runs. Question and answer availability
+is shown near the test heading, followed by checks, time, cost, tokens and
+recorded steps. **Previous test** and **Next test** follow Table's filters and order. When a test ran more than once, pick
 the repeat. Each run did its repeats separately, so two attempts with the same number aren't a matched pair. The
 question and answer appear only when the person who ran the check [kept them](#keep-question-and-answer-text) (off by default), only for that
 person, and until they expire. Otherwise the view says the text isn't available and still shows everything else.
 
-**Copy link**, beside the view tabs, copies a link to what's on screen. The address bar holds the same link and is
-updated in place, so filtering adds no steps to Back. The link names the runs, the baseline and compared run, the
+**Copy link**, beside the view tabs, copies a link to what's on screen. In a
+private Lab with Entra sign-in, use the copied link rather than the address bar
+to share with someone who may need to sign in: the copied link carries the
+Compare settings through sign-in and restores the normal address afterward.
+The address bar is updated in place, so filtering adds no steps to Back. The
+link names the runs, the baseline and compared run, the
 view, filters, sort, hidden columns and, in Side by side, the open test and repeat. It holds run ids and test ids,
 never question or answer text. A test id containing spaces, or a category written like a sentence, is left out (the Lab
 says so when you copy). Opening a

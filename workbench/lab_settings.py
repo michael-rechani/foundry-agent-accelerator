@@ -16,6 +16,7 @@ from agent_runtime.mcp_client import (
     validate_ai_gateway_openai_base_url,
     validate_token_scope,
 )
+from benchmark_core import pricing
 from benchmark_suites import DEFAULT_TTL_DAYS as DEFAULT_SUITE_TTL_DAYS
 from benchmark_suites import parse_ttl_days as parse_suite_ttl_days
 from benchmark_suites import validate_ttl_days as validate_suite_ttl_days
@@ -157,6 +158,8 @@ class Settings:
     extra_benchmark_models: tuple[str, ...] = ()
     triage_model: str = ""
     triage_router_models: tuple[str, ...] = DEFAULT_TRIAGE_ROUTER_MODELS
+    # Each router deployment's verified model list, which bounds a routed call's cost (WORKBENCH_ROUTER_MODELS).
+    router_models: dict = field(default_factory=dict)
     triage_timeout: float = TRIAGE_TIMEOUT_SECONDS
     voice_live_enabled: bool = False
     voice_studio_enabled: bool = True
@@ -219,6 +222,7 @@ class Settings:
         extra_benchmark_models = parse_benchmark_models(os.getenv("WORKBENCH_BENCHMARK_MODELS", ""))
         triage_model = os.getenv("WORKBENCH_TRIAGE_MODEL", "").strip()
         triage_router_models = parse_triage_router_models(os.environ.get("WORKBENCH_TRIAGE_ROUTER_MODELS"))
+        router_models = pricing.parse_router_models(os.environ.get(pricing.ROUTER_MODELS_ENV))
         triage_timeout_raw = os.getenv("WORKBENCH_TRIAGE_TIMEOUT_SECONDS", "").strip()
         if triage_timeout_raw:
             try:
@@ -283,7 +287,7 @@ class Settings:
                prebuilt_agent_models=prebuilt_agent_models,
                extra_benchmark_models=extra_benchmark_models,
                triage_model=triage_model,
-               triage_router_models=triage_router_models,
+               triage_router_models=triage_router_models, router_models=router_models,
                triage_timeout=triage_timeout,
                voice_live_enabled=voice_live_raw == "true",
                voice_studio_enabled=voice_live_raw != "false",
@@ -394,6 +398,10 @@ class Settings:
         if not isinstance(self.triage_router_models, tuple):
             raise ValueError("WORKBENCH_TRIAGE_ROUTER_MODELS must be a comma-separated list of model names")
         parse_triage_router_models(",".join(self.triage_router_models))
+        if not isinstance(self.router_models, dict):
+            raise ValueError(f"{pricing.ROUTER_MODELS_ENV} must be a JSON object")
+        pricing.parse_router_models(json.dumps({key: list(value) if isinstance(value, (list, tuple)) else value
+                                                for key, value in self.router_models.items()}))
         if (not isinstance(self.triage_timeout, (int, float))
                 or isinstance(self.triage_timeout, bool)
                 or not math.isfinite(self.triage_timeout)

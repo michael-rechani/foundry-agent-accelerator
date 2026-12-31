@@ -9,7 +9,7 @@ import {
 import { screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { comparisons, mockComparisons } from './helpers/compare-api'
-import { benchmarkPage, openBenchmarks } from './helpers/navigation'
+import { benchmarkPage, openBenchmarkPage } from './helpers/navigation'
 
 test.use({
   storageState: { cookies: [], origins: [] },
@@ -23,8 +23,7 @@ async function openCompare(page: Page, options = {}) {
   await page.route('**/api/evaluate/runs/*/text', (route) =>
     route.fulfill({ status: 404, json: { error: 'text_not_found' } }),
   )
-  await openBenchmarks(page)
-  await benchmarkPage(page, 'Compare').click()
+  await openBenchmarkPage(page, 'Compare')
   await expect(
     page.getByRole('heading', { name: 'Compare runs of the same test set' }),
   ).toBeVisible()
@@ -126,6 +125,39 @@ test('a restored unavailable baseline shows the Compare refusal without checking
   expect(state.requests).toHaveLength(0)
 })
 
+test('only runs from the chosen test set can be added, even across versions of a suite', async ({
+  page,
+}) => {
+  const state = await openCompare(page, {
+    runs: {
+      runs: comparisons.runs.runs.map((run) =>
+        run.id === 'lab-run-sales'
+          ? { ...run, dataset_id: 'lab-library-support-agent' }
+          : run,
+      ),
+    },
+  })
+  await page.getByText('1 group has only one run').click()
+  const baseline = pick(page, 'Support agent v1')
+  const otherSet = pick(page, 'Sales agent')
+  await baseline.focus()
+  await page.keyboard.press('Space')
+  await expect(otherSet).toBeDisabled()
+  await expect(pick(page, 'Support agent v2')).toBeEnabled()
+  await expect(
+    page.getByText('Clear the selection to switch groups.', {
+      exact: false,
+    }),
+  ).toBeVisible()
+  expect(state.requests).toHaveLength(0)
+  await page.keyboard.press('Space')
+  await otherSet.check()
+  await expect(baseline).toBeDisabled()
+  await expect(
+    page.getByRole('button', { name: 'Pin Sales agent as baseline' }),
+  ).toBeEnabled()
+})
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`compares two runs of one test set in ${colorScheme}`, async ({
     page,
@@ -211,9 +243,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }, testInfo) => {
     await page.emulateMedia({ colorScheme })
     await openCompare(page)
-    await page.getByText('1 test set has only one run').click()
-    await compare(page, ['Support agent v1', 'Sales agent'])
-    const alert = page.getByRole('alert')
+    await page.evaluate(() => {
+      location.hash =
+        '#benchmarks/compare?runs=lab-run-support-v1,lab-run-sales&base=lab-run-support-v1'
+    })
+    const alert = page
+      .getByRole('alert')
+      .filter({ hasText: 'These runs can’t be compared' })
     await expect(alert).toContainText('These runs can’t be compared')
     await expect(alert).toContainText('different test sets')
     await expect(alert).toContainText('No verdict is shown')
@@ -221,6 +257,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(
       page.getByRole('heading', { name: 'Results by run' }),
     ).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: 'Select one group' }),
+    ).toBeDisabled()
     await fullPage(page, testInfo, `compare-mismatch-${colorScheme}.png`)
   })
 
@@ -528,6 +567,9 @@ test('shows kept text next to each other and says when a run has none', async ({
   await compare(page, ['Support agent v1', 'Support agent v2'])
   await page.getByRole('button', { name: '1 Worse', exact: true }).click()
   await openTest(page, 'case-1').click()
+  await expect(
+    page.locator('.cmp-side > section').first(),
+  ).toHaveAccessibleName('Question and answer')
   const text = page.getByRole('region', { name: 'Question and answer' })
   await expect(text.getByRole('group', { name: /^Baseline:/ })).toContainText(
     noText,
@@ -560,7 +602,7 @@ test('lists runs that cannot be compared with the reason', async ({ page }) => {
     page.getByRole('heading', { name: 'Ready to compare' }),
   ).toBeVisible()
   // Sets with one run are listed under one collapsed line, with the reason said once.
-  const singles = page.getByText('1 test set has only one run')
+  const singles = page.getByText('1 group has only one run')
   await expect(pick(page, 'Sales agent')).toBeHidden()
   await singles.click()
   await expect(pick(page, 'Sales agent')).toBeVisible()
@@ -608,7 +650,7 @@ test('caps the picks at four and lets the baseline be chosen', async ({
     'Support agent v2 \\(mini model\\)',
   ])
     await pick(page, label).check()
-  await page.getByText('1 test set has only one run').click()
+  await page.getByText('1 group has only one run').click()
   await expect(pick(page, 'Sales agent')).toBeDisabled()
   await expect(page.getByText('Remove one to pick another.')).toBeVisible()
   await pick(page, 'Support agent v2 \\(mini model\\)').uncheck()
