@@ -1,10 +1,10 @@
-fastapi==0.168.1
+fastapi==0.170.3
 uvicorn==0.58.0
 azure-ai-projects==2.12.0
 azure-identity==1.27.1
 openai==3.71.0
 httpx==0.29.0
-azure-cosmos==4.17.1
+azure-cosmos==4.17.2
 aiohttp==3.14.5
 websockets==17.4
 opentelemetry-sdk==1.45.3
