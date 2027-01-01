@@ -97,6 +97,7 @@ async function readRecord(
 }
 
 export function SpecBuildPanel({
+  active = true,
   spec,
   templateId,
   templateLabel,
@@ -105,6 +106,7 @@ export function SpecBuildPanel({
   promptTry,
   disabled = false,
 }: {
+  active?: boolean
   spec: AgentSpec
   templateId?: string
   templateLabel?: string
@@ -136,6 +138,12 @@ export function SpecBuildPanel({
   const submitting = useRef(false)
   const keyField = useRef<HTMLInputElement>(null)
   const validationId = useId()
+
+  const [lastRevision, setLastRevision] = useState(instructions)
+  if (instructions !== lastRevision) {
+    setLastRevision(instructions)
+    if (!pending) setConsent(false)
+  }
 
   useEffect(() => {
     const previous = lastSpec.current
@@ -534,22 +542,36 @@ export function SpecBuildPanel({
     )
   }
 
+  const messageTest = promptOnly && promptTry && !pending && (
+    <PromptAgentTry
+      key={task}
+      instructions={task}
+      timeoutMs={promptTry.timeoutMs}
+      active={promptTry.active}
+      disabled={!validTask || busy || disabled}
+      onRunning={setTrying}
+      onTested={setTestedTask}
+    />
+  )
+
   if (!open)
     return (
-      <div className="agent-spec-actions">
-        <button
-          type="button"
-          className="library-primary"
-          disabled={disabled}
-          onClick={openReview}
-        >
-          <Plus size={16} aria-hidden="true" />{' '}
-          {promptOnly ? 'Review prompt-only agent' : 'Create this agent here'}
-        </button>
-      </div>
+      <>
+        {messageTest}
+        <div className="agent-spec-actions">
+          <button
+            type="button"
+            className="library-secondary"
+            disabled={disabled}
+            onClick={openReview}
+          >
+            Review &amp; publish
+          </button>
+        </div>
+      </>
     )
 
-  return (
+  const review = (
     <div className="spec-build" role="group" aria-label="Create this agent">
       <h5>
         {promptOnly
@@ -559,8 +581,8 @@ export function SpecBuildPanel({
       {promptOnly ? (
         <>
           <p>
-            Review the name and instructions below. This prompt-only agent has
-            no external lookups.
+            Review the name and instructions. This agent has no external
+            lookups.
           </p>
           <label className="spec-prompt-field">
             Agent name
@@ -611,20 +633,9 @@ export function SpecBuildPanel({
           )}
           {testedTask !== null && task !== testedTask && (
             <p className="agent-spec-note" role="status">
-              You edited these instructions after testing. Run another try below
-              to verify your changes before creating in Foundry.
+              You edited these instructions after testing. Try another message
+              to check the changes.
             </p>
-          )}
-          {promptTry && !pending && (
-            <PromptAgentTry
-              key={task}
-              instructions={task}
-              timeoutMs={promptTry.timeoutMs}
-              active={promptTry.active}
-              disabled={!validTask || busy || disabled}
-              onRunning={setTrying}
-              onTested={setTestedTask}
-            />
           )}
           <p>
             Publishes to this shared Foundry project (visible to everyone in the
@@ -661,13 +672,15 @@ export function SpecBuildPanel({
           </li>
         )}
       </ul>
-      <OperatorKeyField
-        inputRef={keyField}
-        disabled={busy || disabled || trying}
-        required={capability.requires_operator_key}
-        capability={capability}
-        user={build.user}
-      />
+      {active && (
+        <OperatorKeyField
+          inputRef={keyField}
+          disabled={busy || disabled || trying}
+          required={capability.requires_operator_key}
+          capability={capability}
+          user={build.user}
+        />
+      )}
       <label className="creation-consent">
         <input
           type="checkbox"
@@ -738,12 +751,18 @@ export function SpecBuildPanel({
           onClick={() => {
             setOpen(false)
             setError('')
-            if (promptOnly) setConsent(false)
+            setConsent(false)
           }}
         >
           Cancel
         </button>
       </div>
     </div>
+  )
+  return (
+    <>
+      {messageTest}
+      {review}
+    </>
   )
 }

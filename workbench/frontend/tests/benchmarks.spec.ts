@@ -182,7 +182,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ...discovered,
       polls: [quickCheckResult],
     })
-    await page.goto('/')
+    await page.goto('/#benchmarks')
     await expect(
       page.getByRole('heading', { name: 'Benchmarks', level: 1 }),
     ).toBeVisible()
@@ -568,7 +568,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   })
 }
 
-for (const entry of ['Chat', 'Browse agents', 'Connect'] as const) {
+for (const entry of ['Chat', 'Browse', 'Connect'] as const) {
   test(`changing targets from ${entry} does not reopen a different run`, async ({
     page,
   }) => {
@@ -609,8 +609,8 @@ for (const entry of ['Chat', 'Browse agents', 'Connect'] as const) {
           exact: true,
         })
         .click()
-      if (entry === 'Browse agents')
-        await revealAgentActions(page, guidedReview.label)
+      if (entry === 'Browse') await revealAgentActions(page, guidedReview.label)
+      else await page.locator('.agent-about > summary').click()
       await page
         .getByRole('button', {
           name: `Evaluate ${guidedReview.label}`,
@@ -763,7 +763,7 @@ const step = (page: Page, name: string) =>
     .filter({ has: page.getByRole('heading', { name }) })
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`a fresh user goes from the landing page to a first Quick Check and next steps in ${colorScheme}`, async ({
+  test(`a fresh user goes from Benchmarks to a first Quick Check and next steps in ${colorScheme}`, async ({
     page,
   }, testInfo) => {
     await page.emulateMedia({ colorScheme })

@@ -82,6 +82,13 @@ export function useConversation(defaultAgent: string | undefined) {
       setRecorded({ status: 'ready', turn: recordedTurn(answer, question) })
   }
 
+  function changeEmptyChatAgent(agentId: string) {
+    if (turns.length || busy || pending || streaming) return
+    setSelected(agentId)
+    setThread(newThread())
+    setError(null)
+  }
+
   function reset(agentId: string, initialDraft = '') {
     dropRecorded()
     setSelected(agentId)
@@ -178,6 +185,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setImportedBlueprint,
     setAttachment,
     reset,
+    changeEmptyChatAgent,
     prefill,
     restore,
     showRecorded,

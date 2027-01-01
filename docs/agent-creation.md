@@ -24,21 +24,22 @@ designer or a production agent-management service.
 
 ## What a participant can do
 
-Describe a task, prepare a setup, review and confirm, publish a real named
-agent in Foundry, then test it in **Chat**.
+Choose **Agents > Design** for a back-and-forth conversation, or **Agents >
+Quick start** to describe a task or pick a template and select **Prepare draft**.
+You can test before publishing in a connected Lab with previews enabled.
+Local preview lets you prepare and edit a setup without calling a model.
 
-- **From Chat (template match):** When an Agent designer spec card matches a
-  built-in template, **Create this agent here** runs template assembly, the
+- **Template match:** Choose **Test draft** to check the draft without
+  publishing. **Review & publish** opens a separate review. Publication requires the
   configured access gate (operator key, Entra creator allowlist, or private
-  presenter mode), cost confirmation, and publication, then offers **Chat with
-  it**.
-- **Prompt-only agents (no template match):** Choose **Review prompt-only
-  agent** to edit the display name and task instructions. The Lab appends its
+  presenter mode) and cost confirmation. Open a ready agent in **Chat**.
+- **Prompt-only agents (no template match):** Choose **Review & publish**
+  to edit the display name and task instructions. The Lab appends its
   fixed sample-data policy (without altering stored instructions or length
   limits) and publishes directly as a zero-container **native Foundry Prompt
   Agent** (`PromptAgentDefinition`, `agent_kind: "prompt"` — no ACR build or
   container wait, and no tools or external lookups). When previews are enabled,
-  **Try these instructions** runs one billable draft call with example data.
+  **Try a message** lets you confirm and run one billable draft call with example data.
   Chat with a prompt-only agent strips exact concatenated duplicate bulleted blocks
   without logging answer content.
 - **Idempotent browser receipt:** For prompt-only submissions, the browser
@@ -46,11 +47,10 @@ agent in Foundry, then test it in **Chat**.
   instructions — never secrets or text) locked across tabs via Web Locks. If an
   outcome is uncertain, reopen a no-template spec to check or retry the exact
   same name/instructions with that ID, or inspect **Agents** >
-  **Agents** > **Published agents** (`/#created`) to resume. Select **Finish tracking this request**
+  **Published** (`/#created`) to resume. Select **Finish tracking this request**
   only after confirming a ready or deleted state.
-- **What the spec card shows:** the name, summary and instructions, then
-  **Create this agent here** (or **Review prompt-only agent**) and **Test this
-  draft first**. Open **Inputs, outputs and review** for the rest of the spec.
+- **What the spec card shows:** the name, summary, available test and
+  publication actions, and instructions. Open **Inputs, outputs and review** for the rest of the spec.
   Open **More options** to dictate an edit, start from the matching template, or
   download the agent. When you can't create agents in the Lab, **More options**
   starts open and the download is the main button.
@@ -75,16 +75,17 @@ header):
   `vs Imported`), preserving per-revision test results and publication state in
   the tab.
 - **Round-trip `.agent-bundle.zip` import and remix:** Drop a `.agent-bundle.zip`
-  or `.foundry-agent.json` onto **Agents** > **Design in plain
-  English** (`/#build`) or **Chat** (or click **Import**). The browser parses
+  or `.foundry-agent.json` onto **Agents** > **Design** (`/#build`) or
+  **Chat** (or click **Import an agent**). The browser parses
   stored/deflate entries locally (no upload or model call), opens it as
   `Imported`, grounds remix edits against it, and re-exports via
   `POST /api/agent-bundles`.
 
 ### Test a draft before you create it
 
-When library previews are enabled and a spec card matches a built-in template,
-**Test this draft first** evaluates the setup text without publishing anything.
+When library previews are enabled, **Test draft** evaluates the current setup
+text in **Quick start** or a template-matched **Design** without publishing
+anything. Opening the panel makes no model call.
 
 <img alt="How testing a draft works, in eight numbered steps. Nothing is published while you test. Write and run the tests: you start testing with no model call (1), one call writes three to eight sample cases, about 1,700 tokens (2), each case runs one to three times, about 800 to 900 tokens each (3), and you read the answers (4). The loop: if cases fail, one call proposes a revision to the task instructions only, about 1,600 tokens (5), you accept or discard it (6), and the Lab runs the cases again (7), which takes you back to reading the answers. A revision can't change the checks, the tools, the template, the Lab's safety text or your own task line. When you are done, you use the tested text (8). You can accept two revisions at most per set of cases, and you can start over with new cases. Every call is billable." src="images/agent-design-loop-dark.svg">
 
@@ -144,7 +145,7 @@ with `workbench/case_scoring.py`, gated by the per-deployment budget):
 
 The Lab ships four flagship templates under
 `workbench/agent_templates/agents/` (surfaced on **Browse agents** and
-**Agents** > **Design in plain English**, `/#build`; see
+**Agents** > **Design**, `/#build`; see
 [flagship agent lineup](flagship-agent-lineup.md) and
 [library scorecards](reference/library-scorecards.md)):
 
@@ -155,14 +156,14 @@ The Lab ships four flagship templates under
 | **Document Assistant** | Pasted policies, memos, or forms plus questions or extraction fields | Grounded policy Q&A with exact section citations or structured table/JSON (`null` for missing values) | None (native Prompt Agent) |
 | **Purchasing & Orders** | Purchase request or transcript with SKU/catalog/policy IDs, budget cap, vendor quotes | Bulk-discount quote math, budget/split-order/3-quote gates, tax flags, unsent draft | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` |
 
-<img alt="The Start from a template page: three numbered steps, four template cards with Customer Support selected, a task description box, and a Review setup button" src="images/screenshots/lab-create-agent-dark.png">
+<img alt="Quick start with Customer Support selected, a task description and the Prepare draft button" src="images/screenshots/lab-create-agent-dark.png">
 
 [View full size](images/screenshots/lab-create-agent-dark.png)
 
 | Stage | What happens | Boundary |
 | --- | --- | --- |
 | Prepare draft | Deterministic template matching from task description. | No model call, storage write, or guessing on ambiguous tasks. |
-| Review setup | Edit display name and task instructions. | Tools and runtime policy are fixed by the template; prompts cannot add tools or delegation. |
+| Review draft | Edit the name and instructions. When testing is available, try the draft before publishing. | Tests can incur model charges. The template fixes the tools and runtime policy. |
 | Create in Foundry | Publishes a generated `lab-demo-...` agent via Foundry SDK; progress tracks real stages. | No timer-based placeholder progress; local disconnected preview supports drafting only. |
 | Try the agent | Ready = active version + verified Responses route; test in **Chat** with example data. | No hidden billable smoke call; chat prompts cannot edit deployed setups or call external systems. |
 
@@ -279,7 +280,7 @@ Creation is **disabled by default**. Complete these steps before enabling:
 | `WORKBENCH_CREATION_KEY_BREAK_GLASS` | `true` retains shared operator key as emergency fallback while Entra auth is on (default `false`). |
 | `WORKBENCH_MAX_CREATED_AGENTS` | Default `5` (range `1–20`; failed/unconfirmed records count). |
 | `WORKBENCH_PUBLICATION_TIMEOUT_SECONDS` | Default `600` (range `30–900`). |
-| `WORKBENCH_LIBRARY_PREVIEW_ENABLED` | `true` (default) or `false`; enables unsaved library previews and **Test this draft first** in private mode. |
+| `WORKBENCH_LIBRARY_PREVIEW_ENABLED` | `true` (default) or `false`; enables unsaved library previews and **Test draft** in private mode. |
 | `WORKBENCH_UNFINISHED_AGENTS_ENABLED` | `true` or `false` (default); when `false`, shows and permits only featured (`focus` or `Reviewed`) templates. |
 
 > [!IMPORTANT]

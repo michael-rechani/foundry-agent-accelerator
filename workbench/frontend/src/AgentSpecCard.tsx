@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, Mic, Square, X } from 'lucide-react'
 import type { AgentSpec } from './agent-spec'
 import { SpecBundleDownload } from './SpecBundleDownload'
@@ -60,15 +60,22 @@ export function AgentSpecCard({
       : null
 
   const labGuidance = templateLabel
-    ? `Uses the ${templateLabel} template with built-in tools.`
-    : build
-      ? 'Prompt-only in this Lab — follows these instructions without external lookups.'
+    ? `Uses the ${templateLabel} template. ${tests ? '' : 'Draft tests are unavailable. '}${build ? '' : 'Publishing is unavailable in this Lab.'}`
+    : build || tests
+      ? `Prompt-only: no tools, external lookups or automated test cases.${build ? '' : ' Publishing is unavailable in this Lab.'}`
       : 'Not publishable in this Lab — download below to run in your own Foundry project.'
 
   return (
     <section className="agent-spec" aria-label="Agent spec">
       <h4>{currentSpec.name}</h4>
       <p>{currentSpec.summary}</p>
+      <p className="agent-spec-note">{labGuidance}</p>
+      {(build || tests) && (
+        <div className="agent-spec-next">
+          <Fragment key={JSON.stringify(currentSpec)}>{tests}</Fragment>
+          {build}
+        </div>
+      )}
       {currentSpec.instructions && (
         <div className="agent-spec-instructions">
           <h5>Instructions</h5>
@@ -193,15 +200,6 @@ export function AgentSpecCard({
           </div>
         </div>
       )}
-      <div className="spec-section">
-        <p className="agent-spec-note">{labGuidance}</p>
-        {(build || tests) && (
-          <div className="agent-spec-next">
-            {build}
-            {tests}
-          </div>
-        )}
-      </div>
       {/* Without a way to create it here, downloading is the main action. */}
       <details className="agent-spec-fold spec-section" open={!build}>
         <summary>More options</summary>
@@ -254,7 +252,7 @@ export function AgentSpecCard({
             back on the review step).
           </p>
         )}
-        <SpecBundleDownload spec={currentSpec} primary={!build} />
+        <SpecBundleDownload spec={currentSpec} primary={!build && !tests} />
       </details>
     </section>
   )

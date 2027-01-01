@@ -99,7 +99,7 @@ Orders**) via **Auto-Route** or explicit selection. Created agents use the
 `PromptAgentDefinition` (no tools or fixed read-only sample lookups; never
 silently delegating to prebuilt specialists).
 
-- **Streamlined Auto-Route (active):** With **Let the Lab choose**
+- **Streamlined Auto-Route (active):** With **Auto-Route** selected
   (`agent_id: "auto"`), Container Apps sends a bounded excerpt (`<= 400` chars)
   to `WORKBENCH_TRIAGE_MODEL` (opt-in `cost`-mode `model-router-triage`, default
   timeout `20s` via `WORKBENCH_TRIAGE_TIMEOUT_SECONDS`). On a Model Router the call

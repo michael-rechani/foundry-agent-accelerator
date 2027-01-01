@@ -12,7 +12,7 @@ async function openSupportAnswer(page: Page) {
   return state
 }
 
-test('the Customer Support agent offers next steps that send in one click', async ({
+test('a suggested follow-up preserves typed text and waits for an explicit send', async ({
   page,
 }) => {
   const state = await openSupportAnswer(page)
@@ -25,12 +25,18 @@ test('the Customer Support agent offers next steps that send in one click', asyn
   const box = page.getByRole('textbox', { name: 'Message', exact: true })
   await box.fill('A half-written thought')
   await steps.getByRole('button', { name: 'Draft a customer reply' }).click()
+  await expect(box).toBeFocused()
+  await expect(box).toHaveValue(
+    /^A half-written thought\n\n.*without promising a credit or fix time/s,
+  )
+  expect(state.chat).toHaveLength(1)
+  await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.chat.length).toBe(2)
   expect(state.chat[1].agent_id).toBe('library-customer-support-escalation')
   expect(state.chat[1].input).toContain(
     'without promising a credit or fix time',
   )
-  await expect(box).toHaveValue('A half-written thought')
+  await expect(box).toHaveValue('')
   await expect(page.getByRole('group', { name: 'Next steps' })).toHaveCount(1)
 })
 
@@ -51,6 +57,10 @@ for (const outcome of ['failed', 'stopped'] as const) {
     await steps
       .getByRole('button', { name: 'Questions for engineering' })
       .click()
+    const prepared = await box.inputValue()
+    expect(prepared).toMatch(/^A half-written thought\n\n/)
+    expect(requests).toBe(0)
+    await page.getByRole('button', { name: 'Send message' }).click()
     await expect.poll(() => requests).toBe(1)
     if (outcome === 'stopped') {
       for (const button of await steps.getByRole('button').all())
@@ -60,7 +70,7 @@ for (const outcome of ['failed', 'stopped'] as const) {
     }
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(box).toHaveValue(
-      outcome === 'stopped' ? 'Edited while waiting' : 'A half-written thought',
+      outcome === 'stopped' ? 'Edited while waiting' : prepared,
     )
     await expect(page.locator('.turn')).toHaveCount(1)
     await expect(page.locator('.assistant-message')).toContainText(
@@ -73,7 +83,7 @@ for (const outcome of ['failed', 'stopped'] as const) {
   })
 }
 
-test('the Document Assistant offers next steps that send in one click', async ({
+test('the Document Assistant lets the user edit a suggested next step', async ({
   page,
 }) => {
   const extractor = templateById('document-intake')
@@ -95,9 +105,14 @@ test('the Document Assistant offers next steps that send in one click', async ({
   ).toBeVisible()
 
   await steps.getByRole('button', { name: 'Return as clean JSON' }).click()
+  const box = page.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(box).toHaveValue(/structured JSON/)
+  expect(state.chat).toHaveLength(1)
+  await box.fill('Return only the dates as structured JSON.')
+  await box.press('Enter')
   await expect.poll(() => state.chat.length).toBe(2)
   expect(state.chat[1].agent_id).toBe('library-document-intake')
-  expect(state.chat[1].input).toContain('structured JSON')
+  expect(state.chat[1].input).toBe('Return only the dates as structured JSON.')
 })
 
 test('agents without a guided conversation show no next steps', async ({

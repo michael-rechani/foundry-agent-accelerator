@@ -7,7 +7,7 @@ import {
   openChat,
   openLiveMap,
   openSection,
-  revealAgentActions,
+  landingActions,
   workspaceNav,
 } from './helpers/navigation'
 
@@ -113,6 +113,10 @@ for (const width of [1000, 1440]) {
         exact: true,
       })
       await editor.fill('Fictional draft before customizing')
+      await landingActions(page)
+        .getByRole('button', { name: 'Design an agent' })
+        .click()
+      await editor.fill('An existing design to protect')
       const customize = page.getByRole('button', {
         name: 'Customize Finance & Billing in the designer',
       })
@@ -120,7 +124,6 @@ for (const width of [1000, 1440]) {
         name: 'Customize Finance & Billing in the designer?',
       })
       await openAgentLibrary(page)
-      await revealAgentActions(page, 'Finance & Billing')
       await customize.focus()
       await page.keyboard.press('Enter')
       await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
@@ -140,7 +143,6 @@ for (const width of [1000, 1440]) {
       )
 
       await openAgentLibrary(page)
-      await revealAgentActions(page, 'Finance & Billing')
       await customize.focus()
       await page.keyboard.press('Enter')
       await dialog.getByRole('button', { name: 'Customize agent' }).click()
@@ -154,7 +156,7 @@ for (const width of [1000, 1440]) {
       )
       await editor.fill('Fictional design changes not sent')
       await buildNav(page)
-        .getByRole('button', { name: 'Browse agents', exact: true })
+        .getByRole('button', { name: 'Browse', exact: true })
         .click()
       await expect(
         page.getByRole('heading', { level: 1, name: 'Browse agents' }),

@@ -519,15 +519,20 @@ export async function prepare(page: Page, label = 'Customer Support') {
     .locator('.creation-template')
     .filter({ has: page.getByText(label, { exact: true }) })
     .click()
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()
 }
 
+export async function prepareForPublication(page: Page) {
+  await prepare(page)
+  await page.getByRole('button', { name: 'Review & publish' }).click()
+}
+
 export async function authorize(page: Page, key = operatorKey) {
   await page.getByLabel('Operator key', { exact: true }).fill(key)
-  await page.getByRole('checkbox').check()
+  await page.getByLabel(/I confirm creating a shared Foundry agent/).check()
 }
 
 export async function openSaved(page: Page, name = 'Policy notice helper') {

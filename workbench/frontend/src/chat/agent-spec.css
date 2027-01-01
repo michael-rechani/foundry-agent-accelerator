@@ -57,6 +57,7 @@
   border-radius: 8px;
   background: var(--surface);
   max-width: 640px;
+  overflow-wrap: anywhere;
 }
 .agent-spec h4 {
   font-size: 14px;
@@ -190,7 +191,17 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+.spec-build p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.spec-build .agent-spec-note {
+  color: var(--muted);
+  font-size: 12px;
 }
 .spec-build h5 {
   margin: 0;
@@ -212,7 +223,7 @@
   align-items: center;
   gap: 6px;
 }
-.agent-spec .spec-build-error {
+.spec-build .spec-build-error {
   color: var(--danger-fg);
 }
 .agent-spec .spec-bundle .spec-build-error {
@@ -240,14 +251,6 @@
 .spec-prompt-field textarea {
   resize: vertical;
 }
-.spec-prompt-try {
-  margin: 12px 0;
-  padding: 10px 0;
-  border-block: 1px solid var(--line);
-}
-.spec-prompt-try summary {
-  cursor: pointer;
-}
 .spec-prompt-answer {
   margin-top: 12px;
   white-space: pre-wrap;
@@ -262,15 +265,18 @@
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 10px;
+  gap: 0;
 }
 .spec-test-cases > li {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface-subtle);
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
+}
+.spec-test-cases > li .agent-spec-note {
+  margin-top: 0;
 }
 .spec-test-cases > li p {
   overflow-wrap: anywhere;
@@ -282,9 +288,9 @@
 .spec-test-run {
   margin-top: 6px;
   padding: 8px 10px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--surface);
+  background: var(--surface-subtle);
   display: grid;
   gap: 4px;
 }
@@ -321,11 +327,16 @@
   border-radius: 4px;
   background: var(--surface-subtle);
 }
-.spec-test-repeats {
+.spec-test-repeats,
+.creation-workspace .spec-test-repeats {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 13px;
+}
+.creation-workspace .spec-test-repeats select {
+  width: auto;
+  padding: 7px;
 }
 .agent-spec .spec-test-summary {
   color: var(--text);

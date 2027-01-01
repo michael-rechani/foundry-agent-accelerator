@@ -114,6 +114,7 @@ async function mockTests(
     const body = request.postDataJSON()
     expect(request.method()).toBe('POST')
     expect(request.headers()['x-workbench-request']).toBe('1')
+    expect(request.headers()['x-workbench-creation-key']).toBeUndefined()
     expect(body.confirm_cost).toBe(true)
     const path = new URL(request.url()).pathname
     if (path === '/api/agent-test-cases') {
@@ -215,12 +216,12 @@ test('a draft is tested only after consent, without a creation key or creating a
 }) => {
   const { state, tests, card } = await openPanel(page)
   await expect(
-    card.getByRole('button', { name: 'Create this agent here' }),
+    card.getByRole('button', { name: 'Review & publish' }),
   ).toHaveCount(0)
-  await card.getByRole('button', { name: 'Test this draft first' }).click()
+  await card.getByRole('button', { name: 'Test draft' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
-  await expect(panel).toContainText('nothing is published or saved')
-  await expect(panel).toContainText('focus on reviewing the results')
+  await expect(panel).toContainText('Nothing is published or saved')
+  await expect(panel).toContainText('Writing cases uses 1 model call')
   const write = panel.getByRole('button', { name: 'Write test cases' })
   await expect(write).toBeDisabled()
   expect(tests.writes).toEqual([])
@@ -253,7 +254,7 @@ test('the cases run one at a time and every answer is left for a person to read'
   page,
 }) => {
   const { tests, card } = await openPanel(page)
-  await card.getByRole('button', { name: 'Test this draft first' }).click()
+  await card.getByRole('button', { name: 'Test draft' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
   await panel.getByRole('checkbox').check()
   await panel.getByRole('button', { name: 'Write test cases' }).click()
@@ -312,7 +313,7 @@ test('a busy Lab stops the run and it can continue without repeating finished ca
   const { tests, card } = await openPanel(page, {
     tests: { busyOnce: 'missing-date' },
   })
-  await card.getByRole('button', { name: 'Test this draft first' }).click()
+  await card.getByRole('button', { name: 'Test draft' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
   await panel.getByRole('checkbox').check()
   await panel.getByRole('button', { name: 'Write test cases' }).click()
@@ -345,7 +346,7 @@ test('Stop ends the run and says a sent call may still cost money', async ({
   const { tests, card } = await openPanel(page, {
     tests: { stall: 'missing-date' },
   })
-  await card.getByRole('button', { name: 'Test this draft first' }).click()
+  await card.getByRole('button', { name: 'Test draft' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
   await panel.getByRole('checkbox').check()
   await panel.getByRole('button', { name: 'Write test cases' }).click()
@@ -359,30 +360,134 @@ test('Stop ends the run and says a sent call may still cost money', async ({
   expect(tests.runs).toHaveLength(2)
 })
 
-test('a spec with no matching template cannot be tested', async ({ page }) => {
+test('prompt-only drafts can try a message without publication or template tests', async ({
+  page,
+}) => {
   const { card } = await openPanel(page, { spec: { closest_template: null } })
-  await expect(card).toContainText(
-    'Not publishable in this Lab — download below to run in your own Foundry project.',
-  )
+  await expect(card).toContainText('Prompt-only')
+  await expect(card).toContainText('Publishing is unavailable')
   await expect(
-    card.getByRole('button', { name: 'Test this draft first' }),
+    card.getByRole('button', { name: 'Try a message' }),
+  ).toBeEnabled()
+  await expect(
+    card.getByRole('button', { name: /Test draft|Review & publish/ }),
   ).toHaveCount(0)
 })
 
 // Writes the cases and runs them once, so a failed case is ready to revise.
 async function runAll(card: Locator, calls: number) {
-  await card.getByRole('button', { name: 'Test this draft first' }).click()
+  await card.getByRole('button', { name: 'Test draft' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
   await panel.getByRole('checkbox').check()
   await panel.getByRole('button', { name: 'Write test cases' }).click()
   await panel
     .getByRole('button', { name: `Run ${calls} test calls`, exact: true })
     .click()
-  await expect(panel).toContainText('passed the automatic checks')
+  await expect(panel).toContainText(
+    `of ${calls} answers passed the automatic checks`,
+  )
   return panel
 }
 
 const propose = 'Propose a revision (1 call)'
+
+test('Quick start tests the edited draft once, then publishes the accepted revision with separate consent', async ({
+  page,
+}) => {
+  const state = await openCreation(page, { designerAnswer: answer() })
+  const tests = await mockTests(page)
+  await page
+    .locator('.creation-template')
+    .filter({ has: page.getByText(templateLabel, { exact: true }) })
+    .click()
+  const instructions = await reviewInstructions(page)
+  const draft = page.getByRole('region', { name: 'Review agent setup' })
+  const edited =
+    'Read the sample notice and report its hours.\nKeep missing dates visible.'
+  await instructions.fill(edited)
+  await expect(draft.getByRole('button', { name: 'Test draft' })).toHaveClass(
+    /library-primary/,
+  )
+  await expect(draft.getByLabel('Operator key', { exact: true })).toHaveCount(0)
+  expect(tests.writes).toEqual([])
+  const panel = await runAll(draft, 3)
+  expect(state.drafts).toHaveLength(1)
+  expect(tests.writes).toEqual([
+    { instructions: edited, template_id: template.id, confirm_cost: true },
+  ])
+  expect(tests.runs.map((run) => run.instructions)).toEqual([
+    edited,
+    edited,
+    edited,
+  ])
+  await draft.getByRole('button', { name: 'Review & publish' }).click()
+  const publish = draft.getByRole('button', { name: 'Create in Foundry' })
+  await expect(publish).toBeDisabled()
+  await authorize(page)
+  await expect(publish).toBeEnabled()
+  await panel.getByRole('button', { name: propose }).click()
+  await panel.getByRole('button', { name: 'Accept revision' }).click()
+  const revised = `${edited}\n${addedLine}`
+  await expect(instructions).toHaveValue(revised)
+  await expect(panel).toContainText('Revision accepted')
+  await expect(publish).toBeDisabled()
+  expect(tests.revisions).toHaveLength(1)
+  expect(tests.runs).toHaveLength(3)
+  expect(state.posts).toEqual([])
+  await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
+  await expect(panel).toContainText('3 of 3 answers passed')
+  expect(tests.runs.slice(3).map((run) => run.instructions)).toEqual([
+    revised,
+    revised,
+    revised,
+  ])
+  await authorize(page)
+  await publish.click()
+  await expect.poll(() => state.posts.length).toBe(1)
+  expect(state.posts[0]).toMatchObject({
+    instructions: revised,
+    template_id: template.id,
+    confirm_cost: true,
+  })
+  expect(state.drafts).toHaveLength(1)
+})
+
+test('Quick start drops stale results and requires fresh test consent after a manual edit', async ({
+  page,
+}) => {
+  const state = await openCreation(page, {
+    designerAnswer: answer(),
+    disabled: true,
+  })
+  const tests = await mockTests(page)
+  await page
+    .locator('.creation-template')
+    .filter({ has: page.getByText(templateLabel, { exact: true }) })
+    .click()
+  const instructions = await reviewInstructions(page)
+  const draft = page.getByRole('region', { name: 'Review agent setup' })
+  await expect(
+    draft.getByRole('button', { name: 'Review & publish' }),
+  ).toHaveCount(0)
+  const panel = await runAll(draft, 3)
+  await panel.getByRole('button', { name: propose }).click()
+  await expect(
+    panel.getByRole('button', { name: 'Accept revision' }),
+  ).toBeVisible()
+  await instructions.fill('List just the start date in the fictional notice.')
+  await expect(panel).toHaveCount(0)
+  await draft.getByRole('button', { name: 'Test draft' }).click()
+  await expect(
+    panel.getByRole('button', { name: 'Write test cases' }),
+  ).toBeDisabled()
+  await expect(panel.getByRole('list', { name: 'Test cases' })).toHaveCount(0)
+  await expect(
+    panel.getByRole('button', { name: 'Accept revision' }),
+  ).toHaveCount(0)
+  expect(tests.writes).toHaveLength(1)
+  expect(tests.runs).toHaveLength(3)
+  expect(state.posts).toEqual([])
+})
 
 test('a failed case can get a proposed revision that is applied only on accept', async ({
   page,
@@ -511,7 +616,7 @@ test('revisions stop at the limit and the rest is left to the person', async ({
   expect(tests.revisions).toHaveLength(2)
   await expect(panel.getByRole('button', { name: propose })).toHaveCount(0)
   await expect(panel).toContainText(
-    '2 revisions is the limit here. Read the failed answers and change the instructions yourself in the designer.',
+    '2 revisions is the limit here. Read the failed answers and edit the instructions in Design.',
   )
 })
 
@@ -538,7 +643,7 @@ test('an accepted revision is what Create publishes', async ({ page }) => {
   await panel.getByRole('button', { name: propose }).click()
   await panel.getByRole('button', { name: 'Accept revision' }).click()
 
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const build = card.getByRole('group', { name: 'Create this agent' })
   await expect(build).toContainText('revised instructions you accepted')
   await build.getByRole('checkbox').check()
@@ -558,7 +663,7 @@ test('starting over with new cases drops an accepted revision', async ({
   const panel = await runAll(card, 3)
   await panel.getByRole('button', { name: propose }).click()
   await panel.getByRole('button', { name: 'Accept revision' }).click()
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const build = card.getByRole('group', { name: 'Create this agent' })
   await expect(build).toContainText('revised instructions you accepted')
 
@@ -579,7 +684,7 @@ async function startFromTemplate(page: Page, card: Locator) {
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       level: 1,
     }),
   ).toBeVisible()
@@ -589,7 +694,7 @@ async function startFromTemplate(page: Page, card: Locator) {
 }
 
 async function reviewInstructions(page: Page) {
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()
@@ -600,7 +705,7 @@ async function reviewInstructions(page: Page) {
 const preparedFor = (goal: string) =>
   `${template.instructions}\nRequested job: ${goal}`
 
-test('accepted revised instructions carry into Create agent, and the person can switch', async ({
+test('accepted revised instructions carry into Quick start, and the person can switch', async ({
   page,
 }) => {
   const { state, card } = await openPanel(page, { creation: true })
@@ -632,9 +737,10 @@ test('accepted revised instructions carry into Create agent, and the person can 
     page.getByText('These are the template’s prepared instructions'),
   ).toBeVisible()
 
-  await page.getByRole('button', { name: 'Use the tested text' }).click()
+  await page.getByRole('button', { name: 'Use the accepted text' }).click()
   await expect(instructions).toHaveValue(accepted)
 
+  await page.getByRole('button', { name: 'Review & publish' }).click()
   await authorize(page)
   await page
     .getByRole('button', { name: 'Create in Foundry', exact: true })
@@ -643,7 +749,7 @@ test('accepted revised instructions carry into Create agent, and the person can 
   expect(state.posts[0].instructions).toBe(accepted)
 })
 
-test('changing the task in Create agent drops the accepted instructions and says so', async ({
+test('changing the task in Quick start drops the accepted instructions and says so', async ({
   page,
 }) => {
   const { card } = await openPanel(page, { creation: true })
@@ -665,7 +771,7 @@ test('changing the task in Create agent drops the accepted instructions and says
   ).toHaveCount(0)
 })
 
-test('starting over with new cases means nothing is carried into Create agent', async ({
+test('starting over with new cases means nothing is carried into Quick start', async ({
   page,
 }) => {
   const { card } = await openPanel(page, { creation: true })
@@ -697,7 +803,7 @@ test('test evidence and accepted instructions survive a trip out of Chat', async
     .click()
   await expect(card).toBeHidden()
   await buildNav(page)
-    .getByRole('button', { name: 'Design in plain English' })
+    .getByRole('button', { name: 'Design', exact: true })
     .click()
   await expect(panel).toContainText('Revision accepted')
   await expect(panel).toContainText('600 tokens')
@@ -715,7 +821,7 @@ test('test evidence and accepted instructions survive a trip out of Chat', async
   expect(file.instructions).toContain(addedLine)
   expect(file.earlier_rounds).toHaveLength(1)
 
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const build = card.getByRole('group', { name: 'Create this agent' })
   await expect(build).toContainText('revised instructions you accepted')
   await build.getByLabel('Operator key', { exact: true }).fill(operatorKey)
@@ -731,7 +837,7 @@ test('leaving Chat pauses tests without discarding finished calls or restarting 
   const { card, tests } = await openPanel(page, {
     tests: { stall: 'missing-date' },
   })
-  await card.getByRole('button', { name: 'Test this draft first' }).click()
+  await card.getByRole('button', { name: 'Test draft' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
   await panel.getByRole('checkbox').check()
   await panel.getByRole('button', { name: 'Write test cases' }).click()
@@ -741,7 +847,7 @@ test('leaving Chat pauses tests without discarding finished calls or restarting 
     .getByRole('button', { name: /^Published/ })
     .click()
   await buildNav(page)
-    .getByRole('button', { name: 'Design in plain English' })
+    .getByRole('button', { name: 'Design', exact: true })
     .click()
   await expect(panel).toContainText('Stopped. A call already sent')
   await expect(panel).toContainText('1 of 1 answer passed')
@@ -762,7 +868,7 @@ test('leaving Chat pauses tests without discarding finished calls or restarting 
   ])
 })
 
-test('discarding a saved conversation still warns about its local spec-card work', async ({
+test('New chat preserves draft tests and New design warns before discarding them', async ({
   page,
 }) => {
   const { card } = await openPanel(page)
@@ -770,11 +876,19 @@ test('discarding a saved conversation still warns about its local spec-card work
   await page.getByRole('button', { name: 'Save to shared history' }).click()
   await openSection(page, 'Chat')
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(page).toHaveURL(/#chat$/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await openSection(page, 'Agents')
+  await buildNav(page)
+    .getByRole('button', { name: 'Design', exact: true })
+    .click()
+  await expect(panel).toContainText('2 of 3 answers passed')
+  await page.getByRole('button', { name: 'New design', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('Spec-card tests')
+  await expect(dialog).toContainText(/test/i)
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(panel).toContainText('2 of 3 answers passed')
-  await page.getByRole('button', { name: 'New chat', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Start new chat' }).click()
+  await page.getByRole('button', { name: 'New design', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Start new design' }).click()
   await expect(card).toHaveCount(0)
 })

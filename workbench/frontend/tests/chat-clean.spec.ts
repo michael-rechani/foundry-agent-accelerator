@@ -113,7 +113,7 @@ test('chat opens a calm start screen and New agent opens the clean Agent Designe
   await expect(page.locator('.agent-picker')).toHaveCount(0)
   await expect(editor(page)).toHaveAttribute(
     'placeholder',
-    /Describe the agent you want to build in plain English/,
+    'What should your agent do?',
   )
   await editor(page).fill('My own unsent agent idea')
   await expect(page.locator('.prompt-options')).toHaveCount(0)
@@ -253,9 +253,13 @@ test('the Agent designer can end with a downloadable agent spec', async ({
   await expect(
     card.getByRole('button', { name: /Design a new agent|Create agent/ }),
   ).toHaveCount(0)
-  await expect(card).toContainText(
-    'Not publishable in this Lab — download below to run in your own Foundry project.',
-  )
+  await expect(card).toContainText('Publishing is unavailable in this Lab.')
+  await expect(
+    card.getByRole('button', { name: 'Try a message' }),
+  ).toBeVisible()
+  await expect(
+    card.getByRole('button', { name: 'Review & publish' }),
+  ).toHaveCount(0)
   const download = page.waitForEvent('download')
   await card.getByRole('button', { name: 'Download agent spec' }).click()
   const file = await download
@@ -422,6 +426,7 @@ test('designer conversation exports and survives saving, reopening, updating and
     page.getByText('Chats are not saved automatically.', { exact: false }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Return to Chat' }).click()
+  await page.getByRole('button', { name: 'Resume design' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(2)
   await expect(page.getByRole('region', { name: 'Agent spec' })).toContainText(
     'Policy Q&A',
@@ -518,7 +523,7 @@ test('from the Agent designer the person can move to a real agent via Chat', asy
   await tryNav(page)
     .getByRole('button', { name: 'Conversation', exact: true })
     .click()
-  await page.getByRole('button', { name: 'Switch to chat' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(landingActions(page)).toBeVisible()
   await chatWithAgent(page, caseHelper.label)
   await editor(page).fill('Review synthetic APP-1')
@@ -528,6 +533,36 @@ test('from the Agent designer the person can move to a real agent via Chat', asy
     'library-agent-designer',
     caseHelper.id,
   ])
+  expect(state.requests[1].history).toEqual([])
+  expect(state.requests[1].thread).not.toBe(state.requests[0].thread)
+  await editor(page).fill('Unsent chat question')
+  await openBuild(page)
+  await expect(page.locator('.user-message')).toHaveText(/Hello/)
+  await editor(page).fill('Unsent design idea')
+  await openChat(page)
+  await expect(editor(page)).toHaveValue('Unsent chat question')
+  await page.goBack()
+  await expect(editor(page)).toHaveValue('Unsent design idea')
+  await page.getByRole('button', { name: 'New design' }).click()
+  await page.getByRole('button', { name: 'Start new design' }).click()
+  await expect(editor(page)).toHaveValue('')
+  await openChat(page)
+  await expect(editor(page)).toHaveValue('Unsent chat question')
+})
+
+test('ordinary chat keeps activity and trace controls behind Reply details', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: twoAgents })
+  await send(page)
+  const summary = page.locator('.answer-details > summary')
+  await expect(summary).toHaveText('Reply details', { useInnerText: true })
+  await expect(page.locator('.turn-footer')).toBeHidden()
+  await summary.click()
+  await expect(page.locator('.answer-steps')).toBeVisible()
+  await expect(page.locator('.turn-footer')).toBeVisible()
+  await summary.click()
+  await expect(page.locator('.turn-footer')).toBeHidden()
 })
 
 test('without library previews the first message goes to the default agent', async ({

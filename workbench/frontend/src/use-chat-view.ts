@@ -3,7 +3,7 @@ import { canonicalHash, viewForHash, viewHashes, type View } from './navigation'
 import type { Config } from './workspace-config'
 
 const landing =
-  import.meta.env.VITE_LAB_LANDING === 'chat' ? 'chat' : 'benchmarks'
+  import.meta.env.VITE_LAB_LANDING === 'benchmarks' ? 'benchmarks' : 'chat'
 
 export function useChatView(config: Config | null) {
   const [selectedView, selectView] = useState<View>(() =>

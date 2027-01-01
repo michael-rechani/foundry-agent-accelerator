@@ -6,7 +6,7 @@ import {
   openCreation,
   openSaved,
   operatorKey,
-  prepare,
+  prepareForPublication,
   recordFor,
   templates,
 } from './helpers/creation-lab'
@@ -18,7 +18,7 @@ test('uncertain response retains the same UUID and body for explicit retry only'
   await page.clock.install()
   const state = await openCreation(page)
   state.loseResponse = true
-  await prepare(page)
+  await prepareForPublication(page)
   await authorize(page)
   await page
     .getByRole('button', { name: 'Create in Foundry', exact: true })
@@ -45,7 +45,7 @@ test('lost response with a saved operation recovers using GET, never another pub
   const state = await openCreation(page)
   state.loseResponse = true
   state.persistLostResponse = true
-  await prepare(page)
+  await prepareForPublication(page)
   await authorize(page)
   await page
     .getByRole('button', { name: 'Create in Foundry', exact: true })
@@ -64,7 +64,7 @@ test('poll failure pauses checks until explicit refresh without posting again', 
   await page.clock.install()
   const state = await openCreation(page)
   state.pollFailures = 1
-  await prepare(page)
+  await prepareForPublication(page)
   await authorize(page)
   await page
     .getByRole('button', { name: 'Create in Foundry', exact: true })
@@ -122,7 +122,7 @@ test('leaving creation removes the password without losing the prepared task', a
   page,
 }) => {
   await openCreation(page)
-  await prepare(page)
+  await prepareForPublication(page)
   await page.getByLabel('Operator key', { exact: true }).fill(operatorKey)
   await navigate(page, 'Chat')
   await expect(page.locator('input[type="password"]')).toHaveCount(0)
@@ -226,7 +226,7 @@ test('malformed prepared setup cannot become a publishable draft', async ({
   const state = await openCreation(page)
   state.invalidDraft = true
   await page.locator('.creation-template').first().click()
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText(
     'prepared setup response is invalid',
   )
@@ -247,7 +247,7 @@ test('retired saved-review links gracefully fall back to Chat instead of creatio
   ).toBeVisible()
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       exact: true,
     }),
   ).toBeHidden()

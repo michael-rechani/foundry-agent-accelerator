@@ -57,7 +57,7 @@ customer isolation.
   runs expire after 30 days. See [Lab evaluations](lab-evaluations.md).
 - Chat with enabled flagship or Lab-published specialists. Operators opt in
   agents from **Browse agents**; with two or more enabled standalone
-  specialists users can **Let the Lab choose** (**Auto-Route**)
+  specialists users can select **Auto-Route**
   in `#chat`, streaming replies and folded tool activity live over Server-Sent
   Events (with JSON fallback). Auto-Route triages a bounded excerpt (`<= 400`
   chars, optionally backed by `cost`-mode `model-router-triage`) to dispatch

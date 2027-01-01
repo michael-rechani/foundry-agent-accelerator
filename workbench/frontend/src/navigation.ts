@@ -39,10 +39,7 @@ export function canonicalHash(hash: string): string {
   return next ? viewHashes[next] + hash.slice(base.length) : hash
 }
 
-export function viewForHash(
-  hash: string,
-  landing: Landing = 'benchmarks',
-): View {
+export function viewForHash(hash: string, landing: Landing = 'chat'): View {
   const base = hash.split('?')[0] ?? ''
   if (!base || base === '#') return landing
   const canonical = canonicalHash(base)
@@ -112,7 +109,6 @@ export const agentViews: View[] = ['library', ...buildViews]
 const troubleshootPages: View[] = [
   'performance',
   'infrastructure',
-  'history',
   'operations',
   'log',
 ]
@@ -131,7 +127,7 @@ export function activeNavItem(view: View, fromCompare = false): NavItem {
 
 // Where the section name in the breadcrumb leads.
 export function sectionHome(view: View): View | null {
-  if (view === 'voice') return 'chat'
+  if (view === 'voice' || view === 'history') return 'chat'
   if (troubleshootPages.includes(view)) return 'architecture'
   if (agentViews.includes(view)) return view === 'library' ? null : 'library'
   if (benchmarkViews.includes(view))
@@ -153,12 +149,12 @@ export const crumbs: Record<View, Breadcrumb> = {
   library: ['Agents', 'Browse agents'],
   chat: ['Chat', 'Conversation'],
   voice: ['Chat', 'Voice Live'],
-  build: ['Agents', 'Design in plain English'],
-  create: ['Agents', 'Start from a template'],
+  build: ['Agents', 'Design'],
+  create: ['Agents', 'Quick start'],
   created: ['Agents', 'Published agents'],
   architecture: ['Troubleshoot', 'Live map'],
   infrastructure: ['Troubleshoot', 'Architecture'],
-  history: ['Troubleshoot', 'Shared history', 'Developer tools'],
+  history: ['Chat', 'Shared history'],
   operations: ['Troubleshoot', 'Operations', 'Developer tools'],
   log: ['Troubleshoot', 'Request log', 'Developer tools'],
 }

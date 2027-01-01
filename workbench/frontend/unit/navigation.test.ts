@@ -107,7 +107,8 @@ describe('workspace links', () => {
     assert.equal(sectionHome('voice'), 'chat')
     assert.equal(sectionHome('performance'), 'architecture')
     assert.equal(sectionHome('architecture'), null)
-    for (const hash of ['#infrastructure', '#operations', '#logs', '#history'])
+    assert.equal(sectionHome('history'), 'chat')
+    for (const hash of ['#infrastructure', '#operations', '#logs'])
       assert.equal(sectionHome(viewForHash(hash)), 'architecture', hash)
     assert.equal(sectionHome('created'), 'library')
     assert.equal(sectionHome('experiments'), 'benchmarks')
@@ -138,7 +139,7 @@ describe('workspace links', () => {
       '#benchmarks/pricing': ['performance', 'Troubleshoot'],
       '#operations': ['operations', 'Troubleshoot'],
       '#logs': ['log', 'Troubleshoot'],
-      '#history': ['history', 'Troubleshoot'],
+      '#history': ['history', 'Chat'],
     }
     for (const [hash, [item, section]] of Object.entries(expected)) {
       const view = viewForHash(hash)
@@ -146,6 +147,7 @@ describe('workspace links', () => {
       assert.equal(crumbs[view][0], section, hash)
     }
     assert.deepEqual(crumbs.voice, ['Chat', 'Voice Live'])
+    assert.deepEqual(crumbs.history, ['Chat', 'Shared history'])
   })
 
   it('falls back to Chat for retired route hashes', () => {
@@ -161,13 +163,13 @@ describe('workspace links', () => {
     }
   })
 
-  it('uses the configured landing only for an empty hash', () => {
+  it('opens Chat by default and lets Benchmarks override only an empty hash', () => {
     for (const hash of ['', '#', '#?query=value']) {
-      assert.equal(viewForHash(hash), 'benchmarks', hash)
-      assert.equal(viewForHash(hash, 'chat'), 'chat', hash)
+      assert.equal(viewForHash(hash), 'chat', hash)
+      assert.equal(viewForHash(hash, 'benchmarks'), 'benchmarks', hash)
     }
-    assert.equal(viewForHash('#unknown'), 'chat')
-    assert.equal(viewForHash('#chat'), 'chat')
-    assert.equal(viewForHash('#start?query=value', 'chat'), 'evaluate')
+    assert.equal(viewForHash('#unknown', 'benchmarks'), 'chat')
+    assert.equal(viewForHash('#chat', 'benchmarks'), 'chat')
+    assert.equal(viewForHash('#start?query=value', 'benchmarks'), 'evaluate')
   })
 })

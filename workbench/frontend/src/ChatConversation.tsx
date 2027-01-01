@@ -53,6 +53,7 @@ export function ChatConversation({
   config,
   agent,
   conversation,
+  design,
   historyBusy,
   isPreview,
   benchmarkModels = [],
@@ -80,7 +81,6 @@ export function ChatConversation({
   onPrompt,
   onSubmit,
   onTryAgain,
-  onFollowUp,
   onStop,
   onContinue,
   onOpenRates,
@@ -88,6 +88,8 @@ export function ChatConversation({
   onCreateFromTemplate,
   landing = false,
   onOpenLibrary,
+  onAutoRoute,
+  onDesign,
   onInspectTrace,
   canInspectTrace,
   onEvaluate,
@@ -98,6 +100,7 @@ export function ChatConversation({
   config: Config | null
   agent?: Agent
   conversation: Conversation
+  design: Conversation
   historyBusy: boolean
   isPreview: boolean
   benchmarkModels?: string[]
@@ -125,7 +128,6 @@ export function ChatConversation({
   onPrompt: (text: string) => void
   onSubmit: () => void
   onTryAgain: () => void
-  onFollowUp: (text: string) => void
   onStop: () => void
   onContinue: () => void
   onOpenRates?: () => void
@@ -135,9 +137,11 @@ export function ChatConversation({
     goal?: string,
     instructions?: string,
   ) => void
-  // The default start screen, which offers sample agents and import.
+  // The default start screen offers only the actions enabled in this Lab.
   landing?: boolean
   onOpenLibrary?: () => void
+  onAutoRoute?: () => void
+  onDesign?: () => void
   onInspectTrace?: TraceInspectHandler
   canInspectTrace?: TraceAvailability
   onEvaluate?: () => void
@@ -184,10 +188,9 @@ export function ChatConversation({
 
   const plain = !!agent && isDesignerId(agent.id)
   const draftingSpec =
-    busy &&
-    plain &&
-    !!streaming &&
-    stripStreamingSpec(streaming.text).draftingSpec
+    design.busy &&
+    !!design.streaming &&
+    stripStreamingSpec(design.streaming.text).draftingSpec
 
   // Build ordered blueprint revision history: optional Imported baseline + v1, v2, ...
   const revisions: BlueprintRevision[] = []
@@ -196,23 +199,24 @@ export function ChatConversation({
     { id: string; label: string; name: string }
   >()
 
-  if (importedBlueprint) {
-    const revisionKey = `imported:${importedBlueprint.importedAt}`
+  if (design.importedBlueprint) {
+    const imported = design.importedBlueprint
+    const revisionKey = `imported:${imported.importedAt}`
     revisions.push({
       id: 'imported',
       revisionKey,
       label: 'Imported',
-      spec: importedBlueprint.spec,
-      sourceFileName: importedBlueprint.sourceFileName,
-      format: importedBlueprint.format,
-      runtime: importedBlueprint.runtime,
-      bundleFiles: importedBlueprint.bundleFiles,
+      spec: imported.spec,
+      sourceFileName: imported.sourceFileName,
+      format: imported.format,
+      runtime: imported.runtime,
+      bundleFiles: imported.bundleFiles,
     })
   }
 
-  if (plain) {
+  if (design.turns.length) {
     let version = 0
-    turns.forEach((turn, index) => {
+    design.turns.forEach((turn, index) => {
       const parsed = parseAgentSpec(turn.result.text).spec
       if (!parsed) return
       const previous = revisions[revisions.length - 1]
@@ -246,7 +250,8 @@ export function ChatConversation({
     .map((item) => `${item.id}:${item.revisionKey}`)
     .join('|')
 
-  const [prevSignature, setPrevSignature] = useState(revisionSignature)
+  // Import and history restore can mount a new thread with revisions already present.
+  const [prevSignature, setPrevSignature] = useState('')
   if (revisionSignature !== prevSignature) {
     setPrevSignature(revisionSignature)
     if (revisions.length > 0) {
@@ -264,8 +269,8 @@ export function ChatConversation({
     if (draftingSpec) setCanvasOpen(true)
   }
 
-  const hasBlueprintSurface =
-    (plain || !!importedBlueprint) && (revisions.length > 0 || draftingSpec)
+  const hasDraft = revisions.length > 0 || draftingSpec
+  const hasBlueprintSurface = plain && hasDraft
   const activeRevision =
     revisions.find((item) => item.id === selectedRevisionId) ??
     revisions[revisions.length - 1]
@@ -337,6 +342,7 @@ export function ChatConversation({
 
   const composer = (
     <ChatComposer
+      key={conversation.thread}
       editor={editor}
       clean={clean}
       centered={isEmpty}
@@ -391,6 +397,18 @@ export function ChatConversation({
       box.focus({ preventScroll: true })
       box.select()
       stage?.scrollTo({ top: 0 })
+    })
+  }
+
+  function editFollowUp(text: string) {
+    const prefix =
+      draft.trim() && draft !== seed ? `${draft.trimEnd()}\n\n` : ''
+    if (prefix) setDraft(prefix + text)
+    else prefill(text)
+    const box = editor.current
+    requestAnimationFrame(() => {
+      box?.focus()
+      box?.setSelectionRange(prefix.length, prefix.length + text.length)
     })
   }
 
@@ -516,6 +534,7 @@ export function ChatConversation({
             {unavailable || (
               <ChatWelcome
                 agent={agent}
+                localPreview={config?.mode === 'preview'}
                 isPreview={isPreview}
                 inProgress={welcomeInProgress}
                 landing={showLanding}
@@ -525,20 +544,32 @@ export function ChatConversation({
             )}
             {(!availabilityNotice || !!draft || !!attachment || busy) &&
               composer}
+            {showLanding && (
+              <ChatLandingActions
+                disabled={historyBusy}
+                onOpenLibrary={onOpenLibrary}
+                onAutoRoute={onAutoRoute}
+                automatic={agent.id === config?.auto_route?.id}
+                onDesign={onDesign}
+                resumeDesign={
+                  !!(
+                    design.draft ||
+                    design.attachment ||
+                    design.turns.length ||
+                    design.importedBlueprint
+                  )
+                }
+                onImportFile={onImportFile}
+              />
+            )}
             <ChatStarters
+              key={selected}
               agent={agent}
               config={config}
               draftMode={draftMode}
               imported={!!importedBlueprint}
               onPrompt={(text) => editPrompt(text, onPrompt)}
             />
-            {showLanding && (
-              <ChatLandingActions
-                disabled={historyBusy}
-                onOpenLibrary={onOpenLibrary}
-                onImportFile={onImportFile}
-              />
-            )}
             {importedBlueprint && !busy && !historyBusy && (
               <div
                 className="remix-starters"
@@ -575,6 +606,7 @@ export function ChatConversation({
               available={canInspectTrace}
             >
               <ChatMessages
+                key={`messages-${conversation.thread}`}
                 config={config}
                 agent={agent}
                 agentLabels={agentLabels}
@@ -605,7 +637,7 @@ export function ChatConversation({
                   setDirty(true)
                 }}
                 onTryAgain={agent && !isPreview ? onTryAgain : undefined}
-                onFollowUp={agent ? onFollowUp : undefined}
+                onFollowUp={agent ? editFollowUp : undefined}
                 templates={templates}
                 onCreateFromTemplate={onCreateFromTemplate}
                 build={build}
@@ -625,47 +657,52 @@ export function ChatConversation({
           </>
         )}
       </main>
-      {showCanvas && (
-        <AgentCanvasPane
-          revisions={revisions}
-          activeId={activeRevision?.id ?? ''}
-          importedBlueprint={importedBlueprint}
-          draftingSpec={draftingSpec}
-          turnsCount={turns.length}
-          busy={busy || historyBusy}
-          templates={templates}
-          editedSpecs={editedSpecs}
-          revisedInstructions={revisedInstructions}
-          onSelectRevision={(id) => setSelectedRevisionId(id)}
-          onClose={() => setCanvasOpen(false)}
-          onApplySpec={(revisionKey, next) => {
-            const current =
-              editedSpecs[revisionKey] ??
-              revisions.find((item) => item.revisionKey === revisionKey)?.spec
-            if (current && next.instructions !== current.instructions) {
+      {hasDraft && (
+        <div className="design-pane-slot" hidden={!showCanvas}>
+          <AgentCanvasPane
+            active={active && showCanvas}
+            revisions={revisions}
+            activeId={activeRevision?.id ?? ''}
+            importedBlueprint={design.importedBlueprint}
+            draftingSpec={draftingSpec}
+            turnsCount={design.turns.length}
+            busy={design.busy || historyBusy}
+            templates={templates}
+            editedSpecs={editedSpecs}
+            revisedInstructions={revisedInstructions}
+            onSelectRevision={(id) => setSelectedRevisionId(id)}
+            onClose={() => setCanvasOpen(false)}
+            onApplySpec={(revisionKey, next) => {
+              const current =
+                editedSpecs[revisionKey] ??
+                revisions.find((item) => item.revisionKey === revisionKey)?.spec
+              if (current && next.instructions !== current.instructions) {
+                setRevisedInstructions((previous) => ({
+                  ...previous,
+                  [revisionKey]: null,
+                }))
+              }
+              setEditedSpecs((previous) => ({
+                ...previous,
+                [revisionKey]: next,
+              }))
+            }}
+            onAcceptInstructions={(revisionKey, instructions) => {
               setRevisedInstructions((previous) => ({
                 ...previous,
-                [revisionKey]: null,
+                [revisionKey]: instructions,
               }))
+            }}
+            onCreateFromTemplate={onCreateFromTemplate}
+            build={build}
+            tests={tests}
+            onClearImport={
+              design.turns.length === 0 && design.importedBlueprint
+                ? onClearImport
+                : undefined
             }
-            setEditedSpecs((previous) => ({
-              ...previous,
-              [revisionKey]: next,
-            }))
-          }}
-          onAcceptInstructions={(revisionKey, instructions) => {
-            setRevisedInstructions((previous) => ({
-              ...previous,
-              [revisionKey]: instructions,
-            }))
-          }}
-          onCreateFromTemplate={onCreateFromTemplate}
-          build={build}
-          tests={tests}
-          onClearImport={
-            turns.length === 0 && importedBlueprint ? onClearImport : undefined
-          }
-        />
+          />
+        </div>
       )}
     </div>
   )

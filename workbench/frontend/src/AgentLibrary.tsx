@@ -102,9 +102,9 @@ export function AgentLibrary({
       ? [
           {
             id: autoRoute.id,
-            label: 'Let the Lab choose',
-            description: autoRoute.description,
-            kind: 'Auto-Route',
+            label: 'Auto-Route',
+            description: 'Let the Lab choose a specialist for your question.',
+            kind: '',
             icon: Sparkles,
             voice: false,
             flagship: false,
@@ -141,9 +141,11 @@ export function AgentLibrary({
         <div>
           <h1>Browse agents</h1>
           <p>
-            {availability
+            {availability?.can_manage
               ? 'Choose which deployed agents are available in Chat. This does not change their Foundry deployments.'
-              : 'Chat with an agent, or evaluate how well it performs.'}
+              : onCustomize
+                ? 'Chat with an agent or customize a built-in agent.'
+                : 'Chat with an agent, or evaluate how well it performs.'}
           </p>
         </div>
         {onNewAgent && (
@@ -248,10 +250,6 @@ export function AgentLibrary({
             )
             const hasExample =
               enabled && row.flagship && onTryExample && example
-            const hasMore =
-              row.voice ||
-              row.id !== autoRoute?.id ||
-              (row.flagship && onCustomize)
             return (
               <li key={row.id} className="library-row">
                 <div className="library-row-head">
@@ -260,18 +258,38 @@ export function AgentLibrary({
                   </span>
                   <div className="library-row-title">
                     <strong>{row.label}</strong>
-                    <span
-                      className={`library-status${current ? ' is-current' : ''}`}
-                    >
-                      <span className="library-status-dot" aria-hidden="true" />
-                      {!enabled
-                        ? 'Disabled for Chat'
-                        : current
-                          ? 'In chat'
-                          : managed
-                            ? 'Enabled for Chat'
-                            : 'Available to try'}
-                    </span>
+                    <div className="library-availability">
+                      <span
+                        className={`library-status${!enabled ? ' is-disabled' : current ? ' is-current' : ''}`}
+                      >
+                        <span
+                          className="library-status-dot"
+                          aria-hidden="true"
+                        />
+                        {!enabled
+                          ? 'Disabled for Chat'
+                          : current
+                            ? 'In chat'
+                            : managed
+                              ? 'Enabled for Chat'
+                              : 'Available to try'}
+                      </span>
+                      {managed && availability.can_manage && (
+                        <button
+                          type="button"
+                          className="inline-link"
+                          aria-label={`${enabled ? 'Disable' : 'Enable'} ${row.label} for Chat`}
+                          disabled={disabled || !!saving}
+                          onClick={() => void changeAvailability(row, !enabled)}
+                        >
+                          {saving === row.id
+                            ? 'Saving…'
+                            : enabled
+                              ? 'Disable'
+                              : 'Enable'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <p className="library-purpose" title={row.description}>
@@ -284,24 +302,10 @@ export function AgentLibrary({
                   )}
                 </div>
                 <div className="library-actions">
-                  {hasExample && (
-                    <button
-                      type="button"
-                      className="showcase-action try-card-action-primary try-card-action-example"
-                      aria-label={`${liveExamples ? 'Load example prompt for' : 'Try an example with'} ${row.label}`}
-                      disabled={disabled}
-                      onClick={() => onTryExample(row.agent, example)}
-                    >
-                      <span>
-                        {liveExamples ? 'Load example prompt' : 'Try example'}
-                      </span>
-                      <ArrowRight size={13} aria-hidden="true" />
-                    </button>
-                  )}
                   {enabled && (
                     <button
                       type="button"
-                      className={`showcase-action${hasExample ? '' : ' try-card-action-primary'}`}
+                      className="showcase-action try-card-action-primary"
                       aria-label={
                         current
                           ? `Continue chat with ${row.label}`
@@ -314,25 +318,22 @@ export function AgentLibrary({
                       <span>{current ? 'Continue' : 'Chat'}</span>
                     </button>
                   )}
-                  {managed && availability.can_manage && (
+                  {row.flagship && onCustomize && (
                     <button
                       type="button"
-                      className={`showcase-action${enabled ? '' : ' try-card-action-primary'}`}
-                      aria-label={`${enabled ? 'Disable' : 'Enable'} ${row.label} for Chat`}
-                      disabled={disabled || !!saving}
-                      onClick={() => void changeAvailability(row, !enabled)}
+                      className="showcase-action try-card-action-remix"
+                      aria-label={`Customize ${row.label} in the designer`}
+                      disabled={disabled}
+                      onClick={() => onCustomize(row.agent)}
                     >
-                      {saving === row.id
-                        ? 'Saving…'
-                        : enabled
-                          ? 'Disable for Chat'
-                          : 'Enable for Chat'}
+                      <SlidersHorizontal size={13} aria-hidden="true" />
+                      <span>Customize</span>
                     </button>
                   )}
-                  {hasMore && (
+                  {row.id !== autoRoute?.id && (
                     <details className="library-more">
                       <summary aria-label={`More actions for ${row.label}`}>
-                        More actions
+                        More
                       </summary>
                       <div className="library-more-actions">
                         {row.voice && (
@@ -347,29 +348,31 @@ export function AgentLibrary({
                             <span>Voice</span>
                           </button>
                         )}
-                        {row.id !== autoRoute?.id && (
+                        {hasExample && (
                           <button
                             type="button"
-                            className="showcase-action try-card-action-evaluate"
-                            aria-label={`Evaluate ${row.label}`}
-                            onClick={() => onEvaluate(row.id)}
-                          >
-                            <FlaskConical size={13} aria-hidden="true" />
-                            <span>Evaluate</span>
-                          </button>
-                        )}
-                        {row.flagship && onCustomize && (
-                          <button
-                            type="button"
-                            className="showcase-action try-card-action-remix"
-                            aria-label={`Customize ${row.label} in the designer`}
+                            className="showcase-action try-card-action-example"
+                            aria-label={`${liveExamples ? 'Load example prompt for' : 'Try an example with'} ${row.label}`}
                             disabled={disabled}
-                            onClick={() => onCustomize(row.agent)}
+                            onClick={() => onTryExample(row.agent, example)}
                           >
-                            <SlidersHorizontal size={13} aria-hidden="true" />
-                            <span>Customize</span>
+                            <span>
+                              {liveExamples
+                                ? 'Load example prompt'
+                                : 'Try example'}
+                            </span>
+                            <ArrowRight size={13} aria-hidden="true" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          className="showcase-action try-card-action-evaluate"
+                          aria-label={`Evaluate ${row.label}`}
+                          onClick={() => onEvaluate(row.id)}
+                        >
+                          <FlaskConical size={13} aria-hidden="true" />
+                          <span>Evaluate</span>
+                        </button>
                       </div>
                     </details>
                   )}

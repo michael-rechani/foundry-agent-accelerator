@@ -1,5 +1,18 @@
 /* One folded monochrome turn-activity disclosure above each answer: steps,
    earlier answers and execution details. */
+.under-the-hood .reply-details-label,
+.answer-details[open] .reply-details-label,
+.chat-app:not(.under-the-hood)
+  .answer-details:not([open])
+  .turn-activity-summary,
+.chat-app:not(.under-the-hood) .answer-details:not([open]) + .trace-drawer,
+.chat-app:not(.under-the-hood)
+  .answer-details:not([open])
+  ~ .turn-bottom
+  .turn-footer {
+  display: none;
+}
+
 .answer-details {
   margin: 0 0 10px;
   border: 1px solid transparent;

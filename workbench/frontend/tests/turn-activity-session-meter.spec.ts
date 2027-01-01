@@ -143,7 +143,9 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
   const answer = page.locator('.assistant-message').last()
   const details = answer.locator('.answer-details')
   await expect(details).not.toHaveAttribute('open')
-  await expect(details.locator(':scope > summary')).toHaveText(
+  const summary = details.locator(':scope > summary')
+  await expect(summary).toContainText('Reply details')
+  await expect(summary).toContainText(
     'Worked for 4.2s · Used 2 lookups and ran 1 calculation',
   )
 

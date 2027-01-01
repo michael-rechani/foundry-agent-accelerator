@@ -16,6 +16,8 @@ import type { Agent, Config } from './workspace-config'
 export function useChatHistory({
   config,
   conversation,
+  chat,
+  design,
   availableAgents,
   createdAgents,
   setView,
@@ -23,6 +25,8 @@ export function useChatHistory({
 }: {
   config: Config | null
   conversation: Conversation
+  chat: Conversation
+  design: Conversation
   availableAgents: Agent[]
   createdAgents: CreatedAgentState
   setView: (view: View) => void
@@ -129,7 +133,12 @@ export function useChatHistory({
           )
         createdAgents.update(record)
       }
-      conversation.restore(
+      if (data.agent_id !== item.agent_id)
+        throw new Error(
+          'This conversation changed. Refresh history and open it again.',
+        )
+      const target = isDesignerId(data.agent_id) ? design : chat
+      target.restore(
         data.agent_id,
         { id: data.id, _etag: data._etag },
         data.turns,
@@ -155,9 +164,10 @@ export function useChatHistory({
       setSavedChats((previous) =>
         previous.filter((chat) => chat.id !== item.id),
       )
-      if (saved?.id === item.id) {
-        setSaved(null)
-        setDirty(turns.length > 0)
+      for (const target of [chat, design]) {
+        if (target.saved?.id !== item.id) continue
+        target.setSaved(null)
+        target.setDirty(target.turns.length > 0)
       }
       setNotice(
         ownerScoped

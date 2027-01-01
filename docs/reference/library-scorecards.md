@@ -120,7 +120,7 @@ doesn't mean an answer is right. A person still reads each answer against the
 case's `rubric`.
 
 The screen lives in [case_scoring.py](../../workbench/case_scoring.py), and
-`library_checks.py` imports it. The Lab's **Test this draft first** panel scores
+`library_checks.py` imports it. The Lab's **Test draft** action scores
 a draft's answers with the same code, so a drafted case is held to the same
 rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it).
 

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { docsScreenshot, screenshot } from './fixtures'
+import { contrastAgainstBackground } from './helpers/appearance'
 import {
   authorize,
   entraCreatorUser,
@@ -9,6 +10,7 @@ import {
   openSaved,
   operatorKey,
   prepare,
+  prepareForPublication,
   recordFor,
   sample,
   templates,
@@ -22,7 +24,7 @@ test('private presenter mode creates and deletes without a key but still asks fo
   page,
 }) => {
   const state = await openCreation(page, { presenter: true })
-  await prepare(page)
+  await prepareForPublication(page)
   await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)
   await expect(page.locator('.creation-notice')).toContainText(
     'Anyone with access',
@@ -95,13 +97,13 @@ test('local preview rejects a keyless presenter capability', async ({
   )
 })
 
-test('creation is the entry point with four flagship jobs and usable navigation', async ({
+test('Quick start puts the job before optional templates and has usable navigation', async ({
   page,
 }, testInfo) => {
   const state = await openCreation(page)
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       exact: true,
     }),
   ).toBeVisible()
@@ -109,8 +111,13 @@ test('creation is the entry point with four flagship jobs and usable navigation'
     templates.map((item) => item.label),
   )
   await expect(page.locator('.creation-template-group h2')).toHaveText([
-    'Pick a starting point (optional)',
+    'Choose a template (optional)',
   ])
+  const job = page.getByLabel('What should your agent help with?')
+  await expect(job).toBeInViewport()
+  expect((await job.boundingBox())!.y).toBeLessThan(
+    (await page.locator('.creation-template').first().boundingBox())!.y,
+  )
   await expect(
     page
       .getByRole('region', { name: 'Starting templates' })
@@ -124,37 +131,42 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   await expect(page.getByRole('combobox')).toHaveCount(0)
   await expect(page.getByRole('searchbox')).toHaveCount(0)
   await expect(page.locator('.creation-heading')).toContainText(
-    'Pick a ready template or describe your job',
+    'Describe the job to prepare a draft',
   )
   await expect(page.locator('.creation-heading')).not.toContainText(
     'healthcare-administration',
   )
   await expect(page.locator('.creation-steps li')).toHaveText([
-    'Pick a template and job',
-    'Review name, instructions and tools',
-    'Create in Foundry and try it',
+    'Describe the job',
+    'Review draft',
+    'Review and publish',
   ])
   await expect(
-    page.getByRole('button', { name: 'Review setup', exact: true }),
+    page.getByRole('button', { name: 'Prepare draft', exact: true }),
   ).toBeDisabled()
   await expect(
     buildNav(page).getByRole('button', {
-      name: 'Start from a template',
+      name: 'Quick start',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
-    buildNav(page).getByRole('button', { name: /^Published agents\s*0$/ }),
+    buildNav(page).getByRole('button', { name: /^Published\s*0$/ }),
   ).toBeVisible()
   await expect(
-    buildNav(page).getByRole('button', { name: 'Browse agents', exact: true }),
+    buildNav(page).getByRole('button', { name: 'Browse', exact: true }),
+  ).toBeVisible()
+  await openSection(page, 'Chat')
+  await expect(
+    workspaceNav(page).getByRole('button', {
+      name: 'Shared history',
+      exact: true,
+    }),
   ).toBeVisible()
   await openSection(page, 'Developer tools')
-  for (const label of ['Operations', 'Shared history']) {
-    await expect(
-      workspaceNav(page).getByRole('button', { name: label, exact: true }),
-    ).toBeVisible()
-  }
+  await expect(
+    workspaceNav(page).getByRole('button', { name: 'Operations', exact: true }),
+  ).toBeVisible()
   await expect(
     workspaceNav(page).getByRole('button', { name: 'Document reviews' }),
   ).toHaveCount(0)
@@ -170,15 +182,15 @@ test('the Agents group lists the same pages on the catalog and its sub-pages', a
   await openCreation(page, { saved: recordFor('ready') })
   const nav = buildNav(page)
   const labels = await nav.getByRole('button').allTextContents()
-  await nav.getByRole('button', { name: 'Browse agents', exact: true }).click()
+  await nav.getByRole('button', { name: 'Browse', exact: true }).click()
   await expect(page).toHaveURL(/#library$/)
   await expect(nav.getByRole('button')).toHaveText(labels)
   await expect(
-    nav.getByRole('button', { name: 'Browse agents', exact: true }),
+    nav.getByRole('button', { name: 'Browse', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
 
   const published = nav.getByRole('button', {
-    name: /^Published agents\s*1$/,
+    name: /^Published\s*1$/,
   })
   await published.click()
   await expect(page).toHaveURL(/#created$/)
@@ -200,7 +212,7 @@ test('template selection preserves custom input and brings the next step into vi
   )
   await expect(goal).toBeFocused()
   await expect(goal).toBeInViewport()
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeInViewport()
@@ -218,7 +230,7 @@ test('the step indicator, template selection and cost notice guide the create fl
   const first = (await cards.first().locator('strong').textContent()) ?? ''
   await expect(cards.first()).toHaveAttribute('aria-pressed', 'false')
   await expect(page.locator('.creation-help')).toContainText(
-    'Leave unselected to let the Lab match your description',
+    'Select a template to try its example',
   )
 
   await cards.first().click()
@@ -244,11 +256,22 @@ test('the step indicator, template selection and cost notice guide the create fl
       'Triage delayed-order tickets, check stored support plans and refund rules, calculate SLA time open, and draft calm replies.',
     )
   await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('.creation-template-meta').last()).toBeVisible()
+  expect(
+    await contrastAgainstBackground(page, '.creation-template-meta'),
+  ).toBeGreaterThanOrEqual(4.5)
   await docsScreenshot(page, testInfo, 'create-agent-dark.png')
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
   await expect(steps.nth(0)).toHaveAttribute('data-done', 'true')
+  await expect(page.getByRole('button', { name: 'Test draft' })).toHaveCount(0)
+  await expect(
+    page.getByText(/Draft tests require library previews/),
+  ).toBeVisible()
+  await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Review & publish' }).click()
+  await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
   const costs = page.locator('.creation-costs')
   await expect(costs).toContainText('Before you publish')
   await expect(costs).toContainText(/Publishing takes up to \d+ minutes?/)
@@ -264,7 +287,7 @@ test('ambiguous descriptions require a template and preparation creates no agent
   await page
     .getByLabel('What should your agent help with?')
     .fill('Help our fictional team with its work')
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText(
     'Choose the closest prepared template',
   )
@@ -274,7 +297,7 @@ test('ambiguous descriptions require a template and preparation creates no agent
       has: page.getByText('Purchasing & Orders', { exact: true }),
     })
     .click()
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()
@@ -296,7 +319,7 @@ test('publishes reviewed setup, uses its real ID in chat, saves and restores his
   page,
 }, testInfo) => {
   const state = await openCreation(page)
-  await prepare(page)
+  await prepareForPublication(page)
   await expect(page.locator('.creation-explanation')).toContainText(
     'demo-model, chosen for Tool calling.',
   )
@@ -406,11 +429,18 @@ test('local preview prepares all four flagship templates but cannot publish or l
       .getByText('How it works, tools and model', { exact: true })
       .click()
     await expect(
-      page.getByRole('button', { name: 'Create in Foundry', exact: true }),
-    ).toBeDisabled()
+      page.getByRole('button', {
+        name: /Create in Foundry|Review & publish|Test draft/,
+      }),
+    ).toHaveCount(0)
     await expect(
-      page.getByLabel('Operator key', { exact: true }),
-    ).toBeDisabled()
+      page.locator(
+        '.creation-setup input[type="checkbox"], .creation-setup input[type="password"]',
+      ),
+    ).toHaveCount(0)
+    await expect(
+      page.getByText(/Testing, saving and publishing are unavailable/),
+    ).toBeVisible()
     await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
     await expect(page.locator('.creation-explanation')).toContainText(
       `Set by the Lab operator, chosen for ${template.model_profile.label}.`,
@@ -453,7 +483,7 @@ test('incorrect operator key preserves editable setup and does not claim success
   page,
 }) => {
   const state = await openCreation(page)
-  await prepare(page)
+  await prepareForPublication(page)
   await authorize(page, 'incorrect-fictional-key-12345678901234567890')
   await page
     .getByRole('button', { name: 'Create in Foundry', exact: true })
@@ -479,7 +509,7 @@ test('the operator key box says in plain words what the key is and who to ask', 
   page,
 }) => {
   await openCreation(page)
-  await prepare(page)
+  await prepareForPublication(page)
   const box = page.locator('.creation-key')
   await expect(box).toContainText(
     'A shared password for whoever runs this Lab.',
@@ -503,9 +533,9 @@ test('the operator key box says in plain words what the key is and who to ask', 
 test('a refused create request explains itself even when the setup is taller than the window', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 709, height: 560 })
+  await page.setViewportSize({ width: 1440, height: 720 })
   const state = await openCreation(page)
-  await prepare(page)
+  await prepareForPublication(page)
   const workspace = page.locator('main.creation-workspace')
   expect(
     await workspace.evaluate((main) => main.scrollHeight > main.clientHeight),
@@ -530,7 +560,7 @@ for (const rejection of [400, 413]) {
   }) => {
     const state = await openCreation(page)
     state.rejectSetup = rejection
-    await prepare(page)
+    await prepareForPublication(page)
     await authorize(page)
     await page
       .getByRole('button', { name: 'Create in Foundry', exact: true })
@@ -554,7 +584,7 @@ test('signed-in Entra creator creates and deletes without an operator key and sh
   await expect(page.locator('.signed-in-badge')).toContainText('Ada Lovelace')
   await expect(page.locator('.signed-in-role')).toHaveCount(0)
 
-  await prepare(page)
+  await prepareForPublication(page)
   await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)
   await expect(page.locator('.creation-notice')).toContainText(
     'Signed in with Microsoft Entra as Ada Lovelace (ada@contoso.com). No operator key is needed',
@@ -666,6 +696,6 @@ test('signed-in Entra read-only user sees read-only state without broken create 
   )
   await prepare(page)
   await expect(
-    page.getByRole('button', { name: 'Create in Foundry', exact: true }),
+    page.getByRole('button', { name: /Create in Foundry|Review & publish/ }),
   ).toHaveCount(0)
 })

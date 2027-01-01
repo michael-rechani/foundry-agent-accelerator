@@ -289,7 +289,7 @@ test('template cards stay legible in dark mode for every accent', async ({
   const cards = page.locator('.creation-template')
   await expect(cards).toHaveCount(templates.length)
   await expect(
-    page.locator('.creation-template[data-profile] .creation-chip-model'),
+    page.locator('.creation-template .creation-template-meta > span'),
   ).toHaveText(templates.map((item) => `Model: ${item.model_profile.label}`))
   await expect(page.locator('.creation-template-check')).toHaveCount(0)
   for (const accent of ['foundry', 'orchid', 'lagoon']) {
@@ -300,7 +300,7 @@ test('template cards stay legible in dark mode for every accent', async ({
     for (const selector of [
       '.creation-template strong',
       '.creation-template-description',
-      '.creation-chip',
+      '.creation-template-meta',
     ]) {
       expect(
         await contrastAgainstBackground(page, selector),

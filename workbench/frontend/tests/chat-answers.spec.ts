@@ -607,6 +607,7 @@ function Harness() {
         config: null,
         agent: sampleAgent,
         conversation: conversationStub,
+        design: { turns: [], busy: false },
         historyBusy: false,
         isPreview: false,
         presenting: false,

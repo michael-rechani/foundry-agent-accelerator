@@ -13,6 +13,10 @@
   padding-bottom: 24px;
 }
 
+.design-pane-slot:not([hidden]) {
+  display: contents;
+}
+
 .agent-canvas-pane {
   flex: 0 0 clamp(380px, 42%, 520px);
   min-width: 0;

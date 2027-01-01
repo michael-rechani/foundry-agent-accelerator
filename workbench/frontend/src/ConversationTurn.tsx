@@ -534,8 +534,8 @@ export function ConversationTurn({
               className={`routing-pill${turn.result.routing.fallback ? ' is-fallback' : ''}`}
               title={
                 turn.result.routing.fallback
-                  ? `Auto-route triage fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms) instead of a confident specialist match`
-                  : `Auto-route dispatched directly to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
+                  ? `Auto-Route fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms) instead of a confident specialist match`
+                  : `Auto-Route selected ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
               }
             >
               {turn.result.routing.fallback ? (
@@ -578,13 +578,11 @@ export function ConversationTurn({
                     {askedLine(turn, agentLabels)}
                   </span>
                 )}
-                {(turn.result.elapsed_ms / 1000).toFixed(1)}s
-                {usageLabel(turn.result.usage) && (
-                  <span className="hood-only">
-                    {' '}
-                    · {usageLabel(turn.result.usage)}
-                  </span>
-                )}
+                <span className="hood-only">
+                  {(turn.result.elapsed_ms / 1000).toFixed(1)}s
+                  {usageLabel(turn.result.usage) &&
+                    ` · ${usageLabel(turn.result.usage)}`}
+                </span>
               </>
             )}
           </span>
@@ -609,6 +607,7 @@ export function ConversationTurn({
                 size={13}
                 aria-hidden="true"
               />
+              <span className="reply-details-label">Reply details</span>
               <span className="turn-activity-summary">
                 {turnActivitySummary(turn)}
               </span>
@@ -692,6 +691,7 @@ export function ConversationTurn({
                 key={item.label}
                 type="button"
                 className="follow-up"
+                title="Add to your message to edit before sending"
                 disabled={busy}
                 onClick={() => onFollowUp(item.text)}
               >

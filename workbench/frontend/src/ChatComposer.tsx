@@ -253,11 +253,13 @@ export function ChatComposer({
                 ? `Describe how to change ${remixName}...`
                 : plain && turnCount > 0
                   ? 'Reply...'
-                  : plain || clean
-                    ? 'Describe the agent you want to build in plain English...'
-                    : agent && isAutoRouteId(agent.id)
-                      ? 'What can I help with?'
-                      : `Message ${agent?.label || 'your agent'}...`
+                  : turnCount > 0
+                    ? 'Ask a follow-up...'
+                    : plain || clean
+                      ? 'What should your agent do?'
+                      : agent && isAutoRouteId(agent.id)
+                        ? 'What can I help with?'
+                        : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}
           aria-describedby={
@@ -291,13 +293,15 @@ export function ChatComposer({
               <button
                 type="button"
                 className="composer-continue"
-                title="Carries the latest answer into a draft in a new chat, so you can build on it."
+                title="Continue in a new chat: carry the latest answer into a draft in a new chat."
                 aria-label="Continue in a new chat"
                 disabled={busy || historyBusy}
                 onClick={onContinue}
               >
                 <GitBranch size={15} aria-hidden="true" />
-                <span>Continue in a new chat</span>
+                <span className={exceedsLimit ? undefined : 'visually-hidden'}>
+                  Continue in a new chat
+                </span>
               </button>
             )}
             {hint}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronsUpDown, Search, Wand2 } from 'lucide-react'
+import { Check, ChevronsUpDown, Library, Search, Wand2 } from 'lucide-react'
 import type { Agent } from './workspace-config'
 
 // `detail` is only searched; the list shows each agent's description.
@@ -21,6 +21,7 @@ export function AgentSwitcher({
   open,
   onOpenChange: setOpen,
   onChoose,
+  onNewAgent,
   onBrowse,
 }: {
   label: string
@@ -36,6 +37,7 @@ export function AgentSwitcher({
   open: boolean
   onOpenChange: (open: boolean) => void
   onChoose: (id: string) => void
+  onNewAgent?: () => void
   onBrowse: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -44,6 +46,7 @@ export function AgentSwitcher({
   const panel = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const panelId = useId()
+  const ActionIcon = onNewAgent ? Wand2 : Library
 
   useEffect(() => {
     if (!open) return
@@ -76,7 +79,7 @@ export function AgentSwitcher({
     },
     {
       title: 'Ready agents',
-      blurb: 'Live deployed agents in this Lab — ready to chat and save.',
+      blurb: 'Choose a specialist for this conversation.',
       options: visible(ready),
       note: '',
     },
@@ -209,10 +212,12 @@ export function AgentSwitcher({
             className="agent-switcher-browse"
             onClick={() => {
               setOpen(false)
-              onBrowse()
+              if (onNewAgent) onNewAgent()
+              else onBrowse()
             }}
           >
-            <Wand2 size={15} aria-hidden="true" /> New agent
+            <ActionIcon size={15} aria-hidden="true" />
+            {onNewAgent ? 'New agent' : 'Browse agents'}
           </button>
         </div>
       )}

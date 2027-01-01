@@ -27,6 +27,7 @@ import { OperatorKeyField } from './OperatorKeyField'
 import { crumbs } from './navigation'
 import { CreationTaskForm } from './CreationTaskForm'
 import { CreationSetupReview } from './CreationSetupReview'
+import type { SpecTests } from './SpecTestPanel'
 import { CreatedAgentDetail, CreatedAgentList } from './CreatedAgents'
 import './agent-creation.css'
 import type { LibraryCatalogState } from './library-catalog-client'
@@ -45,6 +46,7 @@ export function AgentCreationWorkspace({
   view,
   active,
   hasDesigner,
+  tests,
   chatBusy,
   canChat,
   requestedTemplate,
@@ -58,6 +60,7 @@ export function AgentCreationWorkspace({
   view: 'create' | 'created'
   active: boolean
   hasDesigner: boolean
+  tests?: SpecTests
   chatBusy: boolean
   canChat?: (id: string) => boolean
   requestedTemplate?: {
@@ -76,6 +79,7 @@ export function AgentCreationWorkspace({
   const [draft, setDraft] = useState<AgentDraft | null>(null)
   const [name, setName] = useState('')
   const [instructions, setInstructions] = useState('')
+  const [reviewing, setReviewing] = useState(false)
   // Task instructions accepted while testing a draft, with the template and
   // task they were accepted for. They apply only while both are unchanged.
   const [carried, setCarried] = useState<{
@@ -111,6 +115,8 @@ export function AgentCreationWorkspace({
   const canPublish = canPublishAgent(capability)
   const canManage = canManageAgent(capability)
   const entraAuth = isEntraAuth(capability)
+  const draftTests = capability.reason === 'local_preview' ? undefined : tests
+  const currentStep = !draft ? 0 : reviewing ? 2 : 1
   const carriedApplies =
     !!carried && carried.templateId === templateId && carried.goal === goal
   const createView: 'build' | 'create' = hasDesigner ? 'build' : 'create'
@@ -211,6 +217,7 @@ export function AgentCreationWorkspace({
           'The prepared setup does not match an available template.',
         )
       setDraft(prepared)
+      setReviewing(false)
       setName(prepared.name)
       setInstructions(
         carried && carriedApplies && prepared.template_id === carried.templateId
@@ -387,13 +394,20 @@ export function AgentCreationWorkspace({
       <div className="creation-heading">
         <div>
           <h1>{crumbs[view][1]}</h1>
-          <p>
-            {view === 'create'
-              ? 'Pick a ready template or describe your job. You’ll review the name, instructions, and cost before creating in Foundry.'
-              : canChat
+          {view === 'create' ? (
+            !draft && (
+              <p>
+                Describe the job to prepare a draft. The Lab will match it to a
+                template unless you choose one.
+              </p>
+            )
+          ) : (
+            <p>
+              {canChat
                 ? 'Inspect agents published in this Lab. Enable them for Chat under Browse agents.'
                 : 'Real Microsoft Foundry agents published in this Lab. Open any ready agent in chat or inspect its setup.'}
-          </p>
+            </p>
+          )}
         </div>
         {view === 'created' && (
           <div className="creation-actions">
@@ -431,18 +445,18 @@ export function AgentCreationWorkspace({
           <p>{error}</p>
         </div>
       )}
-      {view === 'create' ? (
-        <>
-          <ol className="creation-steps">
+      {(view === 'create' || draft) && (
+        <div hidden={view !== 'create'}>
+          <ol className="creation-steps" aria-label="Quick start steps">
             {[
-              'Pick a template and job',
-              'Review name, instructions and tools',
-              'Create in Foundry and try it',
+              'Describe the job',
+              draftTests ? 'Edit and test draft' : 'Review draft',
+              ...(canPublish ? ['Review and publish'] : []),
             ].map((label, index) => (
               <li
                 key={label}
-                aria-current={index === (draft ? 1 : 0) ? 'step' : undefined}
-                data-done={index < (draft ? 1 : 0) ? 'true' : undefined}
+                aria-current={index === currentStep ? 'step' : undefined}
+                data-done={index < currentStep ? 'true' : undefined}
               >
                 {label}
               </li>
@@ -455,11 +469,11 @@ export function AgentCreationWorkspace({
               chat only). You can explore templates and prepare a setup, but
               only allowed Entra creators can publish or delete shared agents.
             </p>
-          ) : !capability.enabled ? (
+          ) : !canPublish ? (
             <p className="creation-notice">
               {capability.reason === 'local_preview'
-                ? 'Local preview: prepare a setup only. No model calls, saved agents or Azure publication.'
-                : 'Agent publication is disabled or not connected. You can prepare a setup; an operator must enable creation before it can be published.'}
+                ? 'Local preview: you can prepare and edit a draft. Testing, saving and publishing are unavailable. No model calls are made.'
+                : 'Publishing is unavailable for this account or Lab. You can still prepare and edit a draft.'}
             </p>
           ) : null}
           {templateError ? (
@@ -502,12 +516,27 @@ export function AgentCreationWorkspace({
               pending={pending}
               busy={busy}
               publishEnabled={canPublish}
-              readOnly={readOnlyEntra}
+              tests={draftTests}
+              reviewing={reviewing}
+              onReview={(open) => {
+                setReviewing(open)
+                setConsent(false)
+              }}
+              onAccept={(next) => {
+                setInstructions(next)
+                setTemplateId(draft.template_id)
+                setCarried({
+                  templateId: draft.template_id,
+                  goal,
+                  instructions: next,
+                })
+                setConsent(false)
+              }}
               publishMinutes={Math.ceil(
                 capability.publication_timeout_seconds / 60,
               )}
               validSetup={validSetup}
-              operatorKey={keyInput}
+              operatorKey={view === 'create' && keyInput}
               onChangeTask={() => {
                 setDraft(null)
                 setError('')
@@ -526,8 +555,9 @@ export function AgentCreationWorkspace({
               onCheck={() => void checkSubmission()}
             />
           )}
-        </>
-      ) : (
+        </div>
+      )}
+      {view === 'created' && (
         <>
           {state.error && (
             <p className="creation-error" role="alert">
