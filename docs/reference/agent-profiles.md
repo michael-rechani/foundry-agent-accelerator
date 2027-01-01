@@ -11,7 +11,7 @@ Python. Profiles configure hosted agents in Microsoft Foundry.
 > The live Lab retired the hosted Coordinator agent in favor of streamlined
 > **Auto-Route** (`direct` specialist dispatch, parallel domain-scoped `multi`
 > coordination across 2–3 specialists, and conversational `clarify` turns with
-> one-tap specialist chips; see [architecture](../architecture.md#agent-collaboration)).
+> editable examples; see [architecture](../architecture.md#agent-collaboration)).
 > Coordinator profiles remain supported as an optional reference pattern for
 > custom coordinator deployments and the optional APIM governed review API.
 

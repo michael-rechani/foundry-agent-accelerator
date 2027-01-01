@@ -77,6 +77,7 @@ export function ChatWelcome({
   localPreview = false,
   landing = false,
   importedBlueprint = null,
+  testAction,
   startupFailed = false,
 }: {
   agent?: Agent
@@ -86,6 +87,7 @@ export function ChatWelcome({
   // The default start screen: a plain question box, not an agent page.
   landing?: boolean
   importedBlueprint?: ImportedBlueprint | null
+  testAction?: 'Test draft' | 'Try a message'
   // The Lab settings could not be loaded, so the page is not still connecting.
   startupFailed?: boolean
 }) {
@@ -99,7 +101,9 @@ export function ChatWelcome({
           Loaded from <code>{importedBlueprint.sourceFileName}</code>.{' '}
           {localPreview
             ? 'Review the draft or copy a prompt for a connected Lab.'
-            : 'Ask for a change to see the next draft alongside this chat.'}
+            : testAction
+              ? `Select ${testAction} in the canvas to test without publishing, or tell me what to change.`
+              : 'Ask for a change to see the next draft alongside this chat.'}
         </p>
       </div>
     )
@@ -118,8 +122,20 @@ export function ChatWelcome({
     )
   }
 
+  if (isAutoRouteId(agent?.id)) {
+    return (
+      <div className="chat-welcome simple">
+        <h1>{localPreview ? 'Explore Auto-Route' : 'How can I help?'}</h1>
+        <p className="welcome-subtitle">
+          {localPreview
+            ? 'Pick an example to edit and copy into a connected Lab.'
+            : 'Say hello, or let Auto-Route find the right agents.'}
+        </p>
+      </div>
+    )
+  }
+
   if (landing && agent) {
-    if (isAutoRouteId(agent.id)) return null
     return (
       <div className="chat-welcome simple">
         <h1>{agent.label}</h1>
@@ -163,17 +179,15 @@ export function ChatStarters({
   onPrompt: (text: string) => void
 }) {
   const [chosen, setChosen] = useState<string>()
-  if (!config || !agent || draftMode === 'typed') return null
+  if (!config || !agent || isAutoRouteId(agent.id) || draftMode === 'typed')
+    return null
 
   const isDesigner = isDesignerId(agent.id)
-  const isAuto = isAutoRouteId(agent.id)
   if (isDesigner && imported) return null
 
   const items: readonly { label: string; text: string }[] = isDesigner
     ? DESIGNER_STARTERS
-    : isAuto
-      ? agent.prompts.slice(0, 1)
-      : agent.prompts
+    : agent.prompts
   if (!items.length) return null
 
   return (
@@ -193,7 +207,7 @@ export function ChatStarters({
             }}
           >
             {selected && <Check size={14} aria-hidden="true" />}
-            <span>{isAuto ? `Example: ${item.label}` : item.label}</span>
+            <span>{item.label}</span>
           </button>
         )
       })}

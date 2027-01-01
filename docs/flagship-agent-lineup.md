@@ -29,12 +29,11 @@ nothing is approved, waived, paid, ordered, or sent automatically.
 | 3 | **Document Assistant** (`document-intake`) | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`, no container) | [document-intake.txt](demo-inputs/document-intake.txt) | **Chat / Docs** | Zero external tools — grounded policy/document Q&A and structured extraction with exact citations and explicit blank (`null`) missing fields | Reviewers confirm superseding policies, supply missing values, and decide downstream updates; never guesses or submits. |
 | 4 | **Purchasing & Orders** (`purchasing-order-assistant`) | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`) | [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt) | **Chat + Voice Live** | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` (exact `Decimal` discount, tax-before-shipping, budget, and split-order check) via private MCP / packaged runtime | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes; refuses split-order circumvention and labels requests `UNSENT DRAFT`. |
 
-With at least two eligible specialists enabled, **Agents > Browse** offers
-**Auto-Route**, which replaced the retired hosted Coordinator
-agent. Auto-Route dispatches `direct` to the matching specialist, fans out in
-parallel with domain-scoped `multi` directives across 2–3 specialists when a
-prompt spans domains, or replies with a conversational `clarify` turn and
-one-tap specialist chips when a prompt is broad or ambiguous.
+With at least two eligible specialists enabled, Chat starts on **Auto-Route**,
+which replaced the hosted Coordinator. It can reply to a greeting or ask
+for missing details (`clarify`), dispatch to one specialist (`direct`), or
+coordinate 2–3 in parallel (`multi`). **Built-in examples** loads editable
+prompts for enabled flagships without leaving Auto-Route.
 
 All tool-calling flagships run fixed lookup fixtures and deterministic
 calculators inside the packaged hosted runtime (`workbench/agent_runtime/demo_tools.py`)

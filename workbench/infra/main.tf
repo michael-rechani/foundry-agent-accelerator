@@ -89,7 +89,7 @@ variable "visible_agents" {
 variable "default_agent" {
   type        = string
   default     = null
-  description = "ID of the visible agent the Lab opens first. Null means the first entry in visible_agents."
+  description = "Visible agent ID to prefer when Auto-Route is unavailable. Null selects the first entry in visible_agents. Chat skips disabled agents."
   validation {
     condition     = var.default_agent == null ? true : contains(var.visible_agents, var.default_agent)
     error_message = "The default agent must be visible in the workbench."

@@ -110,20 +110,52 @@ describe('validAutoRoute', () => {
 })
 
 describe('auto-route helpers', () => {
-  it('builds a synthetic Auto-route descriptor with combined specialist starters when enabled', () => {
-    const agent = buildAutoRouteAgent(baseConfig())
+  it('offers one built-in example per target and keeps both demo tasks within the triage excerpt', () => {
+    const agent = buildAutoRouteAgent(baseConfig(), [
+      coordinator,
+      {
+        ...specialistA,
+        prompts: [
+          ...specialistA.prompts,
+          { label: 'Another invoice', text: 'Check INV-2' },
+        ],
+      },
+      specialistB,
+    ])
     assert.ok(agent)
     assert.equal(agent.id, AUTO_AGENT_ID)
     assert.equal(agent.label, 'Auto-Route')
     assert.equal(agent.description, AUTO_ROUTE_DESCRIPTION)
     assert.equal(isAutoRouteId(agent.id), true)
     assert.equal(isAutoRouteId('finance-contract-control'), false)
-    assert.deepEqual(
-      agent.prompts.map((item) => item.label),
-      ['Check invoice', 'Extract fields'],
-    )
+    assert.deepEqual(agent.prompts, [
+      { label: specialistA.label, text: 'Check INV-1' },
+      { label: specialistB.label, text: 'Extract FORM-1' },
+    ])
+    assert.ok(agent.routingExample.length <= 400)
+    assert.match(agent.routingExample, /STMT-4418/)
+    assert.match(agent.routingExample, /meeting note/)
+    assert.doesNotMatch(agent.routingExample, /Northwind|Chairs/)
     assert.match(agent.guidance?.delegation ?? '', /Finance & contract control/)
     assert.match(agent.guidance?.delegation ?? '', /Document & form extraction/)
+  })
+
+  it('waits for every eligible agent and never labels a published agent as built-in', () => {
+    const first = { ...specialistA, id: 'created-first' }
+    const second = { ...specialistB, id: 'created-second' }
+    const config = baseConfig({
+      auto_route: {
+        enabled: true,
+        id: 'auto',
+        label: 'Auto-Route',
+        targets: [first.id, second.id],
+      },
+    })
+    assert.equal(buildAutoRouteAgent(config, [specialistA, first]), undefined)
+    const agent = buildAutoRouteAgent(config, [specialistA, first, second])
+    assert.ok(agent)
+    assert.deepEqual(agent.prompts, [])
+    assert.equal(agent.routingExample, 'Check INV-1')
   })
 
   it('returns undefined when auto_route is disabled or missing', () => {
@@ -152,7 +184,7 @@ describe('auto-route helpers', () => {
       phase: 'routing',
       detail: 'Choosing the best specialist...',
     })
-    assert.equal(routingStatusLabel(routing!), 'Finding the right specialist…')
+    assert.equal(routingStatusLabel(routing!), 'Reading your message…')
 
     const routed = parseRoutingStatus({
       phase: 'routed',
@@ -232,7 +264,7 @@ describe('auto-route helpers', () => {
       triage_ms: 25,
     })
     assert.equal(clarify?.action, 'clarify')
-    assert.equal(routingPillText(clarify!), 'Asked for clarification')
+    assert.equal(routingPillText(clarify!), 'No specialist called')
 
     const clarifyStatus = parseRoutingStatus({
       phase: 'routed',
@@ -242,10 +274,7 @@ describe('auto-route helpers', () => {
       fallback: false,
       elapsed_ms: 25,
     })
-    assert.equal(
-      routingStatusLabel(clarifyStatus!),
-      'Asking a clarifying question…',
-    )
+    assert.equal(routingStatusLabel(clarifyStatus!), 'Replying in chat…')
 
     const multi = parseRoutingInfo({
       mode: 'auto',

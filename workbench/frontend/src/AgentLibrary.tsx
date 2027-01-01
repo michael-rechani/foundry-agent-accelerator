@@ -102,8 +102,8 @@ export function AgentLibrary({
       ? [
           {
             id: autoRoute.id,
-            label: 'Auto-Route',
-            description: 'Let the Lab choose a specialist for your question.',
+            label: autoRoute.label,
+            description: autoRoute.description,
             kind: '',
             icon: Sparkles,
             voice: false,

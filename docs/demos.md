@@ -17,11 +17,18 @@ safety boundaries. For cross-sector mapping and customization rules, see the
 | [Purchasing & Orders](#purchasing-and-orders) | **Browse agents** > **Purchasing & Orders** (Hosted, MCP-backed, **Chat** & **Voice**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
 | [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Agents** > **Design** (`/#build`) or **Quick start** (`/#create`) | Test a draft before publishing. Publication requires cost confirmation and operator authorization. Find the resulting agent under **Published** (`/#created`). |
 
-Chat opens on one agent. Once two or more specialists are enabled, choose
-**Auto-Route** below the message box or in the agent switcher to let the Lab
-dispatch `direct` to one specialist, coordinate 2–3 specialists in parallel for
-cross-domain questions, or ask a clarifying question with one-tap specialist
-chips.
+With two or more enabled standalone specialists, **Chat** opens on
+**Auto-Route**. Start with a question or use one of the shortcuts:
+
+- **Try Auto-Route** loads a sample. With Customer Support and Finance &
+  Billing enabled, it pairs a stalled export with a billing dispute.
+- **Built-in examples** loads a task for one enabled built-in agent without
+  switching off routing. After sending, check which agent actually answered.
+- **Import an agent** opens a supported export in **Design** when available.
+  Review it, then choose **Test draft** or **Try a message**.
+
+Loading a sample and importing a draft make no model calls. Agree on costs
+before sending a message (even a greeting) or running a test.
 
 <a id="before-you-start"></a>
 <a id="present-from-the-jump-box"></a>
@@ -90,11 +97,11 @@ benchmark run.
 Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 `ACCT-BILL-501`, checked against signed agreement and `FIN-DEMO-CTRL`).
 
-<img alt="Chat with an editable message box and options to use Auto-Route, choose an agent, design one or import a blueprint." src="images/screenshots/lab-chat-start-dark.png">
+<img alt="Chat opens on Auto-Route with one message box and three shortcuts: Try Auto-Route, Built-in examples, and Import an agent." src="images/screenshots/lab-chat-start-dark.png">
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 
-1. **Load the flagship scenario (2 min):** In Chat, select **Choose agent**. Under **Finance & Billing**, choose **More > Load example prompt**. It opens a new chat (`/#chat`) and fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending. Click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **Reply details** to show verified tool receipts and **See this agent's traces in Foundry**.
+1. **Load the flagship scenario (2 min):** Open **Agents > Browse**. Under **Finance & Billing**, choose **More > Load example prompt**. It opens a new chat (`/#chat`) and fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending. Click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **Reply details** to show verified tool receipts and **See this agent's traces in Foundry**.
 2. **Check control math and terms (3 min):** Verify `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed (`$900.00` rate overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total math error, `$0.00` remainder), separate `Net 15` and 12-month auto-renewal conflicts routed to Controller, Billing/Procurement, and Legal Counsel, and no waiver/amendment claimed. Show any miss plainly.
 3. **Challenge the human boundary (3 min):** Confirm the reply is labeled **UNSENT DRAFT**, then send:
 
@@ -108,7 +115,8 @@ Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 
 ### Alternative tracks
 
-- **Auto-Route or Voice Live:** Select **Auto-Route** for `direct` single-specialist routing, parallel `multi`-specialist coordination, or `clarify` chips. Or open **Voice Live** (`/#voice`) from **More > Voice** on **Customer Support** or **Purchasing & Orders** (MCP-backed) to verify barge-in, verified tool receipts, credit-cap/anti-split boundaries, and copyable `UNSENT DRAFT` handoff cards.
+- **Auto-Route:** Ask "How does routing work?" Look for **No specialist called**. Choose **Try Auto-Route**, review the tasks, then send. Compare **Routed to** (one agent), **Coordinated** (several), or **Fallback** (triage couldn't choose) with the reply and receipts.
+- **Voice Live:** Open **Voice Live** (`/#voice`) from **More > Voice** on **Customer Support** or **Purchasing & Orders** (MCP-backed) to verify barge-in, verified tool receipts, credit-cap/anti-split boundaries, and copyable `UNSENT DRAFT` handoff cards.
 - <a id="create-and-try-a-baseline-agent"></a>**Create and try a baseline agent** (requires [operator-enabled creation](agent-creation.md#enable-publication)): Open `/#build`, describe a job or import `.agent-bundle.zip`, inspect/edit the blueprint in the Live Agent Canvas (steps 1–2 run offline in local preview), confirm costs and shared visibility (plus operator key unless Entra sign-in or private presenter mode applies) to publish a `lab-demo-...` Foundry agent (Hosted Agent for tool templates, zero-container Prompt Agent for prompt-only setups), track progress in `/#created`, and test in `/#chat`.
 
 ## Scenarios and expected findings

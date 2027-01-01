@@ -228,12 +228,10 @@ export default function ChatWorkspace() {
     ? availableAgents.filter((item) => enabledIds.has(item.id))
     : availableAgents
   const autoRouteAgent = buildAutoRouteAgent(config, chatAgents)
-  // Chat starts with one agent; Auto-Route is an explicit choice so enabling
-  // more agents never switches people out of basic chat.
   const defaultTryAgent =
+    autoRouteAgent?.id ??
     chatAgents.find((item) => item.id === config?.default_agent)?.id ??
-    chatAgents[0]?.id ??
-    autoRouteAgent?.id
+    chatAgents[0]?.id
   const autoRouteNote =
     availability && !autoRouteAgent
       ? !availability.storage_available
@@ -581,7 +579,8 @@ export default function ChatWorkspace() {
       return
     }
     const start = () => {
-      resetConversation(agentId)
+      // New chat follows availability until the user chooses an agent or starts a draft.
+      resetConversation(fromNewChatButton ? '' : agentId)
       // The sidebar button can be pressed from any view, so land in the box.
       if (focusEditor) setTimeout(() => editor.current?.focus(), 0)
     }
@@ -722,14 +721,16 @@ export default function ChatWorkspace() {
       const load = () => {
         resetConversation(designer.id)
         design.setImportedBlueprint(imported)
-        setNotice(`Imported "${imported.spec.name}" ready to remix.`)
+        setNotice(
+          `Imported "${imported.spec.name}" as a draft. Nothing was published.`,
+        )
         setTimeout(() => editor.current?.focus(), 0)
       }
       confirmClear(
         design,
-        `Import "${imported.spec.name}" into a new chat?`,
-        'Import blueprint',
-        'Importing opens a new remix chat with this blueprint loaded in the Live Agent Canvas.',
+        `Replace your design with "${imported.spec.name}"?`,
+        'Import draft',
+        'This opens the imported draft in Design. Your Chat stays as it is.',
         load,
       )
     } catch (caught) {
@@ -1039,7 +1040,18 @@ export default function ChatWorkspace() {
               : undefined
           }
           onChoose={(id) => {
-            if (id !== selected) newChat(id)
+            if (id === selected) return chat.pinSelection()
+            if (
+              autoRouteAgent &&
+              ((id === autoRouteAgent.id && !isPreview) ||
+                (selected === autoRouteAgent.id &&
+                  chatAgents.some((item) => item.id === id))) &&
+              chat.changeEmptyChatAgent(id)
+            ) {
+              requestAnimationFrame(() => editor.current?.focus())
+              return
+            }
+            newChat(id)
           }}
           onSave={() => void saveChat()}
           onExport={exportChat}
@@ -1515,22 +1527,10 @@ export default function ChatWorkspace() {
           presenting={presenting}
           clean={clean}
           agentLabels={agentLabels}
-          landing={
-            view === 'chat' &&
-            (selected === defaultTryAgent || selected === autoRouteAgent?.id)
-          }
+          landing={view === 'chat' && selected === defaultTryAgent}
           onOpenLibrary={() => setView('library')}
-          onAutoRoute={
-            autoRouteAgent && defaultTryAgent
-              ? () => {
-                  const next =
-                    selected === autoRouteAgent.id
-                      ? defaultTryAgent
-                      : autoRouteAgent.id
-                  chat.changeEmptyChatAgent(next)
-                  requestAnimationFrame(() => editor.current?.focus())
-                }
-              : undefined
+          autoRoute={
+            selected === autoRouteAgent?.id ? autoRouteAgent : undefined
           }
           onDesign={designer ? () => openBuild('build') : undefined}
           availabilityNotice={

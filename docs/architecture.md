@@ -13,7 +13,7 @@ design reference.
 | Component | What it does | Important boundary |
 | --- | --- | --- |
 | Foundry project | Holds model deployments, connections, and agent endpoints in `hosted-agents-dev`, with Terraform-managed `lab-baseline` RAI policy ([`guardrails.tf`](../terraform/guardrails.tf)). | A project isn't an agent; endpoint routes pick the active version. Live dev probes confirmed direct jailbreaks were blocked (`content_filtered`, HTTP 400) and benign phrasing passed (`200`). The document shield does not automatically cover every indirect injection path ([governance](governance.md)). |
-| Flagship & prebuilt agents | **Basic Chat** calls one selected agent by default. Optional **Auto-Route** triages an excerpt of up to 400 characters to choose a specialist, dispatch to 2–3 in parallel, or ask for clarification. The four flagships are three Hosted Agents and one native Prompt Agent; see the [agent names](README.md#agent-names). | Specialists never call each other or write to customer systems. The [Coordinator](reference/agent-profiles.md) is a reference pattern, not part of the live Lab. |
+| Flagship & prebuilt agents | Chat starts with **Auto-Route** when at least two standalone specialists are enabled. Choosing a specific agent bypasses triage. The four flagships are three Hosted Agents and one native Prompt Agent; see the [agent names](README.md#agent-names). | Specialists never call each other or write to customer systems. The [Coordinator](reference/agent-profiles.md) is a reference pattern, not part of the live Lab. |
 | The Lab | Browser chat (live SSE streaming, Auto-Route, Voice Live, **Agents** Live Agent Canvas + `.agent-bundle.zip` import/remix), private JSON-RPC 2.0 MCP tool plane (`POST /api/mcp`, `GET /api/mcp/tools`), live dependency probes (`GET /api/health/dependencies?refresh=1`), and opt-in publishing from `workbench/`. | Accepts only the configured catalog with zero browser Azure credentials. [Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) is on by default in Terraform (`entra_auth_enabled = true`). It adds per-user sign-in, creator allowlists, and owner-scoped saved history, while created-agent setups stay shared. With sign-in off, records are shared. |
 | Azure Cosmos DB | Stores Lab-owned conversations and created-agent metadata in database `workbench`, container `conversations`. | Separate from Foundry-owned data; Lab records expire via 30-day TTL. |
 | Private network | Workload and management VNets, private endpoints, private DNS, and an approved source subnet. | Managed services sit behind private endpoints (diagram boxes are logical, not VNet-injected). |
@@ -100,7 +100,7 @@ Orders**) via **Auto-Route** or explicit selection. Created agents use the
 silently delegating to prebuilt specialists).
 
 - **Streamlined Auto-Route (active):** With **Auto-Route** selected
-  (`agent_id: "auto"`), Container Apps sends a bounded excerpt (`<= 400` chars)
+  (`agent_id: "auto"`), Container Apps sends up to 400 characters from the latest user message
   to `WORKBENCH_TRIAGE_MODEL` (opt-in `cost`-mode `model-router-triage`, default
   timeout `20s` via `WORKBENCH_TRIAGE_TIMEOUT_SECONDS`). On a Model Router the call
   is pinned to `gpt-4.1-mini` (`WORKBENCH_TRIAGE_ROUTER_MODELS`; empty turns it off)
@@ -108,8 +108,8 @@ silently delegating to prebuilt specialists).
   The model returns a strict allowlisted JSON decision:
   - `direct` — dispatches full prompt/evidence to one specialist over Private Endpoint via live SSE (zero Coordinator hop, 1× evidence tokens).
   - `multi` — invokes 2–3 specialists concurrently with domain-scoped directives, merges verified tool receipts, and returns attributed `### <Specialist>` sections.
-  - `clarify` — replies conversationally without invoking a specialist, showing one-tap specialist chips.
-  - `fallback` — deterministically routes to the first visible specialist on triage timeout, budget refusal, or invalid JSON.
+  - `clarify` — uses the triage response to greet the user, explain the Lab, or ask for missing details. No specialist is called. The latest reply offers editable examples and import when available.
+  - `fallback` — deterministically routes to the first eligible enabled specialist on triage timeout, budget refusal, or invalid JSON.
 - **Optional Coordinator pattern (retired in live Lab; reference pattern):** A
   hosted coordinator owns the conversation and invokes specialists as tools
   ([coordinator profiles](reference/agent-profiles.md)).
@@ -198,7 +198,7 @@ pilot is turned on.
 
 ## Chat and delegation
 
-<img alt="How a chat request flows with live Server-Sent Events (SSE) streaming and Auto-Route intent triage, in eight numbered steps: the browser posts to /api/reviews with Accept: text/event-stream or JSON fallback (1); after pre-flight admission checks, the live Lab runs an explicit agent or Auto-Route (bounded prompt excerpt sent to a triage model to pick direct specialist dispatch, parallel domain-scoped multi-specialist coordination, or a conversational clarify turn with one-tap specialist chips) with store=false (2–3), while the lower band shows the optional legacy Coordinator reference path (4–5); Container Apps applies X-Accel-Buffering: no, bounds response size, sends 15-second keepalives, and streams SSE start, status, delta, and done events (or JSON fallback) to the browser without saving (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates Cosmos DB history with managed identity (8), shared without sign-in, or per-user with Entra sign-in." src="images/lab-request-flow-dark.svg">
+<img alt="How a chat request flows with live Server-Sent Events (SSE) streaming and Auto-Route intent triage, in eight numbered steps: the browser posts to /api/reviews with Accept: text/event-stream or JSON fallback (1); after pre-flight admission checks, the live Lab runs an explicit agent or Auto-Route (bounded prompt excerpt sent to a triage model to pick direct specialist dispatch, parallel domain-scoped multi-specialist coordination, or a conversational reply without a specialist) with store=false (2–3), while the lower band shows the optional legacy Coordinator reference path (4–5); Container Apps applies X-Accel-Buffering: no, bounds response size, sends 15-second keepalives, and streams SSE start, status, delta, and done events (or JSON fallback) to the browser without saving (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates Cosmos DB history with managed identity (8), shared without sign-in, or per-user with Entra sign-in." src="images/lab-request-flow-dark.svg">
 
 [View full size](images/lab-request-flow-dark.svg) · [Edit the SVG template](images/lab-request-flow.template.svg)
 

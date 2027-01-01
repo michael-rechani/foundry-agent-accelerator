@@ -15,6 +15,7 @@ Run from the repository root: PYTHONPATH=workbench python workbench/tests/browse
 import asyncio
 import datetime
 import ipaddress
+import json
 import logging
 import os
 import sys
@@ -45,6 +46,15 @@ FINAL_REPLY = FIRST_DELTA + "to the regional duty manager."
 class GatewayWithoutAzureProbe(FoundryGateway):
     async def check(self, agents, timings=None):
         """The startup probe signs in to Azure. This server never does."""
+
+    async def classify_intent(self, model, instructions, excerpt, **kwargs):
+        """Script the triage model as well as the specialist stream."""
+        if "Northwind Logistics" in excerpt:
+            return json.dumps({"agent_id": "customer-support-escalation", "readiness": "ready", "confidence": "high"})
+        return json.dumps({
+            "agent_id": "unclear", "readiness": "needs_clarification", "confidence": "high",
+            "clarifying_question": "Hi! What would you like to try?",
+        })
 
 
 class ScriptedModelStream:
@@ -135,6 +145,7 @@ def main():
         settings = Settings(
             "private", "https://example.services.ai.azure.com/api/projects/test", (HOST,), (origin,), session_warm=False,
             creation=CreationSettings(private_presenter_mode=True),
+            triage_model="scripted-triage",
             lab_evaluations_enabled=os.environ.get("E2E_LAB_EVALUATIONS_ENABLED") == "true",
             lab_evaluation_runs_dir=str(Path(folder) / "evaluations"),
         )

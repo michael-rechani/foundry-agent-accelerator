@@ -55,14 +55,14 @@ customer isolation.
 - Benchmark agents and model setups on the same test set, then compare 2 to 4
   saved runs for checked results, latency, and estimated cost. Saved
   runs expire after 30 days. See [Lab evaluations](lab-evaluations.md).
-- Chat with enabled flagship or Lab-published specialists. Operators opt in
-  agents from **Browse agents**; with two or more enabled standalone
-  specialists users can select **Auto-Route**
-  in `#chat`, streaming replies and folded tool activity live over Server-Sent
-  Events (with JSON fallback). Auto-Route triages a bounded excerpt (`<= 400`
-  chars, optionally backed by `cost`-mode `model-router-triage`) to dispatch
-  `direct`, parallel domain-scoped `multi` coordination, or a `clarify` turn
-  with one-tap specialist chips. Every reply displays a default-visible
+- Chat opens on **Auto-Route** when operators enable at least two standalone
+  specialists in **Browse agents**. Start a conversation, try an editable
+  example, or import a draft into Design. The header still lets you choose
+  an enabled flagship or Lab-published agent directly. Chat streams replies
+  over Server-Sent Events (with JSON fallback). Auto-Route reads up to 400
+  characters of the latest message (optionally using `cost`-mode
+  `model-router-triage`). It can call one agent (`direct`), coordinate several
+  in parallel (`multi`), or reply without a specialist (`clarify`). Replies show a
   `model-router → <actual served model>` badge when routing is reported, and
   each flagship card offers a **Customize** action to open and remix the agent
   in the Live Agent Canvas.

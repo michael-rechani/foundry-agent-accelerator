@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, type ReactNode, type RefObject } from 'react'
 import type { ChatFailure } from './chat-failure'
 import { ChatError } from './ChatError'
 import { UserMessage } from './UserMessage'
@@ -8,7 +8,7 @@ import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
 import type { DemoScenario } from './demo-scenarios'
 import { DemoBrief, DemoRunGuide } from './DemoBrief'
-import { clarifyFollowUps, followUpsFor } from './follow-ups'
+import { followUpsFor } from './follow-ups'
 import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
 import { liveToolLabel } from './answer-steps'
@@ -46,6 +46,7 @@ export function ChatMessages({
   onRate,
   onTryAgain,
   onFollowUp,
+  clarifyActions,
   onDismissError,
   onRetry,
   templates,
@@ -83,6 +84,7 @@ export function ChatMessages({
   onRate: (index: number, rating: Rating | undefined) => void
   onTryAgain?: () => void
   onFollowUp?: (text: string) => void
+  clarifyActions?: ReactNode
   onDismissError: () => void
   onRetry?: () => void
   templates?: { id: string; label: string }[]
@@ -199,17 +201,11 @@ export function ChatMessages({
               followUps={
                 turn.recorded
                   ? []
-                  : turn.result.routing?.action === 'clarify'
-                    ? clarifyFollowUps(
-                        config?.agents ?? [],
-                        config?.auto_route?.targets,
-                      )
-                    : followUpsFor(
-                        turn.result.routing
-                          ? turn.result.routing.target_agent_id
-                          : agent?.id,
-                      )
+                  : followUpsFor(
+                      turn.result.routing?.target_agent_id ?? agent?.id,
+                    )
               }
+              clarifyActions={turn.recorded ? undefined : clarifyActions}
               onFollowUp={onFollowUp}
             />
           ))}
