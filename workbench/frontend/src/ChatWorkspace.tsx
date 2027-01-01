@@ -65,7 +65,10 @@ import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
 import { ArchitectureFlowView } from './architecture/ArchitectureFlowView'
-import { buildLiveHealthOverview } from './architecture/troubleshooting'
+import {
+  buildLiveHealthOverview,
+  findMeasurementByTarget,
+} from './architecture/troubleshooting'
 import { VoiceLiveWorkspace } from './voice/VoiceLiveWorkspace'
 import { isPreviewId, previewTemplateId } from './library-catalog'
 import { isDesignerId } from './agent-designer'
@@ -1111,8 +1114,13 @@ export default function ChatWorkspace() {
                 )}
                 {benchmarkDraft.version ? ` v${benchmarkDraft.version}` : ''}
               </strong>
-              {' · '}Questions and configuration stay in memory in this tab
-              only.
+              {/* Said once, where questions and configuration are edited, not on every Benchmarks page. */}
+              {setupViews.includes(view) && (
+                <>
+                  {' · '}Questions and configuration stay in memory in this tab
+                  only.
+                </>
+              )}
             </div>
           )}
         {(view === 'evaluate' ||
@@ -1544,6 +1552,9 @@ export default function ChatWorkspace() {
           onContinue={() => setContinuing(true)}
           onOpenRates={() => setView('performance')}
           onInspectTrace={inspectTrace}
+          canInspectTrace={(reference) =>
+            !!findMeasurementByTarget(measurements, reference)
+          }
           templates={library.catalog?.templates}
           onCreateFromTemplate={
             config?.agent_creation && !readOnlyEntra

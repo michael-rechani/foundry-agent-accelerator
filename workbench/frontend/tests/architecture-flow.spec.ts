@@ -1231,7 +1231,7 @@ test('Copy diagnostic report stays uncopied and shows an error-tone toast when c
   await monitor.expectClean()
 })
 
-test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep-link directly to the live fault or reply', async ({
+test('One-click Watch this request, Diagnose on live map, and RequestLog Trace deep-link directly to the live fault or reply', async ({
   page,
 }) => {
   const monitor = await attachStrictCspAndMonitors(page)
@@ -1248,16 +1248,16 @@ test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep
           status: 'completed',
           agent: 'customer-support-escalation-agent',
           text: 'Ticket escalated to Tier 2.',
-          elapsed_ms: 1420,
+          elapsed_ms: 4500,
           routing: {
             mode: 'direct',
             targets: ['customer-support-escalation'],
             reason: 'Escalation request matched support specialist.',
           },
           timings: {
-            total_ms: 1420,
+            total_ms: 4500,
             triage_ms: 310,
-            specialist_ms: 1050,
+            specialist_ms: 4080,
           },
           model_observation: {
             deployment: 'model-router',
@@ -1276,6 +1276,21 @@ test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep
       })
       return
     }
+    if (calls === 3) {
+      await route.fulfill({
+        status: 200,
+        json: {
+          request_id: 'req-zero-trace-3',
+          status: 'completed',
+          agent: 'customer-support-escalation-agent',
+          text: 'Fast reply.',
+          elapsed_ms: 1,
+          receipts: [],
+          timings: { total_ms: 0, triage_ms: 0, specialist_ms: 0 },
+        },
+      })
+      return
+    }
     await route.fulfill({
       status: 429,
       contentType: 'application/json',
@@ -1286,7 +1301,7 @@ test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep
     })
   })
 
-  // 1. Send a successful turn and click "See on live map" on the chat reply
+  // 1. Send a successful turn and click "Watch this request" on the chat reply
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Escalate account 404 to Tier 2')
@@ -1295,8 +1310,8 @@ test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep
     'Ticket escalated to Tier 2.',
   )
 
-  await page.locator('.assistant-message details summary').first().click()
-  await page.getByRole('button', { name: 'See on live map' }).click()
+  // The button sits in the reply's footer, visible without opening the "Worked for" drawer.
+  await page.getByRole('button', { name: 'Watch this request' }).click()
   await expect(page.locator('.arch-explorer')).toBeVisible()
   await expect(page.locator('.arch-hud')).toContainText(
     'Healthy end-to-end reply',
@@ -1305,16 +1320,62 @@ test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep
     page.getByRole('button', { name: 'Copy ref', exact: true }),
   ).toHaveAttribute('title', /req-ok-trace-1/)
   await expect(page.locator('.arch-sim-badge')).toHaveCount(0)
+  await expect(page.locator('.arch-hud-replay')).toContainText(
+    'Packet speed is illustrative, not measured; the recorded stages below play at their recorded durations. Recorded in this tab: reply',
+  )
+  await expect(page.locator('.arch-hud-replay')).toContainText(
+    '(Triage 0.3s · Specialist 4.1s)',
+  )
 
-  // Clicking the same See on live map button a second time still re-triggers cleanly
+  // The server-recorded stages play for their recorded durations, can be paused, and finish.
+  const strip = page.locator('.arch-stage-strip')
+  await expect(strip.locator('.arch-stage-row')).toHaveText([
+    /Triage\s*0\.3s/,
+    /Specialist\s*4\.1s/,
+    /Other server time\s*0\.1s/,
+  ])
+  await expect(strip).toContainText(
+    'Other server time has no recorded position, so it isn’t played.',
+  )
+  await strip.getByRole('button', { name: 'Pause stages' }).click()
+  await expect(strip.getByRole('status')).toHaveText(
+    /^Paused during (Triage|Specialist)\.$/,
+  )
+  await page.waitForTimeout(1600)
+  await expect(strip.getByRole('status')).toHaveText(/^Paused during/)
+  await strip.getByRole('button', { name: 'Resume stages' }).click()
+  await expect(strip.getByRole('status')).toHaveText(
+    'Played 4.4s of recorded stages.',
+    { timeout: 10_000 },
+  )
+  await expect(
+    strip.getByRole('button', { name: 'Play stages again' }),
+  ).toBeVisible()
+  expect(
+    await page.evaluate(
+      () => document.querySelectorAll('.arch-explorer [style]').length,
+    ),
+  ).toBe(0)
+
+  // With reduced motion the stages are shown still until asked to play.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await followLink(page, '#chat')
-  await page.getByRole('button', { name: 'See on live map' }).click()
+  await page.getByRole('button', { name: 'Watch this request' }).click()
   await expect(page.locator('.arch-hud')).toContainText(
     'Healthy end-to-end reply',
   )
   await expect(
     page.getByRole('button', { name: 'Copy ref', exact: true }),
   ).toHaveAttribute('title', /req-ok-trace-1/)
+  await expect(strip.getByRole('status')).toHaveText(
+    'Shown without motion. Play runs each stage for its recorded duration.',
+  )
+  await strip.getByRole('button', { name: 'Play at recorded speed' }).click()
+  await expect(strip.getByRole('status')).toHaveText(
+    'Played 4.4s of recorded stages.',
+    { timeout: 10_000 },
+  )
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
 
   // 2. Return to chat, trigger a 429 error, and click "Diagnose on live map"
   await followLink(page, '#chat')
@@ -1335,6 +1396,10 @@ test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep
   await expect(
     page.getByRole('button', { name: 'Copy ref', exact: true }),
   ).toHaveAttribute('title', /req-err-trace-2/)
+  // A failed request has no stage timings, so nothing plays as if it were measured.
+  await expect(page.locator('.arch-stage-missing')).toHaveText(
+    'The server reported no stage timings for this request, so there is nothing to play at recorded speed.',
+  )
 
   // 3. Open Request Log (inside Developer tools) and click "Trace" on the first (ok) row
   const devTools = hoodSwitch(page)
@@ -1354,6 +1419,25 @@ test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep
   await expect(
     page.getByRole('button', { name: 'Copy ref', exact: true }),
   ).toHaveAttribute('title', /req-ok-trace-1/)
+
+  await followLink(page, '#chat')
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Check a quick reply')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await page
+    .locator('.assistant-message', { hasText: 'Fast reply.' })
+    .getByRole('button', { name: 'Watch this request' })
+    .click()
+  await expect(strip.getByRole('status')).toHaveText(
+    'Played 0.0s of recorded stages.',
+  )
+  expect(
+    await strip
+      .locator('.arch-stage-bar')
+      .evaluateAll((bars) => bars.map((bar) => bar.getAttribute('width'))),
+  ).toEqual(['0', '0'])
+
   await monitor.expectClean({
     allowExpectedHttp:
       /^Failed to load resource: the server responded with a status of 429\b/,

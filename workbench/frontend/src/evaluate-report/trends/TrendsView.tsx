@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { crumbs } from '../../navigation'
 import {
   ChartCard,
@@ -15,6 +15,7 @@ import {
 import { useTrends } from './use-trends'
 import {
   ALL_TEST_SETS,
+  LATEST_TEST_SET,
   DEFAULT_RANGE,
   RANGES,
   completionLabel,
@@ -437,7 +438,7 @@ export function TrendsView({
   const [picked, setPicked] = useState<TrendFilters>({
     agent: '',
     days: DEFAULT_RANGE,
-    testSet: ALL_TEST_SETS,
+    testSet: LATEST_TEST_SET,
     origin: 'both',
     setup: ALL_SETUPS,
   })
@@ -448,6 +449,14 @@ export function TrendsView({
     ? { ...picked, agent: agentSelection.id }
     : picked
   const filters = data ? settle(data, selection) : selection
+  const testSetSelect = useRef<HTMLSelectElement>(null)
+  const automatic = picked.testSet === LATEST_TEST_SET
+  const hiddenRuns =
+    data && automatic && filters.testSet
+      ? selectPoints(data, { ...filters, testSet: ALL_TEST_SETS }).filter(
+          (point) => point.testSet !== filters.testSet,
+        ).length
+      : 0
   const place = placeTags(data?.agents ?? [])
   const label = (id: string) =>
     [agentDisplayName(agentLabels[id] ?? id), place(id)]
@@ -456,10 +465,7 @@ export function TrendsView({
   const empty = !!data && data.points.length === 0
 
   const change = (next: Partial<TrendFilters>) =>
-    setPicked((current) => {
-      const merged = { ...(data ? settle(data, current) : current), ...next }
-      return data ? settle(data, merged) : merged
-    })
+    setPicked((current) => ({ ...current, ...next }))
 
   return (
     <main className="secondary-view experiments-view ev-page tr-page">
@@ -564,7 +570,7 @@ export function TrendsView({
                   agentSelection?.onChange(event.target.value)
                   change({
                     agent: event.target.value,
-                    testSet: ALL_TEST_SETS,
+                    testSet: LATEST_TEST_SET,
                     setup: ALL_SETUPS,
                   })
                 }}
@@ -588,9 +594,18 @@ export function TrendsView({
             <label className="ev-field">
               Test set
               <select
-                value={filters.testSet}
+                ref={testSetSelect}
+                value={automatic ? LATEST_TEST_SET : filters.testSet}
                 onChange={(event) => change({ testSet: event.target.value })}
               >
+                <option value={LATEST_TEST_SET}>
+                  Automatic
+                  {filters.testSet && automatic
+                    ? `: ${testSetLabel(filters.testSet)}`
+                    : automatic
+                      ? ': all test sets'
+                      : ''}
+                </option>
                 <option value={ALL_TEST_SETS}>All test sets</option>
                 {testSetsOf(data, filters.agent, filters.origin).map((set) => (
                   <option key={set} value={set} title={set}>
@@ -620,6 +635,22 @@ export function TrendsView({
               onChange={(origin) => change({ origin })}
             />
           </div>
+          {hiddenRuns > 0 && (
+            <p className="tr-summary">
+              Showing {testSetLabel(filters.testSet)}. {hiddenRuns}{' '}
+              {hiddenRuns === 1 ? 'other run hidden.' : 'other runs hidden.'}{' '}
+              <button
+                type="button"
+                className="inline-link"
+                onClick={() => {
+                  change({ testSet: ALL_TEST_SETS })
+                  testSetSelect.current?.focus()
+                }}
+              >
+                Show all test sets
+              </button>
+            </p>
+          )}
           {data.source === 'telemetry' && data.asOf && (
             <p className="tr-asof ev-quiet">
               {`Data as of ${new Date(data.asOf).toLocaleString('en-US', {

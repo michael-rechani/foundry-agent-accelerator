@@ -3,9 +3,83 @@ import { describe, it } from 'node:test'
 import {
   firstRunSteps,
   latestFinished,
+  passRateChange,
   type FirstRunInput,
 } from '../src/benchmarks/first-run.ts'
+import type { CompareRun } from '../src/benchmarks/compare/compare-model.ts'
 import type { SavedRun } from '../src/evaluate.ts'
+
+describe('pass-rate change on the Overview', () => {
+  const base: CompareRun = {
+    id: 'now',
+    title: 'Support',
+    label: 'Support',
+    agent: 'support',
+    model: 'gpt-4.1-mini',
+    instructionsVersion: 'sha256:abcd1234',
+    createdAt: '2025-06-03T10:00:00Z',
+    origin: 'lab',
+    mode: 'live',
+    evidenceClass: 'live_measured',
+    datasetId: 'lab-standard-support',
+    fingerprint: 'abc',
+    caseCount: 6,
+    repeats: 3,
+    completion: 'complete',
+    passRate: 0.9,
+    scoringRule: 'standard',
+    inconclusive: false,
+    unavailable: null,
+  }
+  const before = {
+    ...base,
+    id: 'before',
+    createdAt: '2025-06-01T10:00:00Z',
+    passRate: 0.75,
+  }
+
+  it('compares only with an earlier run of the same setup, test set and scoring rules', () => {
+    const change = passRateChange(
+      [
+        { ...base, passRate: 0.754 },
+        before,
+        { ...before, id: 'other-model', model: 'gpt-4.1', passRate: 0.1 },
+        { ...before, id: 'other-set', fingerprint: 'xyz', passRate: 0.1 },
+      ],
+      'now',
+    )
+    assert.ok(change)
+    assert.equal(change.points.toFixed(1), '0.4')
+    assert.equal(change.caseCount, 6)
+    assert.equal(change.repeats, 3)
+    assert.equal(change?.previous.id, 'before')
+  })
+
+  it('gives no change without a comparable finished run', () => {
+    assert.equal(passRateChange([base], 'now'), null)
+    assert.equal(
+      passRateChange([base, { ...before, completion: 'partial' }], 'now'),
+      null,
+    )
+    assert.equal(
+      passRateChange([{ ...base, passRate: null }, before], 'now'),
+      null,
+    )
+    for (const mismatch of [
+      { scoringRule: 'legacy' },
+      { scoringRule: null },
+      { instructionsVersion: 'sha256:cccc1234' },
+      { repeats: 1 },
+      { caseCount: 5 },
+      { inconclusive: true },
+    ] as const) {
+      assert.equal(
+        passRateChange([base, { ...before, ...mismatch }], 'now'),
+        null,
+      )
+    }
+  })
+})
 
 const fresh: FirstRunInput = {
   status: {

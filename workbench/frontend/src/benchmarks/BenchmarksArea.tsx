@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { viewHashes, type View } from '../navigation'
 import {
   useEvaluateRun,
@@ -6,13 +6,21 @@ import {
   useFoundryAgents,
   useSavedRuns,
 } from '../evaluate-client'
-import { isFinal, stateWords, usdApprox, type SavedRun } from '../evaluate'
+import {
+  isFinal,
+  repeatCount,
+  stateWords,
+  usdApprox,
+  type SavedRun,
+} from '../evaluate'
+import { dateLabel } from '../experiments'
 import { formatPercent } from '../format-percent.ts'
 import { agentDisplayName, placeTags } from '../agent-names.ts'
 import { FirstRunGuide, type StartTest } from './FirstRunGuide'
+import { latestFinished, passRateChange } from './first-run'
 import { useCompareRuns } from './compare/ComparePage'
 import { compareLink } from './compare/compare-link'
-import { testSetGroups } from './compare/compare-model'
+import { testSetGroups, type CompareRun } from './compare/compare-model'
 import { firstView } from './compare/compare-tests'
 import './benchmarks.css'
 
@@ -99,7 +107,7 @@ function OverviewRun({
         {rate == null ? missing : formatPercent(rate)}
         <small>
           {result
-            ? `${result.case_count} cases · ${result.repeats} repeats`
+            ? `${result.case_count} ${result.case_count === 1 ? 'case' : 'cases'} · ${repeatCount(result.repeats)}`
             : 'Checked pass rate'}
         </small>
       </td>
@@ -129,6 +137,116 @@ function OverviewRun({
       </td>
     </tr>
   )
+}
+
+// The first thing on the Overview once a run has finished: what it measured and where to look next.
+function LatestResult({
+  item,
+  change,
+  onOpen,
+}: {
+  item: SavedRun
+  change: ReturnType<typeof passRateChange>
+  onOpen: (item: SavedRun) => void
+}) {
+  const headingId = useId()
+  const { run, error, retry } = useEvaluateRun(item.runId)
+  const result = run?.report?.results[0]
+  const rate = result?.pass_rate?.mean
+  const latency = result?.latency_s?.p50
+  const cost = result?.cost_per_100_conversations_usd
+  const missing = run ? 'Not measured' : error ? 'Not loaded' : 'Loading…'
+  const name = agentDisplayName(item.label || item.agent)
+  return (
+    <section className="benchmark-latest" aria-labelledby={headingId}>
+      <div className="benchmark-latest-heading">
+        <h2 id={headingId}>Latest result · {name}</h2>
+        {item.finishedAt && (
+          <p>
+            Finished{' '}
+            <time dateTime={item.finishedAt}>{dateLabel(item.finishedAt)}</time>
+          </p>
+        )}
+      </div>
+      <p className="benchmark-latest-verdict">
+        {item.headline || 'Finished. Open the result to read what was checked.'}
+      </p>
+      <dl className="benchmark-latest-metrics">
+        <div>
+          <dt>Checked pass rate</dt>
+          <Metric
+            value={rate == null ? null : formatPercent(rate)}
+            missing={missing}
+          />
+          {change && rate != null && (
+            <dd className="benchmark-latest-change">
+              {changeLabel(change.points)} the previous matching run (
+              {runDate(change.previous)}). Each run used {change.caseCount}{' '}
+              {change.caseCount === 1 ? 'case' : 'cases'} ×{' '}
+              {repeatCount(change.repeats)}. Observed change, not a verdict.
+            </dd>
+          )}
+        </div>
+        <div>
+          <dt>Typical reply (P50)</dt>
+          <Metric
+            value={latency == null ? null : `${latency.toFixed(2)} s`}
+            missing={missing}
+          />
+        </div>
+        <div>
+          <dt>Est. cost per task</dt>
+          <Metric
+            value={cost == null ? null : usdApprox(cost / 100)}
+            missing={missing}
+          />
+        </div>
+      </dl>
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          <button className="inline-link" onClick={retry}>
+            Retry
+          </button>
+        </p>
+      )}
+      <p className="benchmark-latest-note">
+        Measured on this test set only. It isn’t a production-readiness verdict.
+      </p>
+      <div className="benchmark-latest-actions">
+        <button className="eval-primary" onClick={() => onOpen(item)}>
+          See why: open the evidence
+        </button>
+      </div>
+    </section>
+  )
+}
+
+// A missing number reads as a quiet status, never as a measured value.
+const Metric = ({
+  value,
+  missing,
+}: {
+  value: string | null
+  missing: string
+}) =>
+  value === null ? (
+    <dd className="benchmark-latest-missing">{missing}</dd>
+  ) : (
+    <dd>{value}</dd>
+  )
+
+const runDate = (run: CompareRun) =>
+  run.createdAt ? dateLabel(run.createdAt) : 'date not recorded'
+
+function changeLabel(points: number): string {
+  if (points === 0) return 'Same as'
+  const size = Math.abs(points)
+  const rounded = Number(size.toFixed(1))
+  const direction = points > 0 ? 'Up' : 'Down'
+  return size < 0.1
+    ? `${direction} less than 0.1 percentage points from`
+    : `${direction} ${rounded} percentage ${rounded === 1 ? 'point' : 'points'} from`
 }
 
 export function BenchmarkOverview({
@@ -194,6 +312,7 @@ export function BenchmarkOverview({
     )
     .slice(0, 6)
   const place = placeTags(runs.map((item) => item.agent))
+  const latest = latestFinished(saved.value)
   return (
     <main className="secondary-view benchmark-page">
       <div className="benchmark-width">
@@ -203,6 +322,14 @@ export function BenchmarkOverview({
             Browse recorded scorecards
           </button>
         </header>
+        {latest && (
+          <LatestResult
+            key={latest.runId}
+            item={latest}
+            change={passRateChange(comparable.runs ?? [], latest.runId)}
+            onOpen={onOpenRun}
+          />
+        )}
         <section className="benchmark-levels" aria-label="Start a test">
           <dl>
             <div>

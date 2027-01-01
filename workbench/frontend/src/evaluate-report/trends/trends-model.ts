@@ -17,6 +17,8 @@ export const GROUP_ABOVE = 60
 // One request covers the longest range and the period before it, so every delta can be worked out without asking again.
 export const FETCH_DAYS = 180
 export const ALL_TEST_SETS = ''
+// Automatic selection follows the active filters instead of pinning one test set.
+export const LATEST_TEST_SET = '\u0000latest'
 export const ALL_SETUPS = ''
 // A change is only shown against at least this many comparable earlier runs.
 export const MIN_COMPARABLE_RUNS = 3
@@ -320,16 +322,45 @@ export function setupsOf(
     )
 }
 
+// Prefer the newest set with enough like-for-like runs in the window. A one-off
+// set shouldn't hide the rest of the history.
+function latestTestSet(data: TrendsData, filters: TrendFilters): string {
+  const cohorts = new Map<string, { count: number; last: TrendPoint }>()
+  let latest: TrendPoint | null = null
+  for (const point of selectPoints(data, {
+    ...filters,
+    testSet: ALL_TEST_SETS,
+  })) {
+    if (
+      !point.testSet ||
+      !isReadable(point) ||
+      (point.passRate === null &&
+        point.typicalReplyMs === null &&
+        point.costPer100 === null)
+    )
+      continue
+    const key = JSON.stringify([
+      point.testSet,
+      setupKey(point),
+      point.scoring,
+      point.scoringMode,
+    ])
+    const previous = cohorts.get(key)
+    const last =
+      previous && previous.last.time > point.time ? previous.last : point
+    const count = (previous?.count ?? 0) + 1
+    cohorts.set(key, { count, last })
+    if (count >= MIN_COMPARABLE_RUNS && (!latest || last.time >= latest.time))
+      latest = last
+  }
+  return latest?.testSet ?? ALL_TEST_SETS
+}
+
 // Keeps the filters inside what the data offers, for example when the agent in the filters is no longer in the response.
 export function settle(data: TrendsData, filters: TrendFilters): TrendFilters {
   const agent = data.agents.includes(filters.agent)
     ? filters.agent
     : defaultAgent(data)
-  const testSet = testSetsOf(data, agent, filters.origin).includes(
-    filters.testSet,
-  )
-    ? filters.testSet
-    : ALL_TEST_SETS
   const setup =
     filters.setup &&
     setupsOf(data, agent, filters.origin).some(
@@ -337,6 +368,12 @@ export function settle(data: TrendsData, filters: TrendFilters): TrendFilters {
     )
       ? filters.setup
       : ALL_SETUPS
+  const testSet =
+    filters.testSet === LATEST_TEST_SET
+      ? latestTestSet(data, { ...filters, agent, setup })
+      : testSetsOf(data, agent, filters.origin).includes(filters.testSet)
+        ? filters.testSet
+        : ALL_TEST_SETS
   return { ...filters, agent, testSet, setup }
 }
 

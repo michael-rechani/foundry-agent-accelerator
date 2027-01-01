@@ -17,7 +17,11 @@ import {
   Route,
 } from 'lucide-react'
 import { useEffect, useState, type RefObject } from 'react'
-import { TraceInspectConsumer, type TraceInspectHandler } from './ChatError'
+import {
+  TraceInspectConsumer,
+  type TraceAvailability,
+  type TraceInspectHandler,
+} from './ChatError'
 import {
   askedLine,
   plainStep,
@@ -194,12 +198,18 @@ function AnswerSteps({
 function TurnFooter({
   turn,
   onInspectTrace,
+  available,
 }: {
   turn: Turn
   onInspectTrace?: TraceInspectHandler
+  available?: TraceAvailability
 }) {
   const total = turn.result.usage?.total_tokens
-  const canInspectTrace = Boolean(onInspectTrace && !turn.stored)
+  const reference = turn.result.request_id || undefined
+  // Only offer the map when it can open this reply's own request, never a stand-in.
+  const canInspectTrace = Boolean(
+    onInspectTrace && !turn.stored && (available?.(reference) ?? true),
+  )
   if (!canInspectTrace && total == null && !turn.result.elapsed_ms) return null
   return (
     <div className="turn-footer">
@@ -217,11 +227,11 @@ function TurnFooter({
         <button
           type="button"
           className="answer-trace-btn"
-          title="Open this request on the Troubleshoot live map"
-          onClick={() => onInspectTrace?.(turn.result.request_id || undefined)}
+          title="Open this request on the Troubleshoot Live map and replay its route"
+          onClick={() => onInspectTrace?.(reference)}
         >
           <Network size={12} aria-hidden="true" />
-          <span>See on live map</span>
+          <span>Watch this request</span>
         </button>
       )}
     </div>
@@ -765,10 +775,11 @@ export function ConversationTurn({
         <div className="turn-bottom">
           {!plain && !turn.recorded && (
             <TraceInspectConsumer>
-              {(inheritedInspectTrace) => (
+              {(inheritedInspectTrace, available) => (
                 <TurnFooter
                   turn={turn}
                   onInspectTrace={onInspectTrace ?? inheritedInspectTrace}
+                  available={available}
                 />
               )}
             </TraceInspectConsumer>

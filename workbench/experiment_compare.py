@@ -30,7 +30,16 @@ def run_summary(report):
     result = report["results"][0] if single else None
     config = report["configs"][0] if single else None
     completion = report.get("completion", "unknown")
-    if report.get("origin") == "reference" and result is not None:
+    origin = report.get("origin")
+    quick_check = _quick_check(report)
+    counts = result.get("outcome_counts") if result is not None else None
+    scoring_rule = None
+    if result is not None:
+        if quick_check:
+            scoring_rule = "quick_check"
+        else:
+            scoring_rule = "legacy" if counts is None and origin != "reference" else "standard"
+    if origin == "reference" and result is not None:
         completion = ("complete" if result["case_count"] == report["dataset"]["case_count"] else "partial")
     return {
         "id": report["experiment_id"],
@@ -38,8 +47,9 @@ def run_summary(report):
         "label": _label(report),
         "agent": config["agent"] if config else None,
         "model": config["model"] if config else None,
+        "instructions_version": config.get("instructions_version") if config else None,
         "created_at": report["created_at"],
-        "origin": report.get("origin"),
+        "origin": origin,
         "mode": report["mode"],
         "evidence_class": report.get("evidence_class"),
         "dataset_id": report["dataset"]["id"],
@@ -48,6 +58,10 @@ def run_summary(report):
         "repeats": result["repeats"] if result else None,
         "completion": completion,
         "pass_rate": ((result or {}).get("pass_rate") or {}).get("mean"),
+        "scoring_rule": scoring_rule,
+        "inconclusive": counts is not None and scoring_contract.inconclusive(
+            counts, scoring_contract.excluded_for(scoring_rule)
+        ),
         "unavailable": _own_problem(report),
     }
 
@@ -114,12 +128,40 @@ def match_problems(reports):
     return problems
 
 
+def _recorded_model(report):
+    model = report["configs"][0].get("model") if report["configs"] else None
+    return model if isinstance(model, str) and model.strip() and model != "unknown" else None
+
+
+def _recorded_instructions(report):
+    version = report["configs"][0].get("instructions_version") if report["configs"] else None
+    if not isinstance(version, str) or not version.strip():
+        return None
+    return f"instructions {version.removeprefix('sha256:')[:8]}"
+
+
+def _setup_hints(report, twins):
+    """What the report itself recorded that tells it apart from runs with the same name: the model, then the
+    instructions version. A hint is used only when every twin recorded it and the twins don't all share it."""
+    hints = []
+    for read in (_recorded_model, _recorded_instructions):
+        values = [read(twin) for twin in twins]
+        if None not in values and len(set(values)) > 1:
+            hints.append(read(report))
+    return hints
+
+
 def _unique_labels(reports):
     labels, seen = [], {}
     for report in reports:
         label = _label(report)
-        if any(_label(other) == label for other in reports if other is not report):
-            label = f"{label} · {report['created_at'][:16].replace('T', ' ')}"
+        twins = [other for other in reports if _label(other) == label]
+        if len(twins) > 1:
+            hints = _setup_hints(report, twins)
+            twin_hints = [tuple(_setup_hints(twin, twins)) for twin in twins]
+            if not hints or twin_hints.count(tuple(hints)) > 1:
+                hints.append(report["created_at"][:16].replace("T", " "))
+            label = " · ".join([label, *hints])
         seen[label] = seen.get(label, 0) + 1
         labels.append(label if seen[label] == 1 else f"{label} ({seen[label]})")
     return [label[:120] for label in labels]

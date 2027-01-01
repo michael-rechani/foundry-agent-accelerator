@@ -820,6 +820,10 @@ export function usdAtMost(value: number): string {
   return `$${up.toFixed(step === 100 && up < 10 ? 2 : 0)}`
 }
 
+// "1 repeat" or "3 repeats".
+export const repeatCount = (count: number) =>
+  `${count} ${count === 1 ? 'repeat' : 'repeats'}`
+
 // An estimate in words: "about $2.40", or "under $0.01" for a tiny amount.
 export const usdApprox = (value: number) =>
   value > 0 && value < 0.01 ? 'under $0.01' : `about ${usd(value)}`

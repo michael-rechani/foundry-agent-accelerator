@@ -39,6 +39,7 @@ export type CompareRun = {
   label: string
   agent: string | null
   model: string | null
+  instructionsVersion: string | null
   createdAt: string
   origin: ReportOrigin | null
   mode: ReportMode | null
@@ -49,6 +50,8 @@ export type CompareRun = {
   repeats: number | null
   completion: 'complete' | 'partial' | 'unknown'
   passRate: number | null
+  scoringRule: 'standard' | 'legacy' | 'quick_check' | null
+  inconclusive: boolean
   // Why the run can't be compared with any other, or null when it can.
   unavailable: string | null
 }
@@ -106,6 +109,7 @@ function parseRun(value: unknown): CompareRun | null {
     label: agentDisplayName(textOr(value.label, textOr(value.title, value.id))),
     agent: textOrNull(value.agent),
     model: textOrNull(value.model),
+    instructionsVersion: textOrNull(value.instructions_version),
     createdAt: textOr(value.created_at, ''),
     origin: oneOf(value.origin, origins),
     mode: oneOf(value.mode, modes),
@@ -118,6 +122,12 @@ function parseRun(value: unknown): CompareRun | null {
       oneOf(value.completion, ['complete', 'partial', 'unknown'] as const) ??
       'unknown',
     passRate: numberOrNull(value.pass_rate),
+    scoringRule: oneOf(value.scoring_rule, [
+      'standard',
+      'legacy',
+      'quick_check',
+    ] as const),
+    inconclusive: value.inconclusive === true,
     unavailable:
       value.unavailable === null || value.unavailable === undefined
         ? null
@@ -132,6 +142,41 @@ const parseRuns = (value: unknown) =>
         return run ? [run] : []
       })
     : []
+
+// Add recorded setup details only when they help distinguish a shared label.
+export function distinctRunNames(runs: CompareRun[]): Map<string, string> {
+  const model = (run: CompareRun) =>
+    run.model === 'unknown' ? null : run.model
+  const instructions = (run: CompareRun) =>
+    run.instructionsVersion?.replace(/^sha256:/, '').slice(0, 8) || null
+  const differs = (values: (string | null)[]) =>
+    new Set(values.filter(Boolean)).size > 1
+  const byLabel = new Map<string, CompareRun[]>()
+  for (const run of runs) {
+    const twins = byLabel.get(run.label)
+    if (twins) twins.push(run)
+    else byLabel.set(run.label, [run])
+  }
+  const names = new Map<string, string>()
+  for (const twins of byLabel.values()) {
+    const showModel = differs(twins.map(model))
+    const showInstructions = differs(twins.map(instructions))
+    for (const run of twins) {
+      const version = instructions(run)
+      names.set(
+        run.id,
+        [
+          run.label,
+          showModel && model(run),
+          showInstructions && version && `instructions ${version}`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      )
+    }
+  }
+  return names
+}
 
 export function parseCompareRuns(value: unknown): CompareRun[] {
   if (!isObject(value) || !Array.isArray(value.runs))

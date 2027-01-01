@@ -7,6 +7,7 @@ import {
   otherRegressions,
   costPerSuccess,
   deltaRows,
+  distinctRunNames,
   latestTrackedRun,
   parseCompareResponse,
   parseCompareRuns,
@@ -32,6 +33,45 @@ const matched = (name: string) => {
 }
 
 describe('compare picker', () => {
+  it('tells runs with one label apart by their recorded models and instructions', () => {
+    const [base] = parseCompareRuns(fixture.runs)
+    const runs = [
+      { ...base, id: 'a', label: 'Support', model: 'gpt-4.1-mini' },
+      { ...base, id: 'b', label: 'Support', model: 'gpt-4.1' },
+      { ...base, id: 'c', label: 'Sales', model: 'gpt-4.1' },
+    ]
+    assert.deepEqual(
+      [...distinctRunNames(runs).values()],
+      ['Support · gpt-4.1-mini', 'Support · gpt-4.1', 'Sales'],
+    )
+    assert.deepEqual(
+      [
+        ...distinctRunNames([
+          runs[0],
+          { ...runs[1], model: 'unknown' },
+        ]).values(),
+      ],
+      ['Support', 'Support'],
+    )
+    const sameModel = [
+      { ...runs[0], instructionsVersion: 'sha256:12345678abcdef' },
+      {
+        ...runs[1],
+        model: runs[0].model,
+        instructionsVersion: 'sha256:abcdef12',
+      },
+      { ...runs[0], id: 'older', instructionsVersion: null },
+    ]
+    assert.deepEqual(
+      [...distinctRunNames(sameModel).values()],
+      [
+        'Support · instructions 12345678',
+        'Support · instructions abcdef12',
+        'Support',
+      ],
+    )
+  })
+
   it('skips partial and unknown runs when tracking a baseline', () => {
     const runs = parseCompareRuns(fixture.runs).map((run) =>
       run.id === 'lab-run-support-mini'

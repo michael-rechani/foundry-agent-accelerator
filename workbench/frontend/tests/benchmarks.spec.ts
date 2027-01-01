@@ -1043,16 +1043,31 @@ test('a finished run can open Compare with a compatible baseline from Overview',
         finishedAt,
       },
     ],
-    polls: [run({ agent: `foundry:${target}`, state: 'done' })],
+    polls: [
+      run({
+        runId: 'lab-run-support-v2',
+        agent: `foundry:${target}`,
+        state: 'done',
+        report: comparisons.matched.report,
+      }),
+    ],
   })
   const compare = await mockComparisons(page, {
     failRunsOnce: true,
     runs: {
-      runs: comparisons.runs.runs.filter((item) =>
-        ['lab-run-support-v1', 'lab-run-support-v2', 'lab-run-sales'].includes(
-          item.id,
+      runs: comparisons.runs.runs
+        .filter((item) =>
+          [
+            'lab-run-support-v1',
+            'lab-run-support-v2',
+            'lab-run-sales',
+          ].includes(item.id),
+        )
+        .map((item) =>
+          item.id === 'lab-run-support-v1'
+            ? { ...item, pass_rate: 0.829 }
+            : item,
         ),
-      ),
     },
   })
   await page.goto('/#benchmarks')
@@ -1062,6 +1077,10 @@ test('a finished run can open Compare with a compatible baseline from Overview',
   )
   await next.getByRole('button', { name: 'Retry matching runs' }).click()
   await expect(next).toContainText('Use Support agent v1 as the baseline.')
+  const latest = page.getByRole('region', { name: /^Latest result/ })
+  await expect(latest).toContainText('Up 0.4 percentage points')
+  await expect(latest).toContainText('Each run used 6 cases × 3 repeats.')
+  await expect(latest).toContainText('Observed change, not a verdict.')
   await next.getByRole('link', { name: 'Compare latest result' }).click()
   await expect(
     page.getByRole('region', { name: 'Within limits' }),

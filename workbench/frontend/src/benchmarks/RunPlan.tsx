@@ -1,4 +1,4 @@
-import type { EvaluateStatus, TestSet } from '../evaluate'
+import { repeatCount, type EvaluateStatus, type TestSet } from '../evaluate'
 import { planUsd, type Advice, type Choice } from './run-plan'
 
 export function RunPlan({
@@ -78,7 +78,7 @@ export function RunPlan({
       {suite && (
         <p className="eval-notice">
           In Configure, use a saved suite with {suite.cases} distinct cases and{' '}
-          {suite.repeats} repeats for{' '}
+          {repeatCount(suite.repeats)} for{' '}
           {suite.targets.map(targetLabel).join(' and ')} ({planUsd(suite.usd)}).
         </p>
       )}
@@ -89,7 +89,7 @@ export function RunPlan({
           disabled={starting}
           onClick={() => onChoose(choice)}
         >
-          Use {choice.repeats} repeats
+          Use {repeatCount(choice.repeats)}
           {choice.targets.length !== targets.length &&
             ` for only ${choice.targets.map(targetLabel).join(' and ')}`}{' '}
           ({planUsd(choice.usd)})

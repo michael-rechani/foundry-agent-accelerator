@@ -2,6 +2,7 @@
 // what the Lab actually answered; a step is only "done" when there is data behind it.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 import type { FoundryAgent, SavedRun } from '../evaluate.ts'
+import type { CompareRun } from './compare/compare-model.ts'
 import { agentDisplayName } from '../agent-names.ts'
 
 export type StepState = 'done' | 'next' | 'attention' | 'checking' | 'later'
@@ -193,6 +194,52 @@ export const latestFinished = (runs: SavedRun[] | null) =>
   [...(runs ?? [])]
     .filter((item) => item.state === 'done')
     .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
+
+// The pass-rate change since the same agent and model last ran the same test set, the same way. Null
+// unless both runs finished and were checked, so the Overview never sets unlike runs side by side.
+export function passRateChange(runs: CompareRun[], runId: string) {
+  const latest = runs.find((run) => run.id === runId)
+  const usable = (
+    run: CompareRun,
+  ): run is CompareRun & { passRate: number; repeats: number } =>
+    !run.unavailable &&
+    !run.inconclusive &&
+    !!run.fingerprint &&
+    !!run.scoringRule &&
+    run.scoringRule !== 'quick_check' &&
+    run.caseCount > 0 &&
+    run.repeats !== null &&
+    run.repeats > 0 &&
+    run.completion === 'complete' &&
+    run.passRate !== null
+  if (!latest || !latest.agent || !usable(latest)) return null
+  const previous = runs
+    .filter(
+      (run) =>
+        run.id !== latest.id &&
+        usable(run) &&
+        run.agent === latest.agent &&
+        run.model === latest.model &&
+        run.instructionsVersion === latest.instructionsVersion &&
+        run.scoringRule === latest.scoringRule &&
+        run.caseCount === latest.caseCount &&
+        run.repeats === latest.repeats &&
+        run.origin === latest.origin &&
+        run.datasetId === latest.datasetId &&
+        run.fingerprint === latest.fingerprint &&
+        run.mode === latest.mode &&
+        run.evidenceClass === latest.evidenceClass &&
+        run.createdAt < latest.createdAt,
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+  if (!previous || !usable(previous)) return null
+  return {
+    points: (latest.passRate - previous.passRate) * 100,
+    caseCount: latest.caseCount,
+    repeats: latest.repeats,
+    previous,
+  }
+}
 
 // Questions for a first run against an agent you have not written questions for yet. They only
 // show whether it answers; they say nothing about whether an answer is right.

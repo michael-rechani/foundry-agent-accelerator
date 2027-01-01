@@ -1004,8 +1004,11 @@ filter. `source` is `lab`
 unless the optional log reader below answered, when it is `telemetry`.
 
 Custom runs each get a separate test set in Trends, including older saved or logged runs. Even identical questions
-entered again are not treated as comparable: no question text or question-derived fingerprint is stored. When the
-charts mix test sets, Trends warns that changes may reflect different questions. Pass-rate, reply-time and cost comparisons
+entered again are not treated as comparable: no question text or question-derived fingerprint is stored.
+The **Automatic** test-set filter chooses the newest set with at least three measured, like-for-like runs in
+the selected range, origin and setup. If no set qualifies, it shows all test sets. Use **Show all test sets** to
+include other sets when Automatic narrows the view. When the charts mix test sets, Trends warns that changes
+may reflect different questions. Pass-rate, reply-time and cost comparisons
 with the previous period use only results from the same test set.
 
 #### Small samples and like-for-like comparisons

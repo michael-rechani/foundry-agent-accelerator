@@ -44,8 +44,9 @@ function Summary({
       </p>
       <table className="tour-results tour-pair">
         <caption>
-          Same instructions · {cases} cases · {setups[0].repeats} repeats each ·
-          Recorded {recordedOn}
+          Same instructions · {cases} cases · {setups[0].repeats}{' '}
+          {setups[0].repeats === 1 ? 'repeat' : 'repeats'} each · Recorded{' '}
+          {recordedOn}
         </caption>
         <thead>
           <tr>

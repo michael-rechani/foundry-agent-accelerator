@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   ALL_TEST_SETS,
   GROUP_ABOVE,
+  LATEST_TEST_SET,
   bucketCounts,
   computeKpis,
   defaultAgent,
@@ -252,6 +253,38 @@ describe('filters and ranges', () => {
     })
     assert.equal(settled.agent, defaultAgent(data))
     assert.equal(settled.testSet, ALL_TEST_SETS)
+  })
+
+  it('prefers a recent like-for-like history over newer one-offs or mixed setups', () => {
+    const custom = fixturePoints({ origin: 'cli', testSet: 'custom', runs: 1 })
+    const mixed = fixturePoints({
+      origin: 'lab',
+      testSet: 'mixed',
+      runs: 3,
+    }).map((point, index) => ({
+      ...point,
+      runId: `mixed-${index}`,
+      model: `model-${index}`,
+    }))
+    const history = parseTrends(fixtureTrends([...both, ...custom, ...mixed]))
+    const automatic = {
+      ...filters,
+      agent: 'support-agent',
+      testSet: LATEST_TEST_SET,
+    }
+    assert.equal(settle(history, automatic).testSet, 'hard-questions')
+    assert.equal(
+      settle(history, { ...automatic, origin: 'reference' }).testSet,
+      'everyday-questions',
+    )
+    assert.equal(
+      settle(history, { ...automatic, days: 7 }).testSet,
+      ALL_TEST_SETS,
+    )
+    assert.equal(
+      settle(history, { ...automatic, testSet: ALL_TEST_SETS }).testSet,
+      ALL_TEST_SETS,
+    )
   })
 })
 

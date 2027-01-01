@@ -12,6 +12,7 @@ import { ChatComposer } from './ChatComposer'
 import {
   ChatError,
   TraceInspectProvider,
+  type TraceAvailability,
   type TraceInspectHandler,
 } from './ChatError'
 import { ChatMessages } from './ChatMessages'
@@ -88,6 +89,7 @@ export function ChatConversation({
   landing = false,
   onOpenLibrary,
   onInspectTrace,
+  canInspectTrace,
   onEvaluate,
   build,
   tests,
@@ -137,6 +139,7 @@ export function ChatConversation({
   landing?: boolean
   onOpenLibrary?: () => void
   onInspectTrace?: TraceInspectHandler
+  canInspectTrace?: TraceAvailability
   onEvaluate?: () => void
   build?: SpecBuild
   tests?: SpecTests
@@ -567,7 +570,10 @@ export function ChatConversation({
           </div>
         ) : (
           <>
-            <TraceInspectProvider value={onInspectTrace}>
+            <TraceInspectProvider
+              value={onInspectTrace}
+              available={canInspectTrace}
+            >
               <ChatMessages
                 config={config}
                 agent={agent}

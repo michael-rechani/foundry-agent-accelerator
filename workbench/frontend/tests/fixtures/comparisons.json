@@ -7,6 +7,7 @@
         "label": "Support agent v2 (mini model)",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-05T11:15:00Z",
         "origin": "lab",
         "mode": "live",
@@ -17,6 +18,8 @@
         "repeats": 1,
         "completion": "complete",
         "pass_rate": 0.6667,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -25,6 +28,7 @@
         "label": "Support agent v3",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-04T17:05:00Z",
         "origin": "lab",
         "mode": "live",
@@ -35,6 +39,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.5,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -43,6 +49,7 @@
         "label": "Support agent v2",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-04T15:30:00Z",
         "origin": "lab",
         "mode": "live",
@@ -53,6 +60,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -61,6 +70,7 @@
         "label": "Sales agent",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-03T08:45:00Z",
         "origin": "lab",
         "mode": "live",
@@ -71,6 +81,8 @@
         "repeats": 1,
         "completion": "complete",
         "pass_rate": 1.0,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -79,6 +91,7 @@
         "label": "Support agent v1",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-02T09:00:00Z",
         "origin": "lab",
         "mode": "live",
@@ -89,6 +102,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -97,6 +112,7 @@
         "label": "Support agent (my questions)",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-01T13:20:00Z",
         "origin": "lab",
         "mode": "live",
@@ -107,6 +123,8 @@
         "repeats": 1,
         "completion": "complete",
         "pass_rate": 1.0,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": "The report has no test-set fingerprint, so the Lab can't confirm which questions were asked. Custom questions are not stored, so runs of them can't be matched."
       }
     ]
@@ -121,6 +139,7 @@
         "label": "Support agent v1",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-02T09:00:00Z",
         "origin": "lab",
         "mode": "live",
@@ -131,6 +150,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -139,6 +160,7 @@
         "label": "Support agent v2",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-04T15:30:00Z",
         "origin": "lab",
         "mode": "live",
@@ -149,6 +171,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       }
     ],
@@ -852,6 +876,7 @@
         "label": "Support agent v1",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-02T09:00:00Z",
         "origin": "lab",
         "mode": "live",
@@ -862,6 +887,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -870,6 +897,7 @@
         "label": "Support agent v2 (mini model)",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-05T11:15:00Z",
         "origin": "lab",
         "mode": "live",
@@ -880,6 +908,8 @@
         "repeats": 1,
         "completion": "complete",
         "pass_rate": 0.6667,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       }
     ],
@@ -1451,6 +1481,7 @@
         "label": "Support agent v1",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-02T09:00:00Z",
         "origin": "lab",
         "mode": "live",
@@ -1461,6 +1492,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -1469,6 +1502,7 @@
         "label": "Support agent v2",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-04T15:30:00Z",
         "origin": "lab",
         "mode": "live",
@@ -1479,6 +1513,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -1487,6 +1523,7 @@
         "label": "Support agent v3",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-04T17:05:00Z",
         "origin": "lab",
         "mode": "live",
@@ -1497,6 +1534,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.5,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       }
     ],
@@ -2588,6 +2627,7 @@
         "label": "Support agent v1",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-02T09:00:00Z",
         "origin": "lab",
         "mode": "live",
@@ -2598,6 +2638,8 @@
         "repeats": 3,
         "completion": "complete",
         "pass_rate": 0.8333,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       },
       {
@@ -2606,6 +2648,7 @@
         "label": "Sales agent",
         "agent": "support",
         "model": "gpt-4.1-mini",
+        "instructions_version": null,
         "created_at": "2025-06-03T08:45:00Z",
         "origin": "lab",
         "mode": "live",
@@ -2616,6 +2659,8 @@
         "repeats": 1,
         "completion": "complete",
         "pass_rate": 1.0,
+        "scoring_rule": "standard",
+        "inconclusive": false,
         "unavailable": null
       }
     ],

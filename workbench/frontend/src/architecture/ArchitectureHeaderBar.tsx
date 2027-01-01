@@ -281,7 +281,7 @@ export function ArchitectureHeaderBar({
         <button
           type="button"
           className="arch-btn arch-btn-burst"
-          title="Fire a live packet wave across all active conduits"
+          title="Send an illustrative packet wave across all active conduits"
           onClick={onBurst}
         >
           <Zap size={13} aria-hidden="true" />
