@@ -10,6 +10,7 @@ import {
 import { AgentSpecCard } from './AgentSpecCard'
 import { SpecBuildPanel, type SpecBuild } from './SpecBuildPanel'
 import { SpecTestPanel, type SpecTests } from './SpecTestPanel'
+import { PromptAgentTry } from './PromptAgentTry'
 import { specGoal, type AgentSpec } from './agent-spec'
 import type { BlueprintFormat, ImportedBlueprint } from './bundle-import'
 import { diffSpecs } from './spec-diff'
@@ -27,6 +28,7 @@ export type BlueprintRevision = {
 }
 
 export function AgentCanvasPane({
+  active,
   revisions,
   activeId,
   importedBlueprint,
@@ -45,6 +47,7 @@ export function AgentCanvasPane({
   build,
   tests,
 }: {
+  active: boolean
   revisions: BlueprintRevision[]
   activeId: string
   importedBlueprint: ImportedBlueprint | null
@@ -394,6 +397,10 @@ export function AgentCanvasPane({
                 : undefined
               const isVisible =
                 visibleTab === 'blueprint' && revision.id === activeRevision.id
+              const visibleTests = tests && {
+                ...tests,
+                active: active && tests.active !== false && isVisible,
+              }
               return (
                 <div key={revision.revisionKey} hidden={!isVisible}>
                   <AgentSpecCard
@@ -401,9 +408,7 @@ export function AgentCanvasPane({
                     templateLabel={closest?.label}
                     carriesInstructions={revised !== null}
                     onApplySpec={(next) => {
-                      if (next.instructions !== cardSpec.instructions) {
-                        onAcceptInstructions(revision.revisionKey, null)
-                      }
+                      onAcceptInstructions(revision.revisionKey, null)
                       onApplySpec(revision.revisionKey, next)
                     }}
                     onCreateFromTemplate={
@@ -417,15 +422,24 @@ export function AgentCanvasPane({
                         : undefined
                     }
                     tests={
-                      closest && tests ? (
+                      closest && visibleTests ? (
                         <SpecTestPanel
                           spec={cardSpec}
                           templateId={closest.id}
                           templateLabel={closest.label}
-                          tests={tests}
+                          tests={visibleTests}
                           onAccept={(next) =>
                             onAcceptInstructions(revision.revisionKey, next)
                           }
+                          disabled={busy}
+                        />
+                      ) : visibleTests &&
+                        cardSpec.closest_template === null &&
+                        !build?.capability.enabled ? (
+                        <PromptAgentTry
+                          instructions={cardSpec.instructions}
+                          timeoutMs={visibleTests.timeoutMs}
+                          active={visibleTests.active}
                           disabled={busy}
                         />
                       ) : undefined
@@ -434,12 +448,13 @@ export function AgentCanvasPane({
                       build?.capability.enabled &&
                       (closest || cardSpec.closest_template === null) ? (
                         <SpecBuildPanel
+                          active={active && isVisible}
                           spec={cardSpec}
                           templateId={closest?.id}
                           templateLabel={closest?.label}
                           build={build}
                           instructions={revised}
-                          promptTry={tests}
+                          promptTry={visibleTests}
                           disabled={busy}
                         />
                       ) : undefined

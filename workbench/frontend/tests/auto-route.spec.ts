@@ -75,6 +75,24 @@ async function openAutoRouteWorkspace(page: Page) {
   await chooseAutoRoute(page)
 }
 
+test('the landing Auto-Route toggle preserves a draft in both directions', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: autoConfig, startup: true })
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.fill('Check this invoice')
+  const route = landingActions(page).getByRole('button', { name: 'Auto-Route' })
+  await route.click()
+  await expect(route).toHaveAttribute('aria-pressed', 'true')
+  await expect(box).toHaveValue('Check this invoice')
+  await route.click()
+  await expect(route).toHaveAttribute('aria-pressed', 'false')
+  await expect(box).toHaveValue('Check this invoice')
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Customer Support',
+  )
+})
+
 test('Chat opens on a single agent and offers Auto-route as an explicit choice', async ({
   page,
 }) => {
@@ -91,7 +109,7 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   await openAutoRouteWorkspace(page)
 
   const dialog = await openAgentPicker(page)
-  const autoButton = dialog.getByRole('button', { name: /Auto-route/ })
+  const autoButton = dialog.getByRole('button', { name: /Auto-Route/ })
   await expect(autoButton).toBeVisible()
   await expect(autoButton).toContainText(
     'Picks the best specialist for your question automatically.',
@@ -111,7 +129,7 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
 
   await autoButton.click()
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Auto-route',
+    'Auto-Route',
   )
   await expect(page.locator('.chat-welcome')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
@@ -140,6 +158,13 @@ test('the Auto-route start screen offers one editable example without sending it
     },
     startup: true,
   })
+  await expect(
+    landingActions(page).getByRole('button', { name: 'Auto-Route' }),
+  ).toHaveAttribute('aria-pressed', 'false')
+  await docsScreenshot(page, testInfo, 'chat-start.png')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'chat-start-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
   await chooseAutoRoute(page)
   await expect(page.locator('.chat-welcome')).toHaveCount(0)
   const composer = page.getByRole('textbox', { name: 'Message' })
@@ -169,17 +194,12 @@ test('the Auto-route start screen offers one editable example without sending it
   )
 
   await expect(
-    landingActions(page).getByRole('button', { name: 'Try a sample agent' }),
+    landingActions(page).getByRole('button', { name: 'Choose agent' }),
   ).toBeVisible()
   await expect(
     landingActions(page).getByRole('button', { name: 'Import an agent' }),
   ).toBeVisible()
   expect(state.requests).toHaveLength(0)
-
-  await docsScreenshot(page, testInfo, 'chat-start.png')
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await docsScreenshot(page, testInfo, 'chat-start-dark.png')
-  await page.emulateMedia({ colorScheme: 'light' })
 
   await example.click()
   await expect(composer).toHaveValue(starter.text)
@@ -208,7 +228,7 @@ test('hides Auto-route from the agent picker when disabled', async ({
   })
 
   const dialog = await openAgentPicker(page)
-  await expect(dialog.getByRole('button', { name: /Auto-route/ })).toHaveCount(
+  await expect(dialog.getByRole('button', { name: /Auto-Route/ })).toHaveCount(
     0,
   )
 })
@@ -489,16 +509,19 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
   await expect(followUps.nth(0)).toHaveText('Customer Support')
   await expect(followUps.nth(1)).toHaveText('Finance & Billing')
 
-  // Clicking a specialist chip sends its starter prompt in one tap
+  // Choosing a specialist only prepares its prompt.
   await followUps.nth(1).click()
   const financeStarter = registry.find(
     (item) => item.id === 'finance-contract-control',
   )!.prompts[0].text
+  const box = page.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(box).toHaveValue(financeStarter)
+  await box.press('Enter')
   await expect
     .poll(() => page.evaluate(() => window.__autoSse?.body.input ?? null))
     .toBe(financeStarter)
 
-  // Complete that one-tap turn as a coordinated multi-specialist reply to verify multi trace labels
+  // Complete the turn as a coordinated multi-specialist reply.
   await page.evaluate(() => {
     const done = {
       request_id: 'auto-multi-1',

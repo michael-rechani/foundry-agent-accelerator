@@ -139,8 +139,8 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Hosted agent** | Custom agent code packaged and run by Foundry Agent Service; each publish creates an immutable **version** selected by an **endpoint route**. |
 | **The Lab** | The **Foundry Agent Lab**: the browser app in [`workbench/`](../workbench/). The repository as a whole is **Foundry Agent Accelerator**. |
 | **Prebuilt agents** | Flagship/baseline agents published from [`hosted-agents/`](../hosted-agents/) (see [agent names](#agent-names)). |
-| **Created agents** | Custom agents published from **Agents** > design in plain English (`/#build`), listed under **Agents** > **Published agents** (`/#created`). |
-| **Auto-Route** | Optional routing (**Let the Lab choose**): dispatches actionable work to one specialist (`direct`) or distinct tasks to 2–3 specialists (`multi`); asks a clarifying question with chips (`clarify`) when needed. |
+| **Created agents** | Custom agents published from **Agents** > **Design** (`/#build`) or **Quick start** (`/#create`), listed under **Published** (`/#created`). |
+| **Auto-Route** | Optional routing: dispatches actionable work to one specialist (`direct`) or distinct tasks to 2–3 specialists (`multi`); asks a clarifying question with chips (`clarify`) when needed. |
 | **Coordinator** | Optional multi-agent reference pattern where a hosted coordinator calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)); retired in the live Lab. |
 | **Specialist** | One of the four flagship agents dispatched directly by **Auto-Route** (or called as a tool by an optional coordinator). |
 | **Platform infrastructure** | Shared Azure resources in [`terraform/`](../terraform/); Lab, Bastion, monitoring, runner, and identity use separate roots and state. |
@@ -160,7 +160,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 
 All four flagships appear in the default **Browse agents** catalog. In the
 private Lab, [enable agents for Chat](lab-conversations.md#choose-which-agents-can-answer-in-chat)
-before using them. **Let the Lab choose** (**Auto-Route**) appears with at
+before using them. **Auto-Route** appears with at
 least two enabled standalone specialists.
 
 ## Related content

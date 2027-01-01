@@ -49,6 +49,8 @@ import {
   getNodeProbeLatencyMs,
   getRequestsTouchingNode,
   isIssueMeasurement,
+  recordedStages,
+  replayNote,
 } from '../src/architecture/troubleshooting.ts'
 import type { DependencyHealthSnapshot } from '../src/dependency-health.ts'
 import { crumbs, viewForHash, viewHashes } from '../src/navigation.ts'
@@ -1499,6 +1501,59 @@ describe('live troubleshooting diagnostics', () => {
     assert.equal(findMeasurementByTarget(items, 'missing'), null)
     assert.equal(findMeasurementByTarget(items, ''), null)
     assert.equal(findMeasurementByTarget(items, null), null)
+
+    // A replay states what was recorded and never presents packet speed as measured.
+    const note = replayNote(
+      makeMeasurement({
+        duration: 1420,
+        timings: { totalMs: 1420, triageMs: 310, specialistMs: 1050 },
+      }),
+    )
+    assert.match(note, /Packet speed is illustrative, not measured/)
+    assert.match(note, /reply 1\.4s \(Triage 0\.3s · Specialist 1\.1s\)/)
+    assert.doesNotMatch(
+      replayNote(makeMeasurement({ duration: 900 })),
+      /Triage/,
+    )
+
+    // Recorded stages use only server-reported durations, in the order the server runs them.
+    assert.deepEqual(
+      recordedStages(
+        makeMeasurement({
+          timings: { totalMs: 1420, triageMs: 310, specialistMs: 1050 },
+        }),
+      ),
+      {
+        stages: [
+          { id: 'triage', label: 'Triage', ms: 310 },
+          { id: 'specialist', label: 'Specialist', ms: 1050 },
+          { id: 'rest', label: 'Other server time', ms: 60 },
+        ],
+        totalMs: 1420,
+      },
+    )
+    // Parallel specialists are one wall-clock stage, never separate spans.
+    const parallel = recordedStages(
+      makeMeasurement({
+        timings: {
+          totalMs: 900,
+          specialistMs: 900,
+          specialists: [
+            { id: 'a', label: 'A', elapsedMs: 900, status: 'completed' },
+            { id: 'b', label: 'B', elapsedMs: 700, status: 'completed' },
+          ],
+        },
+      }),
+    )
+    assert.deepEqual(parallel?.stages, [
+      { id: 'specialist', label: 'Specialists, 2 at once', ms: 900 },
+    ])
+    // Without stage timings nothing is played.
+    assert.equal(recordedStages(makeMeasurement({ duration: 900 })), null)
+    assert.equal(
+      recordedStages(makeMeasurement({ timings: { totalMs: 900 } })),
+      null,
+    )
 
     // Without detailed probe timings, returns null (never fake numbers)
     assert.equal(getNodeProbeLatencyMs(readyHealth, 'workers'), null)

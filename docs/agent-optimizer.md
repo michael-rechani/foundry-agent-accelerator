@@ -86,7 +86,7 @@ on every task.
 5. Run the offline checks before deploying: the hosted-agent tests, and
    `python evaluations/library_checks.py score` on answers the new instructions
    give for the cases (`library_checks.py inputs` prints each case input). For a
-   draft that isn't an agent yet, the Lab's **Test this draft first** panel does
+   draft that isn't an agent yet, the Lab's **Test draft** action runs
    a small version of this before you create it, and can propose a revision of
    the task text for you to accept or discard. See
    [Agent creation](agent-creation.md#test-a-draft-before-you-create-it).

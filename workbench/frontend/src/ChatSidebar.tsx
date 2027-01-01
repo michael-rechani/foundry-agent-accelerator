@@ -159,17 +159,19 @@ export function ChatSidebar({
       id: 'chat',
       label: 'Chat',
       icon: MessageSquare,
-      items: [page('chat'), page('voice')],
-    },
-    {
-      id: 'benchmarks',
-      label: 'Benchmarks',
-      icon: FlaskConical,
       items: [
-        page('benchmarks'),
-        page('experiments'),
-        page('compare'),
-        page('trends'),
+        page('chat'),
+        page('voice'),
+        ...(historyEnabled
+          ? [
+              page('history', {
+                label: ownerScoped ? 'Recent chats' : 'Shared history',
+                count: historyCount,
+                enabled: !historyBusy,
+                onSelect: onHistory,
+              }),
+            ]
+          : []),
       ],
     },
     {
@@ -177,12 +179,29 @@ export function ChatSidebar({
       label: 'Agents',
       icon: Library,
       items: [
-        page('library'),
+        page('library', { label: 'Browse' }),
         ...(agentPages.design ? [page('build')] : []),
         ...(agentPages.template ? [page('create')] : []),
         ...(agentPages.published === undefined
           ? []
-          : [page('created', { count: agentPages.published })]),
+          : [
+              page('created', {
+                label: 'Published',
+                count: agentPages.published,
+              }),
+            ]),
+      ],
+    },
+    {
+      id: 'benchmarks',
+      label: 'Benchmarks',
+      icon: FlaskConical,
+      items: [
+        page('benchmarks'),
+        page('connect', { label: 'New benchmark' }),
+        page('experiments'),
+        page('compare'),
+        page('trends'),
       ],
     },
     {
@@ -197,26 +216,14 @@ export function ChatSidebar({
       sub: {
         id: 'developer',
         label: 'Developer tools',
-        items: [
-          page('operations'),
-          page('log', { count: requestCount }),
-          ...(historyEnabled
-            ? [
-                page('history', {
-                  label: ownerScoped ? 'Recent chats' : 'Shared history',
-                  count: historyCount,
-                  enabled: !historyBusy,
-                  onSelect: onHistory,
-                }),
-              ]
-            : []),
-        ],
+        items: [page('operations'), page('log', { count: requestCount })],
       },
     },
   ]
   const pages = (group: Group) => [...group.items, ...(group.sub?.items ?? [])]
-  const wanted = activeNavItem(view, fromCompare)
-  // A bookmarked agent page the sidebar leaves out highlights Browse agents.
+  const destination = activeNavItem(view, fromCompare)
+  const wanted = destination === 'setup' ? 'connect' : destination
+  // A bookmarked agent page the sidebar leaves out highlights Browse.
   const listed = groups.some((group) =>
     pages(group).some((item) => item.view === wanted),
   )
@@ -238,12 +245,8 @@ export function ChatSidebar({
     </span>
   )
 
-  // Where the current page lives. A new benchmark's steps belong to Benchmarks
-  // without being listed there.
   const current = {
-    section:
-      groups.find((group) => holdsActive(pages(group)))?.id ??
-      (active === 'setup' ? 'benchmarks' : undefined),
+    section: groups.find((group) => holdsActive(pages(group)))?.id,
     sub: groups.find((group) => group.sub && holdsActive(group.sub.items))?.sub
       ?.id,
   }
@@ -314,41 +317,23 @@ export function ChatSidebar({
     )
   }
 
-  const recents = recentChats.slice(0, recentChatLimit)
-  const chatRow = (item: Item) => (
-    <div key={item.view} className="nav-chat-group">
-      <div className="nav-chat-row">
-        {renderItem(item)}
-        <button
-          type="button"
-          className="nav-new-chat"
-          disabled={busy || historyBusy}
-          onClick={() => choose(onNewChat)}
-          title="Start a new chat"
-          aria-label="New chat"
-        >
-          <Plus size={16} aria-hidden="true" />
-        </button>
-      </div>
-      {recents.length > 0 && (
-        <ul className="nav-recents" aria-label="Recent chats">
-          {recents.map((chat) => (
-            <li key={chat.id}>
-              <button
-                type="button"
-                className="nav-recent"
-                disabled={busy || historyBusy}
-                aria-current={chat.id === activeChatId ? 'true' : undefined}
-                title={chat.title}
-                onClick={() => choose(() => onOpenRecent(chat))}
-              >
-                <span>{chat.title}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+  const recents = historyEnabled && recentChats.length > 0 && (
+    <ul className="nav-recents" aria-label="Recent chats">
+      {recentChats.slice(0, recentChatLimit).map((chat) => (
+        <li key={chat.id}>
+          <button
+            type="button"
+            className="nav-recent"
+            disabled={busy || historyBusy}
+            aria-current={chat.id === activeChatId ? 'true' : undefined}
+            title={chat.title}
+            onClick={() => choose(() => onOpenRecent(chat))}
+          >
+            <span>{chat.title}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 
   return (
@@ -389,22 +374,19 @@ export function ChatSidebar({
             </button>
           )}
         </div>
-        <button
-          type="button"
-          className="nav-new-benchmark"
-          data-secondary={
-            current.section === 'chat' || view === 'benchmarks' || undefined
-          }
-          aria-current={active === 'setup' ? 'page' : undefined}
-          onClick={() => {
-            setBrowsed(undefined)
-            choose(() => onView('connect'))
-          }}
-        >
-          <Plus size={16} aria-hidden="true" />
-          <span>New benchmark</span>
-        </button>
         <nav aria-label="Workspace">
+          <button
+            type="button"
+            className="nav-new-chat"
+            disabled={busy || historyBusy}
+            onClick={() => {
+              setBrowsed(undefined)
+              choose(onNewChat)
+            }}
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span>New chat</span>
+          </button>
           {groups.map((group) => {
             const { sub } = group
             return (
@@ -418,9 +400,8 @@ export function ChatSidebar({
                 {renderHeader(group, 'section', group.icon)}
                 {shown.section === group.id && (
                   <>
-                    {group.items.map((item) =>
-                      item.view === 'chat' ? chatRow(item) : renderItem(item),
-                    )}
+                    {group.items.map(renderItem)}
+                    {group.id === 'chat' && recents}
                     {sub && (hood || holdsActive(sub.items)) && (
                       <div
                         className="nav-section nav-sub"

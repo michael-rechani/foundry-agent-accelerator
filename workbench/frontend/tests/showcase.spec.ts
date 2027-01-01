@@ -53,14 +53,14 @@ test('desktop entry puts the editable prompt first, with sample and import entri
   expect(state.requests).toEqual([])
 })
 
-test('the sample agent tile opens the Agent library, which lists every agent', async ({
+test('Choose agent opens the Agent library, which lists every agent', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
     config: { agents: registry, default_agent: registry[0].id },
   })
   const tile = landingActions(page).getByRole('button', {
-    name: 'Try a sample agent',
+    name: 'Choose agent',
   })
   await expect(tile).toBeVisible()
   await tile.focus()
@@ -288,16 +288,18 @@ test('library Customize opens the designer with the Live Agent Canvas preloaded 
   await openAgentLibrary(page)
   await expect(page.locator('.library-row')).toHaveCount(4)
   for (const agent of registry) {
-    await revealAgentActions(page, agent.label)
     await expect(customizeButton(page, agent.label)).toBeVisible()
   }
 
-  // Typing a draft triggers confirmation before leaving to the designer.
+  // A Chat draft is safe. Only replacing a Design draft needs confirmation.
   await openChat(page)
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   await editor.fill('Unsent draft before customizing')
+  await landingActions(page)
+    .getByRole('button', { name: 'Design an agent' })
+    .click()
+  await editor.fill('Unsent design before customizing')
   await openAgentLibrary(page)
-  await revealAgentActions(page, 'Finance & Billing')
   await customizeButton(page, 'Finance & Billing').click()
   const dialog = page.getByRole('dialog', {
     name: 'Customize Finance & Billing in the designer?',
@@ -308,10 +310,13 @@ test('library Customize opens the designer with the Live Agent Canvas preloaded 
   await expect(page).toHaveURL(/#library$/)
   await openChat(page)
   await expect(editor).toHaveValue('Unsent draft before customizing')
+  await landingActions(page)
+    .getByRole('button', { name: 'Resume design' })
+    .click()
+  await expect(editor).toHaveValue('Unsent design before customizing')
 
   // Confirming switches to #build with the Live Agent Canvas preloaded and composer empty.
   await openAgentLibrary(page)
-  await revealAgentActions(page, 'Finance & Billing')
   await customizeButton(page, 'Finance & Billing').click()
   await dialog.getByRole('button', { name: 'Customize agent' }).click()
 
@@ -334,6 +339,9 @@ test('library Customize opens the designer with the Live Agent Canvas preloaded 
   ).toContainText('Finance & Billing')
   expect(state.requests).toEqual([])
   await expectFitsViewport(page)
+  await openChat(page)
+  await expect(editor).toHaveValue('Unsent draft before customizing')
+  await expect(canvas).toBeHidden()
 })
 
 test('library Customize falls back to Create agent when designer is off', async ({
@@ -372,7 +380,6 @@ test('library Customize falls back to Create agent when designer is off', async 
   await expect(landingActions(page).getByRole('button')).toHaveCount(1)
 
   await openAgentLibrary(page)
-  await revealAgentActions(page, 'Document Assistant')
   await customizeButton(page, 'Document Assistant').click()
   await expect(page).toHaveURL(/#create$/)
   await expect(
@@ -430,9 +437,7 @@ test('library actions keep a clear hierarchy and readable contrast across looks'
     )
     await expect(row.locator('.library-more summary')).toBeVisible()
     await expect(row.locator('.library-more button:visible')).toHaveCount(0)
-    await expect(row.locator('.try-card-action-primary')).toHaveText(
-      'Load example prompt',
-    )
+    await expect(row.locator('.try-card-action-primary')).toHaveText('Chat')
   }
   const summary = rows.nth(0).locator('.library-more summary')
   await summary.focus()
@@ -449,15 +454,15 @@ test('library actions keep a clear hierarchy and readable contrast across looks'
 
   const firstActions = rows.nth(0).locator('.library-actions button')
   await expect(firstActions).toHaveText([
-    'Load example prompt',
     'Chat',
-    'Voice',
-    'Evaluate',
     'Customize',
+    'Voice',
+    'Load example prompt',
+    'Evaluate',
   ])
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-primary'),
-  ).toHaveText('Load example prompt')
+  ).toHaveText('Chat')
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-example'),
   ).toHaveText('Load example prompt')

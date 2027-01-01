@@ -64,6 +64,7 @@ import {
   ownQuestions,
   qualityOverBudget,
   questionsProblem,
+  repeatCount,
   stateWords,
   usdAtMost,
   usdApprox,
@@ -204,7 +205,7 @@ export function RunPanel({
           {run.testSetLabel && (
             <span>{suiteDisplayName(run.testSetLabel)}</span>
           )}
-          {run.benchmark && <span>Benchmark · {run.repeats} repeats</span>}
+          {run.benchmark && <span>Benchmark · {repeatCount(run.repeats)}</span>}
           {run.startedAt && <span>Started {when(run.startedAt)}</span>}
         </p>
       )}

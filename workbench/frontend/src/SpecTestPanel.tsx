@@ -49,22 +49,21 @@ const stopped =
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`
 
-// Tries a draft before anything is published. The text it tests is the exact
-// setup Create agent would publish, prepared by the Lab from the template the
-// spec points to, so a pass or fail says something about that setup. Every
-// model call is one request the person asked for after confirming the cost.
-// When cases fail, a model may propose a revision of the task instructions
-// only; nothing changes until the person accepts it, and accepting hands the
-// text to the Create button so what is tested is what would be published.
+// Design starts from a blueprint. Quick start already has the editable text:
+// preparing it again would silently discard the person's edits.
+type TestSource =
+  | { spec: AgentSpec; prepared?: never }
+  | { prepared: Pick<AgentSpec, 'name' | 'instructions'>; spec?: never }
+
 export function SpecTestPanel({
   spec,
+  prepared,
   templateId,
   templateLabel,
   tests,
   onAccept,
-  disabled = false,
-}: {
-  spec: AgentSpec
+  disabled: blocked = false,
+}: TestSource & {
   templateId: string
   templateLabel: string
   tests: SpecTests
@@ -72,6 +71,8 @@ export function SpecTestPanel({
   onAccept?: (instructions: string | null) => void
   disabled?: boolean
 }) {
+  const disabled = blocked || tests.active === false
+  const name = (prepared ?? spec).name
   const [open, setOpen] = useState(false)
   const [consent, setConsent] = useState(false)
   const [stage, setStage] = useState<
@@ -128,23 +129,26 @@ export function SpecTestPanel({
     setFailure(null)
     setNotice('')
     try {
-      const draft = parseDraft(
-        await creationRequest(
-          'agent-drafts',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              goal: specGoal(spec),
-              template_id: templateId,
-            }),
-          },
-          run.signal,
-        ),
-      )
+      const draft = prepared
+        ? { ...prepared, template_id: templateId }
+        : parseDraft(
+            await creationRequest(
+              'agent-drafts',
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  goal: specGoal(spec),
+                  template_id: templateId,
+                }),
+              },
+              run.signal,
+            ),
+          )
       if (draft.template_id !== templateId)
         throw new Error(
           'The prepared setup does not match the template this spec points to.',
         )
+      run.signal.throwIfAborted()
       const written = parseCaseDraft(
         await designRequest(
           'agent-test-cases',
@@ -166,7 +170,7 @@ export function SpecTestPanel({
       setScope(null)
       setRevision(null)
       setRevisionUsage([])
-      onAccept?.(null)
+      if (!prepared) onAccept?.(null)
     } catch (problem) {
       if (run.signal.aborted) setNotice(stopped)
       else setFailure(asFailure(problem))
@@ -184,6 +188,7 @@ export function SpecTestPanel({
     setNotice('')
     try {
       for (const job of jobs) {
+        run.signal.throwIfAborted()
         const outcome = parseCaseRun(
           await designRequest(
             'agent-test-runs',
@@ -237,7 +242,7 @@ export function SpecTestPanel({
   }
 
   function accept() {
-    if (!revision || working) return
+    if (!revision || working || disabled) return
     const rerun = rerunScope(scoped, results)
     setRounds((previous) => [
       ...previous,
@@ -255,10 +260,10 @@ export function SpecTestPanel({
 
   function download() {
     saveFile(
-      testFileName(spec),
+      testFileName({ name }),
       JSON.stringify(
         testFile({
-          name: spec.name,
+          name,
           templateId,
           instructions,
           cases,
@@ -277,10 +282,11 @@ export function SpecTestPanel({
       <div className="agent-spec-actions">
         <button
           type="button"
-          className="library-secondary"
+          className="library-primary"
+          disabled={disabled}
           onClick={() => setOpen(true)}
         >
-          <ClipboardCheck size={16} aria-hidden="true" /> Test this draft first
+          <ClipboardCheck size={16} aria-hidden="true" /> Test draft
         </button>
       </div>
     )
@@ -291,25 +297,18 @@ export function SpecTestPanel({
       role="group"
       aria-label="Test this draft"
     >
-      <h5>Test {spec.name} before publishing</h5>
+      <h5>Test {name}</h5>
       <p>
-        Drafts sample test cases and runs them against the{' '}
-        <strong>{templateLabel}</strong> setup — nothing is published or saved.
+        {prepared
+          ? 'Test the current instructions'
+          : 'Test the prepared instructions'}{' '}
+        with the <strong>{templateLabel}</strong> template. Nothing is published
+        or saved.
       </p>
-      <ul>
-        <li>
-          Drafting cases is 1 model call; each test run (and up to{' '}
-          {MAX_REVISIONS} optional instruction revisions) is 1 call more.
-        </li>
-        <li>
-          Automated checks screen each answer, so you can focus on reviewing the
-          results.
-        </li>
-        <li>
-          Leaving this page pauses remaining runs (any request already in flight
-          may still finish).
-        </li>
-      </ul>
+      <p>
+        Writing cases uses 1 model call. Each test run or revision request uses
+        1 more. Leaving pauses the queue, but a call in progress may finish.
+      </p>
       <label className="creation-consent">
         <input
           type="checkbox"
@@ -326,7 +325,7 @@ export function SpecTestPanel({
         <div className="agent-spec-actions">
           <button
             type="button"
-            className="library-secondary spec-test-write"
+            className="library-primary spec-test-write"
             disabled={working || disabled || !consent}
             onClick={() => void writeCases()}
           >
@@ -343,6 +342,7 @@ export function SpecTestPanel({
             disabled={working}
             onClick={() => {
               setOpen(false)
+              setConsent(false)
               setFailure(null)
               setNotice('')
             }}
@@ -353,7 +353,7 @@ export function SpecTestPanel({
       )}
       {stage === 'writing' && (
         <p className="spec-build-status" role="status">
-          Preparing the setup and writing test cases…
+          Writing test cases…
         </p>
       )}
       {!!cases.length && (
@@ -467,7 +467,7 @@ export function SpecTestPanel({
             ) : (
               <button
                 type="button"
-                className="library-secondary spec-test-run-button"
+                className="library-primary spec-test-run-button"
                 disabled={working || disabled || !consent || !jobs.length}
                 onClick={() => void runTests()}
               >
@@ -494,7 +494,9 @@ export function SpecTestPanel({
               disabled={working || disabled || !consent}
               onClick={() => void writeCases()}
             >
-              {rounds.length ? 'Start over with new cases' : 'Write new cases'}
+              {rounds.length && !prepared
+                ? 'Start over with new cases'
+                : 'Write new cases'}
             </button>
           </div>
           {!!failed.length && !revision && stage !== 'revising' && (
@@ -523,7 +525,8 @@ export function SpecTestPanel({
               ) : (
                 <p className="agent-spec-note">
                   {MAX_REVISIONS} revisions is the limit here. Read the failed
-                  answers and change the instructions yourself in the designer.
+                  answers and edit the instructions
+                  {prepared ? ' above.' : ' in Design.'}
                 </p>
               )}
             </div>
@@ -582,9 +585,8 @@ export function SpecTestPanel({
                 )}
               </ul>
               <p className="agent-spec-note">
-                Accepting replaces the task instructions this panel tests and
-                the Create button below would publish. Nothing is published or
-                saved by accepting. You then run{' '}
+                Accepting replaces the draft instructions. Nothing is published
+                or saved by accepting. You then run{' '}
                 {plural(nextScope.length, 'case')} again: the failed ones plus
                 up to {PASS_SAMPLE} that passed, to catch a change that broke
                 them. Cases outside that sample are not run again.
@@ -593,7 +595,7 @@ export function SpecTestPanel({
                 <button
                   type="button"
                   className="library-secondary spec-test-accept"
-                  disabled={working}
+                  disabled={working || disabled}
                   onClick={accept}
                 >
                   <Check size={16} aria-hidden="true" /> Accept revision

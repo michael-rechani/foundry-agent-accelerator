@@ -67,7 +67,10 @@
   border-color: var(--accent);
 }
 
+/* The page is the scroll container, so it also positions visually hidden text; otherwise that text
+   is placed against the document and adds a second, outer scrollbar. */
 .secondary-view.benchmark-page {
+  position: relative;
   padding: 0;
   background: var(--lab-page);
 }
@@ -622,6 +625,97 @@
 
 .benchmark-design-evidence .benchmark-width {
   align-items: center;
+}
+
+.benchmark-latest {
+  margin-top: 24px;
+  padding: 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.benchmark-latest-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.benchmark-page .benchmark-latest-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.benchmark-page .benchmark-latest-heading p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.benchmark-page .benchmark-latest-verdict {
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.benchmark-latest-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 16px 0 0;
+  border-block: 1px solid var(--line);
+}
+
+.benchmark-latest-metrics > div {
+  padding: 14px 16px 14px 0;
+}
+
+.benchmark-latest-metrics > div + div {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.benchmark-latest-metrics dt {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.benchmark-latest-metrics dd {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.benchmark-latest-metrics .benchmark-latest-change {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.benchmark-latest-metrics .benchmark-latest-missing {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.benchmark-page .benchmark-latest-note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.benchmark-latest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin-top: 14px;
 }
 
 .first-run {

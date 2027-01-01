@@ -7,6 +7,7 @@ import {
   openBuild,
   openChat,
   openSection,
+  tryNav,
   workspaceNav,
 } from './helpers/navigation'
 
@@ -32,7 +33,7 @@ test('trace bookmarks keep Back working, and hidden pages keep focus and highlig
 
   await followLink(page, '#build')
   await expect(
-    buildNav(page).getByRole('button', { name: 'Browse agents' }),
+    buildNav(page).getByRole('button', { name: 'Browse', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
 })
 
@@ -62,10 +63,14 @@ test('workspace pages update their links and support reload and Back/Forward', a
   await expect(page).toHaveURL(/#create$/)
   await expect(
     buildNav(page).getByRole('button', {
-      name: 'Start from a template',
+      name: 'Quick start',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
+  await expect(page).toHaveTitle(/^Quick start · Agents · /)
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toContainText(/Agents\s*Quick start/)
   await openSection(page, 'Troubleshoot')
   const liveMap = workspaceNav(page).getByRole('button', { name: /^Live map/ })
   await liveMap.click()
@@ -85,8 +90,22 @@ test('workspace pages update their links and support reload and Back/Forward', a
     window.location.hash = ''
   })
   await expect(
-    page.getByRole('heading', { name: 'Benchmarks', level: 1 }),
+    page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
+})
+
+test('Design keeps its sidebar name in the breadcrumb and title', async ({
+  page,
+}) => {
+  await openLibrary(page, { hash: '#library', libraryPreview: true })
+  await buildNav(page)
+    .getByRole('button', { name: 'Design', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#build$/)
+  await expect(page).toHaveTitle(/^Design · Agents · /)
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toContainText(/Agents\s*Design/)
 })
 
 test('creation keeps one shared catalog load, including after a retry', async ({
@@ -107,13 +126,13 @@ test('creation keeps one shared catalog load, including after a retry', async ({
     .getByRole('button', { name: 'Retry templates', exact: true })
     .click()
   await expect(
-    page.getByRole('button', { name: 'Review setup', exact: true }),
+    page.getByRole('button', { name: 'Prepare draft', exact: true }),
   ).toBeVisible()
   expect(state.templateLoads).toBe(2)
   await openChat(page)
   await followLink(page, '#create')
   await expect(
-    page.getByRole('button', { name: 'Review setup', exact: true }),
+    page.getByRole('button', { name: 'Prepare draft', exact: true }),
   ).toBeVisible()
   expect(state.templateLoads).toBe(2)
 })
@@ -157,6 +176,12 @@ test('a Lab without creation replaces an unavailable creation link', async ({
 
 test('shared history loads when opened by a direct link', async ({ page }) => {
   await openCreation(page, { hash: '#history' })
+  await expect(
+    tryNav(page).getByRole('button', { name: /^Shared history/ }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toContainText(/Chat\s*Shared history/)
   await expect(
     page.getByRole('heading', { name: 'Saved conversations', exact: true }),
   ).toBeVisible()

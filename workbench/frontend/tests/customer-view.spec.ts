@@ -7,8 +7,8 @@ import {
   benchmarkPage,
   followLink,
   hoodSwitch,
-  newBenchmark,
   openChat,
+  openHistory,
   openPerformance,
   openRequestLog,
   openSection,
@@ -28,6 +28,8 @@ async function openCustomerView(page: Page, overrides: Partial<Config> = {}) {
     if (path === '/api/config') return respond(config)
     if (path === '/api/agent-templates') return respond(catalog)
     if (path === '/api/agent-scorecards') return respond(scorecards)
+    if (path === '/api/conversations')
+      return respond({ items: [], cursor: null })
     return respond({ error: 'not_found' }, 404)
   })
   await page.goto('/#chat')
@@ -41,20 +43,25 @@ test('the customer view has four sections, and developer diagnostics stay hidden
   await expect(hoodSwitch(page)).not.toBeChecked()
   const headers = workspaceNav(page).locator('button.nav-section-label')
   const topLevel = workspaceNav(page).locator(':scope > .nav-section')
-  const sections = ['Chat', 'Benchmarks', 'Agents', 'Troubleshoot'] as const
+  const sections = ['Chat', 'Agents', 'Benchmarks', 'Troubleshoot'] as const
   await expect(headers).toHaveText(
     sections.map((name) => new RegExp(`^${name}`)),
   )
   const pages = {
-    Benchmarks: ['Overview', 'Results', 'Compare', 'Trends'],
-    Agents: ['Browse agents'],
     Chat: ['Conversation', 'Voice Live'],
+    Agents: ['Browse'],
+    Benchmarks: ['Overview', 'New benchmark', 'Results', 'Compare', 'Trends'],
     Troubleshoot: ['Live map', 'Performance & pricing', 'Architecture'],
   }
   // Deep link to Chat: only its pages are listed, and browsing never navigates.
   await expect(primaryNavItems(page)).toHaveText(pages.Chat)
   await sectionToggle(page, 'Chat').press('Enter')
-  await newBenchmark(page).focus()
+  const newChat = workspaceNav(page).getByRole('button', {
+    name: 'New chat',
+    exact: true,
+  })
+  await expect(newChat).toHaveText('New chat')
+  await newChat.focus()
   for (const name of sections) {
     await page.keyboard.press('Tab')
     await expect(sectionToggle(page, name)).toBeFocused()
@@ -118,6 +125,27 @@ test('the customer view has four sections, and developer diagnostics stay hidden
       localStorage.getItem('ai-foundry-lab-under-the-hood'),
     ),
   ).toBe('0')
+})
+
+test('saved chats are available without Developer tools and stay open when it turns off', async ({
+  page,
+}) => {
+  await openCustomerView(page, { history_enabled: true })
+  await expect(hoodSwitch(page)).not.toBeChecked()
+  await openHistory(page)
+  await expect(page).toHaveURL(/#history$/)
+  await hoodSwitch(page).check()
+  await openSection(page, 'Developer tools')
+  await expect(
+    workspaceNav(page).getByRole('button', { name: /^Shared history/ }),
+  ).toHaveCount(0)
+  await hoodSwitch(page).uncheck()
+  await expect(page).toHaveURL(/#history$/)
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('button', { name: 'Chat', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#chat$/)
 })
 
 test('deep links to Architecture and the request log open their ancestors', async ({

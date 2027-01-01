@@ -74,12 +74,14 @@ function WelcomeArt() {
 export function ChatWelcome({
   agent,
   isPreview,
+  localPreview = false,
   landing = false,
   importedBlueprint = null,
   startupFailed = false,
 }: {
   agent?: Agent
   isPreview: boolean
+  localPreview?: boolean
   inProgress?: boolean
   // The default start screen: a plain question box, not an agent page.
   landing?: boolean
@@ -94,8 +96,10 @@ export function ChatWelcome({
       <div className="chat-welcome simple">
         <h1>Remix {importedBlueprint.spec.name}</h1>
         <p className="welcome-subtitle">
-          Loaded from <code>{importedBlueprint.sourceFileName}</code>. Ask for
-          changes below — every revision shows up live side by side.
+          Loaded from <code>{importedBlueprint.sourceFileName}</code>.{' '}
+          {localPreview
+            ? 'Review the draft or copy a prompt for a connected Lab.'
+            : 'Ask for a change to see the next draft alongside this chat.'}
         </p>
       </div>
     )
@@ -106,9 +110,9 @@ export function ChatWelcome({
       <div className="chat-welcome simple">
         <h1>Design a new agent</h1>
         <p className="welcome-subtitle">
-          Describe what you want in plain English — we&apos;ll shape the
-          instructions together, test it live, and get it ready for Microsoft
-          Foundry.
+          {localPreview
+            ? 'Write a starting prompt or import a draft. Live design and testing need a connected Lab.'
+            : 'Tell me the job. I’ll ask one question at a time, then show you a draft to try before publishing.'}
         </p>
       </div>
     )

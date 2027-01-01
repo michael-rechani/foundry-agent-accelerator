@@ -17,7 +17,11 @@ import {
   Route,
 } from 'lucide-react'
 import { useEffect, useState, type RefObject } from 'react'
-import { TraceInspectConsumer, type TraceInspectHandler } from './ChatError'
+import {
+  TraceInspectConsumer,
+  type TraceAvailability,
+  type TraceInspectHandler,
+} from './ChatError'
 import {
   askedLine,
   plainStep,
@@ -194,12 +198,18 @@ function AnswerSteps({
 function TurnFooter({
   turn,
   onInspectTrace,
+  available,
 }: {
   turn: Turn
   onInspectTrace?: TraceInspectHandler
+  available?: TraceAvailability
 }) {
   const total = turn.result.usage?.total_tokens
-  const canInspectTrace = Boolean(onInspectTrace && !turn.stored)
+  const reference = turn.result.request_id || undefined
+  // Only offer the map when it can open this reply's own request, never a stand-in.
+  const canInspectTrace = Boolean(
+    onInspectTrace && !turn.stored && (available?.(reference) ?? true),
+  )
   if (!canInspectTrace && total == null && !turn.result.elapsed_ms) return null
   return (
     <div className="turn-footer">
@@ -217,11 +227,11 @@ function TurnFooter({
         <button
           type="button"
           className="answer-trace-btn"
-          title="Open this request on the Troubleshoot live map"
-          onClick={() => onInspectTrace?.(turn.result.request_id || undefined)}
+          title="Open this request on the Troubleshoot Live map and replay its route"
+          onClick={() => onInspectTrace?.(reference)}
         >
           <Network size={12} aria-hidden="true" />
-          <span>See on live map</span>
+          <span>Watch this request</span>
         </button>
       )}
     </div>
@@ -524,8 +534,8 @@ export function ConversationTurn({
               className={`routing-pill${turn.result.routing.fallback ? ' is-fallback' : ''}`}
               title={
                 turn.result.routing.fallback
-                  ? `Auto-route triage fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms) instead of a confident specialist match`
-                  : `Auto-route dispatched directly to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
+                  ? `Auto-Route fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms) instead of a confident specialist match`
+                  : `Auto-Route selected ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
               }
             >
               {turn.result.routing.fallback ? (
@@ -568,13 +578,11 @@ export function ConversationTurn({
                     {askedLine(turn, agentLabels)}
                   </span>
                 )}
-                {(turn.result.elapsed_ms / 1000).toFixed(1)}s
-                {usageLabel(turn.result.usage) && (
-                  <span className="hood-only">
-                    {' '}
-                    · {usageLabel(turn.result.usage)}
-                  </span>
-                )}
+                <span className="hood-only">
+                  {(turn.result.elapsed_ms / 1000).toFixed(1)}s
+                  {usageLabel(turn.result.usage) &&
+                    ` · ${usageLabel(turn.result.usage)}`}
+                </span>
               </>
             )}
           </span>
@@ -599,6 +607,7 @@ export function ConversationTurn({
                 size={13}
                 aria-hidden="true"
               />
+              <span className="reply-details-label">Reply details</span>
               <span className="turn-activity-summary">
                 {turnActivitySummary(turn)}
               </span>
@@ -682,6 +691,7 @@ export function ConversationTurn({
                 key={item.label}
                 type="button"
                 className="follow-up"
+                title="Add to your message to edit before sending"
                 disabled={busy}
                 onClick={() => onFollowUp(item.text)}
               >
@@ -765,10 +775,11 @@ export function ConversationTurn({
         <div className="turn-bottom">
           {!plain && !turn.recorded && (
             <TraceInspectConsumer>
-              {(inheritedInspectTrace) => (
+              {(inheritedInspectTrace, available) => (
                 <TurnFooter
                   turn={turn}
                   onInspectTrace={onInspectTrace ?? inheritedInspectTrace}
+                  available={available}
                 />
               )}
             </TraceInspectConsumer>

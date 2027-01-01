@@ -269,7 +269,7 @@ test('Entra owner-scoped history uses account-private copy and surfaces sign-in 
     'Only your signed-in Microsoft Entra account can access your saved chats and your saved reviews.',
   )
   await expect(privacy).not.toContainText('Anyone with access to this Lab can')
-  await openSection(page, 'Developer tools')
+  await openSection(page, 'Chat')
   const historyButton = page.getByRole('button', { name: /^Recent chats/ })
   await expect(historyButton).toBeVisible()
   await historyButton.click()

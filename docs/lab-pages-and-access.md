@@ -19,17 +19,17 @@ says who can reach the Lab and what they share.
 
 Workspace navigation updates the URL, so reloading, copying a page link, and
 browser Back/Forward follow the page you selected. The Lab opens on
-**Benchmarks** (`/#benchmarks`) at a bare URL or empty hash. Set
-`VITE_LAB_LANDING=chat` in the frontend build environment for a Chat-first
+**Chat** (`/#chat`) at a bare URL or empty hash. Set
+`VITE_LAB_LANDING=benchmarks` in the frontend build environment for a Benchmarks-first
 installation. Explicit links always take precedence. `/#evaluate` and
 `/#start` redirect to `/#benchmarks/run`; `/#experiments`, `/#trends`, and
 `/#performance` redirect to `/#benchmarks/results`, `/#benchmarks/history`,
 and `/#benchmarks/pricing` respectively. Other page links include
-`/#library` (**Agents** > **Browse agents**),
+`/#library` (**Agents** > **Browse**),
 `/#chat` (**Chat** > **Conversation**), `/#voice` (**Chat** > **Voice Live**),
-`/#build` (**Agents** > **Design in plain English**),
-`/#create` (**Agents** > **Start from a template**), `/#created`
-(**Agents** > **Published agents**), `/#architecture` or `/#troubleshoot`
+`/#build` (**Agents** > **Design**),
+`/#create` (**Agents** > **Quick start**), `/#created`
+(**Agents** > **Published**), `/#architecture` or `/#troubleshoot`
 (**Troubleshoot** > **Live map**, directly reachable even when **Developer
 tools** is off), `/#infrastructure` (**Troubleshoot** > **Architecture**), `/#operations`
 (**Operations**), `/#logs` (**Request log**), and `/#history`
@@ -44,9 +44,9 @@ sections you unfolded.
 
 | Section | What's in it |
 | --- | --- |
-| **Chat** | **Conversation**, **Voice Live**, and your latest saved chats. |
-| **Benchmarks** | **Overview**, **Results**, **Compare**, and **Trends**. The **New benchmark** button sits above the sections, and **Improve** opens from **Results** or **Compare**. |
-| **Agents** | **Browse agents**, **Design in plain English**, **Start from a template**, and **Published agents**. |
+| **Chat** | **Conversation**, **Voice Live**, and **Recent chats** or **Shared history** when enabled. |
+| **Agents** | **Browse**, **Design**, **Quick start**, and **Published**, depending on Lab capabilities. |
+| **Benchmarks** | **Overview**, **New benchmark**, **Results**, **Compare**, and **Trends**. **Improve** opens from **Results** or **Compare**. |
 | **Troubleshoot** | **Live map**, **Performance & pricing**, **Architecture** (the infrastructure map), and, with **Developer tools** on, a **Developer tools** subsection for diagnostics. |
 
 See the
@@ -87,22 +87,16 @@ See the
   the latest saved run for
   up to six agent/version targets with checked pass rate, P50 latency, and
   estimated cost per task, or an honest empty/loading/error state.
-- **Agents:** the four flagship specialists, **Let the Lab choose**
-  (Auto-Route), and any published agents, each with its purpose, kind (Hosted or
-  Prompt). **Try example** is primary when available, otherwise **Chat**;
-  **More actions** discloses **Voice**, **Evaluate**, and **Customize** where
-  supported. **New agent** opens **Design in
-  plain English**. From **Browse agents** you can also design in plain English
-  (`/#build`, Agent designer + Split-Pane Live Agent Canvas), start from a
-  template (`/#create`, when creation is on), and see published agents
-  (`/#created`, when creation is on).
+- **Agents:** choose **Browse** to chat with a specialist or customize a copy.
+  **Design** lets you describe an agent in a conversation. **Quick start**
+  prepares a draft from a task or template. **Published** tracks agents
+  created in the Lab.
 - **Troubleshoot:** the live map, **Performance & pricing**, and
   **Architecture**.
 
 Toggle **Developer tools** at the bottom of the sidebar to show models, token
-counts, execution details, setup commands, the diagnostics pages (**Operations**,
-**Request log**, and **Recent chats** / **Shared history** when history is
-enabled) in a **Developer tools** subsection under **Troubleshoot**, and
+counts, execution details, setup commands, the diagnostics pages (**Operations**
+and **Request log**) in a **Developer tools** subsection under **Troubleshoot**, and
 **Open project in Foundry** links (requires
 `WORKBENCH_FOUNDRY_PROJECT_ID`). **Chat**, **Benchmarks**, **Agents**, and
 **Troubleshoot** stay available even when **Developer tools** is off. A direct
@@ -116,16 +110,16 @@ your toggle choice in this browser.
 | Benchmarks | **Compare** | Judge 2 to 4 saved runs of the same test set against a baseline. See [Compare](lab-evaluations.md#compare). |
 | Benchmarks | **Trends** (`/#benchmarks/history`) | Inspect saved run history and open individual runs. History does not control for differences between runs. |
 | Troubleshoot | **Performance & pricing** (`/#benchmarks/pricing`) | Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
-| Agents | **Browse agents** (`/#library`) | One list of the four flagship specialists, **Let the Lab choose** (Auto-Route), and published agents. **Available to try** means catalog availability, not measured runtime health. Use **Try example** or **Chat**, and expand **More actions** for other supported actions. **New agent** opens **Design in plain English**. |
-| Chat | **Conversation** (`/#chat`) | Chat with an [enabled flagship or Lab-published agent](lab-conversations.md#choose-which-agents-can-answer-in-chat), or use **Let the Lab choose** (**Auto-Route**) when at least two standalone specialists are enabled. Auto-Route uses lightweight intent triage over a bounded excerpt (`<= 400` chars): `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists with merged receipts, or a conversational `clarify` reply with one-tap specialist chips. Click **Try example** on **Browse agents** to fill the composer without sending, inspect **How I got this** (verified tool receipts and direct Foundry trace links), rate answers with thumbs, or explicitly **Save** / **Export**. |
+| Agents | **Browse** (`/#library`) | Lists built-in specialists, **Auto-Route** when eligible, and published agents. **Available to try** means catalog availability, not measured runtime health. Choose **Chat** or **Customize** where supported. **More actions** holds example prompts, Voice and Evaluate. |
+| Chat | **Conversation** (`/#chat`) | Chat with an [enabled flagship or Lab-published agent](lab-conversations.md#choose-which-agents-can-answer-in-chat), or choose **Auto-Route** when at least two standalone specialists are enabled. Suggestions fill the composer without sending. Open **Reply details** to inspect a response, rate it with thumbs, or explicitly **Save** / **Export**. |
 | Chat | **Voice Live** (`/#voice`) | [Practice or live voice calls](#voice-practice-and-live-calls) with **Customer Support** or **Purchasing & Orders**. Practice uses example data and no microphone. Opening the page starts no microphone or session. |
-| Agents | **Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix). Draft blueprints or drag-and-drop / **Import** an exported `.agent-bundle.zip` or `.foundry-agent.json` to inspect revisions (`Imported`, `v1`, `v2`, …), view field/line diffs, test template-matched drafts on sample cases, publish directly to Foundry (Hosted Agent or zero-container native Foundry Prompt Agent), or re-export. |
-| Agents | **Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. |
+| Agents | **Design** (`/#build`) | Refine an agent through conversation beside the [Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix). Import `.agent-bundle.zip` or `.foundry-agent.json`, compare revisions, test a draft, export it, or review it for publication. Switching to Chat keeps your design in this tab. |
+| Agents | **Quick start** (`/#create`) | Describe a task or pick a template, prepare and edit a draft, and test when available. Publishing is separate and requires authorization and cost confirmation. |
 | Agents | **Published agents** (`/#created`) | Inspect real `lab-demo-...` Foundry agents published from this Lab, track live upload/provisioning/routing status, resume interrupted setups, open ready agents in **Chat**, or delete them after confirmation. |
 | Developer tools | **Operations** (`/#operations`) | Live and cached service health (**Foundry** per-agent probes over Private Endpoint, **Cosmos DB**, and the **MCP tool plane**) with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, current-tab request/token counters, and a jump card to **Troubleshoot** (`/#architecture`). |
 | Troubleshoot | **Live map** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the focused 9-node live runtime path. The standalone [GitHub Pages Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/) adds the 15-node runtime and platform topology with **Default Auto-Route** vs reference **Coordinator** comparison across 6 scenarios, Component Inspector, and Live Wire Stream. |
 | Developer tools | **Request log** (`/#logs`) | Live requests from this browser tab with outcome, elapsed time, reported tokens, and copyable server `request_id` references. |
-| Developer tools | **Recent chats / Shared history** (`/#history`) | Reopen or delete saved chats (30-day TTL). Scoped per signed-in user when Microsoft Entra sign-in is on, the Terraform default (labeled **Recent chats**); shared across Lab users when `entra_auth_enabled = false` (labeled **Shared history**). |
+| Chat | **Recent chats / Shared history** (`/#history`) | Reopen or delete saved chats (30-day TTL). Scoped per signed-in user when Microsoft Entra sign-in is on, the Terraform default (labeled **Recent chats**); shared across Lab users when `entra_auth_enabled = false` (labeled **Shared history**). |
 
 **Chat** can't change an agent's instructions, tools, or model. That's a
 [developer or operator task](lab-configuration-and-cost.md#workspace-configuration).
@@ -176,7 +170,7 @@ These come from browser tests with sample responses, not live output.
 | <a href="images/screenshots/lab-live-canvas-dark.png"><img alt="The split-pane Live Agent Canvas beside chat, showing an imported agent bundle and its revision diff." src="images/screenshots/lab-live-canvas-dark.png"></a> | <a href="images/screenshots/lab-voice-live-dark.png"><picture><source media="(prefers-color-scheme: dark)" srcset="images/screenshots/lab-voice-live-dark.png"><img alt="A Voice Live call with a live transcript, tool receipts and an UNSENT DRAFT handoff card." src="images/screenshots/lab-voice-live.png"></picture></a> |
 
 More: [Chat start screen](images/screenshots/lab-chat-start-dark.png),
-[start from a template](images/screenshots/lab-create-agent-dark.png),
+[Quick start](images/screenshots/lab-create-agent-dark.png),
 [troubleshooting map](images/screenshots/lab-architecture-flow-dark.png), and
 [how the screenshots are made](images/README.md#lab-screenshots).
 

@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { LoaderCircle, Plus } from 'lucide-react'
+import { SpecTestPanel, type SpecTests } from './SpecTestPanel'
 import type {
   AgentDraft,
   AgentTemplate,
@@ -17,7 +18,10 @@ export function CreationSetupReview({
   pending,
   busy,
   publishEnabled,
-  readOnly = false,
+  tests,
+  reviewing,
+  onReview,
+  onAccept,
   publishMinutes,
   validSetup,
   operatorKey,
@@ -39,7 +43,10 @@ export function CreationSetupReview({
   pending: CreatePayload | null
   busy: boolean
   publishEnabled: boolean
-  readOnly?: boolean
+  tests?: SpecTests
+  reviewing: boolean
+  onReview: (open: boolean) => void
+  onAccept: (instructions: string) => void
   publishMinutes: number
   validSetup: boolean
   operatorKey: ReactNode
@@ -50,6 +57,14 @@ export function CreationSetupReview({
   onPublish: () => void
   onCheck: () => void
 }) {
+  // Manual changes discard the old results and abort in-flight tests. An
+  // accepted revision instead keeps the panel's comparison with earlier runs.
+  const [edit, setEdit] = useState(0)
+  function editInstructions(value: string) {
+    setEdit((previous) => previous + 1)
+    onInstructions(value)
+  }
+
   return (
     <section className="creation-setup" aria-label="Review agent setup">
       <div className="creation-setup-heading">
@@ -63,8 +78,10 @@ export function CreationSetupReview({
         </button>
       </div>
       <p>
-        Prepared from <strong>{template?.label}</strong> and your description.
-        No agent has been created yet.
+        Prepared from <strong>{template?.label}</strong>.{' '}
+        {pending
+          ? 'Check your publication request below.'
+          : 'No agent has been created yet.'}
       </p>
       <label>
         Agent name
@@ -78,14 +95,14 @@ export function CreationSetupReview({
         instructions !== acceptedInstructions && (
           <p className="creation-notice" role="status">
             {instructions === draft.instructions
-              ? 'These are the template\u2019s prepared instructions, not the ones you tested. '
-              : 'You edited these instructions after testing. Review your changes carefully or test the updated wording before creating in Foundry. '}
+              ? 'These are the template\u2019s prepared instructions, not the revision you accepted. '
+              : 'You edited the accepted revision. Check the updated instructions before publishing. '}
             <button
               className="inline-link"
               disabled={busy || !!pending}
-              onClick={() => onInstructions(acceptedInstructions)}
+              onClick={() => editInstructions(acceptedInstructions)}
             >
-              Use the tested text
+              Use the accepted text
             </button>
           </p>
         )}
@@ -98,7 +115,7 @@ export function CreationSetupReview({
             <button
               className="inline-link"
               disabled={busy || !!pending}
-              onClick={() => onInstructions(draft.instructions)}
+              onClick={() => editInstructions(draft.instructions)}
             >
               Use the prepared text instead
             </button>
@@ -107,12 +124,11 @@ export function CreationSetupReview({
       {acceptedInstructions === undefined &&
         instructions !== draft.instructions && (
           <p className="creation-notice" role="status">
-            You edited the prepared instructions. Review your changes before
-            creating in Foundry.{' '}
+            You edited the prepared instructions.{' '}
             <button
               className="inline-link"
               disabled={busy || !!pending}
-              onClick={() => onInstructions(draft.instructions)}
+              onClick={() => editInstructions(draft.instructions)}
             >
               Reset to prepared text
             </button>
@@ -129,18 +145,20 @@ export function CreationSetupReview({
             rows={10}
             value={instructions}
             disabled={busy || !!pending}
-            onChange={(event) => onInstructions(event.target.value)}
+            onChange={(event) => editInstructions(event.target.value)}
           />
         </label>
         <small>
-          {[...instructions].length}/6000 instruction characters. Name: up to 80
-          characters.
+          {[...instructions].length}/6000 characters (at least 10).
+          {tests && ' Editing instructions clears previous test results.'}
         </small>
       </details>
-      <p className="creation-help">
-        Most people leave the instructions as prepared. The template fixes the
-        tools, guardrails, and model.
-      </p>
+      {!validSetup && (
+        <p role="alert" className="creation-help">
+          Enter a name (1 to 80 characters) and instructions (10 to 6,000
+          characters).
+        </p>
+      )}
       {template && (
         <p className="creation-help">
           <strong>What it won&apos;t do:</strong> {template.limits}
@@ -148,6 +166,9 @@ export function CreationSetupReview({
       )}
       <details className="creation-about">
         <summary>How it works, tools and model</summary>
+        <p className="creation-help">
+          The template sets the tools, guardrails and model.
+        </p>
         {template && (
           <dl className="creation-explanation">
             <div>
@@ -197,9 +218,39 @@ export function CreationSetupReview({
         <h3>Example input</h3>
         <pre>{draft.sample_input}</pre>
       </details>
-      {operatorKey}
-      {!readOnly && (
-        <>
+      <div className="agent-spec-next">
+        {tests && template ? (
+          <SpecTestPanel
+            key={edit}
+            prepared={{ name, instructions }}
+            templateId={draft.template_id}
+            templateLabel={template.label}
+            tests={{ ...tests, active: tests.active !== false && !pending }}
+            onAccept={(next) => {
+              if (next !== null) onAccept(next)
+            }}
+            disabled={busy || !!pending || !validSetup}
+          />
+        ) : (
+          publishEnabled && (
+            <p className="creation-help">
+              Draft tests require library previews for this template. You can
+              still review the setup manually.
+            </p>
+          )
+        )}
+        {publishEnabled && !reviewing && (
+          <button
+            className="creation-secondary"
+            disabled={busy || !!pending}
+            onClick={() => onReview(true)}
+          >
+            Review &amp; publish
+          </button>
+        )}
+      </div>
+      {publishEnabled && reviewing && (
+        <section className="creation-publication" aria-label="Publish agent">
           <div className="creation-costs">
             <h3>Before you publish</h3>
             <ul>
@@ -214,6 +265,7 @@ export function CreationSetupReview({
               <li>Each chat message also uses the configured model.</li>
             </ul>
           </div>
+          {operatorKey}
           <label className="creation-consent">
             <input
               type="checkbox"
@@ -255,8 +307,17 @@ export function CreationSetupReview({
                 Check creation status
               </button>
             )}
+            {!pending && (
+              <button
+                className="inline-link"
+                disabled={busy}
+                onClick={() => onReview(false)}
+              >
+                Cancel
+              </button>
+            )}
           </div>
-        </>
+        </section>
       )}
     </section>
   )

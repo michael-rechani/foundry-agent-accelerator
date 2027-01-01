@@ -181,7 +181,7 @@ export function ArchitectureSvgCanvas({
           aria-label={
             isLab
               ? 'Live runtime request path and troubleshooting diagram for the Lab'
-              : `Interactive Azure private infrastructure and live traffic flow diagram in ${effectiveMode === 'streamlined' ? 'Streamlined App Router' : 'Coordinator'} mode`
+              : `Interactive Azure private infrastructure diagram with illustrative traffic animation in ${effectiveMode === 'streamlined' ? 'Streamlined App Router' : 'Coordinator'} mode`
           }
         >
           <defs>

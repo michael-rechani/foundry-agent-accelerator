@@ -16,6 +16,7 @@ import {
   MIN_RUNS,
   baselineKey,
   deltaRows,
+  distinctRunNames,
   latestTrackedRun,
   parseCompareResponse,
   parseCompareRuns,
@@ -161,6 +162,7 @@ function Picker({
   onBaseline,
   onCompare,
   names,
+  runNames,
 }: {
   runs: CompareRun[]
   groups: TestSetGroup[]
@@ -171,6 +173,7 @@ function Picker({
   onBaseline: (id: string) => void
   onCompare: () => void
   names: TestSetNames
+  runNames: ReadonlyMap<string, string>
 }) {
   const baselineId = useId()
   const hintId = useId()
@@ -334,7 +337,7 @@ function Picker({
               {!picked.length && <option value="">Pick runs first</option>}
               {picked.map((id) => (
                 <option key={id} value={id}>
-                  {byId.get(id)?.label ?? id} ·{' '}
+                  {runNames.get(id) ?? id} ·{' '}
                   {byId.get(id) ? runWhen(byId.get(id)!) : ''}
                 </option>
               ))}
@@ -413,9 +416,11 @@ const trackedBaselinesKey = 'ai-foundry-lab-tracked-baselines'
 function TrackedRun({
   baseline,
   candidate,
+  runNames,
 }: {
   baseline: CompareRun
   candidate?: CompareRun
+  runNames: ReadonlyMap<string, string>
 }) {
   const query = useMemo(
     () =>
@@ -438,7 +443,7 @@ function TrackedRun({
   return (
     <>
       <p role="status">
-        {candidate.label} · {runWhen(candidate)}:{' '}
+        {runNames.get(candidate.id) ?? candidate.label} · {runWhen(candidate)}:{' '}
         {check.error
           ? 'Check unavailable'
           : !found
@@ -474,10 +479,12 @@ function TrackedBaselines({
   runs,
   selected,
   names,
+  runNames,
 }: {
   runs: CompareRun[]
   selected: CompareRun | undefined
   names: TestSetNames
+  runNames: ReadonlyMap<string, string>
 }) {
   const [stored, setStored] = useState(() => {
     try {
@@ -540,13 +547,13 @@ function TrackedBaselines({
         >
           {stored.ids.includes(pin.id)
             ? 'Baseline pinned'
-            : `Pin ${pin.label} as baseline`}
+            : `Pin ${runNames.get(pin.id) ?? pin.label} as baseline`}
         </button>
       )}
       {stored.error && <p role="alert">{stored.error}</p>}
       {stored.ids.map((id) => {
         const baseline = byId.get(id)
-        const label = baseline?.label ?? id
+        const label = runNames.get(id) ?? baseline?.label ?? id
         return (
           <div className="cmp-group" key={id}>
             <h3>{label}</h3>
@@ -561,6 +568,7 @@ function TrackedBaselines({
                   <TrackedRun
                     baseline={baseline}
                     candidate={latestTrackedRun(baseline, runs)}
+                    runNames={runNames}
                   />
                 )}
               </>
@@ -656,6 +664,7 @@ export function ComparePage({
   }, [query, result, failure])
   const runs = list.runs
   const groups = useMemo(() => testSetGroups(runs ?? []), [runs])
+  const runNames = useMemo(() => distinctRunNames(runs ?? []), [runs])
   // A link can name runs the picker has no checkbox for; they can't be picked.
   const pickable = runs
     ? new Set(groups.flatMap((group) => group.runs.map((run) => run.id)))
@@ -723,6 +732,7 @@ export function ComparePage({
   ) : (
     <Picker
       runs={runs}
+      runNames={runNames}
       groups={groups}
       selectedGroups={selectedGroups}
       picked={selected}
@@ -845,6 +855,7 @@ export function ComparePage({
         {!comparing && outcome}
         {runs && (
           <TrackedBaselines
+            runNames={runNames}
             runs={runs}
             selected={runs.find((run) => run.id === chosenBaseline)}
             names={names}

@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { templateById } from './helpers/catalog'
 import { openCreation, operatorKey, templates } from './helpers/creation-lab'
-import { buildNav } from './helpers/navigation'
+import { buildNav, openSection } from './helpers/navigation'
 
 // Start without stored choices, as a first-time visitor would.
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -33,7 +33,7 @@ async function askDesigner(page: Page) {
   return card
 }
 
-test('the spec card can start Create agent on the template it points to', async ({
+test('the spec card can open Quick start with its matching template', async ({
   page,
 }) => {
   const state = await openCreation(page, { hash: '#build', designerAnswer })
@@ -46,7 +46,7 @@ test('the spec card can start Create agent on the template it points to', async 
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       level: 1,
     }),
   ).toBeVisible()
@@ -56,15 +56,19 @@ test('the spec card can start Create agent on the template it points to', async 
   expect(state.posts).toEqual([])
 })
 
-test('the spec card leads with creating and testing, and keeps the rest folded', async ({
+test('the spec card leads with testing, makes publication secondary and keeps the rest folded', async ({
   page,
 }) => {
   await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
   await expect(card).toContainText(spec.instructions)
+  await expect(card.getByRole('button', { name: 'Test draft' })).toHaveClass(
+    /library-primary/,
+  )
   await expect(
-    card.getByRole('button', { name: 'Create this agent here' }),
-  ).toHaveClass(/library-primary/)
+    card.getByRole('button', { name: 'Review & publish' }),
+  ).toHaveClass(/library-secondary/)
+  await expect(card.getByRole('checkbox')).toHaveCount(0)
   const folded = [
     card.getByRole('button', { name: 'Dictate edit' }),
     card.getByRole('button', { name: /^Start from/ }),
@@ -86,7 +90,7 @@ test('the spec card builds a real agent from the chat only after the key and con
 }) => {
   const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
   await expect(panel).toContainText('real agent in this shared Foundry project')
   await expect(panel).toContainText('accrue Azure charges')
@@ -115,9 +119,8 @@ test('the spec card builds a real agent from the chat only after the key and con
   expect(state.keys).toEqual([operatorKey])
 
   await card.getByRole('button', { name: /Chat with it/ }).click()
-  await page
-    .getByRole('button', { name: /Switch agent|Start new chat/ })
-    .click()
+  await expect(page).toHaveURL(/#chat$/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Check this notice')
@@ -126,12 +129,36 @@ test('the spec card builds a real agent from the chat only after the key and con
     'ILLUSTRATIVE ANSWER',
   )
   expect(state.chat.at(-1)?.agent_id).toBe(state.record!.id)
+  await openSection(page, 'Agents')
+  await buildNav(page)
+    .getByRole('button', { name: 'Design', exact: true })
+    .click()
+  await expect(card).toContainText(spec.name)
+})
+
+test('returning to a design preserves the draft but clears the operator key', async ({
+  page,
+}) => {
+  const state = await openCreation(page, { hash: '#build', designerAnswer })
+  const card = await askDesigner(page)
+  await card.getByRole('button', { name: 'Review & publish' }).click()
+  const key = card.getByLabel('Operator key', { exact: true })
+  await key.fill(operatorKey)
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(page).toHaveURL(/#chat$/)
+  await expect(
+    page.locator('.agent-canvas-pane input[type=password]'),
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Resume design' }).click()
+  await expect(card).toContainText(spec.name)
+  await expect(key).toHaveValue('')
+  expect(state.posts).toEqual([])
 })
 
 test('a rejected key does not leave a stuck request', async ({ page }) => {
   const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
   await panel.getByRole('checkbox').check()
   await panel.getByLabel('Operator key', { exact: true }).fill('x'.repeat(40))
@@ -152,7 +179,7 @@ test('private presenter mode builds from chat without a key and keeps cost conse
     presenter: true,
   })
   const card = await askDesigner(page)
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
   await expect(panel.getByLabel('Operator key', { exact: true })).toHaveCount(0)
   await expect(panel).toContainText('Private presenter mode')
@@ -170,14 +197,15 @@ test('private presenter mode builds from chat without a key and keeps cost conse
   )
 })
 
-test('without creation the spec card offers only downloads', async ({
+test('without publication the spec card still offers testing and downloads', async ({
   page,
 }) => {
   await openCreation(page, { hash: '#build', designerAnswer, disabled: true })
   const card = await askDesigner(page)
   await expect(
-    card.getByRole('button', { name: 'Create this agent here' }),
+    card.getByRole('button', { name: 'Review & publish' }),
   ).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Test draft' })).toBeVisible()
   await expect(
     card.getByRole('button', { name: 'Download agent spec' }),
   ).toBeVisible()
@@ -186,7 +214,7 @@ test('without creation the spec card offers only downloads', async ({
   ).toBeVisible()
   await expect(
     card.getByRole('button', { name: 'Download ready-to-deploy agent' }),
-  ).toHaveClass(/library-primary/)
+  ).not.toHaveClass(/library-primary/)
 })
 
 test('an uncertain publication keeps the same request after navigation', async ({
@@ -194,7 +222,7 @@ test('an uncertain publication keeps the same request after navigation', async (
 }) => {
   const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
   await panel.getByRole('checkbox').check()
   await panel.getByLabel('Operator key', { exact: true }).fill(operatorKey)
@@ -214,9 +242,12 @@ test('an uncertain publication keeps the same request after navigation', async (
     }),
   ).toBeVisible()
   await buildNav(page)
-    .getByRole('button', { name: 'Design in plain English' })
+    .getByRole('button', { name: 'Design', exact: true })
     .click()
   await expect(panel).toContainText(request.idempotency_key)
+  const retryKey = panel.getByLabel('Operator key', { exact: true })
+  await expect(retryKey).toHaveValue('')
+  await retryKey.fill(operatorKey)
   await panel
     .getByRole('button', { name: 'Retry same creation request' })
     .click()
@@ -237,7 +268,7 @@ test('publication state survives a follow-up chat message', async ({
 }) => {
   const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
-  await card.getByRole('button', { name: 'Create this agent here' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
   await panel.getByRole('checkbox').check()
   await panel.getByLabel('Operator key', { exact: true }).fill(operatorKey)
@@ -279,27 +310,45 @@ test('a no-template spec tries and publishes the exact reviewed text, then chats
   await expect(
     card.getByRole('button', { name: 'Download ready-to-deploy agent' }),
   ).toBeVisible()
-  await card.getByRole('button', { name: 'Review prompt-only agent' }).click()
+  const start = card.getByRole('button', { name: 'Try a message' })
+  await expect(start).toHaveClass(/library-primary/)
+  await expect(card).toContainText(
+    'no tools, external lookups or automated test cases',
+  )
+  await start.click()
+  const attempt = card.getByRole('group', { name: 'Try a message' })
+  const sample = 'Fictional notice: a date is missing.'
+  await attempt.getByLabel('Test message').fill(sample)
+  const run = attempt.getByRole('button', { name: 'Run one try' })
+  await expect(run).toBeDisabled()
+  await expect(card.getByLabel('Operator key', { exact: true })).toHaveCount(0)
+  await attempt.getByRole('checkbox').check()
+  await run.click()
+  await expect(attempt.getByText('Mock draft response.')).toBeVisible()
+  expect(tries).toEqual([
+    { instructions: spec.instructions, prompt: sample, confirm_cost: true },
+  ])
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
   const instructions = panel.getByLabel('Task instructions')
   await expect(instructions).toHaveValue(spec.instructions)
   const create = panel.getByRole('button', { name: 'Create in Foundry' })
   await instructions.fill('short')
   await expect(create).toBeDisabled()
+  await expect(card.getByText('Mock draft response.')).toHaveCount(0)
   const reviewed =
     '\nUse the fictional notice and list only the missing dates.\n'
   await instructions.fill(reviewed)
-  await panel
-    .getByText('Try these instructions (optional)', { exact: true })
-    .click()
-  const sample = 'Fictional notice: a date is missing.'
-  await panel.getByLabel('Test message').fill(sample)
-  const run = panel.getByRole('button', { name: 'Run one try' })
+  await start.click()
+  await attempt.getByLabel('Test message').fill(sample)
   await expect(run).toBeDisabled()
-  await panel.getByLabel('I confirm this try can incur model charges.').check()
+  await attempt
+    .getByLabel('I confirm this try can incur model charges.')
+    .check()
   await run.click()
-  await expect(panel.getByText('Mock draft response.')).toBeVisible()
+  await expect(attempt.getByText('Mock draft response.')).toBeVisible()
   expect(tries).toEqual([
+    { instructions: spec.instructions, prompt: sample, confirm_cost: true },
     { instructions: reviewed, prompt: sample, confirm_cost: true },
   ])
   expect(state.posts).toHaveLength(0)
@@ -329,9 +378,8 @@ test('a no-template spec tries and publishes the exact reviewed text, then chats
   })
   state.hold = false
   await panel.getByRole('button', { name: /Chat with it/ }).click()
-  await page
-    .getByRole('button', { name: /Switch agent|Start new chat/ })
-    .click()
+  await expect(page).toHaveURL(/#chat$/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(sample)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.chat.at(-1)?.agent_id).toBe(state.record!.id)
@@ -344,7 +392,7 @@ const noTemplateAnswer = designerAnswer.replace(
 
 async function openPromptReview(page: Page) {
   const card = await askDesigner(page)
-  await card.getByRole('button', { name: 'Review prompt-only agent' }).click()
+  await card.getByRole('button', { name: 'Review & publish' }).click()
   return card.getByRole('group', { name: 'Create this agent' })
 }
 
@@ -365,7 +413,7 @@ test('invalid prompt-only input cannot reserve a creation receipt', async ({
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Help people renew benefits')
   await page.getByRole('button', { name: 'Send message' }).click()
-  await page.getByRole('button', { name: 'Review prompt-only agent' }).click()
+  await page.getByRole('button', { name: 'Review & publish' }).click()
   const panel = page.getByRole('group', { name: 'Create this agent' })
   const create = panel.getByRole('button', { name: 'Create in Foundry' })
   await panel.getByLabel('Operator key', { exact: true }).fill(operatorKey)

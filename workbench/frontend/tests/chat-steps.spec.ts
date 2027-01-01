@@ -163,7 +163,9 @@ test('expanded Worked for drawer shows compact per-stage timings while keeping t
   })
   await send(page)
   const summary = page.locator('.answer-details > summary')
-  await expect(summary).toHaveText('Worked for 9.4s · Answered directly')
+  await expect(summary).toHaveText('Worked for 9.4s · Answered directly', {
+    useInnerText: true,
+  })
   await expect(page.locator('.answer-timings')).toBeHidden()
   const steps = await openSteps(page)
   await expect(steps.locator('li')).toHaveCount(1)

@@ -4,7 +4,7 @@ export const workspaceNav = (page: Page) =>
   page.getByRole('navigation', { name: 'Workspace' })
 
 export type Section =
-  'Benchmarks' | 'Agents' | 'Chat' | 'Troubleshoot' | 'Developer tools'
+  'Chat' | 'Agents' | 'Benchmarks' | 'Troubleshoot' | 'Developer tools'
 
 export const sectionToggle = (page: Page, name: Section) =>
   workspaceNav(page).locator('button.nav-section-label', { hasText: name })
@@ -20,7 +20,7 @@ export async function openSection(page: Page, name: Section) {
 const navGroup = (page: Page, name: string) =>
   workspaceNav(page).getByRole('group', { name, exact: true })
 
-// The Chat group: Conversation and Voice Live.
+// The Chat group: Conversation, Voice Live, and saved chats when enabled.
 export const tryNav = (page: Page) => navGroup(page, 'Chat')
 
 // The Agents group: browse, create and published agents.
@@ -28,7 +28,8 @@ export const buildNav = (page: Page) => navGroup(page, 'Agents')
 
 export const benchmarkNav = (page: Page) => navGroup(page, 'Benchmarks')
 
-type BenchmarkPage = 'Overview' | 'Results' | 'Compare' | 'Trends'
+type BenchmarkPage =
+  'Overview' | 'New benchmark' | 'Results' | 'Compare' | 'Trends'
 
 export const benchmarkPage = (page: Page, name: BenchmarkPage) =>
   benchmarkNav(page).getByRole('button', { name, exact: true })
@@ -44,7 +45,7 @@ export const hoodSwitch = (page: Page) =>
 // The pages listed by the open section.
 export const primaryNavItems = (page: Page) =>
   workspaceNav(page).locator(
-    '.nav-chat-row > button:first-child, .nav-section:not(.nav-sub) > button:not(.nav-section-label)',
+    '.nav-section:not(.nav-sub) > button:not(.nav-section-label)',
   )
 
 export const waitForLab = (page: Page) =>
@@ -53,10 +54,7 @@ export const waitForLab = (page: Page) =>
 export const openBenchmarks = (page: Page) =>
   openBenchmarkPage(page, 'Overview')
 
-export const newBenchmark = (page: Page) =>
-  page
-    .locator('#workspace-sidebar')
-    .getByRole('button', { name: 'New benchmark', exact: true })
+export const newBenchmark = (page: Page) => benchmarkPage(page, 'New benchmark')
 
 // Numbered steps, shown only while setting up a new benchmark.
 export const setupSteps = (page: Page) =>
@@ -66,7 +64,8 @@ export async function openSetupStep(
   page: Page,
   name: 'Connect' | 'Configure' | 'Run',
 ) {
-  if (!(await setupSteps(page).isVisible())) await newBenchmark(page).click()
+  if (!(await setupSteps(page).isVisible()))
+    await openBenchmarkPage(page, 'New benchmark')
   await setupSteps(page).getByRole('link', { name, exact: true }).click()
 }
 
@@ -74,8 +73,8 @@ export const openEvaluate = (page: Page) => openSetupStep(page, 'Run')
 
 export async function openAgentLibrary(page: Page) {
   await openSection(page, 'Agents')
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Browse agents', exact: true })
+  await buildNav(page)
+    .getByRole('button', { name: 'Browse', exact: true })
     .click()
 }
 
@@ -88,7 +87,7 @@ export async function openBuild(page: Page) {
   await page.getByRole('button', { name: 'New agent', exact: true }).click()
 }
 
-// The empty chat's two quiet entry points: sample agents and agent import.
+// The empty chat's additional entry points depend on the Lab's capabilities.
 export const landingActions = (page: Page) =>
   page.getByRole('region', { name: 'More ways to start' })
 
@@ -103,6 +102,7 @@ export async function chatWithAgent(page: Page, label: string) {
 // Loads a library agent's example into a new chat without sending it.
 export async function tryExampleWithAgent(page: Page, label: string) {
   await openAgentLibrary(page)
+  await revealAgentActions(page, label)
   await page
     .getByRole('button', { name: `Try an example with ${label}`, exact: true })
     .or(
@@ -117,17 +117,17 @@ export async function tryExampleWithAgent(page: Page, label: string) {
 export async function revealAgentActions(page: Page, label: string) {
   const details = page
     .locator('.library-row')
-    .filter({ hasText: label })
+    .filter({ has: page.getByText(label, { exact: true }) })
     .locator('.library-more')
   if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
     await details.locator('summary').click()
 }
 
-// Published agents live in the sidebar under Agents -> "Published agents".
+// Published agents live in the sidebar under Agents -> Published.
 export async function openMadeInLab(page: Page) {
   await openSection(page, 'Agents')
   await buildNav(page)
-    .getByRole('button', { name: /^Published agents/ })
+    .getByRole('button', { name: /^Published\s*\d*$/ })
     .click()
 }
 
@@ -151,10 +151,14 @@ export async function openLiveMap(page: Page) {
     .click()
 }
 
-export async function openSharedHistory(page: Page) {
-  await openSection(page, 'Developer tools')
-  await page.getByRole('button', { name: /^Shared history/ }).click()
+export async function openHistory(page: Page) {
+  await openSection(page, 'Chat')
+  await tryNav(page)
+    .getByRole('button', { name: /^(Shared history|Recent chats)\s*\d*$/ })
+    .click()
 }
+
+export const openSharedHistory = openHistory
 
 export async function openRequestLog(page: Page) {
   await openSection(page, 'Developer tools')

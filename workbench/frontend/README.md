@@ -88,15 +88,16 @@ setup there rather than copying it into a spec.
 ## App structure
 
 `src/ChatWorkspace.tsx` owns conversation and view state for **Chat**
-(**Conversation** and **Voice Live**), **Benchmarks** (**Overview**, **Results**,
-**Compare**, **Trends**, and the **New benchmark** steps), **Agents** (**Browse
-agents**, **Design in plain English**, **Start from a template**, **Published
-agents**), and **Troubleshoot** (**Live map**, **Performance & pricing**,
-**Architecture**, and the **Developer tools** subsection: **Operations**,
-**Request log**, and **Recent chats** / **Shared history**).
+(**Conversation**, **Voice Live**, and **Recent chats** / **Shared history**),
+**Agents** (**Browse**, **Design**, **Quick start**, **Published**),
+**Benchmarks** (**Overview**, **New benchmark**, **Results**, **Compare**,
+**Trends**), and **Troubleshoot** (**Live map**, **Performance & pricing**,
+**Architecture**, and the **Developer tools** subsection: **Operations** and
+**Request log**). Chat and Design use separate `useConversation` instances;
+switching views preserves the draft and canvas without sharing message history.
 `ChatSidebar.tsx` renders those four sections as disclosure buttons that unfold
 without navigating (the current page's section opens by itself, and nothing is
-persisted), one **New benchmark** button, the latest saved chats under **Chat**
+persisted), one **New chat** button, the latest saved chats under **Chat**
 (only when history is on), and a **Developer tools** switch
 (`under-the-hood.ts`) that reveals the developer pages and `hood-only`
 technical metadata. `LabGuide.tsx` surfaces real add-on
@@ -129,11 +130,11 @@ values and callbacks as props.
 | File                                                            | Role                                                                                                                                                                                                                                                                |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ChatSidebar.tsx`, `ChatTopbar.tsx`                             | Render the view navigation and the Chat header, agent picker, and save/export actions.                                                                                                                                                                              |
-| `ChatWelcome.tsx`, `ChatLandingActions.tsx`, `ChatComposer.tsx` | Render the Chat welcome with its two quiet entries (**Try a sample agent**, **Import an agent**), the clean **Design in plain English** welcome, and the composer with its limits and **Dictate message** microphone.                                               |
+| `ChatWelcome.tsx`, `ChatLandingActions.tsx`, `ChatComposer.tsx` | Render the Chat and Design welcome screens, contextual Auto-Route, agent selection, design and import actions, and the composer. Starters and follow-ups are editable before sending.                                                                               |
 | `use-voice-input.ts`, `voice-input.ts`                          | Dictation. The hook wraps the browser's speech recognition and fills the draft without sending it. Typing, sending, or loading an example ends a session. `voice-input.ts` holds the testable helpers and wording and is hidden when the browser lacks recognition. |
-| `agent-designer.ts`                                             | Describes the tool-free **Agent designer** chat that **Design in plain English** (`#build`) opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                            |
+| `agent-designer.ts`                                             | Describes the tool-free **Agent designer** chat that **Design** (`#build`) opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                                             |
 | `HistoryView.tsx`, `PerformanceView.tsx`                        | Render the **Recent chats / Shared history** and **Performance** views.                                                                                                                                                                                             |
-| `library-catalog.ts`, `use-library-previews.ts`                 | Strictly validate `/api/agent-templates` (`schema_version` 1) and supply template metadata for **Start from a template**, **Design in plain English** draft testing, and **Library previews** in the Chat agent switcher.                                           |
+| `library-catalog.ts`, `use-library-previews.ts`                 | Strictly validate `/api/agent-templates` (`schema_version` 1) and supply template metadata for **Quick start**, **Design** draft testing, and **Library previews** in the Chat agent switcher.                                                                      |
 | `scorecards.ts`, `scorecards-client.ts`                         | Strictly validate `/api/agent-scorecards` (`schema_version` 1) and format recorded test times and costs in plain language for the Chat **About this agent** panel.                                                                                                  |
 | `foundry-handoff.ts`                                            | Builds the Foundry download files (prompt-agent definition and evaluation JSONL) from data the Lab already serves.                                                                                                                                                  |
 | `RequestLog.tsx`, `performance-stats.ts`                        | Render the **Request log**, compute 90th-percentile latency, and group completed replies by deployment and underlying model for **Performance**.                                                                                                                    |
@@ -210,8 +211,8 @@ Publication uses an idempotency UUID retained across uncertain retries. GET
 polling never submits another creation. Setup, publication, ready routing, and
 live answer quality remain distinct.
 
-The Lab opens on **Benchmarks** at a bare URL (**Chat** when built with
-`VITE_LAB_LANDING=chat`). The legacy `/#start` and `/#evaluate` links open
+The Lab opens on **Chat** at a bare URL (**Benchmarks** when built with
+`VITE_LAB_LANDING=benchmarks`). The legacy `/#start` and `/#evaluate` links open
 **Evaluate an agent** (`/#benchmarks/run`), and `/#experiments`, `/#trends`, and
 `/#performance` redirect to their `/#benchmarks/...` pages. Other entry links
 include `/#library`, `/#chat`, `/#voice`, `/#build`, `/#create`, `/#created`,

@@ -10,6 +10,7 @@ import {
   comparisonSelection,
   isFinal,
   progressSentence,
+  repeatCount,
   stateWords,
   usd,
 } from '../evaluate'
@@ -85,7 +86,7 @@ export function ComparisonProgress({
             {comparison.testSetLabel && (
               <span>{suiteDisplayName(comparison.testSetLabel)}</span>
             )}
-            <span>Benchmark · {comparison.repeats} repeats</span>
+            <span>Benchmark · {repeatCount(comparison.repeats)}</span>
             {comparison.spentUsd !== null && (
               <span>
                 Spent about {usd(comparison.spentUsd)}

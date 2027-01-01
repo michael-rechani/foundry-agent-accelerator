@@ -87,6 +87,19 @@ def fixture():
 
 
 class MatchingTests(unittest.TestCase):
+    def test_run_summary_preserves_the_setup_and_pass_rate_rules(self):
+        report = run("a", errors=("case-1", "case-2"))
+        report["configs"][0]["instructions_version"] = "sha256:12345678"
+        summary = experiment_compare.run_summary(report)
+        self.assertEqual(summary["instructions_version"], "sha256:12345678")
+        self.assertEqual(summary["scoring_rule"], "standard")
+        self.assertTrue(summary["inconclusive"])
+
+        report["results"][0].pop("outcome_counts")
+        legacy = experiment_compare.run_summary(report)
+        self.assertEqual(legacy["scoring_rule"], "legacy")
+        self.assertFalse(legacy["inconclusive"])
+
     def test_runs_of_the_same_test_set_and_fingerprint_are_compared(self):
         self.assertEqual(experiment_compare.match_problems([run("a"), run("b"), run("c")]), [])
 
@@ -271,6 +284,23 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual([config["label"] for config in served["configs"]],
                          ["Support agent · 2025-06-01 10:00", "Support agent · 2025-06-02 09:30"])
 
+    def test_identical_labels_are_told_apart_by_the_recorded_setup_first(self):
+        small, large, again = run("a"), run("b", created="2025-06-02T09:30:00Z"), run("c", created="2025-06-03T08:00:00Z")
+        large["configs"][0]["model"] = "gpt-4.1"
+        again["configs"][0]["model"] = "gpt-4.1"
+        _, served = self.served([small, large], "a")
+        self.assertEqual([config["label"] for config in served["configs"]],
+                         ["Support agent · gpt-4.1-mini", "Support agent · gpt-4.1"])
+        # Two runs of the same model still need their dates; a model nobody recorded is never guessed.
+        _, served = self.served([small, large, again], "a")
+        self.assertEqual([config["label"] for config in served["configs"]],
+                         ["Support agent · gpt-4.1-mini", "Support agent · gpt-4.1 · 2025-06-02 09:30",
+                          "Support agent · gpt-4.1 · 2025-06-03 08:00"])
+        small["configs"][0]["model"] = "unknown"
+        _, served = self.served([small, large], "a")
+        self.assertEqual([config["label"] for config in served["configs"]],
+                         ["Support agent · 2025-06-01 10:00", "Support agent · 2025-06-02 09:30"])
+
     def test_the_verdicts_are_exactly_the_rules_verdicts(self):
         reports = [run("a", repeats=3), run("b", ["case-1", "case-2", "case-3"], repeats=3),
                    run("c", repeats=3, seconds=1.05)]
@@ -356,7 +386,7 @@ class FixtureTests(unittest.TestCase):
     def test_the_frontend_fixture_is_what_the_routes_serve(self):
         expected = json.dumps(fixture(), indent=2, ensure_ascii=False) + "\n"
         if os.environ.get("UPDATE_COMPARE_FIXTURE"):
-            COMPARE_FIXTURE.write_text(expected, encoding="utf-8")
+            COMPARE_FIXTURE.write_text(expected, encoding="utf-8", newline="\n")
         self.assertEqual(COMPARE_FIXTURE.read_text(encoding="utf-8"), expected,
                          "Regenerate with UPDATE_COMPARE_FIXTURE=1 python -m unittest tests.test_experiment_compare")
 

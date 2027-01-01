@@ -9,21 +9,30 @@ import { CircleAlert, Copy, Network, RefreshCw, X } from 'lucide-react'
 import type { ChatFailure } from './chat-failure'
 
 export type TraceInspectHandler = (referenceOrId?: string) => void
+// Whether a reply's request was measured in this tab, so the Live map can show that exact request.
+export type TraceAvailability = (reference?: string) => boolean
 
 const TraceInspectContext = createContext<TraceInspectHandler | undefined>(
+  undefined,
+)
+const TraceAvailabilityContext = createContext<TraceAvailability | undefined>(
   undefined,
 )
 
 export function TraceInspectProvider({
   value,
+  available,
   children,
 }: {
   value?: TraceInspectHandler
+  available?: TraceAvailability
   children: ReactNode
 }) {
   return (
     <TraceInspectContext.Provider value={value}>
-      {children}
+      <TraceAvailabilityContext.Provider value={available}>
+        {children}
+      </TraceAvailabilityContext.Provider>
     </TraceInspectContext.Provider>
   )
 }
@@ -31,9 +40,19 @@ export function TraceInspectProvider({
 export function TraceInspectConsumer({
   children,
 }: {
-  children: (onInspectTrace?: TraceInspectHandler) => ReactNode
+  children: (
+    onInspectTrace?: TraceInspectHandler,
+    available?: TraceAvailability,
+  ) => ReactNode
 }) {
-  return <>{children(useContext(TraceInspectContext))}</>
+  return (
+    <>
+      {children(
+        useContext(TraceInspectContext),
+        useContext(TraceAvailabilityContext),
+      )}
+    </>
+  )
 }
 
 // The message that appears when a send fails: what happened, what to do, and

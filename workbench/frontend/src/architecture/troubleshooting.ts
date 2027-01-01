@@ -1865,6 +1865,52 @@ export function findMeasurementByTarget(
   )
 }
 
+// What a replay of a real request shows. The browser records the reply time and, when the server reports
+// them, triage and specialist times, not per-hop timings, so the packets show the route's order only.
+export function replayNote(measurement: Measurement): string {
+  const stages = formatTurnTimings(measurement.timings)
+  const total = `${(Math.max(0, measurement.duration) / 1000).toFixed(1)}s`
+  return `Replaying this request’s route, inferred from its recorded outcome. Packet speed is illustrative, not measured${stages ? '; the recorded stages below play at their recorded durations' : ''}. Recorded in this tab: reply ${total}${stages ? ` (${stages})` : ''}.`
+}
+
+export type RecordedStage = {
+  id: 'triage' | 'specialist' | 'rest'
+  label: string
+  ms: number
+}
+
+// The server's recorded stage durations for one request, in the order the server runs them: triage picks
+// the specialist, then the specialist answers. Parallel specialists are one wall-clock stage, never
+// separate spans. Server time outside both stages has no recorded position, so it is listed but not played.
+// Returns null when the server reported no stage timings, so nothing is played as if it were measured.
+export function recordedStages(
+  measurement: Measurement,
+): { stages: RecordedStage[]; totalMs: number } | null {
+  const timings = measurement.timings
+  if (
+    !timings ||
+    (timings.triageMs === undefined && timings.specialistMs === undefined)
+  )
+    return null
+  const stages: RecordedStage[] = []
+  if (timings.triageMs !== undefined)
+    stages.push({ id: 'triage', label: 'Triage', ms: timings.triageMs })
+  if (timings.specialistMs !== undefined)
+    stages.push({
+      id: 'specialist',
+      label:
+        (timings.specialists?.length ?? 0) > 1
+          ? `Specialists, ${timings.specialists!.length} at once`
+          : 'Specialist',
+      ms: timings.specialistMs,
+    })
+  const staged = stages.reduce((sum, stage) => sum + stage.ms, 0)
+  const rest = Math.round(timings.totalMs - staged)
+  if (rest > 0)
+    stages.push({ id: 'rest', label: 'Other server time', ms: rest })
+  return { stages, totalMs: Math.max(timings.totalMs, staged) }
+}
+
 export function getNodeProbeLatencyMs(
   health: DependencyHealthSnapshot | null,
   nodeId: string,

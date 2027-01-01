@@ -437,7 +437,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import '/src/chat.css'
 import { ChatConversation } from '/src/ChatConversation.tsx'
-import { ChatError } from '/src/ChatError.tsx'
+import { ChatError, TraceInspectProvider } from '/src/ChatError.tsx'
 import { ConversationTurn } from '/src/ConversationTurn.tsx'
 import { RequestLog } from '/src/RequestLog.tsx'
 
@@ -565,6 +565,21 @@ function Harness() {
     ),
     React.createElement(
       'section',
+      { 'data-testid': 'turn-unmeasured-with-hook' },
+      React.createElement(
+        TraceInspectProvider,
+        { value: record('unmeasured-turn'), available: () => false },
+        React.createElement(ConversationTurn, {
+          turn: liveTurn,
+          label: 'Customer Support',
+          agentName: 'support-escalation',
+          onCopy: noop,
+          onRate: noop,
+        }),
+      ),
+    ),
+    React.createElement(
+      'section',
       { 'data-testid': 'error-without-hook' },
       React.createElement(ChatError, {
         failure,
@@ -592,6 +607,7 @@ function Harness() {
         config: null,
         agent: sampleAgent,
         conversation: conversationStub,
+        design: { turns: [], busy: false },
         historyBusy: false,
         isPreview: false,
         presenting: false,
@@ -691,21 +707,28 @@ createRoot(document.getElementById('root')).render(React.createElement(Harness))
     const turnWithout = page.getByTestId('turn-without-hook')
     await turnWithout.locator('.answer-details > summary').click()
     await expect(
-      turnWithout.getByRole('button', { name: 'See on live map' }),
+      turnWithout.getByRole('button', { name: 'Watch this request' }),
     ).toHaveCount(0)
 
     const turnWith = page.getByTestId('turn-with-hook')
     await turnWith.locator('.answer-details > summary').click()
-    await turnWith.getByRole('button', { name: 'See on live map' }).click()
+    await turnWith.getByRole('button', { name: 'Watch this request' }).click()
 
     const turnStored = page.getByTestId('turn-stored-with-hook')
     await turnStored.locator('.answer-details > summary').click()
     await expect(
-      turnStored.getByRole('button', { name: 'See on live map' }),
+      turnStored.getByRole('button', { name: 'Watch this request' }),
     ).toHaveCount(0)
 
     // ChatError: Diagnose on live map absent without hook, rendered and wired with hook.
     const errorWithout = page.getByTestId('error-without-hook')
+    // A reply with no request measured in this tab never opens a different request on the map.
+    const turnUnmeasured = page.getByTestId('turn-unmeasured-with-hook')
+    await turnUnmeasured.locator('.answer-details > summary').click()
+    await expect(
+      turnUnmeasured.getByRole('button', { name: 'Watch this request' }),
+    ).toHaveCount(0)
+
     await expect(
       errorWithout.getByRole('button', { name: 'Diagnose on live map' }),
     ).toHaveCount(0)
@@ -722,7 +745,7 @@ createRoot(document.getElementById('root')).render(React.createElement(Harness))
     const conversationWith = page.getByTestId('conversation-with-hook')
     await conversationWith.locator('.answer-details > summary').click()
     await conversationWith
-      .getByRole('button', { name: 'See on live map' })
+      .getByRole('button', { name: 'Watch this request' })
       .click()
     await conversationWith
       .getByRole('button', { name: 'Diagnose on live map' })

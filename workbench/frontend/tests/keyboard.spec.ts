@@ -140,7 +140,7 @@ for (const look of looks) {
       expect(await focusedStop()).toBe(step)
     }
     await expect(
-      dialog.getByRole('button', { name: /New agent/ }),
+      dialog.getByRole('button', { name: 'Browse agents' }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(dialog.getByRole('searchbox')).toBeFocused()
@@ -200,7 +200,7 @@ test('agent switcher keeps focus inside when a search leaves few results', async
     name: new RegExp(caseHelper.label),
   })
   const browse = dialog.getByRole('button', {
-    name: /New agent/,
+    name: 'Browse agents',
   })
   await page.keyboard.press('Tab')
   await expect(option).toBeFocused()
@@ -210,7 +210,7 @@ test('agent switcher keeps focus inside when a search leaves few results', async
   await expect(search).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(browse).toBeFocused()
-  await page.keyboard.press('Escape')
+  await page.keyboard.press('Enter')
   await expect(dialog).toHaveCount(0)
-  await expect(trigger).toBeFocused()
+  await expect(page).toHaveURL(/#library$/)
 })

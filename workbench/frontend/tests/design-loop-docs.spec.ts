@@ -86,7 +86,7 @@ const usage = (input: number, output: number) => ({
 const bring = (target: Locator) =>
   target.evaluate((element) => element.scrollIntoView({ block: 'start' }))
 
-test('the test panel, a proposed revision and the accepted text in Create agent, in both themes', async ({
+test('the test panel, a proposed revision and the accepted text in Quick start, in both themes', async ({
   page,
 }, testInfo) => {
   await openCreation(page, {
@@ -160,7 +160,7 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
   await page.getByRole('button', { name: 'Send message' }).click()
   const card = page.getByRole('region', { name: 'Agent spec' })
   await expect(card).toContainText(spec.name)
-  await card.getByRole('button', { name: 'Test this draft first' }).click()
+  await card.getByRole('button', { name: 'Test draft' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
   await panel.getByRole('checkbox').check()
   await panel.getByRole('button', { name: 'Write test cases' }).click()
@@ -205,11 +205,11 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       level: 1,
     }),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click()
   const review = page.getByRole('heading', {
     name: 'Review your agent setup',
   })

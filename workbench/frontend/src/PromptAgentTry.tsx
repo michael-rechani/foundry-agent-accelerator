@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { MessageSquare } from 'lucide-react'
 import { asFailure, designRequest } from './design-loop-client'
 
 export function PromptAgentTry({
   instructions,
   timeoutMs,
-  disabled,
+  disabled: blocked,
   active,
   onRunning,
   onTested,
@@ -13,9 +14,12 @@ export function PromptAgentTry({
   timeoutMs: number
   disabled: boolean
   active?: boolean
-  onRunning: (running: boolean) => void
+  onRunning?: (running: boolean) => void
   onTested?: (instructions: string) => void
 }) {
+  const [open, setOpen] = useState(false)
+  const disabled =
+    blocked || active === false || [...instructions.trim()].length < 10
   const [sample, setSample] = useState('')
   const [consent, setConsent] = useState(false)
   const [answer, setAnswer] = useState('')
@@ -32,7 +36,7 @@ export function PromptAgentTry({
     if (request.current || disabled || !sample.trim() || !consent) return
     const attempt = new AbortController()
     request.current = attempt
-    onRunning(true)
+    onRunning?.(true)
     setRunning(true)
     setConsent(false)
     setAnswer('')
@@ -65,16 +69,32 @@ export function PromptAgentTry({
     } finally {
       request.current = null
       setRunning(false)
-      onRunning(false)
+      onRunning?.(false)
     }
   }
 
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="library-primary"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <MessageSquare size={16} aria-hidden="true" /> Try a message
+      </button>
+    )
+
   return (
-    <details className="spec-prompt-try">
-      <summary>Try these instructions (optional)</summary>
+    <div
+      className="spec-build spec-prompt-try"
+      role="group"
+      aria-label="Try a message"
+    >
+      <h5>Try a message</h5>
       <p>
-        Runs one quick test against the model — prompt-only, without creating an
-        agent.
+        Send one message with the current instructions. This uses one model call
+        without publishing an agent.
       </p>
       <label className="spec-prompt-field">
         Test message
@@ -103,11 +123,22 @@ export function PromptAgentTry({
       <div className="agent-spec-actions">
         <button
           type="button"
-          className="library-secondary"
+          className="library-primary"
           disabled={disabled || running || !sample.trim() || !consent}
           onClick={() => void tryPrompt()}
         >
           {running ? 'Waiting for the model…' : 'Run one try'}
+        </button>
+        <button
+          type="button"
+          className="inline-link"
+          disabled={running}
+          onClick={() => {
+            setOpen(false)
+            setConsent(false)
+          }}
+        >
+          Close
         </button>
       </div>
       {error && (
@@ -121,6 +152,6 @@ export function PromptAgentTry({
           <p>{answer}</p>
         </div>
       )}
-    </details>
+    </div>
   )
 }

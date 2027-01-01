@@ -19,15 +19,15 @@ limits, and configuration loading behave.
 
 ## Conversations
 
-The Lab opens on **Benchmarks**, including a bare URL or empty hash. A build
-with `VITE_LAB_LANDING=chat` opens on **Chat** (`/#chat`) instead.
+The Lab opens on **Chat** (`/#chat`) at a bare URL or empty hash. Build with
+`VITE_LAB_LANDING=benchmarks` to open on **Benchmarks** instead.
 Explicit `/#evaluate` and legacy `/#start` links open **Benchmarks**.
 Bookmark `/#benchmarks/results` for **Benchmarks** > **Results**,
 `/#benchmarks/pricing` for **Troubleshoot** > **Performance & pricing**,
 `/#library` for **Browse agents**, `/#chat` for **Chat**, `/#voice` for **Voice
 Live** (both also reached from actions on **Browse agents**), `/#build` for
-**Agents** > **Design in plain English**, `/#create` for **Agents** > **Start
-from a template**, `/#created` for **Agents** > **Published agents**,
+**Agents** > **Design**, `/#create` for **Agents** > **Quick start**,
+`/#created` for **Agents** > **Published**,
 `/#operations` for **Operations**, `/#architecture` (or `/#troubleshoot`) for
 **Troubleshoot** > **Live map**, `/#logs` for **Request log**, and `/#history`
 for **Recent chats** / **Shared history**. Older `/#experiments` and `/#performance` links
@@ -35,25 +35,37 @@ keep working. Unknown bookmarks (`/#agents`, `/#demos`, `/#reviews`,
 `/#projects`, `/#addons`, and `/#review-...`) fall back gracefully to **Chat**.
 Entering a view never publishes anything or invokes a model.
 
+Start by typing a question, choosing **Auto-Route**, or selecting **Choose
+agent**. Starters and suggested follow-ups fill the message box for editing.
+Follow-ups keep text you've already typed. Nothing is sent until you press
+Enter or select **Send**.
+
+**Design an agent** opens a separate conversation. Move between **Chat** and
+**Design** in this tab without losing unsent text, attachments, or the design
+canvas. **Resume design** returns to that work from the Chat start screen.
+**New chat** resets only Chat; **New design** resets only Design. Save completed
+messages explicitly when history is enabled. Unsent drafts and test results
+don't survive a reload.
+
 ### Navigation and views
 
 | UI label | What it does | Important limits |
 | --- | --- | --- |
 | **Benchmarks** (`/#benchmarks/run`, **Results**, **Compare**, **Trends**) | Set up an evaluation, read scorecards, compare saved runs, and see history. In the sidebar's **Benchmarks** section; unfolding it doesn't leave your page. | When running is disabled, an early notice links to the read-only reference reports in [Experiments](experiments.md). Starting a run is separately gated and cost-capped. |
-| **Browse agents** (`/#library`) | Lists the flagship and Lab-published agents, with **Let the Lab choose** (**Auto-Route**) when eligible. Operators can enable or disable Chat for each deployed agent. Enabled rows offer **Try example** when a bundled example exists, otherwise **Chat**. **More actions** discloses **Voice** (supported samples only), **Evaluate**, and **Customize** when available. **New agent** opens **Design in plain English**. | Catalog availability isn't measured runtime health. Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically. |
+| **Agents > Browse** (`/#library`) | Lists built-in and Lab-published agents, with **Auto-Route** when eligible. Choose **Chat** to talk to an agent or **Customize** for an editable copy when available. **More actions** holds examples, **Voice**, and **Evaluate** where supported. Operators can enable or disable Chat for each deployed agent. | Catalog availability isn't measured runtime health. Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically. |
 | **Chat** (`/#chat`) and **Voice Live** (`/#voice`) | **Chat** is a sidebar group with **Conversation** and **Voice Live**. When history is on, the three latest saved chats appear in it. **Chat** and **Voice Live** can also be opened from the library's **Chat** and **Voice** actions, and show a **Chat** \| **Voice Live** switch. | Same limits as the library: samples are never sent automatically. |
-| **Auto-Route (`Let the Lab choose`)** | Optional routing mode in the **Chat** agent switcher when at least two standalone specialists are enabled for Chat. Chat still opens on a single agent. Classifies a bounded excerpt (`<= 400` chars) via the configured triage model. | Returns `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists (with merged verified receipts and attributed `### <Specialist>` sections), or a conversational `clarify` turn with one-tap specialist chips. Triage timeouts or errors fall back to an enabled specialist. |
-| **Agents > Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix), draft testing, `.agent-bundle.zip` import/export, and inline publication. | Chat never edits an existing agent's tools, instructions, or runtime configuration. After the first reply, **Save** (when history is enabled) and **Export** appear in the header. Nothing saves automatically. Each message calls the model and may incur cost. When an idea is clear enough, the designer emits an **agent spec** card in the canvas with **Create this agent here** / **Review prompt-only agent** (when creation is on; publishes Hosted Agents for tool-using templates or zero-container native Foundry Prompt Agents for prompt-only setups after operator/Entra and cost confirmation) and **Test this draft first** (for template-matched specs when library previews are on). **More options** holds **Download agent spec**, **Download ready-to-deploy agent** (`.agent-bundle.zip`) and **Dictate edit**. |
-| **Agents > Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. | Preparing a setup calls no Azure API and creates no resource. Publication requires operator/Entra authorization and cost confirmation. |
+| **Auto-Route** | Optional on the Chat start screen, in the agent picker, and in Browse when at least two standalone specialists are enabled. Chat still opens on one agent. Toggling Auto-Route on the start screen keeps your draft. | The triage model classifies up to 400 characters. It can dispatch to one specialist (`direct`), coordinate 2–3 in parallel with merged receipts and attributed sections (`multi`), or ask for clarification with editable suggestions (`clarify`). Triage timeouts or errors fall back to an enabled specialist. |
+| **Agents > Design** (`/#build`) | Describe a task and refine it through conversation. The [Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix) shows revisions, draft testing, bundle import/export, and **Review & publish** when available. | In a connected Lab, messages and tests may incur model costs. **Test draft** runs cases for matched templates; **Try a message** tests prompt-only instructions. Neither publishes. Publication requires authorization and separate cost confirmation. |
+| **Agents > Quick start** (`/#create`) | Describe the task or pick a template. Select **Prepare draft**, edit the setup, then test it when previews are enabled. | Preparing a draft makes no model call and creates no resource. Publication requires operator/Entra authorization and cost confirmation. |
 | **Agents > Published agents** (`/#created`) | Lists real `lab-demo-...` Foundry agents published from this Lab, showing publication stage, owner attribution (`created_by` when Entra sign-in is on), status refresh, resume, Chat launch, and deletion. | Ready agents also appear in **Browse agents**. Publication and deletion require operator authorization and explicit confirmation. |
-| **New chat** | Starts a new Chat draft for the selected agent or Auto-Route. Available from every page, takes you to Chat, and puts the cursor in the message box. | Doesn't create an agent or submit a starter prompt. When you have unsaved messages or a draft you typed, the Lab asks before clearing them. An unedited example is replaced without asking. Saved history isn't deleted. |
-| **Agent switcher** | Opens from the **Agent** button in the Chat header (hover text **Change agent**). Switch between **Auto-Route**, enabled deployed agents, and **Agent designer** without leaving Chat. | Switching agents starts a new chat. When you have unsaved messages or a draft you typed, the Lab names the target and asks first. Saved history isn't deleted. Templates marked **Not yet reviewed** pass offline tests but aren't signed off live. |
-| **Library preview & template APIs** | Runs a built-in template definition directly on the Lab's model deployment (used by **Design in plain English** and **Test this draft first**). Backend catalog and scorecard contracts remain available at `GET /api/agent-templates` and `GET /api/agent-scorecards` (see [library scorecards](reference/library-scorecards.md)). | Private mode only, and only when `WORKBENCH_LIBRARY_PREVIEW_ENABLED` isn't `false` and a creation model is configured. Uses built-in read-only sample lookups with bounded tool loops. Template previews can't be saved to history, while Agent designer conversations can be explicitly saved. Each message calls the model and may incur cost. |
-| **Recent chats / Shared history** (`/#history`) | Under **Developer tools**. Lists, reopens, and deletes saved conversations. Labeled **Recent chats** when Entra sign-in is on, or **Shared history** when it's off. | With sign-in off (`entra_auth_enabled = false`), everyone with workspace access can read, modify, and delete saved conversations. With Entra sign-in (the Terraform default), saved chats are scoped to the signed-in account. |
+| **New chat** | Starts a new Chat draft for the default agent and puts the cursor in the message box. | Doesn't create an agent or submit a starter prompt. When you have unsaved messages or a draft you typed, the Lab asks before clearing them. An unedited example is replaced without asking. Saved history isn't deleted. |
+| **Agent switcher** | Opens from the **Agent** button in the Chat header (hover text **Change agent**). Choose **Auto-Route**, an enabled deployed agent, or a library preview when available. | Switching agents starts a new chat. When you have unsaved messages or a draft you typed, the Lab names the target and asks first. Saved history isn't deleted. Templates marked **Not yet reviewed** pass offline tests but aren't signed off live. |
+| **Library preview & template APIs** | Runs a built-in template definition directly on the Lab's model deployment (used by **Design** and **Test draft**). Backend catalog and scorecard contracts remain available at `GET /api/agent-templates` and `GET /api/agent-scorecards` (see [library scorecards](reference/library-scorecards.md)). | Private mode only, and only when `WORKBENCH_LIBRARY_PREVIEW_ENABLED` isn't `false` and a creation model is configured. Uses built-in read-only sample lookups with bounded tool loops. Template previews can't be saved to history, while Agent designer conversations can be explicitly saved. Each message calls the model and may incur cost. |
+| **Recent chats / Shared history** (`/#history`) | Under **Chat**. Lists, reopens, and deletes saved conversations. Saved designs reopen in **Design**. Labeled **Recent chats** when Entra sign-in is on, or **Shared history** when it's off. | With sign-in off (`entra_auth_enabled = false`), everyone with workspace access can read, modify, and delete saved conversations. With Entra sign-in (the Terraform default), saved chats are scoped to the signed-in account. |
 | **Operations** (`/#operations`) | Under **Developer tools**. Shows live and cached readiness for the Lab, **Foundry** (per-agent probes over Private Endpoint), **Cosmos DB**, and the **MCP tool plane**, with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, and this tab's latest requests and tokens. | Reads cached `GET /api/health/dependencies` status (refreshed every minute) or runs an on-demand live probe via `?refresh=1` (5-second cooldown), making no model calls. Request and token numbers cover this browser tab only and clear on refresh. |
-| **Troubleshoot** (`/#architecture` / `/#troubleshoot`) | Unfold **Troubleshoot** in the sidebar (your page stays put), then select **Live map**. Opens the **Live Troubleshooting Map**: live service health chips with **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab fault tracing from recent requests, and the Interactive Architecture & Traffic Flow Explorer. | Live probes run server-side with zero model calls. Recent-request fault traces come from this browser tab only and clear on refresh. |
+| **Troubleshoot** (`/#architecture` / `/#troubleshoot`) | Unfold **Troubleshoot** in the sidebar (your page stays put), then select **Live map**. Opens the **Live Troubleshooting Map**: live service health chips with **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab fault tracing from recent requests, and the Interactive Architecture & Traffic Flow Explorer. | Live probes run server-side with zero model calls. Recent-request fault traces come from this browser tab only and clear on refresh. **Watch this request** on a reply opens that exact request here. Its packet animation is illustrative; **Recorded stages** plays the server-recorded triage and specialist times at their recorded durations, with **Pause** and replay. |
 | **Performance & pricing** (`/#benchmarks/pricing`) | Under **Troubleshoot**, always visible. Shows browser-session request counts, average and 90th-percentile latency, recent requests, and reported token totals with an optional estimate from rates you enter. | Excludes local preview calls, clears on refresh, and isn't a fleet-wide metric or model-quality score. Replies without complete token counts are excluded from totals; if none have complete counts, the estimate is unavailable, not zero. Positive estimates below 0.0001 display as `<0.0001`, in the currency of your rates. Failed, stopped, and timed-out requests are excluded from the estimate even though they may incur charges. Rates stay in this browser. The same rates are applied to all models, even when their prices differ or Router selects different models. The estimate prices cached input at the full rate and isn't invoiced spend. |
-| **Token counts and models** | Non-designer replies show reported tokens next to elapsed time, with input, cached, output, and reasoning counts under **Execution details**. Previews and **Design in plain English** show the requested deployment and each call's reported model and token counts. | A reported model name may be an alias and doesn't by itself prove which model served a request. Missing or invalid names are labeled, not guessed. Hosted-agent counts come from the answering agent's response; the Lab doesn't claim model-by-model attribution for them. Saved designer details are stored values, not reverified when reopened. |
+| **Token counts and models** | Expand **Reply details** for activity and timing. **Developer tools** exposes technical metadata, including reported token counts and model details where available. | A reported model name may be an alias and doesn't by itself prove which model served a request. Missing or invalid names are labeled, not guessed. Hosted-agent counts come from the answering agent's response; the Lab doesn't claim model-by-model attribution for them. Saved designer details are stored values, not reverified when reopened. |
 | **Request log** (`/#logs`) | Under **Developer tools**. Lists this tab's live requests with outcome, elapsed time, and the server `request_id` reference. | Doesn't store message text, excludes local preview calls, and clears on refresh. It isn't the server log. |
 
 ### Prebuilt and created agents
@@ -80,7 +92,7 @@ isn't turned on, the Lab offers only the existing prebuilt agents.
    it automatically.
 2. Chat opens directly on one enabled agent: the configured default agent if
    it's enabled, otherwise the first enabled one. Enable at least two
-   standalone agents to add **Let the Lab choose** (Auto-Route) to the agent
+   standalone agents to add **Auto-Route** to the agent
    switcher. Enabling more agents doesn't switch an open chat. An agent
    can use its own tools and still qualify; a coordinator that delegates to
    other agents is not an Auto-Route target or fallback.
@@ -124,9 +136,9 @@ reverified.
 
 | UI label | What it does |
 | --- | --- |
-| **Try a sample agent** | On the empty Chat start screen, opens **Browse agents**. Each ready-made agent there shows the actions it supports, such as **Chat**, **Try example**, **Voice**, **Evaluate** and **Customize**. |
+| **Choose agent** | Opens **Browse agents**. Each ready-made agent shows the actions it supports, such as **Chat**, **Customize**, examples, **Voice** and **Evaluate**. |
 | **Import an agent** | On the empty Chat start screen (when the designer is on), opens the file chooser for an exported `.agent-bundle.zip` or `.foundry-agent.json` and loads it into the **Live Agent Canvas** to review and remix. Nothing is published and nothing in the file runs. |
-| **Try example** | On **Browse agents**, opens a new chat and fills the composer with that agent's sample input without submitting. |
+| **Load example prompt** | Under **More actions** in Browse, opens a new chat and fills the composer with that agent's sample input without submitting. |
 | **Help me get started** | Asks what to supply and what the selected agent will do. It doesn't explain how to create an agent. |
 | **About this agent** | In the Chat header, opens an on-demand popover explaining what to give the agent, what it returns, how it works, what it won't do, and the reply limit—keeping full width for the conversation. |
 
@@ -147,8 +159,8 @@ Auto-Route replies (and any optional coordinator-profile replies) display each
 specialist's catalog label (for example **Customer Support**, **Finance &
 Billing**, **Document Assistant**, or **Purchasing & Orders**). Multi-specialist
 Auto-Route turns combine attributed `### <Specialist>` sections with merged
-receipts, while `clarify` turns pair a short conversational prompt with one-tap
-specialist chips. Runtime names, tool bindings, and receipt verification remain
+receipts, while `clarify` turns offer editable specialist suggestions.
+Runtime names, tool bindings, and receipt verification remain
 inspectable under **How I got this** and **Execution details**. Agent
 instruction and output-integrity changes take effect only after you publish a
 new agent version. Rebuilding the Lab alone doesn't change deployed agents.

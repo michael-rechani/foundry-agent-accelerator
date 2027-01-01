@@ -332,7 +332,9 @@ test.describe('Trends', () => {
 
     await agent.selectOption('sales-agent')
     await expect(points(page, 'Pass rate')).toHaveCount(5)
-    await expect(bar.getByLabel('Test set')).toHaveValue('')
+    await expect(
+      bar.getByLabel('Test set').locator('option:checked'),
+    ).toHaveText('Automatic: pricing')
     await bar.getByLabel('Test set').selectOption('pricing')
     await expect(points(page, 'Pass rate')).toHaveCount(5)
     await bar.getByRole('button', { name: 'Reference' }).click()
@@ -352,14 +354,60 @@ test.describe('Trends', () => {
     )
     await openTrends(page, { body: fixtureTrends(runs) })
     const warning = page.getByText('These charts mix different test sets.')
-    await expect(warning).toBeVisible()
     const select = filters(page).getByLabel('Test set')
+    await expect(select.locator('option:checked')).toHaveText(
+      'Automatic: all test sets',
+    )
+    await expect(tile(page, 'Runs')).toContainText('3')
+    await expect(warning).toBeVisible()
     await expect(
       select.getByRole('option', { name: /^Custom run / }),
     ).toHaveCount(2)
     await select.selectOption(runs[1].testSet)
     await expect(tile(page, 'Runs')).toContainText('1')
     await expect(warning).toHaveCount(0)
+  })
+
+  test('automatic test sets follow range and origin without hiding one-offs for good', async ({
+    page,
+  }) => {
+    const reference = fixturePoints({ runs: 4, testSet: 'reference-set' })
+    const lab = fixturePoints({ runs: 4, testSet: 'lab-set', origin: 'lab' })
+    const [custom] = fixturePoints({
+      origin: 'cli',
+      testSet: 'custom-once',
+      runs: 1,
+    })
+    await openTrends(page, {
+      body: fixtureTrends([
+        ...reference,
+        ...lab,
+        {
+          ...custom,
+          finishedAt: '2025-06-30T00:00:00.000Z',
+        },
+      ]),
+    })
+    const bar = filters(page)
+    const select = bar.getByLabel('Test set')
+    const selected = select.locator('option:checked')
+    await expect(tile(page, 'Runs')).toContainText('4')
+    await expect(
+      page.getByText('5 other runs hidden.', { exact: false }),
+    ).toBeVisible()
+    await bar.getByRole('button', { name: '7 days' }).click()
+    await expect(selected).toHaveText('Automatic: all test sets')
+    await bar.getByRole('button', { name: '30 days' }).click()
+    await bar.getByRole('button', { name: 'Lab', exact: true }).click()
+    await expect(selected).toHaveText('Automatic: lab-set')
+    await bar.getByRole('button', { name: 'Reference' }).click()
+    await expect(selected).toHaveText('Automatic: reference-set')
+    await bar.getByRole('button', { name: 'All', exact: true }).click()
+    await page.getByRole('button', { name: 'Show all test sets' }).click()
+    await expect(select).toBeFocused()
+    await expect(tile(page, 'Runs')).toContainText('9')
+    await bar.getByRole('button', { name: 'Lab', exact: true }).click()
+    await expect(selected).toHaveText('All test sets')
   })
 
   test('groups by day above 60 points and says so', async ({ page }) => {
@@ -490,6 +538,9 @@ test.describe('Trends', () => {
       }),
     )
     await openTrends(page, { body: fixtureTrends([...lab, ...cli]) })
+    await filters(page)
+      .getByLabel('Test set')
+      .selectOption({ label: 'All test sets' })
     await expect(tile(page, 'Runs')).toContainText('5')
     await expect(points(page, 'Pass rate')).toHaveCount(3)
     await expect(page.getByText('2 with unknown completion')).toBeVisible()

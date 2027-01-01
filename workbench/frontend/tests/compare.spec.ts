@@ -84,12 +84,30 @@ async function compare(page: Page, labels: string[]) {
 test('a pinned baseline automatically checks the latest saved run after reload', async ({
   page,
 }) => {
-  const state = await openCompare(page)
-  await pick(page, 'Support agent v1').check()
+  const state = await openCompare(page, {
+    runs: {
+      runs: comparisons.runs.runs.map((run) =>
+        run.id === 'lab-run-support-v1'
+          ? { ...run, label: 'Customer Support', model: 'gpt-4.1' }
+          : run.id === 'lab-run-support-mini'
+            ? { ...run, label: 'Customer Support', model: 'gpt-4.1-mini' }
+            : run,
+      ),
+    },
+  })
   await page
-    .getByRole('button', { name: 'Pin Support agent v1 as baseline' })
+    .getByRole('checkbox', { name: /^Pick Customer Support Jun 2/ })
+    .check()
+  await page
+    .getByRole('button', { name: 'Pin Customer Support · gpt-4.1 as baseline' })
     .click()
   const tracking = page.getByRole('region', { name: 'Track regressions' })
+  await expect(
+    tracking.getByRole('heading', { name: 'Customer Support · gpt-4.1' }),
+  ).toBeVisible()
+  await expect(tracking.getByRole('status')).toContainText(
+    'Customer Support · gpt-4.1-mini',
+  )
   await expect(tracking.getByRole('status')).toContainText('Inconclusive')
   expect(state.requests.at(-1)?.searchParams.get('ids')).toBe(
     'lab-run-support-v1,lab-run-support-mini',
@@ -97,7 +115,9 @@ test('a pinned baseline automatically checks the latest saved run after reload',
 
   await page.reload()
   await expect(tracking.getByRole('status')).toContainText('Inconclusive')
-  await tracking.getByRole('button', { name: 'Unpin Support agent v1' }).click()
+  await tracking
+    .getByRole('button', { name: 'Unpin Customer Support · gpt-4.1' })
+    .click()
   await expect(tracking.getByRole('status')).toHaveCount(0)
   await page.reload()
   await expect(tracking.getByRole('status')).toHaveCount(0)

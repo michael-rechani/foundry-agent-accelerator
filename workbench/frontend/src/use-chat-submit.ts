@@ -20,7 +20,7 @@ import {
   type ChatFailure,
   type StreamErrorPayload,
 } from './chat-failure'
-import { chatLimits, requestPayload } from './chat-helpers'
+import { requestPayload } from './chat-helpers'
 import { composePromptWithAttachment } from './file-attachments'
 import { errorBody, readJson } from './request'
 import { readEventStream } from './sse'
@@ -114,22 +114,7 @@ export function useChatSubmit({
   function submit() {
     if ((!draft.trim() && !attachment) || exceedsLimit) return
     const question = composePromptWithAttachment(draft, attachment)
-    return send(question, payload, false, false, draft, attachment)
-  }
-
-  // Sends a suggested next step without touching what the person is typing.
-  function ask(text: string) {
-    const { exceedsLimit: over, payload: body } = chatLimits({
-      config,
-      turns,
-      draft: text,
-      selected,
-      thread,
-      model,
-      importedBlueprint,
-    })
-    if (over) return
-    return send(text, body, false, true)
+    return send(question, payload, false, draft, attachment)
   }
 
   // Asks the last question again without it or the answer in the history. The
@@ -152,7 +137,6 @@ export function useChatSubmit({
     question: string,
     body: string,
     retrying: boolean,
-    keepDraft = false,
     restoreDraft = question,
     restoreAttachment: typeof attachment = null,
   ) {
@@ -174,10 +158,8 @@ export function useChatSubmit({
       setPending(question)
       // The message moves into the transcript while it is sent; a failure puts
       // it back in the box so it can be edited or retried.
-      if (!keepDraft) {
-        setDraft('')
-        setAttachment(null)
-      }
+      setDraft('')
+      setAttachment(null)
     }
     const timeout = window.setTimeout(
       () =>
@@ -416,7 +398,7 @@ export function useChatSubmit({
         failure ??
         (message ? makeFailure(message) : failureFromProblem(problem))
       setError(shown)
-      if (!retrying && !keepDraft) {
+      if (!retrying) {
         setDraft((current) => current || restoreDraft)
         if (restoreAttachment) {
           setAttachment((current) => current ?? restoreAttachment)
@@ -455,5 +437,5 @@ export function useChatSubmit({
     controller.current?.abort()
   }
 
-  return { submit, ask, retry, stop }
+  return { submit, retry, stop }
 }

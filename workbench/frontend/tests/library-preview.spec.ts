@@ -13,7 +13,7 @@ test('preview explains that nothing is published and catalog failures can be ret
   })
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Start from a template' }),
+    page.getByRole('heading', { level: 1, name: 'Quick start' }),
   ).toBeVisible()
   state.failCatalog = false
   await page.getByRole('button', { name: 'Retry' }).click()
@@ -78,7 +78,7 @@ test('a library preview offers to create that agent and opens Create with it cho
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       exact: true,
     }),
   ).toBeVisible()
@@ -121,7 +121,7 @@ test('on a wide screen the topbar and About this agent offer preview details and
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       exact: true,
     }),
   ).toBeVisible()
@@ -133,7 +133,7 @@ test('on a wide screen the topbar and About this agent offer preview details and
   expect(state.creations).toBe(0)
 })
 
-test('Chat has no creation pointer and cannot create an agent itself', async ({
+test('opening Quick start from Chat does not prepare or publish an agent', async ({
   page,
 }) => {
   const state = await openLibrary(page)
@@ -150,7 +150,7 @@ test('Chat has no creation pointer and cannot create an agent itself', async ({
   await followLink(page, '#create')
   await expect(
     page.getByRole('heading', {
-      name: 'Start from a template',
+      name: 'Quick start',
       exact: true,
     }),
   ).toBeVisible()

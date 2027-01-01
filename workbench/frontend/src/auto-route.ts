@@ -120,7 +120,7 @@ export function buildAutoRouteAgent(
   const specialistNames = specialists.map((item) => item.label).join(', ')
   return {
     id: auto.id,
-    label: auto.label,
+    label: 'Auto-Route',
     category: 'Automatic specialist routing',
     description: AUTO_ROUTE_DESCRIPTION,
     agent: auto.id,

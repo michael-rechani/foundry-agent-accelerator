@@ -241,9 +241,9 @@ export async function chooseAutoRoute(page: Page) {
   await picker.click()
   await page
     .getByRole('dialog', { name: 'Choose an agent' })
-    .getByRole('button', { name: /Auto-route/ })
+    .getByRole('button', { name: /Auto-Route/ })
     .click()
-  await expect(picker.locator('.agent-name')).toHaveText('Auto-route')
+  await expect(picker.locator('.agent-name')).toHaveText('Auto-Route')
 }
 
 export async function send(page: Page, text = 'Review synthetic APP-1') {

@@ -5,7 +5,7 @@ import {
   expect,
   test,
 } from '@playwright/test'
-import { openSection } from '../tests/helpers/navigation'
+import { openAgentLibrary, openSection } from '../tests/helpers/navigation'
 
 // The page runs against the real app in private mode, with no Azure access.
 const promptMarker = 'PROMPT-MARKER-4419'
@@ -90,9 +90,7 @@ test('one chat turn streams a reply through the real backend without logging tex
   await page
     .getByRole('button', { name: 'Enable Finance & Billing for Chat' })
     .click()
-  await expect(
-    page.getByText('Let the Lab choose', { exact: true }),
-  ).toBeVisible()
+  await expect(page.getByText('Auto-Route', { exact: true })).toBeVisible()
   await openSection(page, 'Chat')
   await workspace
     .getByRole('button', { name: 'Conversation', exact: true })
@@ -111,16 +109,11 @@ test('one chat turn streams a reply through the real backend without logging tex
     chooser.getByRole('button', { name: /^Finance & Billing/ }),
   ).toBeVisible()
   await chooser.getByRole('searchbox').press('Escape')
-  await openSection(page, 'Agents')
-  await workspace
-    .getByRole('button', { name: 'Browse agents', exact: true })
-    .click()
+  await openAgentLibrary(page)
   await page
     .getByRole('button', { name: 'Disable Finance & Billing for Chat' })
     .click()
-  await expect(
-    page.getByText('Let the Lab choose', { exact: true }),
-  ).toHaveCount(0)
+  await expect(page.getByText('Auto-Route', { exact: true })).toHaveCount(0)
   await page.reload()
   await openSection(page, 'Chat')
   await workspace

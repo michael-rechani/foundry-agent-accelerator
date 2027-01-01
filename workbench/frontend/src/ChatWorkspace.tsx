@@ -14,7 +14,6 @@ import { useCreatedAgents } from './agent-creation-client'
 import { agentDisplayName } from './agent-names'
 import { ChatSidebar, type View } from './ChatSidebar'
 import {
-  buildViews,
   benchmarkViews,
   runHash,
   runIdForHash,
@@ -65,10 +64,13 @@ import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
 import { ArchitectureFlowView } from './architecture/ArchitectureFlowView'
-import { buildLiveHealthOverview } from './architecture/troubleshooting'
+import {
+  buildLiveHealthOverview,
+  findMeasurementByTarget,
+} from './architecture/troubleshooting'
 import { VoiceLiveWorkspace } from './voice/VoiceLiveWorkspace'
 import { isPreviewId, previewTemplateId } from './library-catalog'
-import { isDesignerId } from './agent-designer'
+import { DESIGNER_ID, isDesignerId } from './agent-designer'
 import { parseAgentSpec } from './agent-spec'
 import { blueprintFromFlagshipAgent, parseBlueprintFile } from './bundle-import'
 import {
@@ -88,7 +90,7 @@ import {
   useConversationScroll,
   useUnsavedWarning,
 } from './use-chat-effects'
-import { useConversation } from './use-conversation'
+import { useConversation, type Conversation } from './use-conversation'
 import { useDependencyHealth } from './use-dependency-health'
 import { useLibraryPreviews } from './use-library-previews'
 import { useMarkdownLoadFailed } from './markdown-loader'
@@ -238,14 +240,12 @@ export default function ChatWorkspace() {
         ? 'Chat availability could not be loaded. Refresh Browse agents or ask your Lab operator.'
         : 'Auto-Route needs at least two enabled agents that can answer directly.'
       : undefined
-  // Capture whether this session opened directly on #build so navigating to
-  // sibling build tabs (#create/#created) never flips the active agent mid-chat.
-  const [initialBuild] = useState(() => view === 'build')
-  const conversation = useConversation(
-    initialBuild && designer ? designer.id : defaultTryAgent,
-  )
-  const { selected, draft, seed, turns, busy, dirty, activeDemo, saved } =
-    conversation
+  // Separate threads and attachments, even when switching via Back or a deep link.
+  const chat = useConversation(defaultTryAgent)
+  const design = useConversation(DESIGNER_ID)
+  const conversation = view === 'build' ? design : chat
+  const { selected, draft, turns, dirty, activeDemo, saved } = conversation
+  const busy = chat.busy || design.busy
   const [scorecardsRequested, setScorecardsRequested] = useState(false)
   const scorecardsState = useScorecards(Boolean(config && scorecardsRequested))
   const [voiceTemplateId, setVoiceTemplateId] = useState<string | undefined>(
@@ -340,7 +340,7 @@ export default function ChatWorkspace() {
   const troubleshootAlertCount =
     failedMeasurementCount + degradedDependencyCount
   const {
-    historyBusy,
+    historyBusy: loadingHistory,
     savedChats,
     historyLoaded,
     cursor,
@@ -352,22 +352,14 @@ export default function ChatWorkspace() {
   } = useChatHistory({
     config,
     conversation,
+    chat,
+    design,
     availableAgents,
     createdAgents,
     setView,
     setNotice,
   })
-  const alignViewAgent = useEffectEvent(() => {
-    if (busy || historyBusy || turns.length > 0 || draft.trim() !== '') return
-    if (view === 'build' && designer && !isDesignerId(selected)) {
-      conversation.reset(designer.id)
-    } else if (view === 'chat' && isDesignerId(selected)) {
-      conversation.reset(defaultTryAgent ?? '')
-    }
-  })
-  useEffect(() => {
-    alignViewAgent()
-  }, [view, designer?.id, defaultTryAgent])
+  const historyBusy = loadingHistory || (busy && !conversation.busy)
   const loadLinkedHistory = useEffectEvent(() => {
     if (!historyLoaded && !historyBusy) void listHistory()
   })
@@ -443,13 +435,18 @@ export default function ChatWorkspace() {
     importedBlueprint: conversation.importedBlueprint,
   })
   const specWork =
-    designing && turns.some((turn) => parseAgentSpec(turn.result.text).spec)
+    !!design.importedBlueprint ||
+    design.turns.some((turn) => parseAgentSpec(turn.result.text).spec)
   const unsaved =
-    dirty || !!draft || !!conversation.attachment || busy || specWork
+    busy ||
+    specWork ||
+    [chat, design].some(
+      (thread) => thread.dirty || !!thread.draft || !!thread.attachment,
+    )
   const libraryCount = library.catalog?.templates.length
   // Keep the top bar minimal during the general Agent Designer conversation
   // until a specific agent is chosen; once a reply exists, Save & Export appear.
-  const clean = view === 'build' && designing
+  const clean = designing
   const ownerScopedHistory = config?.history_scope === 'owner'
   const saveDisabled =
     (isPreview && !designing) ||
@@ -468,6 +465,10 @@ export default function ChatWorkspace() {
         : undefined
   const readOnlyEntra = isEntraReadOnly(config?.agent_creation)
   const canCreate = canPublishAgent(config?.agent_creation)
+  const startAgent =
+    designer || (config?.agent_creation && !readOnlyEntra)
+      ? () => openBuild()
+      : undefined
   const createThis =
     agent && previewTemplate && config?.agent_creation && !readOnlyEntra
       ? () => createFromTemplate(previewTemplate)
@@ -490,7 +491,7 @@ export default function ChatWorkspace() {
   )
   const editor = useAutoGrowEditor(draft, view)
   const [switcherOpen, setSwitcherOpen] = useState(false)
-  const { submit, ask, retry, stop } = useChatSubmit({
+  const { submit, retry, stop } = useChatSubmit({
     config,
     agent,
     conversation,
@@ -516,14 +517,18 @@ export default function ChatWorkspace() {
   // Asks before clearing messages the person wrote. An example the app put in
   // the message box, and left untouched, isn't theirs to lose.
   function confirmClear(
+    target: Conversation,
     title: string,
     confirmLabel: string,
     lead: string,
     run: () => void,
     sourceAgent?: string,
   ) {
-    const draftEdited = draft.trim() !== '' && draft !== seed
-    if (!dirty && !draftEdited && !specWork) {
+    const { draft, seed, dirty } = target
+    const draftEdited =
+      (draft.trim() !== '' && draft !== seed) || !!target.attachment
+    const losesDesign = target === design && specWork
+    if (!dirty && !draftEdited && !losesDesign) {
       run()
       return
     }
@@ -544,8 +549,8 @@ export default function ChatWorkspace() {
       message: [
         lead,
         clearedLine,
-        specWork
-          ? 'Spec-card tests, accepted instructions, and publication details will be cleared. Remote work may continue and incur charges.'
+        losesDesign
+          ? 'The draft, test results, accepted instructions, and publication details will be cleared. Remote work may continue and incur charges.'
           : '',
         "Saved history isn't deleted.",
       ]
@@ -561,11 +566,14 @@ export default function ChatWorkspace() {
     fromNewChatButton = false,
   ) {
     if (busy || historyBusy) return
+    if (isDesignerId(agentId)) {
+      openBuild('build')
+      return
+    }
     if (
       availability &&
       agentId &&
       agentId !== autoRouteAgent?.id &&
-      !isDesignerId(agentId) &&
       !isPreviewId(agentId) &&
       !enabledIds.has(agentId)
     ) {
@@ -577,18 +585,20 @@ export default function ChatWorkspace() {
       // The sidebar button can be pressed from any view, so land in the box.
       if (focusEditor) setTimeout(() => editor.current?.focus(), 0)
     }
-    if (fromNewChatButton || agentId === selected)
+    if (fromNewChatButton || agentId === chat.selected)
       confirmClear(
+        chat,
         'Start a new chat?',
         'Start new chat',
         '',
         start,
-        fromNewChatButton && agentId !== selected
-          ? agentLabel(selected)
+        fromNewChatButton && agentId !== chat.selected
+          ? agentLabel(chat.selected)
           : undefined,
       )
     else
       confirmClear(
+        chat,
         `Switch to ${agentLabel(agentId) || 'this agent'}?`,
         'Switch agent',
         'Switching agents starts a new chat.',
@@ -601,37 +611,22 @@ export default function ChatWorkspace() {
     initialDraft = '',
     targetView: 'chat' | 'build' = isDesignerId(agentId) ? 'build' : 'chat',
   ) {
-    conversation.reset(agentId, initialDraft)
+    const target = isDesignerId(agentId) ? design : chat
+    target.reset(agentId, initialDraft)
+    if (target === design) setDesignFindings([])
     setNotice('')
     setImportError('')
     setView(targetView)
   }
 
   function openTry() {
-    if (busy || historyBusy) return
-    if (!isDesignerId(selected)) {
-      setView('chat')
-      return
-    }
-    const target = defaultTryAgent
-    if (!target) {
-      setView('chat')
-      return
-    }
-    confirmClear(
-      'Leave agent builder?',
-      'Switch to chat',
-      'Switching to chat clears your unsaved design chat.',
-      () => resetConversation(target, '', 'chat'),
-      designer?.label,
-    )
+    setView('chat')
   }
 
   function openBuild(
     subview?: 'build' | 'create',
     findings: Improvement[] = [],
   ) {
-    if (busy || historyBusy) return
     const targetView =
       subview ??
       (designer ? 'build' : config?.agent_creation ? 'create' : 'chat')
@@ -643,26 +638,13 @@ export default function ChatWorkspace() {
       if (config?.agent_creation) setView('create')
       return
     }
-    if (isDesignerId(selected)) {
-      setDesignFindings(findings)
-      setView('build')
-      return
-    }
-    confirmClear(
-      'Design a new agent?',
-      'Start designing',
-      'Opening the plain-English builder starts a fresh design chat.',
-      () => {
-        setDesignFindings(findings)
-        resetConversation(designer.id, '', 'build')
-      },
-      agentLabel(selected),
-    )
+    if (findings.length) setDesignFindings(findings)
+    setView('build')
   }
 
   function showRecordedAnswer(scenario?: DemoScenario) {
     if (scenario && config?.mode === 'preview')
-      void conversation.showRecorded(scenario.templateId, scenario.input)
+      void chat.showRecorded(scenario.templateId, scenario.input)
   }
 
   function tryAgentExample(target: Agent, scenario?: DemoScenario) {
@@ -676,20 +658,22 @@ export default function ChatWorkspace() {
       resetConversation(target.id, input, 'chat')
       if (scenario) {
         clearDemoChecks(scenario.id)
-        conversation.setActiveDemo(scenario)
+        chat.setActiveDemo(scenario)
         showRecordedAnswer(scenario)
       }
       setTimeout(() => editor.current?.focus(), 0)
     }
     if (
-      target.id === selected &&
-      !turns.length &&
-      (!draft.trim() || draft === input)
+      target.id === chat.selected &&
+      !chat.turns.length &&
+      !chat.attachment &&
+      (!chat.draft.trim() || chat.draft === input)
     ) {
       run()
       return
     }
     confirmClear(
+      chat,
       'Open this example in a new chat?',
       'Open example',
       `The new chat uses ${target.label}.`,
@@ -711,16 +695,17 @@ export default function ChatWorkspace() {
       const blueprint = blueprintFromFlagshipAgent(target, matchingTemplate)
       const load = () => {
         resetConversation(designer.id, '', 'build')
-        conversation.setImportedBlueprint(blueprint)
+        design.setImportedBlueprint(blueprint)
         setNotice(`Loaded "${blueprint.spec.name}" ready to customize.`)
         setTimeout(() => editor.current?.focus(), 0)
       }
       confirmClear(
+        design,
         `Customize ${target.label} in the designer?`,
         'Customize agent',
-        'Opening the designer loads this flagship blueprint in the Live Agent Canvas.',
+        'This replaces your current design with an editable copy. The original agent stays unchanged.',
         load,
-        agentLabel(selected),
+        designer.label,
       )
       return
     }
@@ -736,11 +721,12 @@ export default function ChatWorkspace() {
       const imported = await parseBlueprintFile(file)
       const load = () => {
         resetConversation(designer.id)
-        conversation.setImportedBlueprint(imported)
+        design.setImportedBlueprint(imported)
         setNotice(`Imported "${imported.spec.name}" ready to remix.`)
         setTimeout(() => editor.current?.focus(), 0)
       }
       confirmClear(
+        design,
         `Import "${imported.spec.name}" into a new chat?`,
         'Import blueprint',
         'Importing opens a new remix chat with this blueprint loaded in the Live Agent Canvas.',
@@ -802,13 +788,14 @@ export default function ChatWorkspace() {
       return
     }
     confirmClear(
+      chat,
       'Open this example in a new chat?',
       'Open example',
       `The new chat uses ${target.label}.`,
       () => {
         resetConversation(target.id, scenario.input)
         clearDemoChecks(scenario.id)
-        conversation.setActiveDemo(scenario)
+        chat.setActiveDemo(scenario)
         showRecordedAnswer(scenario)
       },
     )
@@ -816,9 +803,15 @@ export default function ChatWorkspace() {
 
   function openSaved(item: SavedChat) {
     if (busy || historyBusy) return
-    confirmClear('Open this conversation?', 'Open conversation', '', () => {
-      void openChat(item)
-    })
+    confirmClear(
+      isDesignerId(item.agent_id) ? design : chat,
+      'Open this conversation?',
+      'Open conversation',
+      '',
+      () => {
+        void openChat(item)
+      },
+    )
   }
 
   function createFromTemplate(
@@ -910,7 +903,9 @@ export default function ChatWorkspace() {
           historyBusy={historyBusy}
           historyCount={historyLoaded ? savedChats.length : undefined}
           recentChats={config?.history_enabled ? savedChats : []}
-          activeChatId={view === 'chat' ? saved?.id : undefined}
+          activeChatId={
+            view === 'chat' || view === 'build' ? saved?.id : undefined
+          }
           requestCount={measurements.length}
           troubleshootAlertCount={troubleshootAlertCount}
           hood={hood}
@@ -918,15 +913,7 @@ export default function ChatWorkspace() {
           mobileOpen={mobileNavOpen}
           onCloseMobile={closeMobileNav}
           onOpenRecent={openSaved}
-          onNewChat={() =>
-            newChat(
-              buildViews.includes(view) && designer
-                ? designer.id
-                : defaultTryAgent || '',
-              true,
-              true,
-            )
-          }
+          onNewChat={() => newChat(defaultTryAgent || '', true, true)}
           onView={(next) => {
             setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
             // Benchmark pages keep the report that is already open.
@@ -948,8 +935,7 @@ export default function ChatWorkspace() {
             if (
               !on &&
               ((hoodViews as readonly View[]).includes(view) ||
-                view === 'operations' ||
-                view === 'history')
+                view === 'operations')
             )
               setView('benchmarks')
           }}
@@ -1037,7 +1023,21 @@ export default function ChatWorkspace() {
             else setPresenting((value) => !value)
           }}
           onView={setView}
-          onBuild={() => openBuild()}
+          onBuild={startAgent}
+          onEvaluate={hood ? undefined : onEvaluateAgent}
+          onNewDesign={
+            designing &&
+            (turns.length || draft || specWork || design.attachment)
+              ? () =>
+                  confirmClear(
+                    design,
+                    'Start a new design?',
+                    'Start new design',
+                    '',
+                    () => resetConversation(DESIGNER_ID),
+                  )
+              : undefined
+          }
           onChoose={(id) => {
             if (id !== selected) newChat(id)
           }}
@@ -1111,8 +1111,13 @@ export default function ChatWorkspace() {
                 )}
                 {benchmarkDraft.version ? ` v${benchmarkDraft.version}` : ''}
               </strong>
-              {' · '}Questions and configuration stay in memory in this tab
-              only.
+              {/* Said once, where questions and configuration are edited, not on every Benchmarks page. */}
+              {setupViews.includes(view) && (
+                <>
+                  {' · '}Questions and configuration stay in memory in this tab
+                  only.
+                </>
+              )}
             </div>
           )}
         {(view === 'evaluate' ||
@@ -1135,6 +1140,14 @@ export default function ChatWorkspace() {
             hasDesigner={!!designer}
             view={view === 'create' ? 'create' : 'created'}
             requestedTemplate={requestedTemplate}
+            tests={
+              config.library_preview?.enabled
+                ? {
+                    timeoutMs: config.review_timeout_ms,
+                    active: view === 'create',
+                  }
+                : undefined
+            }
             chatBusy={busy || historyBusy}
             canChat={availability ? (id) => enabledIds.has(id) : undefined}
             onView={(next) =>
@@ -1215,7 +1228,7 @@ export default function ChatWorkspace() {
             cursor={cursor}
             busy={busy}
             historyBusy={historyBusy}
-            onChat={() => setView(designing ? 'build' : 'chat')}
+            onChat={openTry}
             onOpen={openSaved}
             onDelete={(item) =>
               setChanging({
@@ -1234,6 +1247,11 @@ export default function ChatWorkspace() {
         ) : view === 'library' ? (
           <AgentLibrary
             agents={availableAgents}
+            activeAgentId={
+              chat.turns.length || chat.draft || chat.attachment
+                ? chat.selected
+                : undefined
+            }
             autoRoute={autoRouteAgent}
             loading={!config}
             disabled={busy || historyBusy}
@@ -1245,17 +1263,17 @@ export default function ChatWorkspace() {
               retryConfig()
               void createdAgents.refresh()
             }}
-            onChat={(item) => newChat(item.id, true)}
+            onChat={(item) => {
+              if (item.id !== chat.selected) return newChat(item.id, true)
+              openTry()
+              requestAnimationFrame(() => editor.current?.focus())
+            }}
             onVoice={openVoiceFor}
             onTryExample={tryAgentExample}
             liveExamples={config?.mode === 'private'}
             onCustomize={designer || canCreate ? customizeAgent : undefined}
             onEvaluate={evaluateTarget}
-            onNewAgent={
-              designer || (config?.agent_creation && !readOnlyEntra)
-                ? () => openBuild()
-                : undefined
-            }
+            onNewAgent={startAgent}
           />
         ) : view === 'benchmarks' ? (
           <BenchmarkOverview
@@ -1391,7 +1409,7 @@ export default function ChatWorkspace() {
               if (view !== 'evaluate') setView('evaluate')
               showRun(runId)
             }}
-            importedBlueprint={conversation.importedBlueprint}
+            importedBlueprint={design.importedBlueprint}
             referenceReportFor={(agentId) =>
               reportForAgent(reportList.reports, agentId) || undefined
             }
@@ -1478,17 +1496,19 @@ export default function ChatWorkspace() {
           />
         )}
         <ChatConversation
+          key={design.thread}
           active={view === 'chat' || view === 'build'}
           config={config}
           agent={agent}
           conversation={conversation}
+          design={design}
           onPrompt={loadPrompt}
           historyBusy={historyBusy}
           isPreview={isPreview}
           benchmarkModels={isPreview ? benchmark.models : []}
           defaultModel={benchmark.defaultModel}
           selectedModel={selectedModel}
-          onEvaluate={onEvaluateAgent}
+          onEvaluate={hood ? onEvaluateAgent : undefined}
           onSelectModel={(model) =>
             setModelChoice({ key: benchmarkKey, model })
           }
@@ -1500,6 +1520,19 @@ export default function ChatWorkspace() {
             (selected === defaultTryAgent || selected === autoRouteAgent?.id)
           }
           onOpenLibrary={() => setView('library')}
+          onAutoRoute={
+            autoRouteAgent && defaultTryAgent
+              ? () => {
+                  const next =
+                    selected === autoRouteAgent.id
+                      ? defaultTryAgent
+                      : autoRouteAgent.id
+                  chat.changeEmptyChatAgent(next)
+                  requestAnimationFrame(() => editor.current?.focus())
+                }
+              : undefined
+          }
+          onDesign={designer ? () => openBuild('build') : undefined}
           availabilityNotice={
             view === 'chat' ? chatAvailabilityNotice : undefined
           }
@@ -1517,13 +1550,13 @@ export default function ChatWorkspace() {
                 'This library preview is unavailable. Choose another agent.'
               : ''
           }
-          importError={importError}
+          importError={designing ? importError : ''}
           onDismissImportError={() => setImportError('')}
           onImportFile={
             designer ? (file) => void importBlueprintFile(file) : undefined
           }
           onClearImport={() => {
-            conversation.setImportedBlueprint(null)
+            design.setImportedBlueprint(null)
             setImportError('')
           }}
           welcomeInProgress={
@@ -1539,11 +1572,13 @@ export default function ChatWorkspace() {
           onCopy={copy}
           onSubmit={() => void submit()}
           onTryAgain={() => void retry()}
-          onFollowUp={(text) => void ask(text)}
           onStop={stop}
           onContinue={() => setContinuing(true)}
           onOpenRates={() => setView('performance')}
           onInspectTrace={inspectTrace}
+          canInspectTrace={(reference) =>
+            !!findMeasurementByTarget(measurements, reference)
+          }
           templates={library.catalog?.templates}
           onCreateFromTemplate={
             config?.agent_creation && !readOnlyEntra
@@ -1565,7 +1600,7 @@ export default function ChatWorkspace() {
             config?.library_preview?.enabled
               ? {
                   timeoutMs: config.review_timeout_ms,
-                  active: view === 'chat' || view === 'build',
+                  active: view === 'build',
                 }
               : undefined
           }

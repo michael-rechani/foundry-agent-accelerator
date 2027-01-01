@@ -68,6 +68,8 @@ export function ChatTopbar({
   onPresent,
   onView,
   onBuild,
+  onNewDesign,
+  onEvaluate,
   onSwitcherOpen,
   onChoose,
   onSave,
@@ -108,6 +110,8 @@ export function ChatTopbar({
   onPresent: () => void
   onView: (view: View) => void
   onBuild?: () => void
+  onNewDesign?: () => void
+  onEvaluate?: () => void
   onSwitcherOpen: (open: boolean) => void
   onChoose: (id: string) => void
   onSave: () => void
@@ -155,7 +159,7 @@ export function ChatTopbar({
           <nav className="topbar-crumbs" aria-label="Breadcrumb">
             <ol>
               <li>
-                {home && (!detail || subsection) ? (
+                {home && (!detail || subsection || view === 'history') ? (
                   <button type="button" onClick={() => onView(home)}>
                     {section}
                   </button>
@@ -202,7 +206,8 @@ export function ChatTopbar({
               open={switcherOpen}
               onOpenChange={onSwitcherOpen}
               onChoose={onChoose}
-              onBrowse={onBuild ?? (() => onView('build'))}
+              onNewAgent={onBuild}
+              onBrowse={() => onView('library')}
             />
             {agent && isPreview && (
               <span className="agent-preview-badge" title={previewBlurb}>
@@ -237,6 +242,15 @@ export function ChatTopbar({
                     </p>
                   )}
                   <p>{agent.description}</p>
+                  {onEvaluate && (
+                    <button
+                      className="topbar-button"
+                      aria-label={`Evaluate ${agent.label}`}
+                      onClick={onEvaluate}
+                    >
+                      Evaluate this agent
+                    </button>
+                  )}
                   {scorecard && scorecards && (
                     <div className="agent-info-scorecard">
                       <div className="agent-info-scorecard-head">
@@ -340,6 +354,16 @@ export function ChatTopbar({
         )}
       </div>
       <div className="topbar-actions">
+        {onNewDesign && (
+          <button
+            className="topbar-button"
+            disabled={switchDisabled}
+            onClick={onNewDesign}
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span>New design</span>
+          </button>
+        )}
         {!clean && (view !== 'chat' || started || presenting) && (
           <button
             className="chat-icon presenter-toggle"

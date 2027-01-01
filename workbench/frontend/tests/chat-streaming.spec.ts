@@ -139,9 +139,9 @@ test('streams tool activity, live markdown deltas, and finalizes cleanly', async
   await expect(live).toHaveCount(0)
   const finalized = page.locator('.assistant-message').last()
   await expect(finalized).toContainText('Add the budget table in Section 2.')
-  await expect(finalized.locator('.answer-details > summary')).toHaveText(
-    'Worked for 0.4s · Used 1 lookup',
-  )
+  const details = finalized.locator('.answer-details > summary')
+  await expect(details).toContainText('Reply details')
+  await expect(details).toContainText('Worked for 0.4s · Used 1 lookup')
 })
 
 test('a missing Markdown chunk keeps replies readable and reloads only on request', async ({

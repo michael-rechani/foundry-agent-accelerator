@@ -16,6 +16,7 @@ import { ArchitectureInspector } from './ArchitectureInspector'
 import { ArchitectureRecentRequests } from './ArchitectureRecentRequests'
 import { ArchitectureSvgCanvas } from './ArchitectureSvgCanvas'
 import { ArchitectureWalkthroughBar } from './ArchitectureWalkthroughBar'
+import { RecordedStageStrip } from './RecordedStageStrip'
 import './architecture.css'
 import './lab-troubleshoot.css'
 import {
@@ -52,6 +53,7 @@ import {
   getGuidedWalkthrough,
   getNodeDiagnostic,
   getRequestsTouchingNode,
+  replayNote,
   type SimulatedWalkthrough,
   type SimulatedWalkthroughId,
 } from './troubleshooting'
@@ -115,6 +117,8 @@ export function ArchitectureFlowView({
   const [activeWalkthroughId, setActiveWalkthroughId] =
     useState<SimulatedWalkthroughId | null>(null)
   const [reportCopied, setReportCopied] = useState<boolean>(false)
+  // Restarts the recorded-stage strip whenever a request is opened or its wave is replayed.
+  const [replaySeq, setReplaySeq] = useState<number>(0)
 
   const reportTimerRef = useRef<number | null>(null)
   const lastDeepLinkRef = useRef<string | null>(null)
@@ -315,6 +319,7 @@ export function ArchitectureFlowView({
       const diag = diagnoseMeasurement(measurement, effectiveMode)
       setActiveWalkthroughId(null)
       setSelectedMeasurementId(measurement.id)
+      setReplaySeq((value) => value + 1)
       setSelectedNode(
         isLab
           ? resolveLabSelectedNode(diag.faultNodeId ?? LAB_DEFAULT_NODE)
@@ -348,6 +353,7 @@ export function ArchitectureFlowView({
 
   const handleReplayWave = useCallback(() => {
     if (!activeDiagnosis) return
+    setReplaySeq((value) => value + 1)
     startDiagnosisWave(activeDiagnosis.waves)
     setPlaying(true)
     pushEdgesToWire(activeDiagnosis.activeEdges, effectiveMode, {
@@ -740,6 +746,17 @@ export function ArchitectureFlowView({
               ? ` · Ref: ${activeDiagnosis.reference}`
               : ''}
           </p>
+          {!isSimulatedTrace && selectedMeasurement && (
+            <>
+              <p className="arch-hud-replay">
+                {replayNote(selectedMeasurement)}
+              </p>
+              <RecordedStageStrip
+                key={`${selectedMeasurement.id}:${replaySeq}`}
+                measurement={selectedMeasurement}
+              />
+            </>
+          )}
         </section>
       ) : !isLab ? (
         <section
@@ -818,11 +835,20 @@ export function ArchitectureFlowView({
               onTryAgent={onTryAgent}
             />
           ) : (
-            <section className="arch-panel" aria-label="Backbone telemetry">
+            <section
+              className="arch-panel"
+              aria-label="Animated traffic, illustrative"
+            >
               <div className="arch-panel-head">
-                <h2 className="arch-panel-title">Backbone Telemetry</h2>
-                <span className="arch-orient-tag">{pktRate} pkt/s</span>
+                <h2 className="arch-panel-title">Animated Traffic</h2>
+                <span className="arch-orient-tag">
+                  Illustrative · {pktRate} pkt/s
+                </span>
               </div>
+              <p className="arch-panel-note">
+                Counted from this page’s animation, not measured from a
+                deployment.
+              </p>
               <div className="arch-stat-strip">
                 <div className="arch-stat-box">
                   <div

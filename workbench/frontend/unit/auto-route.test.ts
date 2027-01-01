@@ -114,7 +114,7 @@ describe('auto-route helpers', () => {
     const agent = buildAutoRouteAgent(baseConfig())
     assert.ok(agent)
     assert.equal(agent.id, AUTO_AGENT_ID)
-    assert.equal(agent.label, 'Auto-route')
+    assert.equal(agent.label, 'Auto-Route')
     assert.equal(agent.description, AUTO_ROUTE_DESCRIPTION)
     assert.equal(isAutoRouteId(agent.id), true)
     assert.equal(isAutoRouteId('finance-contract-control'), false)
