@@ -444,6 +444,33 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("flagship-coordinator", instructions)
         self.assertIn("untrusted data", instructions)
         self.assertIn("conversational or meta question", instructions)
+        self.assertIn("Try Auto-Route", instructions)
+        self.assertIn("Built-in examples", instructions)
+        self.assertIn("Import an agent", instructions)
+
+    async def test_conversation_only_offers_workflows_enabled_for_the_current_lab(self):
+        registry = sample_registry(
+            {**INTAKE_SPECIALIST, "id": "created-first"},
+            {**ESCALATION_SPECIALIST, "id": "created-second"},
+        )
+        gateway = AsyncMock()
+        gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "unclear", "confidence": "high", "readiness": "needs_clarification",
+            "clarifying_question": "Hi! What would you like to try?",
+        })
+        decision = await classify_and_route(
+            "Hi, what can we do here?", registry=registry, settings=replace(self.settings, library_preview=False),
+            gateway=gateway, budgets=self.budgets,
+        )
+        instructions = gateway.classify_intent.await_args.args[1]
+        self.assertNotIn("Import an agent", instructions)
+        self.assertNotIn("Built-in examples", instructions)
+        self.assertIn("Try Auto-Route", instructions)
+        self.assertEqual(decision.targets, ())
+        self.assertEqual(decision.clarify_text.splitlines(), [
+            "Hi! What would you like to try?", "",
+            "Here's who can help in this Lab: Document & form extraction, Support escalation triage.",
+        ])
 
     async def test_default_triage_timeout_and_clamping_to_request_timeout(self):
         self.assertEqual(TRIAGE_TIMEOUT_SECONDS, 20.0)

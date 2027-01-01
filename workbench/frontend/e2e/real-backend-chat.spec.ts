@@ -25,9 +25,10 @@ async function setAgentEnabled(
   await expect(response).toBeOK()
 }
 
-async function startTurn(page: Page, prompt: string) {
+async function sendMessage(page: Page, prompt?: string) {
   const message = page.getByRole('textbox', { name: 'Message' })
-  await message.fill(prompt)
+  if (prompt !== undefined) await message.fill(prompt)
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled()
   const [reply] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -38,6 +39,10 @@ async function startTurn(page: Page, prompt: string) {
   ])
   expect(reply.status()).toBe(200)
   expect(reply.headers()['content-type']).toContain('text/event-stream')
+}
+
+async function startSpecialistTurn(page: Page, prompt?: string) {
+  await sendMessage(page, prompt)
   // The fake model cannot complete until the test explicitly releases it.
   const liveReply = page.getByRole('article', { name: 'Live reply' })
   await expect(liveReply.getByText(replyMarker)).toBeVisible()
@@ -90,15 +95,16 @@ test('one chat turn streams a reply through the real backend without logging tex
   await page
     .getByRole('button', { name: 'Enable Finance & Billing for Chat' })
     .click()
-  await expect(page.getByText('Auto-Route', { exact: true })).toBeVisible()
+  const autoRow = page
+    .getByRole('list', { name: 'Agents' })
+    .getByText('Auto-Route', { exact: true })
+  await expect(autoRow).toBeVisible()
   await openSection(page, 'Chat')
   await workspace
     .getByRole('button', { name: 'Conversation', exact: true })
     .click()
-  // Enabling a second agent offers Auto-Route without leaving basic chat.
-  await page
-    .getByRole('button', { name: 'Customer Support', exact: true })
-    .click()
+  // The untouched chat follows availability as the second specialist is enabled.
+  await page.getByRole('button', { name: 'Auto-Route', exact: true }).click()
   await expect(
     chooser.getByRole('button', { name: /^Let the Lab choose|^Auto-route/i }),
   ).toBeVisible()
@@ -113,7 +119,7 @@ test('one chat turn streams a reply through the real backend without logging tex
   await page
     .getByRole('button', { name: 'Disable Finance & Billing for Chat' })
     .click()
-  await expect(page.getByText('Auto-Route', { exact: true })).toHaveCount(0)
+  await expect(autoRow).toHaveCount(0)
   await page.reload()
   await openSection(page, 'Chat')
   await workspace
@@ -132,7 +138,7 @@ test('one chat turn streams a reply through the real backend without logging tex
   ).toBeVisible()
   await chooser.getByRole('searchbox').press('Escape')
 
-  await startTurn(
+  await startSpecialistTurn(
     page,
     `Triage ticket SUP-DEMO-8841. ${promptMarker} asks for a refund.`,
   )
@@ -145,6 +151,41 @@ test('one chat turn streams a reply through the real backend without logging tex
     expect(log).not.toContain(text)
 })
 
+test('Auto-Route replies to a greeting before handing a built-in example to a specialist', async ({
+  page,
+}) => {
+  await setAgentEnabled(page.request, supportAgent, true)
+  await setAgentEnabled(page.request, 'finance-contract-control', true)
+  try {
+    await page.goto('/#chat')
+    await expect(
+      page.getByRole('button', { name: 'Auto-Route', exact: true }),
+    ).toBeEnabled()
+    await sendMessage(page, 'Hello')
+    const greeting = page.locator('.assistant-message')
+    await expect(greeting).toContainText('Hi! What would you like to try?')
+    await expect(greeting).toContainText('Customer Support, Finance & Billing')
+    await expect(greeting.locator('.routing-pill')).toHaveText(
+      'No specialist called',
+    )
+    await greeting.getByRole('button', { name: 'Built-in examples' }).click()
+    await greeting.getByRole('button', { name: 'Customer Support' }).click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
+      /Northwind Logistics/,
+    )
+    await startSpecialistTurn(page)
+    await finishTurn(page)
+    await expect(page.locator('.routing-pill').last()).toHaveText(
+      'Routed to Customer Support',
+    )
+    await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+      'Auto-Route',
+    )
+  } finally {
+    await setAgentEnabled(page.request, 'finance-contract-control', false)
+  }
+})
+
 test('Stop clears the live reply and lets the next turn take the only review slot', async ({
   page,
 }) => {
@@ -152,7 +193,7 @@ test('Stop clears the live reply and lets the next turn take the only review slo
   await page.goto('/#chat')
 
   const prompt = 'Triage this demo refund request.'
-  await startTurn(page, prompt)
+  await startSpecialistTurn(page, prompt)
   expect(await slotAvailable(page.request)).toBe(false)
 
   const stop = page.getByRole('button', { name: 'Stop waiting' })
@@ -173,7 +214,7 @@ test('Stop clears the live reply and lets the next turn take the only review slo
       message: 'Stopped turn released its review slot',
     })
     .toBe(true)
-  await startTurn(page, 'Triage a different demo refund request.')
+  await startSpecialistTurn(page, 'Triage a different demo refund request.')
   await finishTurn(page)
   await expect(
     page.getByText('Stopped waiting.', { exact: false }),

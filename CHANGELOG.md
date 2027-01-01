@@ -48,6 +48,11 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- New chats start on **Auto-Route** when at least two standalone specialists
+  are enabled. Say hello, edit a routing or built-in example, or import a
+  supported agent draft into **Design** to test before publishing. Choosing
+  a specialist in the header before sending keeps your draft and attachment.
+  See [Lab chat](docs/lab-conversations.md#starters-and-guidance).
 - Terraform now refuses to delete the Lab's optional `evaluation_runs` Cosmos DB
   container. Turning `lab_evaluation_durable_storage_enabled` off makes the plan
   fail instead of deleting saved runs and suites

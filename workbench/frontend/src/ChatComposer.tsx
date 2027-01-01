@@ -120,6 +120,17 @@ export function ChatComposer({
   async function handleAttachFile(file: File) {
     if (!onAttach) return
     setAttachError('')
+    if (
+      isBlueprintFilename(file.name) &&
+      (onImportFile || isAutoRouteId(agent?.id))
+    ) {
+      if (onImportFile) onImportFile(file)
+      else
+        setAttachError(
+          'Agent import is unavailable in this Lab. Attach a document instead.',
+        )
+      return
+    }
     setAttachingName(file.name)
     try {
       const extracted = await extractChatFile(file, { localPreview })
@@ -143,7 +154,7 @@ export function ChatComposer({
   function handleComposerDragEnter(event: DragEvent) {
     if (!onAttach || busy || historyBusy || !hasFileTransfer(event)) return
     event.preventDefault()
-    if (!onImportFile) event.stopPropagation()
+    if (!plain) event.stopPropagation()
     dropDepthRef.current += 1
     setDropActive(true)
   }
@@ -151,14 +162,14 @@ export function ChatComposer({
   function handleComposerDragOver(event: DragEvent) {
     if (!onAttach || busy || historyBusy || !hasFileTransfer(event)) return
     event.preventDefault()
-    if (!onImportFile) event.stopPropagation()
+    if (!plain) event.stopPropagation()
     event.dataTransfer.dropEffect = 'copy'
   }
 
   function handleComposerDragLeave(event: DragEvent) {
     if (!dropActive) return
     event.preventDefault()
-    if (!onImportFile) event.stopPropagation()
+    if (!plain) event.stopPropagation()
     dropDepthRef.current = Math.max(0, dropDepthRef.current - 1)
     if (dropDepthRef.current === 0) setDropActive(false)
   }
@@ -169,10 +180,7 @@ export function ChatComposer({
     dropDepthRef.current = 0
     setDropActive(false)
     if (!file) return
-    // Keep blueprint .zip / .foundry-agent.json drops routed to blueprint import.
-    if (onImportFile && isBlueprintFilename(file.name)) return
     event.preventDefault()
-    event.stopPropagation()
     void handleAttachFile(file)
   }
 
@@ -258,7 +266,7 @@ export function ChatComposer({
                     : plain || clean
                       ? 'What should your agent do?'
                       : agent && isAutoRouteId(agent.id)
-                        ? 'What can I help with?'
+                        ? 'Ask a question or describe a task...'
                         : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}
@@ -324,7 +332,7 @@ export function ChatComposer({
                 </select>
               </label>
             )}
-            {onImportFile && !busy && (
+            {plain && onImportFile && !busy && (
               <>
                 <input
                   ref={fileInputRef}
@@ -356,7 +364,11 @@ export function ChatComposer({
                 <input
                   ref={attachInputRef}
                   type="file"
-                  accept={ACCEPTED_CHAT_FILE_EXTENSIONS}
+                  accept={
+                    onImportFile
+                      ? `${ACCEPTED_CHAT_FILE_EXTENSIONS},.zip`
+                      : ACCEPTED_CHAT_FILE_EXTENSIONS
+                  }
                   className="visually-hidden"
                   aria-label="Attach document file"
                   onChange={(event) => {
@@ -369,7 +381,11 @@ export function ChatComposer({
                   type="button"
                   className="attach-button"
                   aria-label="Attach file"
-                  title="Attach a file (.txt, .md, .csv, .json, .docx, .pdf)"
+                  title={
+                    onImportFile
+                      ? 'Attach a document or import an agent (.agent-bundle.zip, .foundry-agent.json)'
+                      : 'Attach a file (.txt, .md, .csv, .json, .docx, .pdf)'
+                  }
                   disabled={historyBusy || Boolean(attachingName)}
                   onClick={() => attachInputRef.current?.click()}
                 >

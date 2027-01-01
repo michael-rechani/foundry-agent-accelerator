@@ -16,7 +16,7 @@ import {
   RotateCcw,
   Route,
 } from 'lucide-react'
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import {
   TraceInspectConsumer,
   type TraceAvailability,
@@ -448,6 +448,7 @@ export function ConversationTurn({
   onRate,
   onTryAgain,
   followUps = [],
+  clarifyActions,
   onFollowUp,
   onInspectTrace,
 }: {
@@ -488,6 +489,7 @@ export function ConversationTurn({
   onRate: (rating: Rating | undefined) => void
   onTryAgain?: () => void
   followUps?: FollowUp[]
+  clarifyActions?: ReactNode
   onFollowUp?: (text: string) => void
   onInspectTrace?: TraceInspectHandler
 }) {
@@ -535,7 +537,9 @@ export function ConversationTurn({
               title={
                 turn.result.routing.fallback
                   ? `Auto-Route fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms) instead of a confident specialist match`
-                  : `Auto-Route selected ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
+                  : turn.result.routing.action === 'clarify'
+                    ? `Auto-Route replied without calling a specialist (${turn.result.routing.triage_ms} ms)`
+                    : `Auto-Route selected ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
               }
             >
               {turn.result.routing.fallback ? (
@@ -684,6 +688,7 @@ export function ConversationTurn({
         {!plain && turn.result.sources && turn.result.sources.length > 0 && (
           <SourcesDrawer sources={turn.result.sources} />
         )}
+        {latest && turn.result.routing?.action === 'clarify' && clarifyActions}
         {latest && onFollowUp && followUps.length > 0 && (
           <div className="follow-ups" role="group" aria-label="Next steps">
             {followUps.map((item) => (

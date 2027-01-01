@@ -1,11 +1,34 @@
 // Auto-route configuration, SSE status parsing, and turn routing metadata.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 
+import { clarifyFollowUps } from './follow-ups.ts'
 import type { Agent, AutoRouteCapability, Config } from './workspace-config.ts'
 
 export const AUTO_AGENT_ID = 'auto'
 export const AUTO_ROUTE_DESCRIPTION =
-  'Picks the best specialist for your question automatically.'
+  'Let the Lab choose one or more agents when your question needs a specialist.'
+
+export type AutoRouteAgent = Agent & { routingExample: string }
+
+// Keep both tasks in the short excerpt the router sees, before any case notes.
+const exampleTasks = new Map([
+  [
+    'customer-support-escalation',
+    'Draft a reply to Northwind Logistics about ticket #8841. Their export is stuck and they want a $750 credit.',
+  ],
+  [
+    'finance-contract-control',
+    'Check the overcharge on Riverside Community Center statement #STMT-4418. We billed $1,500 a month for three months instead of $1,200.',
+  ],
+  [
+    'document-intake',
+    'Extract the owner and deadline from this meeting note: Priya will review the renewal by May 14.',
+  ],
+  [
+    'purchasing-order-assistant',
+    'Check the price and approvals for 45 Ergonomic Office Chairs for Facilities with an $8,500 budget.',
+  ],
+])
 
 export function validAutoRoute(
   value: unknown,
@@ -97,26 +120,20 @@ export function isAutoRouteId(id: string | undefined): boolean {
 export function buildAutoRouteAgent(
   config: Config | null,
   agents = config?.agents ?? [],
-): Agent | undefined {
+): AutoRouteAgent | undefined {
   const auto = config?.auto_route
-  if (!config || !auto?.enabled) return undefined
+  if (!config || !auto?.enabled || !isAutoRouteId(auto.id)) return undefined
   const targetSet = new Set(auto.targets)
   const specialists = agents.filter((item) => targetSet.has(item.id))
   if (specialists.length < 2 || specialists.length !== targetSet.size)
     return undefined
 
-  const prompts: { label: string; text: string }[] = []
-  const seenLabels = new Set<string>()
-  for (const specialist of specialists) {
-    for (const prompt of specialist.prompts) {
-      if (seenLabels.has(prompt.label)) continue
-      seenLabels.add(prompt.label)
-      prompts.push(prompt)
-      if (prompts.length >= 4) break
-    }
-    if (prompts.length >= 4) break
-  }
-
+  const builtIns = specialists.filter((item) => !item.id.startsWith('created-'))
+  const routingExample = builtIns
+    .map((item) => exampleTasks.get(item.id))
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('\n\n')
   const specialistNames = specialists.map((item) => item.label).join(', ')
   return {
     id: auto.id,
@@ -125,12 +142,16 @@ export function buildAutoRouteAgent(
     description: AUTO_ROUTE_DESCRIPTION,
     agent: auto.id,
     tools: {},
-    prompts,
+    prompts: clarifyFollowUps(builtIns),
+    routingExample:
+      routingExample ||
+      specialists.flatMap((item) => item.prompts).find((p) => p.text.trim())
+        ?.text ||
+      'How does Auto-Route choose an agent for my question?',
     guidance: {
-      input:
-        'Describe your task and paste your document, checklist, or case notes.',
+      input: 'Say hello, ask how routing works, or describe a task.',
       output:
-        'A direct answer from the best matching specialist, a coordinated multi-specialist review when a request spans domains, or a clarifying question when the intent is ambiguous.',
+        'A chat reply, a question about missing details, or an answer that names the agents who helped.',
       limits:
         'Only routes to enabled standalone specialists in this Lab. Ambiguous requests ask a clarifying question instead of guessing; triage outages fall back to an enabled specialist.',
       delegation: `Inspects a short leading excerpt of your message to dispatch straight to ${specialistNames} without an extra coordinator hop.`,
@@ -222,8 +243,8 @@ export function parseRoutingInfo(value: unknown): RoutingInfo | undefined {
 }
 
 export function routingStatusLabel(status: RoutingStatus): string {
-  if (status.phase === 'routing') return 'Finding the right specialist…'
-  if (status.action === 'clarify') return 'Asking a clarifying question…'
+  if (status.phase === 'routing') return 'Reading your message…'
+  if (status.action === 'clarify') return 'Replying in chat…'
   if (status.action === 'multi') return `Consulting ${status.agent_label}…`
   return status.fallback
     ? `Fallback: ${status.agent_label}…`
@@ -231,7 +252,7 @@ export function routingStatusLabel(status: RoutingStatus): string {
 }
 
 export function routingPillText(routing: RoutingInfo): string {
-  if (routing.action === 'clarify') return 'Asked for clarification'
+  if (routing.action === 'clarify') return 'No specialist called'
   if (routing.action === 'multi') return `Coordinated: ${routing.target_label}`
   return routing.fallback
     ? `Fallback: ${routing.target_label}`

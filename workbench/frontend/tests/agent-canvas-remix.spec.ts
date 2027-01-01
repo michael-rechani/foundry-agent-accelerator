@@ -2,7 +2,7 @@ import { deflateRawSync } from 'node:zlib'
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
-import { landingActions, openBuild } from './helpers/navigation'
+import { landingActions, openBuild, openChat } from './helpers/navigation'
 
 const financeHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -13,6 +13,15 @@ const withDesigner = {
     enabled: true,
     reason: null,
     agent: 'lab-library-preview',
+  },
+}
+const routingWithDesigner = {
+  ...withDesigner,
+  auto_route: {
+    enabled: true,
+    id: 'auto',
+    label: 'Auto-Route',
+    targets: withDesigner.agents.map((agent) => agent.id),
   },
 }
 
@@ -507,12 +516,14 @@ test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark t
   await page.emulateMedia({ colorScheme: 'light' })
 })
 
-test('the chat landing opens the real blueprint import from the keyboard and remixes locally', async ({
+test('Auto-Route imports from the keyboard and only tests the draft after consent', async ({
   page,
 }) => {
-  const state = await openWorkspace(page, {
-    config: withDesigner,
-    startup: true,
+  const state = await openWorkspace(page, { config: routingWithDesigner })
+  const attempts: unknown[] = []
+  await page.route('**/api/prompt-agent-tries', async (route) => {
+    attempts.push(route.request().postDataJSON())
+    await route.fulfill({ json: { text: 'One receipt is missing.' } })
   })
   const tile = landingActions(page).getByRole('button', {
     name: /Import an agent/,
@@ -552,11 +563,115 @@ test('the chat landing opens the real blueprint import from the keyboard and rem
   )
   const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
   await expect(canvas).toContainText('Foundry JSON')
+  await expect(page.locator('.chat-welcome')).toContainText('Try a message')
+  await canvas.getByRole('button', { name: 'Try a message' }).click()
+  const attempt = canvas.getByRole('group', { name: 'Try a message' })
+  const prompt = 'Test claim with two items and one receipt.'
+  await attempt.getByLabel('Test message').fill(prompt)
+  const run = attempt.getByRole('button', { name: 'Run one try' })
+  await expect(run).toBeDisabled()
+  expect(attempts).toEqual([])
+  await attempt
+    .getByLabel('I confirm this try can incur model charges.')
+    .check()
+  await run.click()
+  await expect(attempt.getByText('One receipt is missing.')).toBeVisible()
+  expect(attempts).toEqual([
+    {
+      instructions: 'Summarize the claim and list missing receipts.',
+      prompt,
+      confirm_cost: true,
+    },
+  ])
   // The designer keeps its own import button for the next file.
   await expect(
     page.getByRole('button', { name: 'Import blueprint' }),
   ).toBeVisible()
   expect(state.requests).toEqual([])
+})
+
+test('after a greeting, dropping an agent on the composer opens Design without consuming the chat attachment', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: routingWithDesigner,
+    receipts: [],
+    answer: 'What would you like to try?',
+    routing: {
+      mode: 'auto',
+      action: 'clarify',
+      target_agent_id: 'auto',
+      target_label: 'Clarification needed',
+      fallback: false,
+      triage_ms: 42,
+    },
+  })
+  await editor(page).fill('Can I test my own agent?')
+  await editor(page).press('Enter')
+  await expect(
+    page
+      .locator('.assistant-message')
+      .getByRole('button', { name: 'Import an agent' }),
+  ).toBeVisible()
+  await editor(page).fill('My unsent message')
+  async function dropJson(name: string, content: string) {
+    const dataTransfer = await page.evaluateHandle(
+      ({ name, content }) => {
+        const data = new DataTransfer()
+        data.items.add(new File([content], name, { type: 'application/json' }))
+        return data
+      },
+      { name, content },
+    )
+    await page
+      .locator('.conversation-layout')
+      .dispatchEvent('dragenter', { dataTransfer })
+    await editor(page).dispatchEvent('dragenter', { dataTransfer })
+    await editor(page).dispatchEvent('drop', { dataTransfer })
+    await dataTransfer.dispose()
+    await expect(page.locator('.chat-drop-overlay')).toHaveCount(0)
+  }
+  await dropJson('notes.json', '{"notes":"sample"}')
+  await expect(
+    page.getByRole('button', { name: 'Remove notes.json' }),
+  ).toBeVisible()
+  await dropJson(
+    'review.foundry-agent.json',
+    JSON.stringify({
+      name: 'Review assistant',
+      instructions: 'Summarize the submitted case.',
+      closest_template: 'customer-support-escalation',
+    }),
+  )
+  await expect(page).toHaveURL(/#build$/)
+  await expect(page.locator('.chat-welcome')).toContainText('Test draft')
+  await expect(page.getByRole('button', { name: 'Test draft' })).toBeEnabled()
+  await openChat(page)
+  await expect(editor(page)).toHaveValue('My unsent message')
+  await expect(
+    page.getByRole('button', { name: 'Remove notes.json' }),
+  ).toBeVisible()
+  await expect(
+    landingActions(page).getByRole('button', { name: 'Resume design' }),
+  ).toBeVisible()
+  await dropJson(
+    'next.foundry-agent.json',
+    JSON.stringify({
+      name: 'Second agent',
+      instructions: 'Describe the missing information.',
+    }),
+  )
+  const dialog = page.getByRole('dialog', {
+    name: 'Replace your design with "Second agent"?',
+  })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await landingActions(page)
+    .getByRole('button', { name: 'Resume design' })
+    .click()
+  await expect(page.locator('.chat-welcome')).toContainText('Review assistant')
+  expect(state.requests.map((request) => request.input)).toEqual([
+    'Can I test my own agent?',
+  ])
 })
 
 test('a corrupt file chosen from the chat landing reports the problem where the import runs', async ({

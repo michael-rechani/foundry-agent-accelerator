@@ -83,10 +83,12 @@ export function useConversation(defaultAgent: string | undefined) {
   }
 
   function changeEmptyChatAgent(agentId: string) {
-    if (turns.length || busy || pending || streaming) return
+    if (turns.length || busy || pending || streaming || activeDemo || recorded)
+      return false
     setSelected(agentId)
     setThread(newThread())
     setError(null)
+    return true
   }
 
   function reset(agentId: string, initialDraft = '') {

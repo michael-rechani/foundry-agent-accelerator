@@ -35,12 +35,13 @@ keep working. Unknown bookmarks (`/#agents`, `/#demos`, `/#reviews`,
 `/#projects`, `/#addons`, and `/#review-...`) fall back gracefully to **Chat**.
 Entering a view never publishes anything or invokes a model.
 
-Start by typing a question, choosing **Auto-Route**, or selecting **Choose
-agent**. Starters and suggested follow-ups fill the message box for editing.
-Follow-ups keep text you've already typed. Nothing is sent until you press
-Enter or select **Send**.
+When at least two standalone specialists are enabled, Chat starts on
+**Auto-Route**. Say hello, ask how routing works, or describe a task. You
+don't have to pick an agent. To talk to one directly, choose it in the
+header. To see a sample or bring your own agent, use the
+[shortcuts below the message box](#starters-and-guidance).
 
-**Design an agent** opens a separate conversation. Move between **Chat** and
+**Agents > Design** opens a separate conversation. Move between **Chat** and
 **Design** in this tab without losing unsent text, attachments, or the design
 canvas. **Resume design** returns to that work from the Chat start screen.
 **New chat** resets only Chat; **New design** resets only Design. Save completed
@@ -54,12 +55,12 @@ don't survive a reload.
 | **Benchmarks** (`/#benchmarks/run`, **Results**, **Compare**, **Trends**) | Set up an evaluation, read scorecards, compare saved runs, and see history. In the sidebar's **Benchmarks** section; unfolding it doesn't leave your page. | When running is disabled, an early notice links to the read-only reference reports in [Experiments](experiments.md). Starting a run is separately gated and cost-capped. |
 | **Agents > Browse** (`/#library`) | Lists built-in and Lab-published agents, with **Auto-Route** when eligible. Choose **Chat** to talk to an agent or **Customize** for an editable copy when available. **More actions** holds examples, **Voice**, and **Evaluate** where supported. Operators can enable or disable Chat for each deployed agent. | Catalog availability isn't measured runtime health. Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically. |
 | **Chat** (`/#chat`) and **Voice Live** (`/#voice`) | **Chat** is a sidebar group with **Conversation** and **Voice Live**. When history is on, the three latest saved chats appear in it. **Chat** and **Voice Live** can also be opened from the library's **Chat** and **Voice** actions, and show a **Chat** \| **Voice Live** switch. | Same limits as the library: samples are never sent automatically. |
-| **Auto-Route** | Optional on the Chat start screen, in the agent picker, and in Browse when at least two standalone specialists are enabled. Chat still opens on one agent. Toggling Auto-Route on the start screen keeps your draft. | The triage model classifies up to 400 characters. It can dispatch to one specialist (`direct`), coordinate 2–3 in parallel with merged receipts and attributed sections (`multi`), or ask for clarification with editable suggestions (`clarify`). Triage timeouts or errors fall back to an enabled specialist. |
+| **Auto-Route** | Selected for new chats when available. It can reply in chat (`clarify`), route to one specialist (`direct`), or coordinate 2–3 in parallel with separate answers and combined receipts (`multi`). | The triage model sees up to 400 characters from your latest message, not the full conversation. Include the task and key details in that message. Triage timeouts or errors fall back to an enabled specialist. |
 | **Agents > Design** (`/#build`) | Describe a task and refine it through conversation. The [Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix) shows revisions, draft testing, bundle import/export, and **Review & publish** when available. | In a connected Lab, messages and tests may incur model costs. **Test draft** runs cases for matched templates; **Try a message** tests prompt-only instructions. Neither publishes. Publication requires authorization and separate cost confirmation. |
 | **Agents > Quick start** (`/#create`) | Describe the task or pick a template. Select **Prepare draft**, edit the setup, then test it when previews are enabled. | Preparing a draft makes no model call and creates no resource. Publication requires operator/Entra authorization and cost confirmation. |
 | **Agents > Published agents** (`/#created`) | Lists real `lab-demo-...` Foundry agents published from this Lab, showing publication stage, owner attribution (`created_by` when Entra sign-in is on), status refresh, resume, Chat launch, and deletion. | Ready agents also appear in **Browse agents**. Publication and deletion require operator authorization and explicit confirmation. |
-| **New chat** | Starts a new Chat draft for the default agent and puts the cursor in the message box. | Doesn't create an agent or submit a starter prompt. When you have unsaved messages or a draft you typed, the Lab asks before clearing them. An unedited example is replaced without asking. Saved history isn't deleted. |
-| **Agent switcher** | Opens from the **Agent** button in the Chat header (hover text **Change agent**). Choose **Auto-Route**, an enabled deployed agent, or a library preview when available. | Switching agents starts a new chat. When you have unsaved messages or a draft you typed, the Lab names the target and asks first. Saved history isn't deleted. Templates marked **Not yet reviewed** pass offline tests but aren't signed off live. |
+| **New chat** | Starts a fresh conversation on **Auto-Route** when available and focuses the message box. Reopening a saved chat restores its own selection instead. | The Lab asks before clearing unsaved messages, attachments, or text you typed. An unedited example is replaced without asking. Saved history isn't deleted. |
+| **Agent switcher** | Select the name in the Chat header. Before your first turn, switching between **Auto-Route** and a deployed agent keeps your text and attachment. | Other switches start a new chat and ask before discarding unsaved work. Library previews are separate. Templates marked **Not yet reviewed** pass offline tests but aren't signed off live. |
 | **Library preview & template APIs** | Runs a built-in template definition directly on the Lab's model deployment (used by **Design** and **Test draft**). Backend catalog and scorecard contracts remain available at `GET /api/agent-templates` and `GET /api/agent-scorecards` (see [library scorecards](reference/library-scorecards.md)). | Private mode only, and only when `WORKBENCH_LIBRARY_PREVIEW_ENABLED` isn't `false` and a creation model is configured. Uses built-in read-only sample lookups with bounded tool loops. Template previews can't be saved to history, while Agent designer conversations can be explicitly saved. Each message calls the model and may incur cost. |
 | **Recent chats / Shared history** (`/#history`) | Under **Chat**. Lists, reopens, and deletes saved conversations. Saved designs reopen in **Design**. Labeled **Recent chats** when Entra sign-in is on, or **Shared history** when it's off. | With sign-in off (`entra_auth_enabled = false`), everyone with workspace access can read, modify, and delete saved conversations. With Entra sign-in (the Terraform default), saved chats are scoped to the signed-in account. |
 | **Operations** (`/#operations`) | Under **Developer tools**. Shows live and cached readiness for the Lab, **Foundry** (per-agent probes over Private Endpoint), **Cosmos DB**, and the **MCP tool plane**, with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, and this tab's latest requests and tokens. | Reads cached `GET /api/health/dependencies` status (refreshed every minute) or runs an on-demand live probe via `?refresh=1` (5-second cooldown), making no model calls. Request and token numbers cover this browser tab only and clear on refresh. |
@@ -90,12 +91,12 @@ isn't turned on, the Lab offers only the existing prebuilt agents.
    a ready agent published in the Lab. A private Lab starts with both disabled
    until an operator enables them. A publication becoming ready doesn't enable
    it automatically.
-2. Chat opens directly on one enabled agent: the configured default agent if
-   it's enabled, otherwise the first enabled one. Enable at least two
-   standalone agents to add **Auto-Route** to the agent
-   switcher. Enabling more agents doesn't switch an open chat. An agent
-   can use its own tools and still qualify; a coordinator that delegates to
-   other agents is not an Auto-Route target or fallback.
+2. With at least two enabled standalone agents, new chats start on
+   **Auto-Route**. Otherwise, Chat uses the configured default if enabled,
+   then the first enabled agent. If none are enabled, Chat explains how to
+   get started. An untouched chat follows availability changes; choosing an
+   agent or starting a draft keeps that selection. Agents with their own
+   tools qualify, but coordinators that delegate to other agents don't.
 3. Choose **Disable for Chat** to remove an agent from the chooser, routing,
    and fallback for new turns. Previously admitted turns may finish. Saved
    conversations and the underlying Foundry deployment are unchanged.
@@ -136,13 +137,18 @@ reverified.
 
 | UI label | What it does |
 | --- | --- |
-| **Choose agent** | Opens **Browse agents**. Each ready-made agent shows the actions it supports, such as **Chat**, **Customize**, examples, **Voice** and **Evaluate**. |
-| **Import an agent** | On the empty Chat start screen (when the designer is on), opens the file chooser for an exported `.agent-bundle.zip` or `.foundry-agent.json` and loads it into the **Live Agent Canvas** to review and remix. Nothing is published and nothing in the file runs. |
+| **Try Auto-Route** | Loads an editable routing example. With two supported built-ins, it combines two tasks so you can see which specialists answer. |
+| **Built-in examples** | Shows an example for each eligible built-in agent. Choosing one fills the message box and keeps **Auto-Route** selected. |
+| **Import an agent** | When Design is available, open a `.agent-bundle.zip` or `.foundry-agent.json` as a draft. You can also drop it on the Auto-Route message box. [Test the draft](agent-creation.md#test-a-draft-before-you-create-it) separately. Import runs no code from the file and publishes nothing. |
+| **Choose agent** | On the single-agent start screen, opens **Browse agents**. You can also open **Agents > Browse** from the sidebar. |
 | **Load example prompt** | Under **More actions** in Browse, opens a new chat and fills the composer with that agent's sample input without submitting. |
 | **Help me get started** | Asks what to supply and what the selected agent will do. It doesn't explain how to create an agent. |
 | **About this agent** | In the Chat header, opens an on-demand popover explaining what to give the agent, what it returns, how it works, what it won't do, and the reply limit—keeping full width for the conversation. |
 
-Starter prompts fill the composer without submitting. You choose **Send**. In local preview there is no **Send**, because no model is called; **Copy prompt** copies the message so you can use it in a connected Lab.
+Auto-Route examples and suggested follow-ups keep text you've already typed.
+Edit the message, then press Enter or select **Send**. In local preview,
+**Copy prompt** replaces **Send**. You can inspect an imported draft there,
+but live replies and testing require a connected Lab.
 
 While a reply is pending, the message box stays editable so you can write the next message. **Stop waiting** replaces **Send**, and pressing Enter doesn't send until the reply arrives. A failed send restores the message only when the box is empty, so it never overwrites something you typed meanwhile. First answers on the hosted agents typically take 15 to 20 seconds, and up to about 30 when the hosted agent is cold (the Foundry sandbox is still starting). **Document Assistant** (a native Foundry Prompt Agent) needs no container warm-up and answers in about 5 seconds. The maintainers' Lab measured median first answers of about 14 to 19 seconds for the three hosted agents and about 9 to 14 seconds for follow-ups (Dec 2026, in [`latency-expectations.ts`](../workbench/frontend/src/latency-expectations.ts)). Your times vary with model load and region, so treat these as expectations, not guarantees. The Lab shows a wait hint after 7 seconds. See [agent session warm-up](#limits-and-request-behavior) for what shortens the first wait.
 
@@ -159,7 +165,8 @@ Auto-Route replies (and any optional coordinator-profile replies) display each
 specialist's catalog label (for example **Customer Support**, **Finance &
 Billing**, **Document Assistant**, or **Purchasing & Orders**). Multi-specialist
 Auto-Route turns combine attributed `### <Specialist>` sections with merged
-receipts, while `clarify` turns offer editable specialist suggestions.
+receipts. A conversational reply shows **No specialist called** and offers
+the same shortcuts as the start screen. It still uses the triage model.
 Runtime names, tool bindings, and receipt verification remain
 inspectable under **How I got this** and **Execution details**. Agent
 instruction and output-integrity changes take effect only after you publish a

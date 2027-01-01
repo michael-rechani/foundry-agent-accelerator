@@ -45,9 +45,10 @@ install browser system dependencies with `npx playwright install --with-deps chr
 in private mode, served over HTTPS with a throwaway certificate.
 `../tests/browser_e2e_server.py` starts the app with a scripted model, so it
 needs Python with `workbench/requirements.lock` installed and the built
-frontend (`npm run build`), but no Azure access. The test sends one chat turn
-through the page, checks that the streamed reply shows, and checks that no
-prompt or reply text reached the server log. It uses its own config,
+frontend (`npm run build`), but no Azure access. The tests cover agent
+availability, an Auto-Route greeting followed by a built-in example, streamed
+specialist replies, cancellation, and keeping message text out of server logs.
+The suite uses its own config,
 `playwright.e2e.config.ts`, so `npm test` does not run it.
 
 `npm run build:pages` builds the public front page at the Pages root, the
@@ -130,7 +131,7 @@ values and callbacks as props.
 | File                                                            | Role                                                                                                                                                                                                                                                                |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ChatSidebar.tsx`, `ChatTopbar.tsx`                             | Render the view navigation and the Chat header, agent picker, and save/export actions.                                                                                                                                                                              |
-| `ChatWelcome.tsx`, `ChatLandingActions.tsx`, `ChatComposer.tsx` | Render the Chat and Design welcome screens, contextual Auto-Route, agent selection, design and import actions, and the composer. Starters and follow-ups are editable before sending.                                                                               |
+| `ChatWelcome.tsx`, `ChatLandingActions.tsx`, `ChatComposer.tsx` | Render the Chat and Design welcome screens and message box. Auto-Route offers editable examples and supported blueprint import on the start screen and after a conversational reply.                                                                                |
 | `use-voice-input.ts`, `voice-input.ts`                          | Dictation. The hook wraps the browser's speech recognition and fills the draft without sending it. Typing, sending, or loading an example ends a session. `voice-input.ts` holds the testable helpers and wording and is hidden when the browser lacks recognition. |
 | `agent-designer.ts`                                             | Describes the tool-free **Agent designer** chat that **Design** (`#build`) opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                                             |
 | `HistoryView.tsx`, `PerformanceView.tsx`                        | Render the **Recent chats / Shared history** and **Performance** views.                                                                                                                                                                                             |

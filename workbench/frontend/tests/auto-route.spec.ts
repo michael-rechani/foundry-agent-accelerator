@@ -1,6 +1,6 @@
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, registry } from './fixtures'
-import { chooseAutoRoute, openWorkspace } from './helpers/chat-lab'
+import { openWorkspace, send } from './helpers/chat-lab'
 import { landingActions } from './helpers/navigation'
 
 declare global {
@@ -71,36 +71,56 @@ async function openAgentPicker(page: Page) {
 }
 
 async function openAutoRouteWorkspace(page: Page) {
-  await openWorkspace(page, { config: autoConfig, startup: true })
-  await chooseAutoRoute(page)
+  return openWorkspace(page, { config: autoConfig })
 }
 
-test('the landing Auto-Route toggle preserves a draft in both directions', async ({
+test('the picker preserves a draft and attachment between Auto-Route and an explicit agent before sending', async ({
   page,
 }) => {
-  await openWorkspace(page, { config: autoConfig, startup: true })
+  const state = await openAutoRouteWorkspace(page)
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('Check this invoice')
-  const route = landingActions(page).getByRole('button', { name: 'Auto-Route' })
-  await route.click()
-  await expect(route).toHaveAttribute('aria-pressed', 'true')
-  await expect(box).toHaveValue('Check this invoice')
-  await route.click()
-  await expect(route).toHaveAttribute('aria-pressed', 'false')
-  await expect(box).toHaveValue('Check this invoice')
-  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Customer Support',
-  )
+  await page.getByLabel('Attach document file').setInputFiles({
+    name: 'invoice.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"invoice":"INV-1"}'),
+  })
+  const attachment = page.getByRole('button', { name: 'Remove invoice.json' })
+  await expect(attachment).toBeVisible()
+  for (const label of ['Finance & Billing', 'Auto-Route']) {
+    const dialog = await openAgentPicker(page)
+    await dialog.getByRole('button', { name: new RegExp(`^${label}`) }).click()
+    await expect(page.locator('.agent-picker .agent-name')).toHaveText(label)
+    await expect(box).toHaveValue('Check this invoice')
+    await expect(attachment).toBeVisible()
+  }
+  expect(state.requests).toEqual([])
 })
 
-test('Chat opens on a single agent and offers Auto-route as an explicit choice', async ({
+test('New chat returns to Auto-Route but reopening saved history honors the explicit agent', async ({
   page,
 }) => {
-  await openWorkspace(page, { config: autoConfig, startup: true })
-  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Customer Support',
+  const state = await openAutoRouteWorkspace(page)
+  const dialog = await openAgentPicker(page)
+  await dialog.getByRole('button', { name: /Finance & Billing/ }).click()
+  await send(page, 'Check invoice INV-1')
+  await page.getByRole('button', { name: 'Save to shared history' }).click()
+  const recent = page
+    .getByRole('list', { name: 'Recent chats' })
+    .getByRole('button')
+  await expect(recent).toHaveText('Check invoice INV-1')
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  const selected = page.locator('.agent-picker .agent-name')
+  await expect(selected).toHaveText('Auto-Route')
+  await expect(page.locator('.chat-welcome h1')).toHaveText('How can I help?')
+  await recent.click()
+  await expect(selected).toHaveText('Finance & Billing')
+  await expect(page.locator('.user-message')).toContainText(
+    'Check invoice INV-1',
   )
-  await chooseAutoRoute(page)
+  expect(state.requests.map((body) => body.agent_id)).toEqual([
+    'finance-contract-control',
+  ])
 })
 
 test('shows Auto-route in the agent picker with plain-language copy alongside explicit specialists', async ({
@@ -112,7 +132,7 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   const autoButton = dialog.getByRole('button', { name: /Auto-Route/ })
   await expect(autoButton).toBeVisible()
   await expect(autoButton).toContainText(
-    'Picks the best specialist for your question automatically.',
+    'Let the Lab choose one or more agents',
   )
   // Explicit flagship agents stay available unchanged.
   await expect(
@@ -131,24 +151,26 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
     'Auto-Route',
   )
-  await expect(page.locator('.chat-welcome')).toHaveCount(0)
+  await expect(page.locator('.chat-welcome h1')).toHaveText('How can I help?')
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
     'placeholder',
-    'What can I help with?',
+    'Ask a question or describe a task...',
   )
 })
 
-test('the Auto-route start screen offers one editable example without sending it', async ({
+test('Auto-Route starts with one composer, a mixed example and optional built-in examples', async ({
   page,
 }, testInfo) => {
+  const targets = ['customer-support-escalation', 'finance-contract-control']
   const state = await openWorkspace(page, {
     config: {
       agents: registry,
-      auto_route: {
-        enabled: true,
-        id: 'auto',
-        label: 'Auto-route',
-        targets: registry.map((item) => item.id),
+      auto_route: { ...autoConfig.auto_route, targets },
+      agent_availability: {
+        enabled_agent_ids: targets,
+        storage_available: true,
+        can_manage: false,
+        requires_operator_key: false,
       },
       library_preview: {
         enabled: true,
@@ -156,68 +178,79 @@ test('the Auto-route start screen offers one editable example without sending it
         agent: 'lab-library-preview',
       },
     },
-    startup: true,
   })
+  const actions = landingActions(page)
+  await expect(actions.getByRole('button')).toHaveCount(3)
+  await expect(page.locator('.chat-welcome h1')).toHaveText('How can I help?')
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(1)
   await expect(
-    landingActions(page).getByRole('button', { name: 'Auto-Route' }),
-  ).toHaveAttribute('aria-pressed', 'false')
+    page.getByRole('group', { name: 'Example prompts' }),
+  ).toHaveCount(0)
+  await expect(page.locator('.routing-pill')).toHaveCount(0)
   await docsScreenshot(page, testInfo, 'chat-start.png')
   await page.emulateMedia({ colorScheme: 'dark' })
   await docsScreenshot(page, testInfo, 'chat-start-dark.png')
   await page.emulateMedia({ colorScheme: 'light' })
-  await chooseAutoRoute(page)
-  await expect(page.locator('.chat-welcome')).toHaveCount(0)
   const composer = page.getByRole('textbox', { name: 'Message' })
-  await expect(composer).toHaveAttribute('placeholder', 'What can I help with?')
-  await expect(
-    page.getByText('Picks the best specialist', { exact: false }),
-  ).toBeHidden()
   await expect(page.getByText(/Use example data;/)).toBeHidden()
   await expect(page.getByText(/Typical reply time:/)).toBeHidden()
 
-  // Keep the example beside the composer without restoring agent cards.
   await expect(page.locator('.showcase-tile')).toHaveCount(0)
   await expect(
     page.getByRole('region', { name: 'Available agents' }),
   ).toHaveCount(0)
-  const examples = page.getByRole('group', { name: 'Example prompts' })
-  await expect(examples.getByRole('button')).toHaveCount(1)
-  const starter = registry.find((agent) => agent.prompts.length)?.prompts[0]
-  if (!starter) throw new Error('Expected a sample starter in the registry')
-  const example = examples.getByRole('button', {
-    name: `Example: ${starter.label}`,
-  })
-  await expect(example).toBeVisible()
   await expect(page.locator('#chat-billing')).toBeVisible()
-  await expect(page.locator('.conversation-view')).not.toContainText(
-    /Load example prompt|Voice Live|Customize|outage \+ billing|bulk order quote/,
-  )
-
   await expect(
-    landingActions(page).getByRole('button', { name: 'Choose agent' }),
+    actions.getByRole('button', { name: 'Import an agent' }),
   ).toBeVisible()
-  await expect(
-    landingActions(page).getByRole('button', { name: 'Import an agent' }),
-  ).toBeVisible()
-  expect(state.requests).toHaveLength(0)
-
-  await example.click()
-  await expect(composer).toHaveValue(starter.text)
+  const toggle = actions.getByRole('button', { name: 'Built-in examples' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await actions.getByRole('button', { name: 'Try Auto-Route' }).click()
+  await expect(composer).toHaveValue(/#8841[\s\S]+STMT-4418/)
   await expect(composer).toBeFocused()
+  await composer.fill('Keep my note')
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const examples = actions.getByRole('group', {
+    name: 'Built-in agent examples',
+  })
+  await expect(examples.getByRole('button')).toHaveText([
+    'Customer Support',
+    'Finance & Billing',
+  ])
+  await docsScreenshot(page, testInfo, 'chat-built-in-examples.png')
+  await examples.getByRole('button', { name: 'Finance & Billing' }).click()
+  const prompt = registry.find((item) => item.id === targets[1])!.prompts[0]
+    .text
+  await expect(examples).toBeHidden()
+  await expect(composer).toHaveValue(`Keep my note\n\n${prompt}`)
+  await expect(composer).toBeFocused()
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Auto-Route',
+  )
   expect(state.requests).toHaveLength(0)
-
-  await composer.fill('Checking one account first')
-  await expect(examples).toHaveCount(0)
-  await expect(landingActions(page)).toBeVisible()
-  expect(state.requests).toHaveLength(0)
+  await composer.press('Enter')
+  await expect.poll(() => state.requests.length).toBe(1)
+  expect(state.requests[0]).toMatchObject({
+    agent_id: 'auto',
+    input: `Keep my note\n\n${prompt}`,
+  })
+  expect(state.requests[0]).not.toHaveProperty('model')
 })
 
-test('hides Auto-route from the agent picker when disabled', async ({
+test('without Auto-Route a disabled default falls back to the first enabled agent', async ({
   page,
 }) => {
   await openWorkspace(page, {
+    startup: true,
     config: {
       agents: registry,
+      agent_availability: {
+        enabled_agent_ids: ['finance-contract-control'],
+        storage_available: true,
+        can_manage: false,
+        requires_operator_key: false,
+      },
       auto_route: {
         enabled: false,
         id: 'auto',
@@ -227,10 +260,78 @@ test('hides Auto-route from the agent picker when disabled', async ({
     },
   })
 
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Finance & Billing',
+  )
+  await expect(
+    landingActions(page).getByRole('button', { name: 'Choose agent' }),
+  ).toBeVisible()
+  await expect(
+    landingActions(page).getByRole('button', { name: 'Try Auto-Route' }),
+  ).toHaveCount(0)
   const dialog = await openAgentPicker(page)
   await expect(dialog.getByRole('button', { name: /Auto-Route/ })).toHaveCount(
     0,
   )
+})
+
+test('local Auto-Route preview lets visitors copy examples but never send or test a draft', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, { config: autoConfig, preview: true })
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Explore Auto-Route',
+  )
+  await landingActions(page)
+    .getByRole('button', { name: 'Try Auto-Route' })
+    .click()
+  await expect(page.getByRole('button', { name: 'Copy prompt' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Send message' })).toHaveCount(
+    0,
+  )
+  await page.getByRole('textbox', { name: 'Message' }).press('Enter')
+  await landingActions(page)
+    .locator('input[type="file"]')
+    .setInputFiles({
+      name: 'demo.foundry-agent.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: 'Demo',
+          instructions: 'Summarize meeting notes.',
+        }),
+      ),
+    })
+  await expect(page.locator('.chat-welcome')).toContainText(
+    'Review the draft or copy a prompt',
+  )
+  await expect(
+    page.getByRole('button', {
+      name: /Try a message|Test draft|Review & publish/,
+    }),
+  ).toHaveCount(0)
+  expect(state.requests).toEqual([])
+})
+
+test('without Design, Auto-Route never attaches an agent definition as chat text', async ({
+  page,
+}) => {
+  const state = await openAutoRouteWorkspace(page)
+  await expect(
+    page.getByRole('button', { name: 'Import an agent' }),
+  ).toHaveCount(0)
+  await page.getByLabel('Attach document file').setInputFiles({
+    name: 'notes.foundry-agent.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"instructions":"Summarize meeting notes."}'),
+  })
+  await expect(page.getByRole('alert')).toContainText(
+    'Agent import is unavailable',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Send message' }),
+  ).toBeDisabled()
+  expect(state.requests).toEqual([])
 })
 
 test('streams live routing status and displays a routing pill on completed Auto-route turns', async ({
@@ -257,7 +358,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
     )
   })
   await expect(page.locator('.chat-waiting')).toContainText(
-    'Finding the right specialist…',
+    'Reading your message…',
   )
 
   await page.evaluate(() => {
@@ -410,14 +511,20 @@ test('the simple landing composer and secondary actions fit on desktop', async (
     const topbar = page.locator('.chat-topbar')
     const composer = page.getByRole('textbox', { name: 'Message' })
 
-    await expect(page.locator('.chat-welcome')).toHaveCount(0)
+    await expect(page.locator('.chat-welcome h1')).toBeInViewport({ ratio: 1 })
     await expect(composer).toBeVisible()
     await expect(composer).toHaveAttribute(
       'placeholder',
-      'What can I help with?',
+      'Ask a question or describe a task...',
     )
     await expect(page.locator('.showcase-tile')).toHaveCount(0)
     await expect(landingActions(page)).toBeInViewport({ ratio: 1 })
+    const expand = landingActions(page).getByRole('button', {
+      name: 'Built-in examples',
+    })
+    await expand.click()
+    await expect(landingActions(page)).toBeInViewport({ ratio: 1 })
+    await expand.click()
     expect(
       await conversationView.evaluate(
         (node) => node.scrollWidth <= node.clientWidth,
@@ -443,9 +550,9 @@ test('the simple landing composer and secondary actions fit on desktop', async (
   }
 })
 
-test('clarify turns offer clickable specialist chips and multi turns format coordinated tool receipts cleanly', async ({
+test('a greeting keeps the choices in chat until a real answer shows who helped', async ({
   page,
-}) => {
+}, testInfo) => {
   await installControlledAutoSse(page)
   await openWorkspace(page, {
     config: {
@@ -457,11 +564,8 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
         targets: registry.map((item) => item.id),
       },
     },
-    startup: true,
   })
-  await chooseAutoRoute(page)
 
-  // 1) Clarify turn yields clickable specialist follow-up chips
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill('Can we just chat first?')
@@ -475,7 +579,7 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
       request_id: 'auto-clarify-1',
       status: 'completed',
       agent: 'auto',
-      text: 'Of course — happy to help you get oriented! Pick whichever specialist fits what you have in mind.',
+      text: "Of course! What would you like to try?\n\nHere's who can help in this Lab: Customer Support, Finance & Billing, Document Assistant, Purchasing & Orders.",
       receipts: [],
       elapsed_ms: 140,
       usage: { input_tokens: 180, output_tokens: 45, total_tokens: 225 },
@@ -503,8 +607,17 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
   })
 
   const clarifyTurn = page.locator('.assistant-message').last()
-  await expect(clarifyTurn).toContainText('happy to help you get oriented')
+  await expect(clarifyTurn).toContainText('What would you like to try?')
+  await expect(clarifyTurn.locator('.routing-pill')).toHaveText(
+    'No specialist called',
+  )
+  await expect(
+    clarifyTurn.getByRole('button', { name: 'Import an agent' }),
+  ).toHaveCount(0)
   const followUps = clarifyTurn.locator('.follow-up')
+  await expect(followUps).toHaveCount(0)
+  await docsScreenshot(page, testInfo, 'chat-greeting.png')
+  await clarifyTurn.getByRole('button', { name: 'Built-in examples' }).click()
   await expect(followUps).toHaveCount(4)
   await expect(followUps.nth(0)).toHaveText('Customer Support')
   await expect(followUps.nth(1)).toHaveText('Finance & Billing')
@@ -516,10 +629,16 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
   )!.prompts[0].text
   const box = page.getByRole('textbox', { name: 'Message', exact: true })
   await expect(box).toHaveValue(financeStarter)
+  await clarifyTurn.getByRole('button', { name: 'Try Auto-Route' }).click()
+  await expect(box).toHaveValue(/#8841[\s\S]+STMT-4418/)
+  const routingExample = await box.inputValue()
   await box.press('Enter')
   await expect
     .poll(() => page.evaluate(() => window.__autoSse?.body.input ?? null))
-    .toBe(financeStarter)
+    .toBe(routingExample)
+  expect(await page.evaluate(() => window.__autoSse?.body.agent_id)).toBe(
+    'auto',
+  )
 
   // Complete the turn as a coordinated multi-specialist reply.
   await page.evaluate(() => {
@@ -578,6 +697,7 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
     'Coordinated: Customer Support + Finance & Billing',
   )
   await expect(multiTurn.locator('.asked-chip')).toHaveCount(0)
+  await expect(landingActions(page)).toHaveCount(0)
 
   const stepsToggle = multiTurn.locator('details.answer-details > summary')
   await expect(stepsToggle).toContainText(

@@ -226,24 +226,14 @@ export async function openWorkspace(
   else if (options.preview) {
     await expect(page.locator('.chat-welcome h1')).toBeVisible()
   } else if (config.auto_route?.enabled) {
-    // Chat opens on one agent; Auto-Route is an explicit choice.
-    await chooseAutoRoute(page)
+    await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+      'Auto-Route',
+    )
   } else
     await expect(page.locator('.agent-picker')).toContainText(
       config.agents.find((item) => item.id === config.default_agent)!.label,
     )
   return state
-}
-
-export async function chooseAutoRoute(page: Page) {
-  const picker = page.locator('.agent-picker')
-  await expect(picker).toBeEnabled()
-  await picker.click()
-  await page
-    .getByRole('dialog', { name: 'Choose an agent' })
-    .getByRole('button', { name: /Auto-Route/ })
-    .click()
-  await expect(picker.locator('.agent-name')).toHaveText('Auto-Route')
 }
 
 export async function send(page: Page, text = 'Review synthetic APP-1') {

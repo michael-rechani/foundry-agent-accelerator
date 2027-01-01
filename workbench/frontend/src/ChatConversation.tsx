@@ -7,6 +7,7 @@ import {
   type AgentSpec,
 } from './agent-spec'
 import { AgentCanvasPane, type BlueprintRevision } from './AgentCanvasPane'
+import type { AutoRouteAgent } from './auto-route'
 import { diffSpecs } from './spec-diff'
 import { ChatComposer } from './ChatComposer'
 import {
@@ -88,7 +89,7 @@ export function ChatConversation({
   onCreateFromTemplate,
   landing = false,
   onOpenLibrary,
-  onAutoRoute,
+  autoRoute,
   onDesign,
   onInspectTrace,
   canInspectTrace,
@@ -140,7 +141,7 @@ export function ChatConversation({
   // The default start screen offers only the actions enabled in this Lab.
   landing?: boolean
   onOpenLibrary?: () => void
-  onAutoRoute?: () => void
+  autoRoute?: AutoRouteAgent
   onDesign?: () => void
   onInspectTrace?: TraceInspectHandler
   canInspectTrace?: TraceAvailability
@@ -285,6 +286,15 @@ export function ChatConversation({
     !turns.length && !pending && !streaming && !activeDemo && !recorded
   const showLanding =
     landing && !plain && !importedBlueprint && !!agent && !!onOpenLibrary
+  const importedTemplate = importedBlueprint?.spec.closest_template
+  const testAction =
+    !tests || !importedBlueprint
+      ? undefined
+      : importedTemplate === null
+        ? 'Try a message'
+        : templates?.some((item) => item.id === importedTemplate)
+          ? 'Test draft'
+          : undefined
   const onRetry =
     agent &&
     (draft.trim() || attachment) &&
@@ -333,9 +343,10 @@ export function ChatConversation({
   function handleDrop(event: DragEvent) {
     if (!onImportFile || busy || historyBusy) return
     if (!hasFileTransfer(event)) return
-    event.preventDefault()
     dragDepthRef.current = 0
     setDragging(false)
+    if (event.defaultPrevented) return
+    event.preventDefault()
     const file = event.dataTransfer.files?.[0]
     if (file) onImportFile(file)
   }
@@ -365,7 +376,7 @@ export function ChatConversation({
       defaultModel={defaultModel}
       selectedModel={selectedModel}
       remixName={importedBlueprint?.spec.name}
-      onImportFile={plain ? onImportFile : undefined}
+      onImportFile={plain || autoRoute ? onImportFile : undefined}
       onAttach={(document) => {
         if (document) conversation.pinSelection()
         setAttachment(document)
@@ -412,6 +423,26 @@ export function ChatConversation({
     })
   }
 
+  const actions = showLanding && (
+    <ChatLandingActions
+      key={`actions-${conversation.thread}`}
+      disabled={busy || historyBusy}
+      onOpenLibrary={onOpenLibrary}
+      autoRoute={autoRoute}
+      onPrompt={editFollowUp}
+      onDesign={onDesign}
+      resumeDesign={
+        !!(
+          design.draft ||
+          design.attachment ||
+          design.turns.length ||
+          design.importedBlueprint
+        )
+      }
+      onImportFile={onImportFile}
+    />
+  )
+
   const unavailable = availabilityNotice && (
     <div className={isEmpty ? 'chat-welcome simple' : 'chat-strip'}>
       {isEmpty && (
@@ -443,7 +474,7 @@ export function ChatConversation({
         <div className="chat-drop-overlay" aria-live="polite">
           <div className="chat-drop-card">
             <Upload size={22} aria-hidden="true" />
-            <strong>Drop an agent blueprint to remix</strong>
+            <strong>Drop an agent to open it as a draft</strong>
             <span>
               Supports <code>.agent-bundle.zip</code> and{' '}
               <code>.foundry-agent.json</code> exports
@@ -539,29 +570,13 @@ export function ChatConversation({
                 inProgress={welcomeInProgress}
                 landing={showLanding}
                 importedBlueprint={importedBlueprint}
+                testAction={testAction}
                 startupFailed={startupFailed}
               />
             )}
             {(!availabilityNotice || !!draft || !!attachment || busy) &&
               composer}
-            {showLanding && (
-              <ChatLandingActions
-                disabled={historyBusy}
-                onOpenLibrary={onOpenLibrary}
-                onAutoRoute={onAutoRoute}
-                automatic={agent.id === config?.auto_route?.id}
-                onDesign={onDesign}
-                resumeDesign={
-                  !!(
-                    design.draft ||
-                    design.attachment ||
-                    design.turns.length ||
-                    design.importedBlueprint
-                  )
-                }
-                onImportFile={onImportFile}
-              />
-            )}
+            {actions}
             <ChatStarters
               key={selected}
               agent={agent}
@@ -638,6 +653,7 @@ export function ChatConversation({
                 }}
                 onTryAgain={agent && !isPreview ? onTryAgain : undefined}
                 onFollowUp={agent ? editFollowUp : undefined}
+                clarifyActions={autoRoute && actions}
                 templates={templates}
                 onCreateFromTemplate={onCreateFromTemplate}
                 build={build}

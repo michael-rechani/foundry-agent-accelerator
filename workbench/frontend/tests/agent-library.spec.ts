@@ -5,7 +5,6 @@ import { mockEvaluate, openStatus } from './helpers/evaluate-api'
 import {
   benchmarkPage,
   followLink,
-  landingActions,
   newBenchmark,
   openAgentLibrary,
   openBenchmarks,
@@ -183,9 +182,7 @@ test('Browse offers Chat and Customize directly and keeps examples and Evaluate 
       },
     },
   })
-  await landingActions(page)
-    .getByRole('button', { name: 'Choose agent', exact: true })
-    .click()
+  await openAgentLibrary(page)
   await expect(page).toHaveURL(/#library$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Browse agents' }),

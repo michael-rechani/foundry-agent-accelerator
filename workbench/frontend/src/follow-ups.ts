@@ -73,8 +73,7 @@ export function followUpsFor(agentId: string | undefined): FollowUp[] {
   return FOLLOW_UPS[agentId] || FOLLOW_UPS[`library-${agentId}`] || []
 }
 
-// One clickable chip per visible specialist when Auto-route asks a clarifying
-// question, so the user can jump straight into a specialist in one tap.
+// One editable example per specialist. Loading it keeps Auto-Route selected.
 export function clarifyFollowUps(
   agents: readonly ClarifySpecialist[],
   targets?: readonly string[],

@@ -73,7 +73,7 @@ export function AgentSwitcher({
     },
     {
       title: 'Automatic routing',
-      blurb: 'Sends each question to one or more of the ready agents below.',
+      blurb: 'Start a conversation without picking an agent.',
       options: autoRoute ? visible([autoRoute]) : [],
       note: autoRouteNote ?? '',
     },

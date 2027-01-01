@@ -63,10 +63,14 @@ Local preview lets you prepare and edit a setup without calling a model.
 
 ### Split-pane live Agent Canvas and bundle remix
 
-In **Chat**, empty sessions stay centered. Once an agent blueprint is imported,
-streams over SSE, or is emitted by the **Agent designer**, the **Split-Pane
-Live Agent Canvas** docks beside the conversation (collapsible from the Chat
-header):
+Choose **Import an agent** in Chat or drop an exported `.agent-bundle.zip`
+or `.foundry-agent.json` on the Auto-Route message box or in **Agents >
+Design** (`/#build`). The browser reads the definition locally without
+running uploaded code, calling a model, or publishing. Design asks before
+replacing your work and keeps your Chat messages, draft, and attachment.
+
+The **Live Agent Canvas** opens beside the Design conversation for an
+imported or newly drafted blueprint. Collapse it from the header.
 
 - **Live streaming blueprint:** Partial `agent-spec` JSON stays behind a
   **Drafting agent blueprint…** status until `done` finalizes the card.
@@ -74,18 +78,17 @@ header):
   `v1`, `v2`, …) with **Blueprint** and **Changes** tabs (`vs previous` and
   `vs Imported`), preserving per-revision test results and publication state in
   the tab.
-- **Round-trip `.agent-bundle.zip` import and remix:** Drop a `.agent-bundle.zip`
-  or `.foundry-agent.json` onto **Agents** > **Design** (`/#build`) or
-  **Chat** (or click **Import an agent**). The browser parses
-  stored/deflate entries locally (no upload or model call), opens it as
-  `Imported`, grounds remix edits against it, and re-exports via
-  `POST /api/agent-bundles`.
+- **Remix:** Ask for changes to the `Imported` revision and export the
+  result via `POST /api/agent-bundles`.
 
 ### Test a draft before you create it
 
-When library previews are enabled, **Test draft** evaluates the current setup
-text in **Quick start** or a template-matched **Design** without publishing
-anything. Opening the panel makes no model call.
+Local preview lets you inspect the draft. In a connected Lab with library
+previews enabled, use **Try a message** for prompt-only instructions. Enter
+a sample message, confirm the model cost, and choose **Run one try**.
+For a template-matched **Design** or **Quick start**, use **Test draft**
+to run cases as described below. Opening either panel makes no model call.
+Testing doesn't publish the agent.
 
 <img alt="How testing a draft works, in eight numbered steps. Nothing is published while you test. Write and run the tests: you start testing with no model call (1), one call writes three to eight sample cases, about 1,700 tokens (2), each case runs one to three times, about 800 to 900 tokens each (3), and you read the answers (4). The loop: if cases fail, one call proposes a revision to the task instructions only, about 1,600 tokens (5), you accept or discard it (6), and the Lab runs the cases again (7), which takes you back to reading the answers. A revision can't change the checks, the tools, the template, the Lab's safety text or your own task line. When you are done, you use the tested text (8). You can accept two revisions at most per set of cases, and you can start over with new cases. Every call is billable." src="images/agent-design-loop-dark.svg">
 
