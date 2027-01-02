@@ -34,6 +34,8 @@ export const failureMessages: Record<string, string> = {
     'The Lab couldn’t accept that message. Check its length and selected agent, then try again.',
   agent_disabled:
     'This agent is no longer enabled for Chat. Refresh or check Browse agents before sending again.',
+  foundry_version_unavailable:
+    'The Lab couldn’t verify the approved Foundry version. It did not switch versions. Try again or ask your Lab operator to check the link.',
   auto_route_unavailable:
     'Auto-Route needs at least two enabled agents that can answer directly. Refresh or check Browse agents.',
   availability_unavailable:

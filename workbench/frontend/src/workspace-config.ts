@@ -9,7 +9,12 @@ import {
   type AuthMode,
   type SignedInUser,
 } from './entra-access'
-import { safeObservabilityUrl, validPortal } from './foundry-links'
+import {
+  isLinkedAgentId,
+  safeObservabilityUrl,
+  validPortal,
+  validVersionLabel,
+} from './foundry-links'
 import { errorBody, requestJson } from './request'
 
 export type { AgentOwner, AuthMode, SignedInUser }
@@ -40,12 +45,29 @@ export type AutoRouteCapability = {
   targets: string[]
 }
 
+export type LinkedAgent = Agent & {
+  agent_kind: 'hosted' | 'prompt'
+  foundry_target: string
+  can_auto_route: boolean
+  include_in_auto_route: boolean
+}
+
 export type AgentAvailability = {
   enabled_agent_ids: string[]
+  linked_agents?: LinkedAgent[]
   storage_available: boolean
   can_manage: boolean
   requires_operator_key: boolean
 }
+
+export type LinkUpdate = { run_id?: string; include_in_auto_route: boolean }
+
+export type ChangeAvailability = (
+  id: string,
+  enabled: boolean,
+  key: string,
+  link?: LinkUpdate,
+) => Promise<void>
 
 export type KnowledgeTierSummary = {
   index: string | null
@@ -77,6 +99,7 @@ export type Config = {
   default_agent: string
   auto_route?: AutoRouteCapability
   agent_availability?: AgentAvailability
+  lab_evaluations?: { enabled: boolean }
   max_characters: number
   max_request_bytes: number
   max_history_turns: number
@@ -223,19 +246,47 @@ function validGuidance(value: unknown): boolean {
   )
 }
 
-function validAvailability(value: unknown): value is AgentAvailability {
+function validLinkedAgent(value: unknown): value is LinkedAgent {
+  if (!isObject(value)) return false
+  const { foundry_target, can_auto_route, include_in_auto_route } = value
   return (
-    isObject(value) &&
-    Array.isArray(value.enabled_agent_ids) &&
-    value.enabled_agent_ids.every(
-      (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id),
+    validAgent(value) &&
+    isLinkedAgentId(value.id) &&
+    !!value.agent_kind &&
+    typeof foundry_target === 'string' &&
+    foundry_target === `foundry:${value.agent}` &&
+    validVersionLabel(foundry_target, value.label) &&
+    !Object.keys(value.tools).length &&
+    !value.prompts.length &&
+    typeof can_auto_route === 'boolean' &&
+    typeof include_in_auto_route === 'boolean' &&
+    (!include_in_auto_route || can_auto_route)
+  )
+}
+
+function validAvailability(value: unknown): value is AgentAvailability {
+  if (!isObject(value) || !Array.isArray(value.enabled_agent_ids)) return false
+  const links = value.linked_agents === undefined ? [] : value.linked_agents
+  if (!Array.isArray(links) || !links.every(validLinkedAgent)) return false
+  const linkedIds = new Set(links.map((item) => item.id))
+  const enabled = new Set(value.enabled_agent_ids)
+  return (
+    linkedIds.size === links.length &&
+    links.every(
+      (item) => !item.include_in_auto_route || enabled.has(item.id),
     ) &&
-    new Set(value.enabled_agent_ids).size === value.enabled_agent_ids.length &&
+    value.enabled_agent_ids.every(
+      (id) =>
+        typeof id === 'string' &&
+        /^[\w-]{1,64}$/.test(id) &&
+        (!isLinkedAgentId(id) || linkedIds.has(id)),
+    ) &&
+    enabled.size === value.enabled_agent_ids.length &&
     typeof value.storage_available === 'boolean' &&
     typeof value.can_manage === 'boolean' &&
     typeof value.requires_operator_key === 'boolean' &&
     (value.storage_available ||
-      (!value.enabled_agent_ids.length && !value.can_manage))
+      (!enabled.size && !links.length && !value.can_manage))
   )
 }
 
@@ -265,6 +316,9 @@ function parseConfig(value: unknown): Config {
     (config.mode === 'preview' &&
       config.agent_creation?.requires_operator_key === false) ||
     !validLibraryPreview(config.library_preview) ||
+    (config.lab_evaluations !== undefined &&
+      (!isObject(config.lab_evaluations) ||
+        typeof config.lab_evaluations.enabled !== 'boolean')) ||
     (config.mode === 'preview' && config.library_preview?.enabled) ||
     (config.budget_alerts !== undefined &&
       typeof config.budget_alerts !== 'boolean') ||
@@ -286,7 +340,9 @@ function parseConfig(value: unknown): Config {
     config.max_history_turns < 0 ||
     !Array.isArray(config.agents) ||
     !config.agents.length ||
-    !config.agents.every(validAgent) ||
+    !config.agents.every(
+      (agent) => validAgent(agent) && !isLinkedAgentId(agent.id),
+    ) ||
     new Set(config.agents.map((agent) => agent.id)).size !==
       config.agents.length ||
     !config.agents.some((agent) => agent.id === config.default_agent) ||
@@ -299,6 +355,7 @@ function parseConfig(value: unknown): Config {
         config.agent_availability?.enabled_agent_ids ??
           config.agents.map((agent) => agent.id),
       ),
+      config.agent_availability?.linked_agents,
     )
   )
     throw new Error('Invalid config')
@@ -347,7 +404,12 @@ export function useWorkspaceConfig() {
       abort.abort()
     }
   }, [attempt])
-  async function changeAvailability(id: string, enabled: boolean, key: string) {
+  const changeAvailability: ChangeAvailability = async (
+    id,
+    enabled,
+    key,
+    link,
+  ) => {
     const { response, data } = await requestJson(
       `/api/agent-availability/${encodeURIComponent(id)}`,
       {
@@ -357,16 +419,29 @@ export function useWorkspaceConfig() {
           'X-Workbench-Request': '1',
           ...(key ? { 'X-Workbench-Creation-Key': key } : {}),
         },
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify({ enabled, ...link }),
       },
-      AbortSignal.timeout(15000),
+      AbortSignal.timeout(isLinkedAgentId(id) ? 20000 : 15000),
     )
     if (!response.ok) {
       if (response.status === 403)
         throw new Error(
           'Only an authorized Lab operator can change Chat availability.',
         )
-      if (errorBody(data).error === 'availability_conflict') {
+      const code = errorBody(data).error
+      if (code === 'quick_check_required')
+        throw new Error(
+          'Run a new Quick Check on this version. The Lab could not verify a passing result for you in this project.',
+        )
+      if (code === 'foundry_version_unavailable')
+        throw new Error(
+          'The Lab could not verify the tested Foundry version. Check that it is still available, then try again.',
+        )
+      if (code === 'not_a_specialist')
+        throw new Error(
+          'Only standalone specialists can join Auto-Route. Leave it off to use this version directly in Chat.',
+        )
+      if (code === 'availability_conflict') {
         retry()
         throw new Error(
           'Another operator changed availability. The list is refreshing; try again.',
@@ -385,9 +460,14 @@ export function useWorkspaceConfig() {
     if (
       !isObject(data) ||
       !validAvailability(data.agent_availability) ||
+      data.agent_availability.enabled_agent_ids.includes(id) !== enabled ||
+      (link &&
+        data.agent_availability.linked_agents?.find((item) => item.id === id)
+          ?.include_in_auto_route !== link.include_in_auto_route) ||
       !validAutoRoute(
         data.auto_route,
         new Set(data.agent_availability.enabled_agent_ids),
+        data.agent_availability.linked_agents,
       ) ||
       !data.auto_route
     )

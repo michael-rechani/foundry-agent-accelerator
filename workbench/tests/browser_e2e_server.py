@@ -34,6 +34,7 @@ from fastapi import APIRouter
 import app as lab
 from agent_creation import CreationSettings
 from app import FoundryGateway, Settings, create_app
+from foundry_reference import linked_id, project_key
 from request_guard import RateGate
 from telemetry import LabTelemetry
 from test_agent_creation import MemoryStore
@@ -51,6 +52,9 @@ class GatewayWithoutAzureProbe(FoundryGateway):
         """Script the triage model as well as the specialist stream."""
         if "Northwind Logistics" in excerpt:
             return json.dumps({"agent_id": "customer-support-escalation", "readiness": "ready", "confidence": "high"})
+        if "claim receipt" in excerpt:
+            target = linked_id(project_key(self.settings.endpoint), "foundry:claims@2")
+            return json.dumps({"agent_id": target, "readiness": "ready", "confidence": "high"})
         return json.dumps({
             "agent_id": "unclear", "readiness": "needs_clarification", "confidence": "high",
             "clarifying_question": "Hi! What would you like to try?",
@@ -80,7 +84,12 @@ def scripted_app(settings):
     # A single real admission slot makes a leaked lease observable on the next turn.
     model_gate = RateGate(per_minute=20, concurrent=1)
     finish_turn = asyncio.Event()
+    store = MemoryStore()
     controls = APIRouter(prefix="/__e2e")
+
+    @controls.post("/reset-chat", status_code=204)
+    async def reset_chat():
+        store.rows.clear()
 
     @controls.post("/finish-turn", status_code=204)
     async def release_terminal_event():
@@ -90,18 +99,43 @@ def scripted_app(settings):
     async def review_slot():
         return {"available": not model_gate.slots.locked()}
 
-    def start_stream(**_):
+    versions = [{"version": number, "definition": {"kind": "prompt", "model": "gpt-4.1-mini"}}
+                for number in ("3", "2")]
+
+    async def agents(**_):
+        yield {"name": "claims", "versions": {"latest": versions[0]}}
+
+    async def list_versions(*, agent_name, **_):
+        if agent_name == "claims":
+            for version in versions:
+                yield version
+
+    async def pinned_reply(reference):
+        # Return the version actually requested by Quick Check or Chat, not the latest version.
+        text = f"Scripted reply from {reference['name']} v{reference['version']}."
+        yield SimpleNamespace(type="response.output_text.delta", delta=text)
+        yield SimpleNamespace(type="response.completed", response=SimpleNamespace(
+            status="completed", output_text=text, output=[], model="gpt-4.1-mini", incomplete_details=None,
+            usage={"input_tokens": 30, "input_tokens_details": {"cached_tokens": 0},
+                   "output_tokens": 10, "total_tokens": 40}))
+
+    def start_stream(**options):
+        reference = options.get("extra_body", {}).get("agent_reference")
+        if reference:
+            return pinned_reply(reference)
         finish_turn.clear()
         return ScriptedModelStream(finish_turn)
 
     openai_client = MagicMock()
     openai_client.responses.create = AsyncMock(side_effect=start_stream)
     project = MagicMock()
+    project.agents.list.side_effect = agents
+    project.agents.list_versions.side_effect = list_versions
     project.get_openai_client.return_value = openai_client
     telemetry = LabTelemetry()
     gateway = GatewayWithoutAzureProbe(settings, telemetry=telemetry)
     with patch.object(lab, "RateGate", return_value=model_gate):
-        application = create_app(settings, gateway, history_store=MemoryStore(), telemetry=telemetry)
+        application = create_app(settings, gateway, history_store=store, telemetry=telemetry)
     # Register the test-only controls before the static catch-all.
     application.router.routes[:0] = controls.routes
     return application, gateway, project

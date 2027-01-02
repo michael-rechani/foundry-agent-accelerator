@@ -2,6 +2,7 @@ import { deflateRawSync } from 'node:zlib'
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
+import { mockEvaluate } from './helpers/evaluate-api'
 import { landingActions, openBuild, openChat } from './helpers/navigation'
 
 const financeHelper = registry.find(
@@ -514,6 +515,75 @@ test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark t
   await page.emulateMedia({ colorScheme: 'dark' })
   await docsScreenshot(page, testInfo, 'live-canvas-dark.png')
   await page.emulateMedia({ colorScheme: 'light' })
+})
+
+test('one Import action offers both sources and preserves Chat and Design on rejected files', async ({
+  page,
+}, testInfo) => {
+  const state = await openWorkspace(page, {
+    config: { ...routingWithDesigner, lab_evaluations: { enabled: true } },
+  })
+  const evaluations = await mockEvaluate(page)
+  const actions = landingActions(page)
+  await expect(actions.getByRole('button')).toHaveCount(3)
+  await expect(editor(page)).toHaveCount(1)
+  const sources = actions.getByRole('group', { name: 'Import source' })
+  const toggle = actions.getByRole('button', { name: 'Import an agent' })
+  const examples = actions.getByRole('button', { name: 'Built-in examples' })
+  await examples.click()
+  await toggle.press('Enter')
+  await expect(examples).toHaveAttribute('aria-expanded', 'false')
+  await expect(sources.getByRole('button')).toHaveText([
+    'From a file',
+    'Already in Foundry',
+  ])
+  await docsScreenshot(page, testInfo, 'agent-import-sources.png')
+  await editor(page).fill('My unsent Chat draft')
+  const chooseFile = async (instructions: string) => {
+    const chooser = page.waitForEvent('filechooser')
+    await sources.getByRole('button', { name: 'From a file' }).press('Enter')
+    await (
+      await chooser
+    ).setFiles({
+      name: 'claims.foundry-agent.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: 'Claims assistant',
+          definition: { instructions, tools: [{ name: 'Check receipts' }] },
+        }),
+      ),
+    })
+    await expect(page).toHaveURL(/#build$/)
+  }
+  await chooseFile('Describe missing receipts without approving the claim.')
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toContainText('Instructions only.')
+  await expect(canvas).toContainText(
+    'code, tools and connections aren’t loaded',
+  )
+  await expect(canvas).toContainText('Describe missing receipts')
+  await docsScreenshot(page, testInfo, 'file-instructions-only.png')
+  await editor(page).fill('My unsent Design draft')
+  await openChat(page)
+  await expect(editor(page)).toHaveValue('My unsent Chat draft')
+  await toggle.click()
+  await sources.getByRole('button', { name: 'Already in Foundry' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Connect an agent' }),
+  ).toBeVisible()
+  await openChat(page)
+  await toggle.click()
+  await chooseFile('x'.repeat(4001))
+  await expect(page.locator('.import-error-banner')).toContainText(
+    '4,000 characters or fewer and import the file again. Nothing was imported.',
+  )
+  await expect(canvas).toContainText('Describe missing receipts')
+  await expect(editor(page)).toHaveValue('My unsent Design draft')
+  await openChat(page)
+  await expect(editor(page)).toHaveValue('My unsent Chat draft')
+  expect(state.requests).toEqual([])
+  expect(evaluations.starts).toEqual([])
 })
 
 test('Auto-Route imports from the keyboard and only tests the draft after consent', async ({

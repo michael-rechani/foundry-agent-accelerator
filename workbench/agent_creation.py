@@ -26,6 +26,7 @@ from agent_templates import (
     model_profile, prepare_draft,
 )
 from entra_auth import sanitize_created_by
+from foundry_reference import project_key
 from history import StrictModel
 from library_rules import DEPLOYMENT_NAME, is_int, is_profile_map
 from request_guard import MAX_SETUP_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, read_json_body, record_request_failure, request_allowed
@@ -185,7 +186,7 @@ class AgentCreations:
     def __init__(self, settings, store, publisher=None):
         self.settings, self.store = settings, store
         self.config = settings.creation
-        self.project = hashlib.sha256(settings.endpoint.encode("utf-8")).hexdigest()
+        self.project = project_key(settings.endpoint)
         self.publisher = publisher or FoundryPublisher(settings.endpoint)
         self.tasks = {}
         self.operation_slot = asyncio.Semaphore(1)

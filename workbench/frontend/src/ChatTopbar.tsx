@@ -19,7 +19,7 @@ import type { View } from './ChatSidebar'
 import type { Turn } from './conversation-types'
 import { ownerDetail, userAccessSummary } from './entra-access'
 import { FoundryLink } from './FoundryLink'
-import { foundryAgentUrl } from './foundry-links'
+import { foundryAgentUrl, isLinkedAgentId } from './foundry-links'
 import { crumbs, sectionHome } from './navigation'
 import {
   createFromPreviewNote,
@@ -126,6 +126,7 @@ export function ChatTopbar({
   const tokens = totalUsage(turns.map((turn) => turn.result.usage ?? null))
   const last = turns.length ? turns[turns.length - 1].result : null
   const portal = isPreview ? null : config?.foundry_portal
+  const linked = isLinkedAgentId(agent?.id)
   const agentUrl =
     agent && !isAutoRouteId(agent.id)
       ? foundryAgentUrl(portal, agent.agent)
@@ -287,7 +288,7 @@ export function ChatTopbar({
                       </p>
                     </div>
                   )}
-                  <AgentGuide agent={agent} />
+                  {!linked && <AgentGuide agent={agent} />}
                   {config && (
                     <dl className="aside-rows agent-session-metrics">
                       <div>
@@ -337,7 +338,13 @@ export function ChatTopbar({
                       </div>
                     </dl>
                   )}
-                  <p>{isPreview ? previewBlurb : publishedBlurb}</p>
+                  <p>
+                    {linked
+                      ? 'Chat stays on this version. New versions need a separate Quick Check and approval.'
+                      : isPreview
+                        ? previewBlurb
+                        : publishedBlurb}
+                  </p>
                   {isPreview && onCreateThis && <p>{createFromPreviewNote}</p>}
                   <AgentRuntime agent={agent} foundryPortal={portal} />
                   {agentUrl && (

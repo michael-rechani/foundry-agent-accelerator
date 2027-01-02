@@ -5,7 +5,15 @@ import {
   expect,
   test,
 } from '@playwright/test'
-import { openAgentLibrary, openSection } from '../tests/helpers/navigation'
+import {
+  benchmarkPage,
+  continueToRun,
+  landingActions,
+  openAgentLibrary,
+  openSection,
+  revealAgentActions,
+  runSummary,
+} from '../tests/helpers/navigation'
 
 // The page runs against the real app in private mode, with no Azure access.
 const promptMarker = 'PROMPT-MARKER-4419'
@@ -61,6 +69,11 @@ async function slotAvailable(request: APIRequestContext) {
   return (await response.json()).available === true
 }
 
+test.beforeEach(async ({ request }) => {
+  // Disabling a version intentionally keeps its link and history, including across CI retries.
+  await expect(await request.post('/__e2e/reset-chat')).toBeOK()
+})
+
 test('one chat turn streams a reply through the real backend without logging text', async ({
   page,
 }) => {
@@ -72,9 +85,6 @@ test('one chat turn streams a reply through the real backend without logging tex
   const workspace = page.getByRole('navigation', { name: 'Workspace' })
   const chooser = page.getByRole('dialog', { name: 'Choose an agent' })
 
-  // The fixture's in-memory workspace persists across specs and CI retries.
-  await setAgentEnabled(page.request, supportAgent, false)
-  await setAgentEnabled(page.request, 'finance-contract-control', false)
   await page.goto('/#chat')
   await expect(
     page.getByRole('heading', { name: 'No agents enabled for Chat' }),
@@ -219,4 +229,148 @@ test('Stop clears the live reply and lets the next turn take the only review slo
   await expect(
     page.getByText('Stopped waiting.', { exact: false }),
   ).toHaveCount(0)
+})
+
+test('a Quick Checked Prompt version stays pinned in direct Chat and opt-in Auto-Route', async ({
+  page,
+}, testInfo) => {
+  await setAgentEnabled(page.request, supportAgent, true)
+  await setAgentEnabled(page.request, 'finance-contract-control', true)
+  await page.goto('/#chat')
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true })
+  const message = page.getByRole('textbox', { name: 'Message' })
+  await expect(button('Auto-Route')).toBeVisible()
+  await message.fill('Which receipt is missing?')
+  await landingActions(page)
+    .getByRole('button', { name: 'Import an agent' })
+    .click()
+  await expect(button('From a file')).toHaveCount(0)
+  await button('Already in Foundry').click()
+  await page
+    .getByRole('combobox', { name: 'Foundry agent', exact: true })
+    .selectOption('claims')
+  const pin = page.getByRole('combobox', { name: 'Pinned version' })
+  await expect(pin).toHaveValue('3')
+  await pin.selectOption('2')
+  await button('Continue to Configure').click()
+  await page
+    .getByRole('textbox', { name: 'Your own test questions', exact: true })
+    .fill('What is missing from this claim?')
+  await page
+    .getByLabel(/Words the answer must contain for question 1/)
+    .fill('claims v2')
+  await continueToRun(page)
+  await expect(runSummary(page)).toContainText('claims v2')
+  await button('Start Quick Check').click()
+  const approve = button('Add claims v2 to Chat')
+  await expect(approve).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Quick Check for claims v2' }),
+  ).toBeVisible()
+  await expect(page.getByText('Indicative result')).toBeVisible()
+  const outcomes = page.getByRole('region', { name: 'Question outcomes' })
+  await expect(
+    outcomes.getByText('Answer contains', { exact: true }),
+  ).toBeVisible()
+  await expect(outcomes.getByText('Passed', { exact: true })).toBeVisible()
+  const cost = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Estimated token cost' })
+  await expect(cost.locator('.ev-tile-value')).toHaveText(/^\$\d+\.\d+$/)
+  await expect(
+    page.getByRole('checkbox', { name: /Include in Auto-Route/ }),
+  ).not.toBeChecked()
+  await page.screenshot({ path: testInfo.outputPath('add-to-chat.png') })
+  const [add] = await Promise.all([
+    page.waitForResponse(/\/api\/agent-availability\/linked-/),
+    approve.click(),
+  ])
+  expect(add.status()).toBe(200)
+  expect(add.request().postDataJSON()).toEqual({
+    enabled: true,
+    run_id: new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get(
+      'run',
+    ),
+    include_in_auto_route: false,
+  })
+  const result = await add.json()
+  const id = result.agent_availability.linked_agents[0].id
+  expect(result.auto_route.targets).not.toContain(id)
+  const open = button('Open claims v2 in Chat')
+  await expect(open).toBeVisible()
+  await benchmarkPage(page, 'Results').click()
+  await expect(approve).toHaveCount(0)
+  await open.click()
+  await expect(button('claims v2')).toBeVisible()
+  await expect(message).toHaveValue('Which receipt is missing?')
+  const about = page.locator('.agent-about > summary')
+  await about.click()
+  await expect(page.locator('.agent-info-panel')).toContainText(
+    'Chat stays on this version',
+  )
+  await expect(page.locator('.agent-info-panel')).not.toContainText(
+    '0 tool bindings',
+  )
+  await about.click()
+  await sendMessage(page)
+  await expect(page.locator('.assistant-message')).toContainText(
+    'Scripted reply from claims v2.',
+  )
+  await page.locator('.answer-details > summary').click()
+  await expect(page.locator('.answer-steps-note')).toContainText(
+    'can’t verify tool calls',
+  )
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/conversations' &&
+        response.request().method() === 'POST',
+    ),
+    button('Save to shared history').click(),
+  ])
+  expect(saved.status()).toBe(200)
+  await expect(button('Save to shared history')).toBeDisabled()
+  await openAgentLibrary(page)
+  const include = button('Include claims v2 in Auto-Route')
+  const remove = button('Remove claims v2 from Auto-Route')
+  await include.click()
+  await expect(remove).toBeEnabled()
+  await page.reload()
+  await expect(remove).toBeEnabled()
+  await page.screenshot({ path: testInfo.outputPath('linked-in-browse.png') })
+  await button('New chat').click()
+  await expect(button('Auto-Route')).toBeVisible()
+  await sendMessage(page, 'Check this claim receipt.')
+  const answer = page.locator('.assistant-message')
+  await expect(answer).toContainText('Scripted reply from claims v2.')
+  await expect(answer.locator('.routing-pill')).toHaveText(
+    'Routed to claims v2',
+  )
+  await openAgentLibrary(page)
+  await remove.click()
+  await include.click()
+  await expect(remove).toBeEnabled()
+  await button('Disable claims v2 for Chat').click()
+  await expect(button('Enable claims v2 for Chat')).toBeEnabled()
+  await expect(button('Chat with claims v2')).toHaveCount(0)
+  await page.reload()
+  await openSection(page, 'Chat')
+  await page
+    .getByRole('list', { name: 'Recent chats' })
+    .getByRole('button', { name: 'Which receipt is missing?' })
+    .click()
+  await expect(page.locator('.assistant-message')).toContainText(
+    'Scripted reply from claims v2.',
+  )
+  await expect(
+    page.getByText(/This agent is no longer available in Chat/),
+  ).toBeVisible()
+  await openAgentLibrary(page)
+  await button('Enable claims v2 for Chat').click()
+  await expect(include).toBeEnabled()
+  await expect(remove).toHaveCount(0)
+  await revealAgentActions(page, 'claims v2')
+  await button('Evaluate claims v2').click()
+  await expect(runSummary(page)).toContainText('claims v2')
 })

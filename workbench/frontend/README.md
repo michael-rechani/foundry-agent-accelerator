@@ -48,6 +48,12 @@ needs Python with `workbench/requirements.lock` installed and the built
 frontend (`npm run build`), but no Azure access. The tests cover agent
 availability, an Auto-Route greeting followed by a built-in example, streamed
 specialist replies, cancellation, and keeping message text out of server logs.
+In the [connected agent rehearsal](../../docs/demos.md#from-quick-check-to-chat),
+scripted discovery lists `claims` v3 as latest. The browser checks v2, verifies
+the literal match and estimated token cost from synthetic usage, then links v2.
+Replies identify the version actually requested in direct Chat and opt-in
+Auto-Route. The same test reopens saved history after disabling the link and
+checks that enabling it again doesn't restore routing consent.
 The suite uses its own config,
 `playwright.e2e.config.ts`, so `npm test` does not run it.
 
@@ -131,7 +137,8 @@ values and callbacks as props.
 | File                                                            | Role                                                                                                                                                                                                                                                                |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ChatSidebar.tsx`, `ChatTopbar.tsx`                             | Render the view navigation and the Chat header, agent picker, and save/export actions.                                                                                                                                                                              |
-| `ChatWelcome.tsx`, `ChatLandingActions.tsx`, `ChatComposer.tsx` | Render the Chat and Design welcome screens and message box. Auto-Route offers editable examples and supported blueprint import on the start screen and after a conversational reply.                                                                                |
+| `ChatWelcome.tsx`, `ChatLandingActions.tsx`, `ChatComposer.tsx` | Render the Chat and Design welcome screens and message box. Auto-Route offers editable examples, file import and connected Foundry Quick Check on the start screen and after a conversational reply.                                                                |
+| `AddToChat.tsx`, `use-availability-change.tsx`                  | Let operators link a tested version from a saved Quick Check and manage Chat and Auto-Route separately in Browse.                                                                                                                                                   |
 | `use-voice-input.ts`, `voice-input.ts`                          | Dictation. The hook wraps the browser's speech recognition and fills the draft without sending it. Typing, sending, or loading an example ends a session. `voice-input.ts` holds the testable helpers and wording and is hidden when the browser lacks recognition. |
 | `agent-designer.ts`                                             | Describes the tool-free **Agent designer** chat that **Design** (`#build`) opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                                             |
 | `HistoryView.tsx`, `PerformanceView.tsx`                        | Render the **Recent chats / Shared history** and **Performance** views.                                                                                                                                                                                             |

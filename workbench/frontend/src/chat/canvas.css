@@ -133,6 +133,13 @@
   font-size: 11px;
 }
 
+.agent-canvas-import-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
 .canvas-clear-import {
   margin-left: auto;
   display: inline-flex;

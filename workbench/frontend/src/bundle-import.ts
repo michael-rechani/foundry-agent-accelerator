@@ -5,7 +5,11 @@
 // without uploading anything to a server first. Uses erasable TypeScript only
 // so `node --test` can import it directly.
 
-import { validateSpec, type AgentSpec } from './agent-spec.ts'
+import {
+  MAX_SPEC_INSTRUCTIONS,
+  validateSpec,
+  type AgentSpec,
+} from './agent-spec.ts'
 import type { LibraryTemplate } from './library-catalog.ts'
 import type { Agent } from './workspace-config.ts'
 
@@ -13,6 +17,7 @@ export type BlueprintFormat = 'bundle-zip' | 'foundry-json'
 
 export type ImportedBlueprint = {
   spec: AgentSpec
+  fromFile: boolean
   sourceFileName: string
   format: BlueprintFormat
   runtime?: string
@@ -75,9 +80,12 @@ function isZipMagic(bytes: Uint8Array): boolean {
   )
 }
 
-function cleanText(value: unknown, limit = 4000): string {
-  if (typeof value !== 'string') return ''
-  const trimmed = value.trim()
+function trimmedText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function cleanText(value: unknown, limit = MAX_SPEC_INSTRUCTIONS): string {
+  const trimmed = trimmedText(value)
   return trimmed
     ? [...trimmed.slice(0, limit * 2)].slice(0, limit).join('')
     : ''
@@ -438,11 +446,20 @@ function normalizeBlueprintJson(
     (metadata ? cleanText(own(metadata, 'name'), 80) : '') ||
     fallbackName
   const instructions =
-    (definition ? cleanText(own(definition, 'instructions')) : '') ||
-    cleanText(own(data, 'instructions'))
+    (definition && trimmedText(own(definition, 'instructions'))) ||
+    trimmedText(own(data, 'instructions'))
   if (!instructions) {
     throw new Error(
       'This file does not include agent instructions. Export a .agent-bundle.zip or .foundry-agent.json from the Lab first.',
+    )
+  }
+  // Check the selected source before validateSpec clips model-generated drafts.
+  if (
+    instructions.length > MAX_SPEC_INSTRUCTIONS * 2 ||
+    [...instructions].length > MAX_SPEC_INSTRUCTIONS
+  ) {
+    throw new Error(
+      `Shorten the instructions to ${MAX_SPEC_INSTRUCTIONS.toLocaleString('en-US')} characters or fewer and import the file again. Nothing was imported.`,
     )
   }
   const summary =
@@ -491,6 +508,7 @@ function normalizeBlueprintJson(
       : undefined
   return {
     spec,
+    fromFile: true,
     sourceFileName: sanitizeSourceFileName(fileName, spec.name),
     format,
     runtime: cleanText(own(data, 'runtime'), 60) || undefined,
@@ -632,6 +650,7 @@ export function blueprintFromFlagshipAgent(
 
   return {
     spec,
+    fromFile: false,
     sourceFileName: sanitizeSourceFileName(
       `${agent.id}.foundry-agent.json`,
       spec.name,

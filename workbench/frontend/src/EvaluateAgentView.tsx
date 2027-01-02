@@ -10,6 +10,7 @@ import {
   Square,
 } from 'lucide-react'
 import { LabRunReport } from './evaluate-report/LabRunReport'
+import { AddToChat, type ChatLinkActions } from './AddToChat'
 import { EndpointReadiness, FoundryReadiness } from './EvaluateCapabilities'
 import type { ImportedBlueprint } from './bundle-import'
 import { crumbs } from './navigation'
@@ -139,12 +140,14 @@ export function RunPanel({
   onBack,
   backLabel = 'Back to Run',
   onEvidence,
+  chatLink,
 }: {
   runId: string
   agentLabel: (id: string) => string
   onBack: () => void
   backLabel?: string
   onEvidence?: (run: EvaluateRun) => void
+  chatLink?: ChatLinkActions
 }) {
   const { run, error, retry, settle } = useEvaluateRun(runId)
   const [stopping, setStopping] = useState(false)
@@ -248,6 +251,19 @@ export function RunPanel({
           Scoring answers with Foundry evaluators&hellip;
         </p>
       )}
+      {chatLink &&
+        run?.chatCandidate &&
+        run.state === 'done' &&
+        !run.benchmark &&
+        !run.error &&
+        run.report?.mode === 'live' && (
+          <AddToChat
+            key={run.runId}
+            runId={run.runId}
+            candidate={run.chatCandidate}
+            actions={chatLink}
+          />
+        )}
       {run?.report && (
         <div className="eval-report">
           <LabRunReport
@@ -301,6 +317,7 @@ export function EvaluateAgentView({
   referenceReportFor,
   onOpenReference,
   onOpenChat,
+  chatLink,
   draft,
   onDraftChange,
   stage,
@@ -320,6 +337,7 @@ export function EvaluateAgentView({
   referenceReportFor: (agentId: string) => string | undefined
   onOpenReference: (reportId: string, agentId: string) => void
   onOpenChat: (agentId: string) => void
+  chatLink?: ChatLinkActions
   draft?: BenchmarkDraft
   onDraftChange?: (draft: BenchmarkDraft) => void
   stage?: 'configure'
@@ -796,6 +814,7 @@ export function EvaluateAgentView({
           agentLabel={labelFor}
           onBack={back}
           onEvidence={onRunEvidence}
+          chatLink={chatLink}
         />
       ) : (
         <>

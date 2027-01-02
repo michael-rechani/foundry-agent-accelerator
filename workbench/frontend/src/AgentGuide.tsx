@@ -1,6 +1,6 @@
 import { FoundryLink } from './FoundryLink'
 import { canPublishAgent, isEntraAuth, isEntraReadOnly } from './entra-access'
-import { foundryAgentUrl } from './foundry-links'
+import { foundryAgentUrl, isLinkedAgentId } from './foundry-links'
 import type { Agent, CreationCapability } from './workspace-config'
 
 export function AgentGuide({
@@ -72,35 +72,46 @@ export function AgentRuntime({
           </dd>
         </div>
       </dl>
-      <p>{Object.keys(agent.tools).length} tool bindings</p>
-      <ul>
-        {Object.entries(agent.tools).map(([tool, target]) => (
-          <li key={tool}>
-            <code>{tool}</code> to <code>{target}</code>
-            {foundryPortal && (
-              <>
-                {' '}
-                <FoundryLink href={foundryAgentUrl(foundryPortal, target)}>
-                  Open in Foundry
-                </FoundryLink>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      {agentUrl && <p>Open it in Foundry to see its traces and monitoring.</p>}
-      <p>
-        Configured targets, not execution proof. Check response execution
-        details and receipts; stored receipts are not reverified.
-      </p>
-      <p className="agent-config-source">
-        {agent.guidance?.configuration ||
-          'Runtime configuration sources are not documented for this entry. Ask the Lab operator.'}
-      </p>
-      <p>
-        The catalog maps endpoints and expected receipts. Editing it does not
-        change a deployed agent&apos;s instructions or tools.
-      </p>
+      {isLinkedAgentId(agent.id) ? (
+        <p>
+          Check this version’s tool connections in Foundry. The Lab can’t verify
+          their use from its own receipts.
+        </p>
+      ) : (
+        <>
+          <p>{Object.keys(agent.tools).length} tool bindings</p>
+          <ul>
+            {Object.entries(agent.tools).map(([tool, target]) => (
+              <li key={tool}>
+                <code>{tool}</code> to <code>{target}</code>
+                {foundryPortal && (
+                  <>
+                    {' '}
+                    <FoundryLink href={foundryAgentUrl(foundryPortal, target)}>
+                      Open in Foundry
+                    </FoundryLink>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+          {agentUrl && (
+            <p>Open it in Foundry to see its traces and monitoring.</p>
+          )}
+          <p>
+            Configured targets, not execution proof. Check response execution
+            details and receipts; stored receipts are not reverified.
+          </p>
+          <p className="agent-config-source">
+            {agent.guidance?.configuration ||
+              'Runtime configuration sources are not documented for this entry. Ask the Lab operator.'}
+          </p>
+          <p>
+            The catalog maps endpoints and expected receipts. Editing it does
+            not change a deployed agent&apos;s instructions or tools.
+          </p>
+        </>
+      )}
     </details>
   )
 }

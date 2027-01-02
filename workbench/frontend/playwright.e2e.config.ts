@@ -36,6 +36,7 @@ export default defineConfig({
       ...(process.env as Record<string, string>),
       PYTHONPATH: '..',
       E2E_PORT: String(port),
+      E2E_LAB_EVALUATIONS_ENABLED: 'true',
     },
     url: `${origin}/api/config`,
     ignoreHTTPSErrors: true,

@@ -13,9 +13,9 @@ design reference.
 | Component | What it does | Important boundary |
 | --- | --- | --- |
 | Foundry project | Holds model deployments, connections, and agent endpoints in `hosted-agents-dev`, with Terraform-managed `lab-baseline` RAI policy ([`guardrails.tf`](../terraform/guardrails.tf)). | A project isn't an agent; endpoint routes pick the active version. Live dev probes confirmed direct jailbreaks were blocked (`content_filtered`, HTTP 400) and benign phrasing passed (`200`). The document shield does not automatically cover every indirect injection path ([governance](governance.md)). |
-| Flagship & prebuilt agents | Chat starts with **Auto-Route** when at least two standalone specialists are enabled. Choosing a specific agent bypasses triage. The four flagships are three Hosted Agents and one native Prompt Agent; see the [agent names](README.md#agent-names). | Specialists never call each other or write to customer systems. The [Coordinator](reference/agent-profiles.md) is a reference pattern, not part of the live Lab. |
-| The Lab | Browser chat (live SSE streaming, Auto-Route, Voice Live, **Agents** Live Agent Canvas + `.agent-bundle.zip` import/remix), private JSON-RPC 2.0 MCP tool plane (`POST /api/mcp`, `GET /api/mcp/tools`), live dependency probes (`GET /api/health/dependencies?refresh=1`), and opt-in publishing from `workbench/`. | Accepts only the configured catalog with zero browser Azure credentials. [Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) is on by default in Terraform (`entra_auth_enabled = true`). It adds per-user sign-in, creator allowlists, and owner-scoped saved history, while created-agent setups stay shared. With sign-in off, records are shared. |
-| Azure Cosmos DB | Stores Lab-owned conversations and created-agent metadata in database `workbench`, container `conversations`. | Separate from Foundry-owned data; Lab records expire via 30-day TTL. |
+| Flagship & prebuilt agents | Chat starts with **Auto-Route** when at least two standalone specialists are eligible. Choosing a specific agent bypasses triage. The four flagships are three Hosted Agents and one native Prompt Agent; see the [agent names](README.md#agent-names). | The supplied specialists never call each other or write to customer systems. The [Coordinator](reference/agent-profiles.md) is a reference pattern, not part of the live Lab. |
+| The Lab | Browser chat (live SSE streaming, Auto-Route, Voice Live, **Agents** Live Agent Canvas + `.agent-bundle.zip` import/remix), private JSON-RPC 2.0 MCP tool plane (`POST /api/mcp`, `GET /api/mcp/tools`), live dependency probes (`GET /api/health/dependencies?refresh=1`), and opt-in publishing from `workbench/`. | Chat uses the server's enabled catalog, including operator-approved version links, with no Azure credentials in the browser. [Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) is on by default in Terraform (`entra_auth_enabled = true`). It adds per-user sign-in, creator allowlists, and owner-scoped saved history, while created-agent setups stay shared. With sign-in off, records are shared. |
+| Azure Cosmos DB | Stores Lab-owned conversations, created-agent metadata and project-wide Chat availability in database `workbench`, container `conversations`. | Saved chats expire after 30 days. Availability and version links don't expire with them. |
 | Private network | Workload and management VNets, private endpoints, private DNS, and an approved source subnet. | Managed services sit behind private endpoints (diagram boxes are logical, not VNet-injected). |
 | Private CI runner | Primary operations/CI path: private-IP self-hosted GitHub Actions VM in the peered management VNet authenticating via OIDC to run Terraform, ACR builds, and agent deploys without Bastion. | No public IP ([runner setup](../terraform/runner/README.md)). |
 | Jumpbox & Bastion (optional) | Off-by-default admin/presenter fallback: private Windows jumpbox via a separately managed Standard Bastion host. | Not needed for CI or Front Door; each public IP and admin account requires its own `approve_*` input. |
@@ -92,12 +92,16 @@ physical VNet placement.
 
 ## Agent collaboration
 
-The live Lab routes directly across its four flagship specialists (**Customer
-Support**, **Finance & Billing**, **Document Assistant**, **Purchasing &
-Orders**) via **Auto-Route** or explicit selection. Created agents use the
+The Lab can route to enabled flagship specialists (**Customer Support**,
+**Finance & Billing**, **Document Assistant**, **Purchasing & Orders**) via
+**Auto-Route** or explicit selection. Created agents use the
 [built-in template runtime](agent-creation.md#configuration-ownership) or native
 `PromptAgentDefinition` (no tools or fixed read-only sample lookups; never
 silently delegating to prebuilt specialists).
+
+An operator can also [link a tested Foundry version](lab-evaluations.md#add-a-tested-version-to-chat)
+for direct Chat. Its tools can take real actions the Lab can't verify. A link
+needs separate Auto-Route consent before either triage or fallback can use it.
 
 - **Streamlined Auto-Route (active):** With **Auto-Route** selected
   (`agent_id: "auto"`), Container Apps sends up to 400 characters from the latest user message
@@ -206,7 +210,7 @@ Steps 1–6 handle one chat turn; steps 7–8 run only on explicit save:
 
 1. Browser posts catalog ID (or `auto`), new message, bounded history, and chat ID to `POST /api/reviews` with `Accept: text/event-stream` (JSON fallback when declined). FastAPI runs origin, auth, input, catalog, budget, and admission-slot checks before streaming starts.
 2. Backend calls Foundry over Private Endpoint with managed identity, `store=false`, and no automatic retry—either directly to the chosen specialist or via **Auto-Route** (`direct`, parallel `multi`, `clarify`, or deterministic `fallback`). The lower diagram band shows the optional retired Coordinator reference path.
-3. Follow-ups reuse the chat's Foundry agent session for up to 25 minutes after the last use to skip Hosted Agent sandbox cold starts (**Document Assistant**, a native Prompt Agent, has no container warm-up). A first answer typically takes 15 to 20 seconds, up to about 30 when the hosted agent is cold, and follow-ups about 9 to 14 ([warm-up notes](lab-conversations.md#limits-and-request-behavior)).
+3. Prebuilt hosted agents can reuse a chat session for up to 25 minutes after the last use to skip cold starts ([warm-up notes](lab-conversations.md#limits-and-request-behavior)). Linked hosted agents instead use a fresh, version-pinned session for each turn. The Lab checks the session identity before showing the answer. Linked Prompt agents use a versioned `agent_reference`. Neither path retries against the latest version.
 4. Step 6 sets `Cache-Control: no-cache, no-store, no-transform` and `X-Accel-Buffering: no`, enforces `MAX_STREAMED_CHARS`, sends `: keepalive` every 15s, and streams `start`/`status`/`delta`/`reset`/`done`/`error` events without saving to Cosmos DB. Client disconnect cancels the worker and releases the slot lease (remote Foundry work may still finish).
 5. Chat reports receipt verification flags without requiring a specialist call on every turn. Explicit saves use `POST /api/conversations` and `PUT /api/conversations/{id}` (`If-Match`); reopened chat receipts are marked unverified because transcripts come from the client.
 

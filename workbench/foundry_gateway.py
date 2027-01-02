@@ -18,7 +18,7 @@ from agent_runtime.mcp_client import (
 from agent_runtime.router_context import log_lab_routing
 from benchmark_core import evaluators, quick_check, streaming
 from benchmark_core.targets import response_text as _response_text
-from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
+from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION, released_version
 from intent_router import (
     TRIAGE_MAX_OUTPUT_TOKENS,
     TRIAGE_PIN_COOLDOWN_SECONDS,
@@ -329,7 +329,7 @@ class FoundryGateway:
 
         return await self._discover("", load)
 
-    async def list_agent_versions(self, name, *, with_instructions=False):
+    async def list_agent_versions(self, name, *, with_instructions=False, fresh=False):
         """The agent's published versions as safe metadata. `with_instructions` adds each prompt version's own
         instructions, for question drafting only; they are cached apart from the metadata-only listing."""
         if not PROJECT_AGENT_NAME.fullmatch(name):
@@ -351,6 +351,8 @@ class FoundryGateway:
                         version["endpoint_version"] = served
             return versions
 
+        if fresh:
+            return await self._read(load, versions=True)
         return await self._discover(f"{name}#instructions" if with_instructions else name, load)
 
     async def hosted_endpoint_version(self, name):
@@ -402,7 +404,7 @@ class FoundryGateway:
                 usage_records(response, agent_name=name, lab_runtime=lab_runtime),
                 _field(response.incomplete_details, "reason"), first_token_seconds)
 
-    async def quick_check_agent(self, name, version, prompt, *, max_output_tokens, evidence=None):
+    async def quick_check_agent(self, name, version, prompt, *, max_output_tokens, evidence=None, on_event=None):
         """Call one pinned Prompt agent, without a stored response or client-side tool execution.
 
         The reply is streamed so its time to first token is measured (benchmark_core.streaming). Returns (status,
@@ -417,7 +419,13 @@ class FoundryGateway:
             input=prompt, store=False, max_output_tokens=max_output_tokens, stream=True,
             extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}},
         )
-        response, first_token_seconds = await streaming.read_stream(stream, started=started)
+        if on_event is None:
+            response, first_token_seconds = await streaming.read_stream(stream, started=started)
+        else:
+            response, _ = await consume_response_stream(stream, on_event=on_event)
+            if response is None:
+                return "incomplete", "", [], None, None
+            first_token_seconds = None
         if response_content_filtered(response):
             raise ContentFilterBlocked()
         if evidence is not None:
@@ -479,6 +487,25 @@ class FoundryGateway:
             http_client=self._http_client,
         )
 
+    async def _review_link(self, agent, prompt, on_event):
+        """Reuse the Quick Check pin, never the unversioned Chat client, retries or session cache."""
+        target = agent["foundry_target"]
+        selected = await released_version(self, target, fresh=True)
+        if (selected["model"] != agent["model"] or selected["kind"] != agent["agent_kind"]
+                or (agent["include_in_auto_route"] and selected.get("delegates"))):
+            raise FoundryDiscoveryError("foundry_version_unavailable")
+        name, version = target.removeprefix("foundry:").split("@")
+        if selected["kind"] == "hosted":
+            status, text, records, _, _ = await self.quick_check_hosted(
+                name, version, _flatten_hosted_history(prompt), max_output_tokens=quick_check.OUTPUT_TOKENS)
+            # Don't show any hosted text before the terminal response has proved which session answered.
+            if on_event is not None and status == "completed" and text and len(text) <= 100000:
+                await on_event({"type": "delta", "text": text})
+        else:
+            status, text, records, _, _ = await self.quick_check_agent(
+                name, version, prompt, max_output_tokens=quick_check.OUTPUT_TOKENS, on_event=on_event)
+        return status, text, quick_check.usage_list(records)
+
     async def review(self, agent, prompt, thread=None, usage=None, on_event=None, *, routing_mode=None):
         with self._telemetry.trace_agent_invocation(
             agent_name=agent["agent"],
@@ -489,6 +516,13 @@ class FoundryGateway:
             # (failure, cancel, incomplete, replaced), so it is deleted rather than left allocated until it idles out.
             abandoned = None
             try:
+                if "foundry_target" in agent:
+                    status, text, records = await self._review_link(agent, prompt, on_event)
+                    if usage is not None:
+                        usage.extend(records)
+                    trace_recorder.record_usage(records)
+                    # The linked runtime owns its tools. No Lab tool outputs can be attested here.
+                    return status, text, []
                 # Reuses the cached token and open connections. The per-agent client shares the pool, so closing it would close the pool.
                 client = self._review_project().get_openai_client(
                     agent_name=agent["agent"], timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
@@ -750,7 +784,8 @@ class FoundryGateway:
                 raise
 
     def _session_key(self, agent, thread):
-        if agent.get("agent_kind") == "prompt" or not thread or self.settings.session_reuse_seconds <= 0:
+        if ("foundry_target" in agent or agent.get("agent_kind") == "prompt"
+                or not thread or self.settings.session_reuse_seconds <= 0):
             return None
         return (thread, agent["agent"])
 

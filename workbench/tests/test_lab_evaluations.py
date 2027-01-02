@@ -35,7 +35,8 @@ from log_capture import CapturedLabLogs
 from model_budget import ModelBudgetWait
 from safety_errors import ContentFilterBlocked
 from usage_limits import ANONYMOUS_CALLER, UsageLimits
-from .test_entra_auth import easyauth_headers
+from .test_agent_creation import FakePublisher, MemoryStore
+from .test_entra_auth import ALLOWED_USER_OID, GROUP_MEMBER_OID, READER_OID, easyauth_headers
 
 ROOT = Path(__file__).resolve().parents[2]
 ENDPOINT = "https://example.services.ai.azure.com/api/projects/test"
@@ -154,6 +155,193 @@ class FoundryQuickCheckTests(Harness):
             "input_tokens": 1200, "cached_tokens": 0, "output_tokens": 100, "reported_model": "gpt-4.1-mini",
         }, None))
         return gateway
+
+    def chat_client(self, gateway, store, publisher, endpoint=ENDPOINT):
+        settings = Settings("private", endpoint, ("testserver",), ("https://testserver",),
+                            creation=CreationSettings(enabled=False), triage_model="gpt-4.1-mini",
+                            entra_auth=EntraAuthSettings(enabled=True,
+                                allowed_creator_principal_ids=(ALLOWED_USER_OID, GROUP_MEMBER_OID)),
+                            lab_evaluations_enabled=True, lab_evaluation_runs_dir=self.folder.name)
+        client = AsyncClient(transport=ASGITransport(app=create_app(settings, gateway, store, publisher)),
+                             base_url="https://testserver", headers={**HEADERS, **easyauth_headers(ALLOWED_USER_OID)})
+        self.addAsyncCleanup(client.aclose)
+        return client
+
+    async def test_operator_links_only_their_own_saved_project_version_and_routing_requires_separate_consent(self):
+        gateway, store = self.gateway(), MemoryStore()
+        publisher = FakePublisher(store)
+        gateway.review = AsyncMock(return_value=("completed", "Answer", []))
+        gateway.classify_intent = AsyncMock()
+        client = self.chat_client(gateway, store, publisher)
+        started = await self.start(client, "foundry:claims@2", "custom", customQuestions=[QUESTION])
+        self.assertEqual(started.status_code, 202, started.text)
+        run_id = started.json()["runId"]
+        done = await self.finished(client, run_id)
+        candidate = done["chatCandidate"]
+        self.assertEqual(candidate["label"], "claims v2")
+        identifier = candidate["id"]
+        path = f"/api/agent-availability/{identifier}"
+        add = {"enabled": True, "run_id": run_id}
+        self.assertEqual((await client.put(path, json=add, headers=easyauth_headers(READER_OID))).status_code, 403)
+        other = easyauth_headers(GROUP_MEMBER_OID)
+        self.assertNotIn("chatCandidate", (await client.get(f"/api/evaluate/runs/{run_id}", headers=other)).json())
+        self.assertEqual((await client.put(path, json=add, headers=other)).json()["error"], "quick_check_required")
+        elsewhere = self.chat_client(gateway, store, publisher, ENDPOINT + "-other")
+        self.assertEqual((await elsewhere.put(path, json=add)).json()["error"], "quick_check_required")
+        self.assertEqual((await client.put(path, json={**add, "version": "3"})).status_code, 400)
+        self.assertEqual((await client.put(path, json={"enabled": True})).status_code, 404)
+        self.assertFalse(store.rows)
+
+        # A new worker reads the persisted run, not a browser's assertion or an in-memory report.
+        client = self.chat_client(gateway, store, publisher)
+        builtin = "finance-contract-control"
+        builtin_path = f"/api/agent-availability/{builtin}"
+        await client.put(builtin_path, json={"enabled": True})
+        result = await client.put(path, json=add)
+        self.assertEqual(result.status_code, 200, result.text)
+        gateway.list_agent_versions.assert_awaited_with("claims", fresh=True)
+        self.assertFalse(result.json()["auto_route"]["enabled"])
+        config = (await client.get("/api/config")).json()
+        self.assertFalse(config["agent_creation"]["enabled"])
+        self.assertTrue(config["agent_availability"]["can_manage"])
+        linked, = config["agent_availability"]["linked_agents"]
+        self.assertEqual(linked["foundry_target"], "foundry:claims@2")
+        self.assertFalse(linked["include_in_auto_route"])
+        self.assertNotIn("model", linked)
+        self.assertNotIn("run_id", linked)
+        self.assertNotIn(QUESTION, json.dumps(store.rows))
+        self.assertFalse(publisher.calls)
+        self.assertEqual((await client.put(path, json={**add, "include_in_auto_route": True})).status_code, 409)
+        turn = {"agent_id": identifier, "input": "Please help."}
+        self.assertEqual((await client.post("/api/reviews", json={**turn, "agent_id": "auto"})).status_code, 409)
+        direct = await client.post("/api/reviews", json=turn)
+        self.assertEqual(direct.json()["agent"], "claims@2")
+        self.assertEqual(gateway.review.await_args.args[0]["model"], "gpt-4.1-mini")
+        saved = await client.post("/api/conversations", json={
+            "agent_id": identifier, "turns": [{"question": turn["input"], "result": direct.json()}]})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        enabled = await client.put(path, json={"enabled": True, "include_in_auto_route": True})
+        self.assertEqual(enabled.json()["auto_route"]["targets"], [builtin, identifier])
+        gateway.classify_intent.return_value = json.dumps({
+            "readiness": "ready", "confidence": "high", "agent_id": identifier,
+        })
+        routed = await client.post("/api/reviews", json={**turn, "agent_id": "auto"},
+                                   headers={"Accept": "text/event-stream"})
+        self.assertIn('"agent":"claims@2"', routed.text)
+        self.assertEqual(gateway.review.await_args.args[0]["foundry_target"], "foundry:claims@2")
+        await client.put(builtin_path, json={"enabled": False})
+        refreshed = await client.put(builtin_path, json={"enabled": True})
+        self.assertIn(identifier, refreshed.json()["auto_route"]["targets"])
+        disabled = await client.put(path, json={"enabled": False})
+        self.assertFalse(disabled.json()["auto_route"]["enabled"])
+        self.assertEqual((await client.post("/api/reviews", json=turn)).status_code, 409)
+        self.assertEqual((await client.get("/api/conversations/" + saved.json()["id"])).status_code, 200)
+        self.assertEqual((await client.get("/api/conversations")).json()["items"][0]["agent_id"], identifier)
+        stale = await client.put(path, json={"enabled": True, "include_in_auto_route": True})
+        self.assertEqual(stale.json()["error"], "availability_conflict")
+        restored = await client.put(path, json={"enabled": True})
+        self.assertFalse(restored.json()["agent_availability"]["linked_agents"][0]["include_in_auto_route"])
+        self.assertFalse(restored.json()["auto_route"]["enabled"])
+        gateway.review.side_effect = lab.FoundryDiscoveryError("foundry_agent_missing")
+        response = await client.post("/api/reviews", json=turn)
+        self.assertEqual((response.status_code, response.json()["error"]), (409, "foundry_version_unavailable"))
+        await client.put(path, json={"enabled": False})
+        gateway.list_agent_versions.return_value = gateway.list_agent_versions.return_value[:1]  # only v3
+        missing = await client.put(path, json={"enabled": True})
+        self.assertEqual(missing.json()["error"], "foundry_version_unavailable")
+        self.assertEqual((await client.post("/api/reviews", json=turn)).status_code, 409)
+
+    async def test_no_chat_approval_for_a_failed_check_or_a_different_pin_or_a_delegating_router(self):
+        gateway, store = self.gateway(), MemoryStore()
+        client = self.chat_client(gateway, store, FakePublisher(store))
+        failed = await self.start(client, "foundry:claims@2", "custom", customQuestions=[
+            {"question": QUESTION, "expectedPoint": "not present"}])
+        failed_id = failed.json()["runId"]
+        self.assertNotIn("chatCandidate", await self.finished(client, failed_id))
+        gateway.list_agent_versions.return_value[1] = quick_check.describe_version({
+            "version": "2", "definition": {"kind": "prompt", "model": "gpt-4.1-mini",
+                                          "tools": [{"type": "function", "kind": "A2A"}]},
+        })
+        started = await self.start(client, "foundry:claims@2", "custom", customQuestions=[QUESTION])
+        run_id = started.json()["runId"]
+        candidate = (await self.finished(client, run_id))["chatCandidate"]
+        self.assertFalse(candidate["canAutoRoute"])
+        path = "/api/agent-availability/" + candidate["id"]
+        add = {"enabled": True, "run_id": run_id}
+        self.assertEqual((await client.put(path, json={**add, "run_id": failed_id})).status_code, 409)
+        different = await self.start(client, "foundry:claims@3", "custom", customQuestions=[QUESTION])
+        other = await self.finished(client, different.json()["runId"])
+        self.assertNotEqual(candidate["id"], other["chatCandidate"]["id"])
+        self.assertEqual((await client.put(path, json={**add, "run_id": other["runId"]})).status_code, 409)
+        refused = await client.put(path, json={**add, "include_in_auto_route": True})
+        self.assertEqual(refused.json()["error"], "not_a_specialist")
+        self.assertFalse(store.rows)
+        self.assertEqual((await client.put(path, json=add)).status_code, 200)
+        other_path = "/api/agent-availability/" + other["chatCandidate"]["id"]
+        include = {"enabled": True, "run_id": other["runId"], "include_in_auto_route": True}
+        with patch.dict(gateway.list_agent_versions.return_value[0], model="gpt-4.1-mini"):
+            changed = await client.put(other_path, json=include)
+            self.assertEqual(changed.json()["error"], "foundry_version_unavailable")
+        linked = await client.put(other_path, json=include)
+        self.assertEqual([item["include_in_auto_route"] for item in linked.json()["agent_availability"]["linked_agents"]],
+                         [False, True])
+        gateway.list_agent_versions.side_effect = lab.FoundryDiscoveryError("foundry_agent_missing")
+        revoked = await client.put(other_path, json={"enabled": True, "include_in_auto_route": False})
+        self.assertFalse(any(item["include_in_auto_route"] for item in revoked.json()["agent_availability"]["linked_agents"]))
+
+    async def test_auto_route_history_preserves_three_full_length_foundry_version_labels(self):
+        gateway, store = self.gateway(), MemoryStore()
+        client = self.chat_client(gateway, store, FakePublisher(store))
+        version = "2" * 55
+        gateway.list_agent_versions.return_value[1]["version"] = version
+        names = [letter * 64 for letter in "abc"]
+        ids = []
+        for name in names:
+            started = await self.start(client, f"foundry:{name}@{version}", "custom", customQuestions=[QUESTION])
+            self.assertEqual(started.status_code, 202, started.text)
+            run = await self.finished(client, started.json()["runId"])
+            identifier = run["chatCandidate"]["id"]
+            added = await client.put(f"/api/agent-availability/{identifier}", json={
+                "enabled": True, "run_id": run["runId"], "include_in_auto_route": True,
+            })
+            self.assertEqual(added.status_code, 200, added.text)
+            ids.append(identifier)
+        gateway.classify_intent = AsyncMock(return_value=json.dumps({
+            "agent_id": "multi", "agent_ids": ids, "readiness": "ready", "confidence": "high",
+        }))
+        gateway.review = AsyncMock(return_value=("completed", "Answer", []))
+        reply = await client.post("/api/reviews", json={"agent_id": "auto", "input": QUESTION})
+        self.assertEqual(reply.status_code, 200, reply.text)
+        saved = await client.post("/api/conversations", json={
+            "agent_id": "auto", "turns": [{"question": QUESTION, "result": reply.json()}],
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        reopened = await client.get("/api/conversations/" + saved.json()["id"])
+        self.assertEqual(reopened.status_code, 200, reopened.text)
+        routing = reopened.json()["turns"][0]["result"]["routing"]
+        labels = [f"{name} v{version}" for name in names]
+        self.assertEqual(routing["target_agent_ids"], ids)
+        self.assertEqual(routing["target_labels"], labels)
+        self.assertEqual(routing["target_label"], " + ".join(labels))
+
+    async def test_durable_hosted_check_requires_both_the_saved_run_and_matching_report(self):
+        documents, container = DurableRunTests.fake_cosmos(self)
+        gateway = self.hosted()
+        client = self.build(foundry_gateway=gateway, durable_store=DurableRunTests.store(container))
+        started = await self.start(client, "foundry:claims@5", "custom", customQuestions=[QUESTION])
+        run_id = started.json()["runId"]
+        done = await self.finished(client, run_id)
+        later = self.build(foundry_gateway=gateway, durable_store=DurableRunTests.store(container))
+        for mutation in ({"state": "stopped"}, {"stopReason": "user"}, {"benchmark": True}, {"testedVersion": None}):
+            with patch.dict(documents[run_id]["meta"], mutation):
+                self.assertNotIn("chatCandidate", (await later.get(f"/api/evaluate/runs/{run_id}")).json())
+        with patch.dict(documents[run_id]["meta"]["testedVersion"], canAutoRoute="yes"):
+            self.assertNotIn("chatCandidate", (await later.get(f"/api/evaluate/runs/{run_id}")).json())
+        with patch.dict(documents[run_id], report=None):
+            self.assertNotIn("chatCandidate", (await later.get(f"/api/evaluate/runs/{run_id}")).json())
+        saved = (await later.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual(saved["chatCandidate"], done["chatCandidate"])
+        self.assertEqual(saved["chatCandidate"]["label"], "claims v5")
 
     async def test_a_prompt_versions_instructions_are_listed_only_for_question_drafting(self):
         gateway = self.gateway()
@@ -337,6 +525,14 @@ class FoundryQuickCheckTests(Harness):
         self.assertGreater(result["case_measurements"][1]["cost_usd"], 0)
         self.assertNotIn(MARKER, saved_text(self.folder.name))
 
+        # Even when a partial reply passes the expected-point check, it can't approve a Chat link.
+        gateway.quick_check_agent.side_effect = [("incomplete", MARKER, usage, "max_output_tokens")]
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=[
+            {"question": QUESTION, "expectedPoint": MARKER}])
+        limited = await self.finished(client, started.json()["runId"])
+        self.assertEqual(limited["report"]["results"][0]["pass_rate"]["mean"], 1)
+        self.assertNotIn("chatCandidate", limited)
+
     async def test_output_limit_is_included_in_preflight_budget(self):
         gateway = self.gateway("gpt-5-mini")
         client = self.build(foundry_gateway=gateway, cap=0.005)
@@ -405,6 +601,7 @@ class FoundryQuickCheckTests(Harness):
                 ])
                 self.assertEqual(started.status_code, 202, started.text)
                 done = await self.finished(client, started.json()["runId"])
+                self.assertNotIn("chatCandidate", done)
                 result = done["report"]["results"][0]
                 self.assertEqual(result["case_count"], len(turns))
                 self.assertEqual(result["category_pass_rates"], {"Answer present": expected_rate})
@@ -2470,6 +2667,7 @@ class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                     break
                 await asyncio.sleep(0.02)
             self.assertEqual(body["state"], "done", body)
+            self.assertNotIn("chatCandidate", body)
             self.assertEqual(body["report"]["results"][0]["pass_rate"]["mean"], 1, body)
         self.gateway.preview.assert_awaited_once()
         self.gateway.review.assert_not_called()

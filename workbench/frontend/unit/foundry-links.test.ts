@@ -35,6 +35,10 @@ describe('Foundry links', () => {
       foundryAgentUrl(portal, 'a b/c'),
       `${portal}/build/agents/a%20b%2Fc/build`,
     )
+    assert.equal(
+      foundryAgentUrl(portal, 'claims@2.1'),
+      `${portal}/build/agents/claims/build`,
+    )
     assert.equal(foundryAgentUrl(null, 'customer-support-escalation'), null)
     assert.equal(foundryAgentUrl(portal, ''), null)
   })

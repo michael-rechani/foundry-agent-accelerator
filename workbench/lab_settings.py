@@ -21,6 +21,7 @@ from benchmark_suites import DEFAULT_TTL_DAYS as DEFAULT_SUITE_TTL_DAYS
 from benchmark_suites import parse_ttl_days as parse_suite_ttl_days
 from benchmark_suites import validate_ttl_days as validate_suite_ttl_days
 from entra_auth import EntraAuthSettings
+from foundry_reference import LINKED_ID
 from intent_router import (
     AUTO_AGENT_ID,
     DEFAULT_TRIAGE_ROUTER_MODELS,
@@ -542,8 +543,9 @@ def validate_agent(agent):
     for key in ("id", "agent"):
         if not isinstance(agent[key], str) or not NAME.fullmatch(agent[key]):
             raise ValueError("Invalid agent name")
-    if CREATED_ID.fullmatch(agent["id"]) or PREVIEW_ID.fullmatch(agent["id"]) or agent["id"] == AUTO_AGENT_ID:
-        raise ValueError("The created-agent, library-preview, and auto-route identifier namespace is reserved")
+    if (CREATED_ID.fullmatch(agent["id"]) or PREVIEW_ID.fullmatch(agent["id"])
+            or LINKED_ID.fullmatch(agent["id"]) or agent["id"] == AUTO_AGENT_ID):
+        raise ValueError("The created-agent, linked-agent, library-preview, and auto-route identifier namespace is reserved")
     for key in ("label", "category", "description"):
         if not isinstance(agent[key], str) or not agent[key].strip():
             raise ValueError("Agent display fields must be nonempty")

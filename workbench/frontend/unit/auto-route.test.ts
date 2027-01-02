@@ -12,7 +12,7 @@ import {
   validAutoRoute,
 } from '../src/auto-route.ts'
 import { requestPayload } from '../src/chat-helpers.ts'
-import type { Agent, Config } from '../src/workspace-config.ts'
+import type { Agent, Config, LinkedAgent } from '../src/workspace-config.ts'
 
 const specialistA: Agent = {
   id: 'finance-contract-control',
@@ -79,6 +79,42 @@ describe('validAutoRoute', () => {
       true,
     )
     assert.equal(validAutoRoute(undefined, knownIds), true)
+  })
+
+  it('requires separate consent for linked targets and keeps them out of built-in examples', () => {
+    const link: LinkedAgent = {
+      ...specialistB,
+      id: 'linked-0123456789abcdef01234567',
+      agent_kind: 'prompt',
+      agent: 'claims@2',
+      label: 'claims v2',
+      foundry_target: 'foundry:claims@2',
+      can_auto_route: true,
+      include_in_auto_route: false,
+      prompts: [],
+    }
+    const ids = new Set([...knownIds, link.id])
+    const auto = {
+      ...baseConfig().auto_route!,
+      targets: [specialistA.id, link.id],
+    }
+    assert.equal(validAutoRoute(auto, ids, [link]), false)
+    link.include_in_auto_route = true
+    assert.equal(validAutoRoute(auto, ids, [link]), true)
+    assert.equal(validAutoRoute(baseConfig().auto_route, ids, [link]), false)
+    assert.equal(
+      validAutoRoute({ ...auto, enabled: false, targets: [] }, ids, [link]),
+      true,
+    )
+    const built = buildAutoRouteAgent(baseConfig({ auto_route: auto }), [
+      specialistA,
+      link,
+    ])
+    assert.deepEqual(
+      built?.prompts.map((item) => item.label),
+      [specialistA.label],
+    )
+    assert.match(built?.guidance?.delegation ?? '', /claims v2/)
   })
 
   it('rejects enabled auto_route with fewer than two visible targets or unknown IDs', () => {

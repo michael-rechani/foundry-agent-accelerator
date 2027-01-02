@@ -1,14 +1,17 @@
 import { expect, test, type Page } from '@playwright/test'
 import { docsScreenshot, guidedReview, screenshot } from './fixtures'
-import { openWorkspace } from './helpers/chat-lab'
+import { openWorkspace, send } from './helpers/chat-lab'
 import { comparisons, mockComparisons } from './helpers/compare-api'
 import { mockEvaluate, openStatus, run } from './helpers/evaluate-api'
+import { creationCapability } from './helpers/lab-config'
 import { mockSuites, savedSuite } from './helpers/suites-api'
 import {
   benchmarkNav,
   benchmarkPage,
   followLink,
+  landingActions,
   openBenchmarks,
+  openChat,
   openSection,
   openSetupStep,
   revealAgentActions,
@@ -29,10 +32,10 @@ const target = 'support-agent@2'
 const shownTarget = 'support-agent v2'
 const quickCheckId = 'foundry-quick-check'
 const finishedAt = '2026-12-20T09:00:05Z'
-const quickCheckResult = run({
+const quickCheck = {
   agent: `foundry:${target}`,
   testSetId: 'custom',
-  state: 'done',
+  state: 'done' as const,
   progress: { done: 2, total: 2 },
   spentUsd: 0.008,
   capUsd: 1,
@@ -95,7 +98,227 @@ const quickCheckResult = run({
     ],
     comparisons: [],
   },
+}
+const quickCheckResult = run(quickCheck)
+const linkId = 'linked-0123456789abcdef01234567'
+const chatCandidate = { id: linkId, label: shownTarget, canAutoRoute: true }
+const passedCheck = run({
+  ...quickCheck,
+  chatCandidate,
+  cases: [1, 2].map((index) => ({
+    index,
+    outcome: 'passed',
+    latencyMs: 2400,
+    inputTokens: 800,
+    outputTokens: 300,
+    estimatedCostUsd: 0.004,
+  })),
+  report: {
+    ...quickCheck.report,
+    results: [
+      {
+        ...quickCheck.report.results[0],
+        pass_rate: { mean: 1, min: 1, max: 1, per_repeat: [1] },
+        category_pass_rates: { 'Answer contains': 1, 'Answer present': 1 },
+        failed_cases: [],
+      },
+    ],
+  },
 })
+const availability = {
+  enabled_agent_ids: [guidedReview.id],
+  storage_available: true,
+  can_manage: true,
+  requires_operator_key: false,
+}
+const link = {
+  id: linkId,
+  label: shownTarget,
+  category: 'Linked from Foundry',
+  description: 'A linked support agent.',
+  agent: target,
+  agent_kind: 'prompt' as const,
+  foundry_target: quickCheck.agent,
+  tools: {},
+  prompts: [],
+  can_auto_route: true,
+  include_in_auto_route: true,
+}
+
+test('Add to Chat on a saved check uses the operator key once and sends only explicit routing consent', async ({
+  page,
+}, testInfo) => {
+  const settings = { ...availability, requires_operator_key: true }
+  const state = await openWorkspace(page, {
+    config: {
+      lab_evaluations: { enabled: true },
+      agent_creation: creationCapability({ disabled: true }),
+      agent_availability: settings,
+    },
+  })
+  await mockEvaluate(page, { ...discovered, polls: [passedCheck] })
+  await send(page, 'Keep this existing chat')
+  await followLink(page, '#benchmarks/run?run=run-1')
+  const action = page.getByRole('group', { name: 'Add to Chat' })
+  const add = action.getByRole('button', { name: `Add ${shownTarget} to Chat` })
+  const key = action.getByLabel('Operator key for Chat availability')
+  const optIn = action.getByRole('checkbox', { name: /Include in Auto-Route/ })
+  await expect(key).toHaveAttribute('type', 'password')
+  await expect(action).toContainText('real actions')
+  await expect(optIn).not.toBeChecked()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await screenshot(page, testInfo, 'operator-add-to-chat.png')
+  const writes: unknown[] = []
+  const errors = [
+    [403, 'operator_key_required', 'Only an authorized Lab operator'],
+    [409, 'quick_check_required', 'Run a new Quick Check'],
+    [
+      409,
+      'foundry_version_unavailable',
+      'could not verify the tested Foundry version',
+    ],
+    [409, 'not_a_specialist', 'Only standalone specialists'],
+  ] as const
+  await page.route(`**/api/agent-availability/${linkId}`, async (route) => {
+    const request = route.request()
+    expect(request.method()).toBe('PUT')
+    expect(request.headers()['x-workbench-creation-key']).toBe('x'.repeat(32))
+    writes.push(request.postDataJSON())
+    const failure = errors[writes.length - 1]
+    if (failure)
+      return route.fulfill({ status: failure[0], json: { error: failure[1] } })
+    const targets = [guidedReview.id, linkId]
+    return route.fulfill({
+      json: {
+        agent_availability: {
+          ...settings,
+          enabled_agent_ids: targets,
+          linked_agents: [link],
+        },
+        auto_route: { id: 'auto', label: 'Auto-Route', enabled: true, targets },
+      },
+    })
+  })
+  await key.fill('x'.repeat(31))
+  await add.click()
+  await expect(key).toBeFocused()
+  expect(writes).toEqual([])
+  for (const [, code, problem] of errors) {
+    if (code === 'not_a_specialist') await optIn.check()
+    await key.fill('x'.repeat(32))
+    await add.click()
+    await expect(action.getByRole('alert')).toContainText(problem)
+    await expect(key).toHaveValue('')
+  }
+  await expect(optIn).toBeChecked()
+  await key.fill('x'.repeat(32))
+  await add.click()
+  await expect(
+    page.getByText(/is available in Chat and included in Auto-Route/),
+  ).toBeVisible()
+  expect(writes).toEqual(
+    [false, false, false, true, true].map((include_in_auto_route) => ({
+      enabled: true,
+      run_id: 'run-1',
+      include_in_auto_route,
+    })),
+  )
+  await page
+    .getByRole('button', { name: `Open ${shownTarget} in Chat` })
+    .click()
+  const dialog = page.getByRole('dialog', { name: `Switch to ${shownTarget}?` })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await openChat(page)
+  await expect(page.locator('.user-message')).toContainText(
+    'Keep this existing chat',
+  )
+  expect(state.requests).toHaveLength(1)
+})
+
+test('Add to Chat from an empty workspace respects a disabled link after another operator changes it', async ({
+  page,
+}) => {
+  const config = {
+    lab_evaluations: { enabled: true },
+    agent_creation: creationCapability({ disabled: true, entra: 'creator' }),
+    agent_availability: { ...availability, enabled_agent_ids: [] },
+  }
+  await openWorkspace(page, { config, startup: true })
+  await mockEvaluate(page, {
+    ...discovered,
+    polls: [
+      {
+        ...passedCheck,
+        chatCandidate: { ...chatCandidate, canAutoRoute: false },
+      },
+    ],
+  })
+  await landingActions(page)
+    .getByRole('button', { name: 'Import an agent' })
+    .click()
+  await expect(
+    page.getByRole('button', { name: 'Already in Foundry' }),
+  ).toBeVisible()
+  await followLink(page, '#benchmarks/run?run=run-1')
+  const add = page.getByRole('button', { name: `Add ${shownTarget} to Chat` })
+  await expect(add).toBeVisible()
+  await expect(
+    page.getByText(
+      /Direct Chat only. Auto-Route needs a standalone specialist/,
+    ),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('checkbox', { name: /Include in Auto-Route/ }),
+  ).toHaveCount(0)
+  await page.route(`**/api/agent-availability/${linkId}`, (route) =>
+    route.fulfill({ status: 409, json: { error: 'availability_conflict' } }),
+  )
+  Object.assign(config.agent_availability, {
+    linked_agents: [
+      { ...link, can_auto_route: false, include_in_auto_route: false },
+    ],
+  })
+  await add.click()
+  await page.getByRole('button', { name: 'Manage in Browse agents' }).click()
+  await expect(
+    page.getByRole('button', { name: `Enable ${shownTarget} for Chat` }),
+  ).toBeEnabled()
+  await expect(
+    page.getByRole('button', { name: `Chat with ${shownTarget}` }),
+  ).toHaveCount(0)
+})
+
+for (const [title, poll, canManage] of [
+  ['reader', passedCheck, false],
+  ['failed check', quickCheckResult, true],
+  ['legacy check', { ...passedCheck, chatCandidate: undefined }, true],
+  ['benchmark', { ...passedCheck, benchmark: true }, true],
+  ['stopped run', { ...passedCheck, state: 'stopped' }, true],
+  [
+    'recorded result',
+    { ...passedCheck, report: { ...quickCheck.report, mode: 'recorded' } },
+    true,
+  ],
+] as const) {
+  test(`Add to Chat is not offered for a ${title}`, async ({ page }) => {
+    await openWorkspace(page, {
+      config: {
+        lab_evaluations: { enabled: true },
+        agent_availability: { ...availability, can_manage: canManage },
+      },
+    })
+    await mockEvaluate(page, { ...discovered, polls: [poll] })
+    await followLink(page, '#benchmarks/run?run=run-1')
+    await expect(
+      page.getByRole('heading', {
+        name: `${poll.benchmark ? 'Benchmark' : 'Quick Check'} for ${shownTarget}`,
+      }),
+    ).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Add to Chat' })).toHaveCount(
+      0,
+    )
+  })
+}
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`Analyze heatmap opens and restores keyboard focus in ${colorScheme} at 1000px`, async ({

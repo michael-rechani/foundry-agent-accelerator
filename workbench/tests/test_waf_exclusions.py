@@ -93,7 +93,7 @@ ROUTES = {
     ),
     ("POST", "/api/warm"): route((), {"agent_id", "thread"}, accepts=[WARM_FIELDS]),
     ("PUT", "/api/agent-availability/{agent_id}"): route(
-        (), {"enabled"}, model=AvailabilityInput
+        (), {"enabled", "run_id", "include_in_auto_route"}, model=AvailabilityInput
     ),
     ("POST", "/api/conversations"): route(
         {

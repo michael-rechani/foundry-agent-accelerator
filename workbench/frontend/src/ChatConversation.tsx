@@ -70,6 +70,7 @@ export function ChatConversation({
   importError = '',
   onDismissImportError,
   onImportFile,
+  onConnectFoundry,
   onClearImport,
   welcomeInProgress,
   startupFailed = false,
@@ -117,6 +118,7 @@ export function ChatConversation({
   importError?: string
   onDismissImportError?: () => void
   onImportFile?: (file: File) => void
+  onConnectFoundry?: () => void
   onClearImport?: () => void
   welcomeInProgress: boolean
   startupFailed?: boolean
@@ -423,14 +425,16 @@ export function ChatConversation({
     })
   }
 
-  const actions = showLanding && (
+  const offerImport =
+    isEmpty && availabilityNotice && (onImportFile || onConnectFoundry)
+  const actions = (showLanding || offerImport) && (
     <ChatLandingActions
       key={`actions-${conversation.thread}`}
       disabled={busy || historyBusy}
-      onOpenLibrary={onOpenLibrary}
+      onOpenLibrary={showLanding ? onOpenLibrary : undefined}
       autoRoute={autoRoute}
       onPrompt={editFollowUp}
-      onDesign={onDesign}
+      onDesign={showLanding ? onDesign : undefined}
       resumeDesign={
         !!(
           design.draft ||
@@ -440,6 +444,7 @@ export function ChatConversation({
         )
       }
       onImportFile={onImportFile}
+      onConnectFoundry={onConnectFoundry}
     />
   )
 
