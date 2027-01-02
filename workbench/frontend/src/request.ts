@@ -1,3 +1,4 @@
+import { requiresSignIn, SignInExpiredError } from './entra-access.ts'
 import type { TourData } from './tour/recorded-api.ts'
 
 declare const __LAB_TOUR__: boolean
@@ -53,10 +54,9 @@ export async function requestJson(
     const result = await Promise.race([
       fetchResponse(url, { redirect: 'manual', ...options, signal }).then(
         async (response) => {
-          // Sign-in answers an expired session with a redirect to the sign-in site.
-          // A caller that sets `redirect` reads that response itself.
-          if (response.type === 'opaqueredirect' && !options.redirect)
-            throw new Error(SIGN_IN_EXPIRED_MESSAGE)
+          // Callers that set `redirect` handle sign-in themselves.
+          if (!options.redirect && requiresSignIn(response))
+            throw new SignInExpiredError(SIGN_IN_EXPIRED_MESSAGE)
           return { response, data: await readJson(response) }
         },
       ),

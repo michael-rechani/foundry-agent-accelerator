@@ -196,6 +196,20 @@ describe('requestJson', () => {
     assert.equal(received?.redirect, 'manual')
   })
 
+  it('recognizes an empty 401 but lets the health monitor handle it directly', async () => {
+    respond('', 401)
+    const signal = new AbortController().signal
+    await assert.rejects(requestJson('/api/evaluate/status', {}, signal), {
+      message: 'Your sign-in expired. Refresh the page to sign in again.',
+    })
+    const { response } = await requestJson(
+      '/api/health/dependencies',
+      { redirect: 'manual' },
+      signal,
+    )
+    assert.equal(response.status, 401)
+  })
+
   it('rejects unreadable successful responses', async () => {
     respond('')
     await assert.rejects(

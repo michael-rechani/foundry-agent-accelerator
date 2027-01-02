@@ -248,6 +248,28 @@ test('an Entra share link restores the selected test after the login return', as
   await expect(page).toHaveURL(/#benchmarks$/)
 })
 
+test('an expired comparison asks for sign-in and retains the linked repeat on retry', async ({
+  page,
+}) => {
+  await openCompare(page, true)
+  await page.route(
+    '**/api/comparisons?*',
+    (route) => route.fulfill({ status: 401, body: '' }),
+    { times: 1 },
+  )
+  const query = `${runs}&vs=lab-run-support-v2&view=side&group=grounded&case=case-1&repeat=2`
+  await follow(page, query)
+  const problem = page.locator('.cmp-page [role=alert]')
+  await expect(problem).toContainText('Refresh the page to sign in again.')
+  await expect(page.locator('.cmp-results')).toHaveCount(0)
+  await problem.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('button', { name: /^Repeat 2/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(new URL(page.url()).hash).toBe(`#benchmarks/compare?${query}`)
+})
+
 test('keeps a link honest while the comparison changes', async ({ page }) => {
   await openCompare(page)
 
