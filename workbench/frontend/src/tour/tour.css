@@ -374,6 +374,7 @@
 }
 
 .tour-back {
+  justify-self: start;
   color: var(--accent);
   font-weight: 600;
   text-underline-offset: 3px;
@@ -397,6 +398,22 @@
 .tour-attempts h3 {
   font-size: 18px;
   margin: 0 0 12px;
+}
+
+.tour-attempts h3 span {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.tour-attempts .tour-answer {
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+
+.tour-attempts .tour-answer > ul {
+  margin-block: 6px 18px;
 }
 
 .tour-attempts p + p {
