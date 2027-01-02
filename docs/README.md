@@ -140,9 +140,10 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **The Lab** | The **Foundry Agent Lab**: the browser app in [`workbench/`](../workbench/). The repository as a whole is **Foundry Agent Accelerator**. |
 | **Prebuilt agents** | Flagship/baseline agents published from [`hosted-agents/`](../hosted-agents/) (see [agent names](#agent-names)). |
 | **Created agents** | Custom agents published from **Agents** > **Design** (`/#build`) or **Quick start** (`/#create`), listed under **Published** (`/#created`). |
+| **Linked versions** | Existing Foundry versions an operator [adds to shared Chat after a Quick Check](lab-evaluations.md#add-a-tested-version-to-chat). Each version needs separate approval. |
 | **Auto-Route** | Optional routing: dispatches actionable work to one specialist (`direct`) or distinct tasks to 2–3 specialists (`multi`); asks a clarifying question with chips (`clarify`) when needed. |
 | **Coordinator** | Optional multi-agent reference pattern where a hosted coordinator calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)); retired in the live Lab. |
-| **Specialist** | One of the four flagship agents dispatched directly by **Auto-Route** (or called as a tool by an optional coordinator). |
+| **Specialist** | An agent that can answer directly without delegating. Linked versions also need explicit permission to receive **Auto-Route** messages. |
 | **Platform infrastructure** | Shared Azure resources in [`terraform/`](../terraform/); Lab, Bastion, monitoring, runner, and identity use separate roots and state. |
 | **Operator / Developer / User** | **Operator** deploys Azure/Lab and approves publication; **Developer** edits and publishes prebuilt agents; **User/reviewer** tests with example data and makes all decisions. |
 | **Private network** | Approved VNet access only (private runner, VPN/ExpressRoute, or optional Bastion + jumpbox). |
@@ -161,7 +162,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 All four flagships appear in the default **Browse agents** catalog. In the
 private Lab, [enable agents for Chat](lab-conversations.md#choose-which-agents-can-answer-in-chat)
 before using them. **Auto-Route** appears with at
-least two enabled standalone specialists.
+least two eligible specialists.
 
 ## Related content
 

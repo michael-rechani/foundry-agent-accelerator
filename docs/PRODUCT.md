@@ -55,10 +55,12 @@ customer isolation.
 - Benchmark agents and model setups on the same test set, then compare 2 to 4
   saved runs for checked results, latency, and estimated cost. Saved
   runs expire after 30 days. See [Lab evaluations](lab-evaluations.md).
-- Chat opens on **Auto-Route** when operators enable at least two standalone
-  specialists in **Browse agents**. Start a conversation, try an editable
-  example, or import a draft into Design. The header still lets you choose
-  an enabled flagship or Lab-published agent directly. Chat streams replies
+- Chat opens on **Auto-Route** with at least two eligible standalone
+  specialists. Start a conversation, try an editable example, import a draft
+  into Design or [Quick Check a Foundry version](lab-evaluations.md#add-a-tested-version-to-chat).
+  Operators can link a passing version to shared Chat without publishing.
+  Routing to it needs separate consent. The header still lets you choose
+  an enabled agent directly. Chat streams replies
   over Server-Sent Events (with JSON fallback). Auto-Route reads up to 400
   characters of the latest message (optionally using `cost`-mode
   `model-router-triage`). It can call one agent (`direct`), coordinate several

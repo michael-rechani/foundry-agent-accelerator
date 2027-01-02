@@ -22,13 +22,13 @@ const block = /```agent-spec[ \t]*\r?\n([\s\S]*?)```/g
 const openSpecBlock = /```agent-spec[ \t]*(?:\r?\n[\s\S]*)?$/
 const partialSpecFence =
   /(?:^|\r?\n)`{1,3}(?:a(?:g(?:e(?:n(?:t(?:-(?:s(?:p(?:e(?:c)?)?)?)?)?)?)?)?)?)?$/
-const maxText = 4000
+export const MAX_SPEC_INSTRUCTIONS = 4000
 const maxTools = 10
 
 const own = (record: Record<string, unknown>, key: string): unknown =>
   Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined
 
-const text = (value: unknown, limit = maxText) => {
+const text = (value: unknown, limit = MAX_SPEC_INSTRUCTIONS) => {
   if (typeof value !== 'string') return ''
   const trimmed = value.trim()
   return trimmed

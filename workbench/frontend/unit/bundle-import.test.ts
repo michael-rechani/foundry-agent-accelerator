@@ -197,6 +197,39 @@ describe('bundle-import', () => {
     )
   })
 
+  it('keeps all 4,000 Unicode characters from the selected instruction field', async () => {
+    const instructions = '\u{1F4CB}'.repeat(3999) + '!'
+    for (const data of [
+      { instructions: 'long'.repeat(1200), definition: { instructions } },
+      {
+        instructions: `  ${instructions}\n`,
+        definition: { instructions: ' ' },
+      },
+    ]) {
+      const draft = await parseBlueprintBytes(
+        'case.json',
+        new TextEncoder().encode(JSON.stringify(data)),
+      )
+      assert.equal(draft.spec.instructions, instructions)
+    }
+  })
+
+  it('rejects overlong JSON and ZIP instructions instead of dropping the end or switching fields', async () => {
+    const instructions = 'x'.repeat(3999) + ' !'
+    const content = new TextEncoder().encode(JSON.stringify({ instructions }))
+    const nested = new TextEncoder().encode(
+      JSON.stringify({
+        instructions: 'Do not use the fallback.',
+        definition: { instructions: '\u{1F4CB}'.repeat(4001) },
+      }),
+    )
+    const message = /Shorten the instructions to 4,000 characters/
+    await assert.rejects(parseBlueprintBytes('long.json', content), message)
+    await assert.rejects(parseBlueprintBytes('nested.json', nested), message)
+    const zip = buildZip([{ name: 'manifest.json', content, deflate: true }])
+    await assert.rejects(parseBlueprintBytes('long.zip', zip), message)
+  })
+
   it('enforces size bounds against oversized files and zip bombs', async () => {
     const tooLarge = new Uint8Array(MAX_IMPORT_BYTES + 1)
     await assert.rejects(

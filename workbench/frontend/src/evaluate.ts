@@ -1,6 +1,7 @@
 // Types, parsing and plain-language wording for "Evaluate this agent": the runs a person starts in the Lab.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 import { parseReport, type ExperimentReport } from './experiments.ts'
+import { isLinkedAgentId, validVersionLabel } from './foundry-links.ts'
 import {
   parseQualityEstimate,
   parseQualityOption,
@@ -117,6 +118,8 @@ export type RunCase = {
   estimatedCostUsd: number | null
 }
 
+export type ChatCandidate = { id: string; label: string; canAutoRoute: boolean }
+
 export type EvaluateRun = {
   runId: string
   agent: string
@@ -137,6 +140,7 @@ export type EvaluateRun = {
   capUsd: number
   startedAt: string
   report: ExperimentReport | null
+  chatCandidate?: ChatCandidate
   error: string
   // The plain sentence for why a run ended early, from the Lab.
   stopNote: string
@@ -492,12 +496,32 @@ function parseRunCase(value: unknown): RunCase {
   }
 }
 
+function chatCandidate(
+  value: unknown,
+  agent: string,
+): ChatCandidate | undefined {
+  if (value === undefined) return undefined
+  if (
+    !isObject(value) ||
+    !isLinkedAgentId(value.id) ||
+    !validVersionLabel(agent, value.label) ||
+    typeof value.canAutoRoute !== 'boolean'
+  )
+    fail('The tested Chat version')
+  return { id: value.id, label: value.label, canAutoRoute: value.canAutoRoute }
+}
+
 export function parseRun(value: unknown): EvaluateRun {
   if (!isObject(value)) fail('The run')
   const progress = isObject(value.progress) ? value.progress : {}
+  const agent = text(value.agent, 'The run agent')
   return {
     runId: text(value.runId, 'The run id'),
-    agent: text(value.agent, 'The run agent'),
+    agent,
+    ...optionalField(
+      'chatCandidate',
+      chatCandidate(value.chatCandidate, agent),
+    ),
     label: optionalText(value.label),
     testSetId: optionalText(value.testSetId),
     testSetLabel: optionalText(value.testSetLabel),

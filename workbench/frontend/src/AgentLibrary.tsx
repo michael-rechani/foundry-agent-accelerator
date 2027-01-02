@@ -8,11 +8,16 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { agentIcons, fallbackAgentIcon } from './agent-icons'
 import { VOICE_TEMPLATE_IDS, describeShowcaseRuntime } from './agent-runtime'
 import { demoScenarios, type DemoScenario } from './demo-scenarios'
-import type { Agent, AgentAvailability } from './workspace-config'
+import { useAvailabilityChange } from './use-availability-change'
+import type {
+  Agent,
+  AgentAvailability,
+  ChangeAvailability,
+} from './workspace-config'
 import './chat/showcase-polish.css'
 import './agent-library.css'
 
@@ -57,7 +62,7 @@ export function AgentLibrary({
   availability?: AgentAvailability
   autoRouteNote?: string
   availabilityRefreshError?: string
-  onAvailability: (id: string, enabled: boolean, key: string) => Promise<void>
+  onAvailability: ChangeAvailability
   onRefreshAvailability: () => void
   onChat: (agent: Agent) => void
   onVoice: (templateId: string) => void
@@ -70,33 +75,18 @@ export function AgentLibrary({
   onNewAgent?: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [saving, setSaving] = useState('')
-  const [availabilityError, setAvailabilityError] = useState('')
-  const keyField = useRef<HTMLInputElement>(null)
+  const {
+    save,
+    saving,
+    operatorKey,
+    error: availabilityError,
+    clearError,
+  } = useAvailabilityChange(onAvailability, availability?.requires_operator_key)
   const enabledIds = new Set(availability?.enabled_agent_ids)
+  const links = new Map(
+    availability?.linked_agents?.map((item) => [item.id, item]),
+  )
 
-  async function changeAvailability(row: Row, enabled: boolean) {
-    const key = keyField.current?.value ?? ''
-    if (availability?.requires_operator_key && key.length < 32) {
-      setAvailabilityError('Enter the Lab operator key to change availability.')
-      keyField.current?.focus()
-      return
-    }
-    if (keyField.current) keyField.current.value = ''
-    setAvailabilityError('')
-    setSaving(row.id)
-    try {
-      await onAvailability(row.id, enabled, key)
-    } catch (problem) {
-      setAvailabilityError(
-        problem instanceof Error && problem.name === 'Error'
-          ? problem.message
-          : 'Could not confirm Chat availability. Refresh the list.',
-      )
-    } finally {
-      setSaving('')
-    }
-  }
   const rows: Row[] = [
     ...(autoRoute
       ? [
@@ -121,7 +111,7 @@ export function AgentLibrary({
         kind: kind ? (kindLabels[kind as keyof typeof kindLabels] ?? '') : '',
         icon: agentIcons[item.id] ?? fallbackAgentIcon,
         voice: VOICE_TEMPLATE_IDS.has(item.id),
-        flagship: !item.id.startsWith('created-'),
+        flagship: !item.id.startsWith('created-') && !links.has(item.id),
         agent: item,
       }
     }),
@@ -165,21 +155,7 @@ export function AgentLibrary({
           {autoRouteNote}
         </p>
       )}
-      {availability?.can_manage && availability.requires_operator_key && (
-        <div className="creation-key">
-          <label>
-            Operator key for Chat availability
-            <input
-              type="password"
-              ref={keyField}
-              autoComplete="off"
-              minLength={32}
-              maxLength={256}
-              disabled={!!saving}
-            />
-          </label>
-        </div>
-      )}
+      {availability?.can_manage && operatorKey}
       {(availabilityRefreshError || availabilityError) && (
         <p className="creation-error" role="alert">
           {availabilityRefreshError || availabilityError}
@@ -193,7 +169,7 @@ export function AgentLibrary({
             className="inline-link"
             type="button"
             onClick={() => {
-              setAvailabilityError('')
+              clearError()
               onRefreshAvailability()
             }}
           >
@@ -245,6 +221,7 @@ export function AgentLibrary({
             const current = activeAgentId === row.id
             const managed = !!availability && row.id !== autoRoute?.id
             const enabled = !managed || enabledIds.has(row.id)
+            const link = links.get(row.id)
             const example = demoScenarios.find(
               (entry) => entry.templateId === row.id,
             )
@@ -280,7 +257,7 @@ export function AgentLibrary({
                           className="inline-link"
                           aria-label={`${enabled ? 'Disable' : 'Enable'} ${row.label} for Chat`}
                           disabled={disabled || !!saving}
-                          onClick={() => void changeAvailability(row, !enabled)}
+                          onClick={() => void save(row.id, !enabled)}
                         >
                           {saving === row.id
                             ? 'Saving…'
@@ -290,6 +267,37 @@ export function AgentLibrary({
                         </button>
                       )}
                     </div>
+                    {enabled && link && (
+                      <div className="library-availability">
+                        <span className="library-status">
+                          {link.include_in_auto_route
+                            ? 'Included in Auto-Route'
+                            : 'Direct Chat only'}
+                        </span>
+                        {availability?.can_manage && link.can_auto_route && (
+                          <button
+                            type="button"
+                            className="inline-link"
+                            aria-label={
+                              link.include_in_auto_route
+                                ? `Remove ${row.label} from Auto-Route`
+                                : `Include ${row.label} in Auto-Route`
+                            }
+                            disabled={disabled || !!saving}
+                            onClick={() =>
+                              void save(row.id, true, {
+                                include_in_auto_route:
+                                  !link.include_in_auto_route,
+                              })
+                            }
+                          >
+                            {link.include_in_auto_route
+                              ? 'Remove from Auto-Route'
+                              : 'Include in Auto-Route'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <p className="library-purpose" title={row.description}>

@@ -18,6 +18,7 @@ from foundry_gateway import (
     collapse_duplicate_hosted_reply,
     collapse_duplicate_prompt_reply,
 )
+from foundry_reference import LINKED_ID, FoundryDiscoveryError, HostedVersionUnverified
 from intent_router import (
     AUTO_AGENT_ID,
     auto_route_enabled,
@@ -76,6 +77,7 @@ def chat_prompt(data, registry):
             (data["agent_id"] not in registry
              and data["agent_id"] != AUTO_AGENT_ID
              and not CREATED_ID.fullmatch(data["agent_id"])
+             and not LINKED_ID.fullmatch(data["agent_id"])
              and not PREVIEW_ID.fullmatch(data["agent_id"])) or
             not isinstance(data["input"], str) or not data["input"].strip() or len(data["input"]) > MAX_CHARACTERS):
         return None
@@ -246,14 +248,14 @@ class ChatReviews:
                 return None, self.error(request, 503, "library_preview_disabled")
             agent = preview_agent(agent_id, self.settings.unfinished_agents)
             return (agent, None) if agent is not None else (None, self.error(request, 400, "invalid_request"))
-        registry = await self.availability.snapshot(request)
+        registry, _ = await self.availability.snapshot(request)
         if registry is None:
             return None, self.error(request, 503, "availability_unavailable")
         agent = registry.get(agent_id)
         return (agent, None) if agent is not None else (None, self.error(request, 409, "agent_disabled"))
 
     async def routing_registry(self, request):
-        registry = await self.availability.snapshot(request)
+        registry, _ = await self.availability.snapshot(request)
         if registry is None:
             return None, self.error(request, 503, "availability_unavailable")
         specialists = eligible_specialists(registry)
@@ -273,6 +275,8 @@ class ChatReviews:
                 or not THREAD.fullmatch(data["thread"])):
             return self.error(request, 400, "invalid_request")
         agent_id = data["agent_id"]
+        if LINKED_ID.fullmatch(agent_id):
+            return JSONResponse({"status": "skipped"}, status_code=202)
         if agent_id != AUTO_AGENT_ID and agent_id not in self.registry:
             return self.error(request, 400, "invalid_request")
         if self.settings.mode == "preview" and agent_id == AUTO_AGENT_ID and not auto_route_enabled(self.registry):
@@ -292,7 +296,8 @@ class ChatReviews:
                 target, rejection = await self.resolve(request, agent_id)
                 if rejection is not None:
                     return rejection
-            return JSONResponse({"status": warm_session(target, data["thread"])}, status_code=202)
+            status = "skipped" if "foundry_target" in target else warm_session(target, data["thread"])
+            return JSONResponse({"status": status}, status_code=202)
 
     async def execute(self, request: Request, lease=None):
         data, rejection = await self.read_json(request)
@@ -422,7 +427,7 @@ class ChatReviews:
             if cleaned != text:
                 LOGGER.info(json.dumps({"event": "workbench_prompt_reply_duplicate_collapsed"}))
                 text = cleaned
-        elif not agent.get("preview") and not CREATED_ID.fullmatch(agent["id"]):
+        elif not agent.get("preview") and "foundry_target" not in agent and not CREATED_ID.fullmatch(agent["id"]):
             cleaned = collapse_duplicate_hosted_reply(text, output)
             if cleaned != text:
                 LOGGER.info(json.dumps({
@@ -457,6 +462,8 @@ class ChatReviews:
             record_request_failure(request, problem, "foundry")
             return 504, "timeout", None
         record_request_failure(request, problem, "foundry")
+        if isinstance(problem, (FoundryDiscoveryError, HostedVersionUnverified)):
+            return 409, "foundry_version_unavailable", None
         if is_content_filter_error(problem):
             return 400, "content_filtered", None
         if getattr(problem, "status_code", None) == 429:
@@ -625,7 +632,7 @@ class ChatReviews:
             branch_receipts = execution_receipts(output, effective_tool_bindings(target))
             merged_receipts.extend(branch_receipts)
             merged_source_groups.append(extract_sources(output, branch_receipts))
-            if not target.get("preview") and not CREATED_ID.fullmatch(target["id"]):
+            if not target.get("preview") and "foundry_target" not in target and not CREATED_ID.fullmatch(target["id"]):
                 cleaned = collapse_duplicate_hosted_reply(text, output)
                 if cleaned != text:
                     text = cleaned

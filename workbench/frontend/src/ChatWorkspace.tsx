@@ -216,13 +216,16 @@ export default function ChatWorkspace() {
     previewOptions,
   } = useLibraryPreviews(config, view)
   const createdAgents = useCreatedAgents(config?.agent_creation)
+  const availability = config?.agent_availability
+  const canConnectFoundry =
+    config?.mode === 'private' && config.lab_evaluations?.enabled
   const availableAgents: Agent[] = [
     ...(config?.agents || []),
     ...createdAgents.records
       .map((record) => record.agent)
       .filter((item): item is Agent => item !== null),
+    ...(availability?.linked_agents ?? []),
   ]
-  const availability = config?.agent_availability
   const enabledIds = new Set(availability?.enabled_agent_ids)
   const chatAgents = availability
     ? availableAgents.filter((item) => enabledIds.has(item.id))
@@ -236,7 +239,9 @@ export default function ChatWorkspace() {
     availability && !autoRouteAgent
       ? !availability.storage_available
         ? 'Chat availability could not be loaded. Refresh Browse agents or ask your Lab operator.'
-        : 'Auto-Route needs at least two enabled agents that can answer directly.'
+        : availability.linked_agents?.length
+          ? 'Auto-Route needs at least two enabled agents that can answer directly. Linked versions count only when included in Auto-Route.'
+          : 'Auto-Route needs at least two enabled agents that can answer directly.'
       : undefined
   // Separate threads and attachments, even when switching via Back or a deep link.
   const chat = useConversation(defaultTryAgent)
@@ -847,11 +852,40 @@ export default function ChatWorkspace() {
   const evaluateTarget = (agentId: string) => {
     setEvaluateReportId('')
     setEvaluateRunId('')
+    setEvaluateComparisonId('')
     setReferenceEvidence(null)
-    setBenchmarkDraft(draftForRun(benchmarkDraft, agentId))
-    setEvaluateAgent(agentId)
+    const linked = availability?.linked_agents?.find(
+      (item) => item.id === agentId,
+    )
+    updateBenchmarkDraft(
+      draftForRun(benchmarkDraft, linked?.foundry_target ?? agentId),
+    )
     setView('evaluate')
   }
+  const connectFoundry = () => {
+    updateBenchmarkDraft({ ...emptyBenchmarkDraft(), testSet: 'custom' })
+    setEvaluateRunId('')
+    setEvaluateReportId('')
+    setEvaluateComparisonId('')
+    setLabEvidence(null)
+    setSubmitted(null)
+    setView('connect')
+  }
+  const chatLink =
+    canConnectFoundry && availability?.can_manage
+      ? {
+          availability,
+          onAvailability: changeAvailability,
+          onOpen: (id: string) => {
+            if (id !== chat.selected && !chat.changeEmptyChatAgent(id))
+              return newChat(id, true)
+            openTry()
+            requestAnimationFrame(() => editor.current?.focus())
+          },
+          onBrowse: () => setView('library'),
+          disabled: busy || historyBusy,
+        }
+      : undefined
   const onEvaluateAgent =
     view === 'chat' &&
     agent &&
@@ -1416,6 +1450,7 @@ export default function ChatWorkspace() {
               setView('compare')
             }}
             onRunEvidence={setLabEvidence}
+            chatLink={chatLink}
             onSavedRunOpened={(runId, target) => {
               openBenchmarkRun(runId, target)
               if (view !== 'evaluate') setView('evaluate')
@@ -1447,6 +1482,7 @@ export default function ChatWorkspace() {
             <RunPanel
               runId={evaluateRunId}
               onEvidence={setLabEvidence}
+              chatLink={chatLink}
               agentLabel={(id) => id.replace(/^foundry:/, '')}
               backLabel="Back to Benchmarks"
               onBack={() => {
@@ -1555,6 +1591,7 @@ export default function ChatWorkspace() {
           onImportFile={
             designer ? (file) => void importBlueprintFile(file) : undefined
           }
+          onConnectFoundry={canConnectFoundry ? connectFoundry : undefined}
           onClearImport={() => {
             design.setImportedBlueprint(null)
             setImportError('')

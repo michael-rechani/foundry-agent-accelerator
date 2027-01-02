@@ -15,9 +15,12 @@ These runs use fixed checks, not a Foundry judge model. The separate
 
 ## Quick Check a connected Foundry agent
 
-In the private Lab, open **Benchmarks** > **Overview** > **Start a Quick Check**.
-If you already picked an agent, the Lab opens Configure with that target.
-Otherwise, pick an entry under **Your Foundry agents**,
+In the private Lab with evaluations enabled, choose **Import an agent** >
+**Already in Foundry** in Chat. This opens **Connect** without sending your
+Chat draft or replacing your Design. You can also use **Benchmarks** >
+**Overview** > **Start a Quick Check**. If that opens Configure with an
+existing target, use **Connect** to change it.
+Pick an entry under **Your Foundry agents**,
 select a released Prompt or hosted agent version and write up to five non-sensitive
 questions. Each question to a Prompt version runs independently through the project's
 Responses API with a pinned `agent_reference` (`name` and `version`) and `store: false`. The Lab does not publish
@@ -183,6 +186,44 @@ whose endpoint routes all traffic to one version. Confirm that the scorecard nam
 version and reports a priced cost, that the Lab deletes the session afterward, and that
 another version of the same agent shows "can't run". Hosted calls also bill container
 compute, which the Lab doesn't measure.
+
+### Add a tested version to Chat
+
+After **Connect** > **Configure** > **Run**, review the completed Quick Check
+or reopen it from **Results**. For example, if you selected `claims` v2 even
+though v3 is latest, **Add claims v2 to Chat** links only v2. It makes that
+version available to everyone in this Lab. It doesn't copy the agent, change
+Foundry routing or publish anything. Publishing can remain off.
+
+1. Start a live Lab Quick Check of a released Prompt or hosted version in the
+   connected project. Review the estimate and use only an agent and inputs
+   approved for live testing. Its own tools can take real actions and incur
+   charges. Every question and repeat must pass without a block, missing
+   answer, output limit or error. Passing checks do **not** establish
+   correctness or verify tool behavior.
+2. To add the version, you must be authorized to manage Chat and the Lab must
+   have shared storage. With Entra sign-in, use your **own** saved run. Without
+   sign-in, evaluations share a caller identity; the operator key or explicit
+   private presenter policy still governs the change. Enter the operator key
+   if requested. A Benchmark, comparison, imported draft, recorded report, or
+   run without saved project and version evidence can't authorize a link.
+3. Leave **Include in Auto-Route** unchecked for direct Chat only. Check it
+   only if this standalone specialist may receive messages without the user
+   selecting it. Review the agent's tools and delegation first: the Lab can
+   check declared delegation and known coordinators, not what arbitrary
+   hosted code does internally.
+4. Select **Add** for the named version, then **Open** it in Chat. No message
+   is sent automatically. Use [Browse agents](lab-conversations.md#choose-which-agents-can-answer-in-chat)
+   to change routing or disable the link. Each new version needs its own
+   passing Quick Check and approval.
+
+The Lab re-reads the saved run and report and checks the live version before
+adding it. An expired or older run without the required evidence needs a new
+Quick Check. If the exact version, kind, model deployment or exclusive hosted
+route can't be verified, restore that configuration or test the intended
+version separately. Chat never falls forward to the latest version.
+The [Chat handoff](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1059)
+is separate from the approved live smoke-test procedure above.
 
 ### Quick Check from the command line
 
@@ -685,6 +726,30 @@ judge batches.
 Quick Check's rules live in `benchmark_core/quick_check.py` and are used by the Lab and by `experiments.py quick`.
 
 ## API
+
+For a qualifying saved Quick Check, `GET /api/evaluate/runs/{runId}` also
+returns `chatCandidate: {id, label, canAutoRoute}`. This is a display hint,
+not authorization. Use the returned ID with the existing operator-only
+`PUT /api/agent-availability/{id}` route. It requires `X-Workbench-Request: 1`
+and, where configured, the operator key in `X-Workbench-Creation-Key`, never
+in the body. Example bodies:
+
+| Change | JSON |
+| --- | --- |
+| Add the version for direct Chat | `{"enabled":true,"run_id":"lab-run-20261106123000-abcdef","include_in_auto_route":false}` |
+| Include an enabled link in Auto-Route, or remove it with `false` | `{"enabled":true,"include_in_auto_route":true}` |
+| Disable a link and clear routing consent | `{"enabled":false}` |
+| Re-enable an existing link for direct Chat | `{"enabled":true}` |
+
+Setting `include_in_auto_route` to `true` during Add also opts in. The
+server derives the target from the saved run, not a submitted name or version.
+Success returns `agent_availability` (including `linked_agents`) and
+`auto_route`. On this availability route, `403` means authorization is
+required. For `409`, run a fresh check (`quick_check_required`), verify the
+pin (`foundry_version_unavailable`), leave routing off (`not_a_specialist`)
+or refresh the catalog (`availability_conflict`) before trying again.
+
+### Evaluation routes
 
 All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error": {"code", "message"}, "request_id"}`.
 

@@ -196,6 +196,13 @@ export function AgentCanvasPane({
                 Clear
               </button>
             )}
+            {importedBlueprint.fromFile && (
+              <p className="agent-canvas-import-note">
+                <strong>Instructions only.</strong> The file’s code, tools and
+                connections aren’t loaded. A matching template can use Lab
+                tools.
+              </p>
+            )}
           </div>
         )}
 

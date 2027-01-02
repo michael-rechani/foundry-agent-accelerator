@@ -1,4 +1,5 @@
 import type { Receipt, Turn } from './conversation-types'
+import { isLinkedAgentId, isLinkedRuntime } from './foundry-links.ts'
 import { formatTurnTimings, parseTurnTimings } from './performance-stats.ts'
 
 export type ReceiptState = 'verified' | 'unverified' | 'stored'
@@ -11,6 +12,14 @@ export function receiptState(turn: Turn, receipt: Receipt): ReceiptState {
 
 export function isCoordinatedMultiTurn(turn: Turn): boolean {
   return turn.result.routing?.action === 'multi'
+}
+
+export function usesLinkedAgent(turn: Turn): boolean {
+  // A multi-agent reply names Auto-Route itself, not the individual runtimes.
+  return (
+    isLinkedRuntime(turn.result.agent) ||
+    !!turn.result.routing?.target_agent_ids?.some(isLinkedAgentId)
+  )
 }
 
 // A receipt is a handoff only when it names another agent. Created agents
@@ -175,7 +184,10 @@ export function stepsSummary(turn: Turn) {
         ? 'ran 1 calculation'
         : `ran ${calculations} calculations`,
     )
-  if (!parts.length) return 'Answered directly'
+  if (!parts.length)
+    return usesLinkedAgent(turn)
+      ? 'Linked Foundry agent replied'
+      : 'Answered directly'
   const text =
     parts.length <= 2
       ? parts.join(' and ')

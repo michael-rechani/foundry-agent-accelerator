@@ -35,14 +35,19 @@ from azure.identity import ManagedIdentityCredential
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from agent_availability import FoundryLink
 from agent_creation import PROMPT_ONLY_PROFILE
 from agent_runtime.demo_tools import PROMPT_ONLY_ID, create_demo_tools
 from case_scoring import score
 from evaluation_text import KeptText
 from evaluation_capabilities import assess_foundry_version
 from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
-from foundry_reference import FoundryDiscoveryError, HostedVersionUnverified, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
+from foundry_reference import (
+    FOUNDRY_AGENT_ID, FoundryDiscoveryError, HostedVersionUnverified, linked_id, project_key, released_version,
+)
+from intent_router import has_delegates
 from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, tool_specs
+from library_rules import DEPLOYMENT_NAME
 from model_budget import ModelBudgetWait, estimate_input_tokens
 from request_fields import field_paths
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
@@ -1175,23 +1180,15 @@ class LabEvaluations:
     async def resolve_target(self, identifier):
         if not identifier.startswith(FOUNDRY_PREFIX):
             return await self.resolve_agent(identifier)
-        name, _, version = identifier.removeprefix(FOUNDRY_PREFIX).partition("@")
-        if not PROJECT_AGENT_NAME.fullmatch(name) or not PROJECT_AGENT_VERSION.fullmatch(version):
-            raise FoundryDiscoveryError("foundry_agent_missing")
-        versions = await self.project_gateway().list_agent_versions(name)
-        selected = next((item for item in versions if item["version"] == version), None)
-        if selected is None:
-            raise FoundryDiscoveryError("foundry_agent_missing")
-        if selected["kind"] == "hosted":
-            if await self.project_gateway().hosted_endpoint_version(name) != version:
-                raise FoundryDiscoveryError("foundry_version_unrouted")
-        elif selected["kind"] != "prompt":
-            raise FoundryDiscoveryError("foundry_version_unsupported")
+        selected = await released_version(self.project_gateway(), identifier)
+        name, version = identifier.removeprefix(FOUNDRY_PREFIX).split("@")
         hosted = selected["kind"] == "hosted"
+        known = [agent for agent in await self.list_agents() if agent.get("agent") == name]
         lab_runtime = hosted and quick_check.runs_lab_runtime(
-            name, selected, {agent.get("agent") for agent in await self.list_agents()}, quick_check.lab_runtime_digest())
+            name, selected, {agent["agent"] for agent in known}, quick_check.lab_runtime_digest())
         return {"id": identifier, "agent": name, "label": f"{name}@{version}", "foundry": True, "hosted": hosted,
                 "version": version, "model": selected["model"], "uses_tools": hosted or selected["uses_tools"],
+                "can_auto_route": not selected.get("delegates") and not any(has_delegates(agent) for agent in known),
                 "lab_runtime": lab_runtime, "tool_definitions": selected.get("tool_definitions")}
 
     def priced(self, version):
@@ -2067,6 +2064,16 @@ class LabEvaluations:
 
     def meta(self, run):
         unknown = run.unknown_cost_questions
+        # A completed run can still contain blocked, failed or truncated replies. Only genuine, fully passed
+        # project Quick Checks get a private project stamp. Reports alone cannot confer Chat availability.
+        pin = {}
+        if (run.agent.get("foundry") and not run.benchmark and not run.comparison and run.report
+                and run.state == "done" and not run.stop_reason and not run.error
+                and run.quality_state in (None, "done") and run.outcomes
+                and all(item.passed and item.answered and not item.output_limited for item in run.outcomes)):
+            pin = {"testedVersion": {"project": project_key(self.settings.endpoint),
+                                     "kind": "hosted" if run.agent["hosted"] else "prompt",
+                                     "canAutoRoute": run.agent["can_auto_route"]}}
         return {"runId": run.run_id, "agent": run.agent["id"], "label": run.label, "testSetId": run.test_set.id,
                 "testSetLabel": run.test_set.label, "state": run.state, "progress": run.progress, "capUsd": run.cap_usd,
                 "repeats": run.repeats,
@@ -2089,7 +2096,7 @@ class LabEvaluations:
                 "headline": headline(run) if run.report else None} | ({"suite": run.suite} if run.suite else {}) | (
                     {"benchmark": True} if run.benchmark else {}) | (
                     {"comparisonId": run.comparison} if run.comparison else {}) | (
-                    {"quality": self.quality_meta(run)} if run.quality else {})
+                    {"quality": self.quality_meta(run)} if run.quality else {}) | pin
 
     @staticmethod
     def quality_meta(run):
@@ -2289,27 +2296,69 @@ class LabEvaluations:
                      if meta["state"] in ACTIVE else None)}
                 for meta in sorted(metas.values(), key=lambda item: item["runId"], reverse=True)]
 
+    async def saved_run(self, run_id):
+        report = None
+        try:
+            if self.durable_store is not None:
+                record = await asyncio.to_thread(self.recover_cosmos, run_id)
+                meta, report = (record["meta"], record.get("report")) if record else (None, None)
+                if report is not None:
+                    report = validate_report(report)
+            else:
+                meta = self.read_local(run_id)
+                if meta is not None and meta["state"] not in ACTIVE and meta["state"] != "interrupted":
+                    report = self.reports.reports().get(run_id)
+        except (AzureError, OSError, ValueError, KeyError, TypeError) as problem:
+            raise EvaluationReportsUnavailable from problem
+        return meta, report
+
+    def chat_candidate(self, request, run_id, meta, report):
+        if (not self.settings.lab_evaluations_enabled or self.settings.paused or self.settings.mode != "private"
+                or not meta or not report or meta.get("runId") != run_id or meta.get("state") != "done"
+                or meta.get("benchmark") or meta.get("comparisonId") or meta.get("stopReason")
+                or meta.get("stopRequested") or meta.get("error") or not meta.get("finishedAt")):
+            return None
+        pin = meta.get("testedVersion")
+        target = meta.get("agent")
+        caller = self.caller(request)
+        if (not isinstance(pin, dict) or pin.get("project") != project_key(self.settings.endpoint)
+                or pin.get("kind") not in ("prompt", "hosted") or type(pin.get("canAutoRoute")) is not bool
+                or not isinstance(target, str) or not FOUNDRY_AGENT_ID.fullmatch(target)
+                or (self.settings.entra_auth.enabled and caller == ANONYMOUS_CALLER)
+                or meta.get("caller") != self.caller_digest(caller)):
+            return None
+        cases = meta.get("cases")
+        if (not isinstance(cases, list) or not cases or meta.get("progress") != {"done": len(cases), "total": len(cases)}
+                or any(not isinstance(row, dict) or row.get("outcome") != scoring_contract.PASSED for row in cases)
+                or report["experiment_id"] != run_id or report["mode"] != "live"
+                or report["baseline_config_id"] != FOUNDRY_QUICK_CHECK
+                or (report.get("provenance") or {}).get("runner") != LAB_RUNNER
+                or len(report["configs"]) != 1 or len(report["results"]) != 1
+                or report["configs"][0]["agent"] != target.removeprefix(FOUNDRY_PREFIX)
+                or (report["results"][0].get("outcome_counts") or {}).get(scoring_contract.PASSED) != len(cases)):
+            return None
+        deployment = report["configs"][0]["model"]
+        if not isinstance(deployment, str) or not DEPLOYMENT_NAME.fullmatch(deployment):
+            return None
+        return FoundryLink(target=target, kind=pin["kind"], deployment=deployment, run_id=run_id,
+                           can_auto_route=pin["canAutoRoute"])
+
+    async def link_for_run(self, request, run_id):
+        if not RUN_ID.fullmatch(run_id):
+            return None
+        meta, report = await self.saved_run(run_id)
+        return self.chat_candidate(request, run_id, meta, report)
+
     async def detail(self, request: Request, run_id: str):
         if (denied := self.allowed(request)) is not None:
             return denied
         if not RUN_ID.fullmatch(run_id):
             return self.fail(request, 404, "not_found")
-        report = None
-        if self.durable_store is not None:
-            try:
-                record = await asyncio.to_thread(self.recover_cosmos, run_id)
-                meta, report = (record["meta"], record.get("report")) if record else (None, None)
-                if report is not None:
-                    report = validate_report(report)
-            except (AzureError, EvaluationReportsUnavailable, ReportError):
-                return self.fail(request, 503, "evaluation_store_unavailable")
-        else:
-            try:
-                meta = self.read_local(run_id)
-                if meta is not None and meta["state"] not in ACTIVE and meta["state"] != "interrupted":
-                    report = self.reports.reports().get(run_id)
-            except (OSError, ValueError, EvaluationReportsUnavailable):
-                return self.fail(request, 503, "evaluation_store_unavailable")
+        try:
+            meta, report = await self.saved_run(run_id)
+        except EvaluationReportsUnavailable:
+            return self.fail(request, 503, "evaluation_store_unavailable")
+        candidate = self.chat_candidate(request, run_id, meta, report)
         if (run := self.unsaved_finish(run_id, meta)) is not None:
             meta, report = self.meta(run), run.report
         if meta is None:
@@ -2327,6 +2376,9 @@ class LabEvaluations:
             result["suite"] = meta["suite"]
         if report is not None:
             result["report"] = report
+        if candidate is not None:
+            result["chatCandidate"] = {"id": linked_id(project_key(self.settings.endpoint), candidate.target),
+                                       "label": candidate.label, "canAutoRoute": candidate.can_auto_route}
         return result
 
     async def stop(self, request: Request, run_id: str):

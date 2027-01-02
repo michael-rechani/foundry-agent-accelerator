@@ -9,6 +9,7 @@ import {
   stepsSummary,
   turnActivitySummary,
   turnTimingsSummary,
+  usesLinkedAgent,
 } from '../src/answer-steps.ts'
 import type { Receipt, Turn } from '../src/conversation-types.ts'
 import { clarifyFollowUps } from '../src/follow-ups.ts'
@@ -114,6 +115,29 @@ describe('answer steps', () => {
     assert.equal(
       stepsSummary(turn([receipt('calculate_date_difference', null)])),
       'Ran 1 calculation',
+    )
+  })
+
+  it('recognizes a linked reply even when a combined turn also has Lab receipts', () => {
+    const direct = turn([])
+    direct.result.agent = 'claims@2'
+    assert.equal(stepsSummary(direct), 'Linked Foundry agent replied')
+
+    const mixed = turn([receipt('lookup_vendor_contract', 'finance')], true)
+    mixed.result.agent = 'auto'
+    mixed.result.routing = {
+      mode: 'auto',
+      action: 'multi',
+      target_agent_id: 'finance',
+      target_agent_ids: ['finance', 'linked-0123456789abcdef01234567'],
+      target_label: 'Finance + claims v2',
+      fallback: false,
+      triage_ms: 10,
+    }
+    assert.equal(usesLinkedAgent(mixed), true)
+    assert.equal(
+      stepsSummary(mixed),
+      'Coordinated 2 specialists and used 1 lookup',
     )
   })
 

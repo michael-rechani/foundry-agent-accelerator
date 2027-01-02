@@ -406,6 +406,59 @@
   color: var(--muted);
   font-size: 12px;
 }
+.eval-chat-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.eval-chat-options {
+  display: grid;
+  flex: 1 1 440px;
+  max-width: 75ch;
+  gap: 10px;
+}
+.eval-chat-options p {
+  margin: 0;
+}
+.eval-chat-options label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+}
+.eval-chat-options input[type='checkbox'] {
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.eval-chat-link button {
+  max-width: 100%;
+}
+.chat-availability-key {
+  display: grid;
+  gap: 6px;
+  max-width: 420px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.chat-availability-key input {
+  padding: 9px 11px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+.chat-availability-key input:focus-visible,
+.eval-chat-options input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .eval-chip-active {
   border: 1px solid var(--accent-line);
   background: var(--accent-soft);

@@ -11,21 +11,27 @@ export function ChatLandingActions({
   onDesign,
   resumeDesign,
   onImportFile,
+  onConnectFoundry,
 }: {
   disabled: boolean
-  onOpenLibrary: () => void
+  onOpenLibrary?: () => void
   autoRoute?: AutoRouteAgent
   onPrompt: (text: string) => void
   onDesign?: () => void
   resumeDesign: boolean
   onImportFile?: (file: File) => void
+  onConnectFoundry?: () => void
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState<'examples' | 'import' | null>(null)
   const examplesId = useId()
+  const importId = useId()
+  const importHint = useId()
+  const examplesOpen = expanded === 'examples'
+  const importOpen = expanded === 'import'
 
   function loadExample(text: string) {
-    setExpanded(false)
+    setExpanded(null)
     onPrompt(text)
   }
 
@@ -47,10 +53,10 @@ export function ChatLandingActions({
             <button
               type="button"
               className="landing-action"
-              aria-expanded={expanded}
-              aria-controls={expanded ? examplesId : undefined}
+              aria-expanded={examplesOpen}
+              aria-controls={examplesOpen ? examplesId : undefined}
               disabled={disabled}
-              onClick={() => setExpanded(!expanded)}
+              onClick={() => setExpanded(examplesOpen ? null : 'examples')}
             >
               <Library size={16} aria-hidden="true" />
               <strong>Built-in examples</strong>
@@ -58,7 +64,7 @@ export function ChatLandingActions({
             </button>
           )}
         </>
-      ) : (
+      ) : onOpenLibrary ? (
         <button
           type="button"
           className="landing-action"
@@ -67,7 +73,7 @@ export function ChatLandingActions({
           <Library size={16} aria-hidden="true" />
           <strong>Choose agent</strong>
         </button>
-      )}
+      ) : null}
       {onDesign && (!autoRoute || resumeDesign) && (
         <button
           type="button"
@@ -80,39 +86,78 @@ export function ChatLandingActions({
         </button>
       )}
       {onImportFile && (
-        <>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={ACCEPTED_BLUEPRINT_EXTENSIONS}
-            className="visually-hidden"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (file) onImportFile(file)
-            }}
-          />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPTED_BLUEPRINT_EXTENSIONS}
+          className="visually-hidden"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) onImportFile(file)
+          }}
+        />
+      )}
+      {(onImportFile || onConnectFoundry) && (
+        <button
+          type="button"
+          className="landing-action"
+          aria-label="Import an agent"
+          aria-describedby={importHint}
+          aria-expanded={onConnectFoundry ? importOpen : undefined}
+          aria-controls={importOpen ? importId : undefined}
+          disabled={disabled}
+          onClick={() => {
+            if (onConnectFoundry) setExpanded(importOpen ? null : 'import')
+            else fileInputRef.current?.click()
+          }}
+        >
+          <Upload size={16} aria-hidden="true" />
+          <strong>Import an agent</strong>
+          <span id={importHint} className="visually-hidden">
+            {onImportFile &&
+              'Open a .agent-bundle.zip or .foundry-agent.json draft. '}
+            {onConnectFoundry && 'Choose a released version for Quick Check. '}
+            Nothing is published.
+          </span>
+          {onConnectFoundry && <ChevronDown size={14} aria-hidden="true" />}
+        </button>
+      )}
+      {importOpen && onConnectFoundry && (
+        <div
+          id={importId}
+          className="routing-examples"
+          role="group"
+          aria-label="Import source"
+        >
+          <p>
+            {onImportFile
+              ? 'Review instructions from a JSON file or Lab ZIP, or run a Quick Check on a released version.'
+              : 'Choose a released version in your project for a Quick Check.'}
+          </p>
+          {onImportFile && (
+            <button
+              type="button"
+              className="follow-up"
+              disabled={disabled}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              From a file
+            </button>
+          )}
           <button
             type="button"
-            className="landing-action"
-            aria-label="Import an agent"
-            aria-describedby="landing-import-hint"
-            title="Open an exported .agent-bundle.zip or .foundry-agent.json as a draft in Design"
+            className="follow-up"
             disabled={disabled}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={onConnectFoundry}
           >
-            <Upload size={16} aria-hidden="true" />
-            <strong>Import an agent</strong>
-            <span id="landing-import-hint" className="visually-hidden">
-              Choose an exported .agent-bundle.zip or .foundry-agent.json file.
-              Nothing is published.
-            </span>
+            Already in Foundry
           </button>
-        </>
+        </div>
       )}
-      {expanded && autoRoute && autoRoute.prompts.length > 0 && (
+      {examplesOpen && autoRoute && autoRoute.prompts.length > 0 && (
         <div
           id={examplesId}
           className="routing-examples"

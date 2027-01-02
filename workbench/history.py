@@ -14,7 +14,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from entra_auth import SHARED_WORKSPACE, document_owned_by, owner_workspace
-from intent_router import AUTO_AGENT_ID
+from foundry_reference import LINKED_ID
+from intent_router import AUTO_AGENT_ID, MAX_MULTI_SPECIALISTS
 from library_preview import DESIGNER_ID, MAX_TOOL_ROUNDS, preview_agent
 from library_rules import DEPLOYMENT_NAME, REPORTED_MODEL_NAME
 from request_guard import MAX_CONVERSATION_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, read_json_body, record_request_failure, request_allowed
@@ -71,20 +72,24 @@ class ModelObservation(StrictModel):
         return value
 
 
+MAX_SPECIALIST_LABEL = 128
+MAX_ROUTING_LABEL = MAX_MULTI_SPECIALISTS * MAX_SPECIALIST_LABEL + (MAX_MULTI_SPECIALISTS - 1) * len(" + ")
+
+
 class Routing(StrictModel):
     mode: Literal["auto"] = "auto"
     action: Literal["direct", "multi", "clarify", "fallback"] | None = None
     target_agent_id: str = Field(min_length=1, max_length=64)
-    target_label: str = Field(min_length=1, max_length=256)
-    target_agent_ids: list[str] | None = Field(default=None, min_length=2, max_length=3)
-    target_labels: list[str] | None = Field(default=None, min_length=2, max_length=3)
+    target_label: str = Field(min_length=1, max_length=MAX_ROUTING_LABEL)
+    target_agent_ids: list[str] | None = Field(default=None, min_length=2, max_length=MAX_MULTI_SPECIALISTS)
+    target_labels: list[str] | None = Field(default=None, min_length=2, max_length=MAX_MULTI_SPECIALISTS)
     fallback: bool
     triage_ms: int = Field(ge=0)
 
 
 class SpecialistTiming(StrictModel):
     id: str = Field(min_length=1, max_length=64)
-    label: str = Field(min_length=1, max_length=128)
+    label: str = Field(min_length=1, max_length=MAX_SPECIALIST_LABEL)
     elapsed_ms: int = Field(ge=0)
     status: Literal["completed", "failed", "incomplete"]
 
@@ -93,7 +98,7 @@ class TurnTimings(StrictModel):
     total_ms: int = Field(ge=0)
     triage_ms: int | None = Field(default=None, ge=0)
     specialist_ms: int | None = Field(default=None, ge=0)
-    specialists: list[SpecialistTiming] | None = Field(default=None, min_length=1, max_length=3)
+    specialists: list[SpecialistTiming] | None = Field(default=None, min_length=1, max_length=MAX_MULTI_SPECIALISTS)
 
 
 class Source(StrictModel):
@@ -243,8 +248,9 @@ RETIRED_AGENT_REPLACEMENTS = {"field-ops-copilot": "purchasing-order-assistant"}
 class ConversationHistory:
     """Explicitly saved chat conversations under /api/conversations (owner-scoped when Entra sign-in is enabled)."""
 
-    def __init__(self, settings, registry, store, created_agents=None):
+    def __init__(self, settings, registry, store, created_agents=None, availability=None):
         self.settings, self.registry, self.store, self.created_agents = settings, registry, store, created_agents
+        self.availability = availability
         self.gate = RateGate(60, 4)
         self.router = APIRouter()
         self.router.add_api_route("/api/conversations", self.conversations, methods=["GET", "POST"])
@@ -268,6 +274,8 @@ class ConversationHistory:
             return {"id": AUTO_AGENT_ID, "auto": True}
         if identifier == DESIGNER_ID and self.settings.library_preview_enabled:
             return preview_agent(identifier)
+        if self.availability and LINKED_ID.fullmatch(identifier):
+            return (await self.availability.history_agents()).get(identifier)
         if allow_retired and identifier in RETIRED_AGENT_REPLACEMENTS and RETIRED_AGENT_REPLACEMENTS[identifier] in self.registry:
             return {"id": identifier, "retired": True}
         return await self.created_agents.resolve_agent(identifier) if self.created_agents is not None else None
@@ -350,6 +358,8 @@ class ConversationHistory:
             identifiers.append(DESIGNER_ID)
         if self.created_agents is not None:
             identifiers.extend(await self.created_agents.ready_ids())
+        if self.availability:
+            identifiers.extend(await self.availability.history_agents())
         for retired_id in self._visible_retired_ids():
             if retired_id not in identifiers:
                 identifiers.append(retired_id)
@@ -392,6 +402,8 @@ class ConversationHistory:
                     for document in await self.created_agents.records()
                     if document["status"] == "ready"
                 })
+            if self.availability:
+                catalog.update({key: item["agent"] for key, item in (await self.availability.history_agents()).items()})
             if any(
                 not self._valid_auto_turn(turn, catalog)
                 for turn in conversation.turns
@@ -433,5 +445,5 @@ class ConversationHistory:
         return {"id": saved["id"], "_etag": saved["_etag"], "updated_at": saved["updated_at"]}
 
 
-def history_router(settings, registry, store, created_agents=None):
-    return ConversationHistory(settings, registry, store, created_agents).router
+def history_router(settings, registry, store, created_agents=None, availability=None):
+    return ConversationHistory(settings, registry, store, created_agents, availability).router

@@ -88,6 +88,10 @@ def describe_version(version, *, with_instructions=False):
     if kind == "prompt" and with_instructions:
         instructions = _field(definition, "instructions")
         described["instructions"] = instructions if isinstance(instructions, str) and instructions.strip() else None
+    tool_types = (str(_field(tool, key) or "").lower()
+                  for tool in _field(definition, "tools") or () for key in ("type", "kind"))
+    if any("agent" in tool_type or tool_type == "a2a" for tool_type in tool_types):
+        described["delegates"] = True
     definitions = evaluators.tool_definitions(_field(definition, "tools"))
     if definitions:
         # Names, descriptions and parameter schemas only, for the quality evaluators' Tool Call Accuracy.

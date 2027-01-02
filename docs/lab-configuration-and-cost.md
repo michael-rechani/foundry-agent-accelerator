@@ -38,7 +38,8 @@ existing deployments.
 | Source inside a spec-card ready-to-deploy agent file | [`basic_agent_source`](../workbench/basic_agent_source), a vendored copy of [`basic-responses-agent`](../hosted-agents/basic-responses-agent), packaged by [`agent_bundle.py`](../workbench/agent_bundle.py) | Reviewed source change and Lab rollout. Files already downloaded don't change. The download makes no model call and sends nothing to Foundry. |
 | Creation enablement, model, and operator-key verifier | Optional Lab Terraform inputs or server environment | Operator-managed rollout. You can't edit these in the browser. |
 | Display name, description, getting-started guide, and starters | [`agents.json`](../workbench/agents.json) | Rebuild and redeploy the Lab. No agent publication is needed. |
-| Foundry endpoint name and expected specialist receipts | `agent` and `tools` in [`agents.json`](../workbench/agents.json) | Rebuild and redeploy the Lab to point at a separately published, tested configuration. |
+| Built-in Foundry endpoint name and expected specialist receipts | `agent` and `tools` in [`agents.json`](../workbench/agents.json) | Rebuild and redeploy the Lab to point at a separately published, tested configuration. |
+| Linked Foundry versions | The operator's [Quick Check and Chat approval](lab-evaluations.md#add-a-tested-version-to-chat) in this project | No catalog edit or redeployment. The link pins one version. Auto-Route requires separate consent. |
 | Optional custom coordinator instructions and real tools | Selected [coordinator profile](reference/agent-profiles.md), when an operator deploys a custom coordinator instead of the live Lab's **Auto-Route** | Publish and test a new coordinator version. Editing the Lab catalog doesn't change runtime tools. |
 | Specialist instructions | Flagship template JSON under [`workbench/agent_templates/agents/`](../workbench/agent_templates/agents) or [`basic-responses-agent/instructions.md`](../hosted-agents/basic-responses-agent/instructions.md), plus deployment configuration | Publish and test a new agent version. |
 | Visible entries, default agent, and title | Lab Terraform inputs below. Local equivalents are `WORKBENCH_*` environment settings | Reviewed Lab rollout, or restart the local server. |
@@ -63,9 +64,9 @@ map aligned with the deployed profile. It isn't a second runtime tool registry.
 | `daily_turns_per_caller` (`WORKBENCH_DAILY_TURNS_PER_CALLER`) and `daily_turns_per_lab` (`WORKBENCH_DAILY_TURNS_PER_LAB`) | The most model turns one caller, and the whole Lab, can use in a UTC day. Unset uses the default: 200 per caller and 1,000 per Lab. `0` means unlimited. Use a whole number from 0 to 1,000,000. Terraform always sets both, so its defaults are the same. See [Daily limits and the pause switch](#daily-limits-and-the-pause-switch). |
 | `lab_paused` (`WORKBENCH_PAUSED`) | `true` pauses the Lab: it refuses new model turns and voice sessions and still serves its pages and saved chats. Unset or `false` leaves the Lab running. Any other value stops the Lab from starting. See [Daily limits and the pause switch](#daily-limits-and-the-pause-switch). |
 
-Rebuild the image after registry changes. Terraform title, default, and
+Rebuild the image after changes to `agents.json`. Terraform title, default, and
 visibility changes update the container environment settings through the
-reviewed rollout. The UI has no administrative editor.
+reviewed rollout. Operators can change [Chat availability](lab-conversations.md#choose-which-agents-can-answer-in-chat) in **Browse agents**.
 
 ## Storage and cost
 
@@ -80,6 +81,7 @@ only. It uses the existing private Cosmos endpoint and no account keys.
 | Cosmos DB container | 400 RU/s dedicated throughput and default 30-day TTL. |
 | Indexing | Review support adds a record-type index alongside agent ID and update time. Apply this additive index before deploying the review-enabled image. Transcript and evidence bodies aren't indexed. Listing created agents filters on the project, which isn't indexed yet, so Cosmos DB reads every created-agent record to answer it and its request-unit cost grows with total usage. Set `index_project_path = true` in the Lab's variables to index `/project/?`. It's off by default because it changes a shared container: Cosmos DB reindexes online with no downtime, and the one-time reindex uses some of the 400 RU/s ([index issue](https://github.com/michael-rechani/foundry-agent-accelerator/issues/188)). The dev Lab turned it on in October 2026: the plan was 0 to add, 1 to change, 0 to destroy, it only added `/project/?`, and the next plan showed no changes. Measured there on 3 Oct 2026 with 52 test records, all removed afterward: the created-agent query cost 3.12 RU with 0, 5, 20 and 50 other-project records, while the same query filtered on an unindexed field grew from 2.95 to 4.92 RU. |
 | Lists and reads | Chat and review lists are paged in batches of 20. Point reads load a selected record. |
+| Chat availability | One shared record per project keeps enabled IDs and version links, including the tested deployment, run ID and routing choices. It contains no prompts, instructions or tool credentials and has no expiry. Disabling a link retains its identity for saved chats and clears its routing consent. |
 | Created-agent records | They use the existing record-type index and override TTL, because a billable runtime must not lose its registry entry by expiry. Confirmed deletion removes the saved name and instructions and keeps a minimal idempotency tombstone. See [Publication, recovery, and deletion](agent-creation.md#publication-recovery-and-deletion). |
 
 > [!WARNING]
@@ -426,6 +428,9 @@ How the Lab counts a model request:
   global caps apply to it. Set an override only after verifying that agent's active
   hosted version uses that deployment; it doesn't change the hosted version. The
   server equivalent is the JSON object `WORKBENCH_PREBUILT_AGENT_MODELS`.
+- A linked version uses the deployment recorded by its Quick Check for the
+  per-model budget. The Lab checks that deployment again before each turn.
+  Tool fees, container compute and unreported model calls aren't included.
 - A document-review run is budgeted the same way when it starts or resumes. It uses the
   largest token estimate of any template, because a review isn't tied to one. A run the
   budget refuses answers `busy` before any model call and counts toward nothing.

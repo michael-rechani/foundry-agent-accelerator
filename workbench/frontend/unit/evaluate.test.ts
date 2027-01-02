@@ -324,6 +324,34 @@ describe('evaluate parsing', () => {
     assert.equal(run.error, '')
   })
 
+  it('binds a Chat candidate to the exact Foundry name and version', () => {
+    const chatCandidate = {
+      id: 'linked-0123456789abcdef01234567',
+      label: 'claims v2.1',
+      canAutoRoute: false,
+    }
+    const run = {
+      runId: 'r',
+      agent: 'foundry:claims@2.1',
+      state: 'done',
+      chatCandidate,
+    }
+    assert.deepEqual(parseRun(run).chatCandidate, chatCandidate)
+    for (const other of [
+      'claims@2.1',
+      'foundry:claims@2',
+      'foundry:claims',
+      'foundry:other@2.1',
+    ])
+      assert.throws(() => parseRun({ ...run, agent: other }), /cannot read/)
+    for (const invalid of [{ id: 'claims' }, { canAutoRoute: 'true' }])
+      assert.throws(
+        () =>
+          parseRun({ ...run, chatCandidate: { ...chatCandidate, ...invalid } }),
+        /cannot read/,
+      )
+  })
+
   it('reads the error and the stop note the Lab sends', () => {
     const run = parseRun({
       runId: 'r',

@@ -160,12 +160,13 @@ def health_router(settings: Settings, dependencies: DependencyMonitor, agents, d
 
     @router.get("/api/config")
     async def configuration(request: Request):
-        enabled = await availability.snapshot(request)
+        enabled, links = await availability.snapshot(request)
         return {"mode": settings.mode, "title": settings.title,
             "agents": [{key: value for key, value in agent.items() if key != "model"} for agent in agents],
             "default_agent": default_agent,
             "auto_route": auto_route_config(enabled or {}),
-            **({"agent_availability": availability.capability(request, enabled)} if settings.mode == "private" else {}),
+            **({"agent_availability": availability.capability(request, enabled, links)}
+               if settings.mode == "private" else {}),
             "max_characters": MAX_CHARACTERS, "max_request_bytes": MAX_REQUEST_BYTES,
             "max_history_turns": MAX_HISTORY_TURNS,
             "review_timeout_ms": round(settings.timeout * 1000) + 10000,
@@ -193,7 +194,11 @@ def health_router(settings: Settings, dependencies: DependencyMonitor, agents, d
     return router
 
 
-def availability_router(availability: AgentAvailability) -> APIRouter:
+def availability_router(availability: AgentAvailability, evaluations) -> APIRouter:
     router = APIRouter()
-    router.add_api_route("/api/agent-availability/{agent_id}", availability.update, methods=["PUT"])
+
+    @router.put("/api/agent-availability/{agent_id}")
+    async def update(request: Request, agent_id: str):
+        return await availability.update(request, agent_id, evaluations)
+
     return router

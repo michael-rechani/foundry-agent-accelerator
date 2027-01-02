@@ -107,6 +107,7 @@ export type RunBody = {
   stopReason?: string
   message?: string
   report?: unknown
+  chatCandidate?: EvaluateRun['chatCandidate']
   error?: { code: string; message: string } | null
   keepText?: boolean
   repeats?: number

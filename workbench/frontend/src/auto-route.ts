@@ -2,7 +2,13 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 
 import { clarifyFollowUps } from './follow-ups.ts'
-import type { Agent, AutoRouteCapability, Config } from './workspace-config.ts'
+import { isLinkedAgentId } from './foundry-links.ts'
+import type {
+  Agent,
+  AutoRouteCapability,
+  Config,
+  LinkedAgent,
+} from './workspace-config.ts'
 
 export const AUTO_AGENT_ID = 'auto'
 export const AUTO_ROUTE_DESCRIPTION =
@@ -33,6 +39,7 @@ const exampleTasks = new Map([
 export function validAutoRoute(
   value: unknown,
   agentIds: Set<string>,
+  links: LinkedAgent[] = [],
 ): value is AutoRouteCapability | undefined {
   if (value === undefined) return true
   if (!isRecord(value)) return false
@@ -49,6 +56,10 @@ export function validAutoRoute(
     !Array.isArray(targets) ||
     !targets.every(
       (target) => typeof target === 'string' && agentIds.has(target),
+    ) ||
+    links.some(
+      (link) =>
+        targets.includes(link.id) !== (enabled && link.include_in_auto_route),
     )
   ) {
     return false
@@ -128,7 +139,9 @@ export function buildAutoRouteAgent(
   if (specialists.length < 2 || specialists.length !== targetSet.size)
     return undefined
 
-  const builtIns = specialists.filter((item) => !item.id.startsWith('created-'))
+  const builtIns = specialists.filter(
+    (item) => !item.id.startsWith('created-') && !isLinkedAgentId(item.id),
+  )
   const routingExample = builtIns
     .map((item) => exampleTasks.get(item.id))
     .filter(Boolean)

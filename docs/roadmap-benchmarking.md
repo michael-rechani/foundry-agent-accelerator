@@ -8,14 +8,15 @@ not a description of what ships today. Progress is tracked in
 
 ## What ships now
 
-Repository baseline: `82ef825a` (31 December 2026). This describes source,
-not the version deployed in any particular subscription. The
+This describes the source in this checkout, not the version deployed in any
+particular subscription. The
 [first comparison checklist](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1045)
 separates product work from live acceptance.
 
 | Area | Current behavior |
 | --- | --- |
 | Connect and run | Benchmarks discovers agents and pinned versions in the configured Foundry project. Lab and CLI Quick Checks share benchmark-core code. Optional private Cosmos storage checkpoints Lab runs and preserves partial results on interruption; saved suites are versioned and expire. |
+| From Quick Check to Chat | In a private Lab, an operator can [link a passing version to shared Chat](demos.md#from-quick-check-to-chat) without publishing it. Auto-Route needs separate approval. Quick Checks are indicative, not comparable Benchmark runs. |
 | Results and comparison | Results, Trends, and Compare report checked outcomes, latency, and estimated costs, including cost per passed task where measured. Compare matches runs on the same saved test set, shows the verdict and evidence first, and supports test-level inspection. |
 | Sharing and quality | Saved scorecards and comparisons offer redacted exports and presentation views. Optional Foundry quality scores count toward the run's estimate and cap; they aren't part of the deterministic Compare verdict. Kept answer text is opt-in, owner-only, and never stored in the scorecard. |
 | Router cost | [#992](https://github.com/michael-rechani/foundry-agent-accelerator/issues/992) bounds reservations using a verified candidate list. The setting needs [platform and Lab rollout checks](lab-release-and-rollback.md#release-a-change-that-also-needs-terraform); without it the Lab uses the full price list. This is distinct from [#985's recorded v8 checks](https://github.com/michael-rechani/foundry-agent-accelerator/issues/985#issuecomment-8203643717), which priced individual calls using reported models and tokens. Neither is a bill. |
@@ -23,7 +24,9 @@ separates product work from live acceptance.
 
 Completed slices in the tracker: S2–S7, S9, S10 and S13–S18. S1 and S8 are built
 but still need a live check. S11 and S12 need roles or identities that haven't
-been approved.
+been approved. The scripted Chat rehearsal doesn't verify [live version pinning](https://github.com/michael-rechani/foundry-agent-accelerator/issues/895),
+[fresh sign-in to a shared comparison](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1031)
+or [who can read trace content](https://github.com/michael-rechani/foundry-agent-accelerator/issues/856).
 
 ## Original planning snapshot
 

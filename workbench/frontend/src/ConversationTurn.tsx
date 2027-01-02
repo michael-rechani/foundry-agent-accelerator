@@ -28,6 +28,7 @@ import {
   receiptState,
   turnActivitySummary,
   turnTimingsSummary,
+  usesLinkedAgent,
   type ReceiptState,
 } from './answer-steps'
 import { routingPillText } from './auto-route'
@@ -159,10 +160,16 @@ function AnswerSteps({
           </small>
         </li>
       </ol>
-      {turn.result.receipts.length === 0 && (
+      {usesLinkedAgent(turn) ? (
         <p className="answer-steps-note">
-          Answered directly with no extra lookups.
+          The Lab can’t verify tool calls made by linked Foundry agents.
         </p>
+      ) : (
+        turn.result.receipts.length === 0 && (
+          <p className="answer-steps-note">
+            Answered directly with no extra lookups.
+          </p>
+        )
       )}
       {timingsSummary && (
         <p className="answer-timings" aria-label="Turn stage timings">
@@ -630,7 +637,7 @@ export function ConversationTurn({
                 <Activity size={14} aria-hidden="true" /> Execution details
                 <span>
                   {turn.result.receipts.length === 0
-                    ? 'No tool calls'
+                    ? 'No Lab receipts'
                     : `${turn.result.receipts.length} tool ${turn.result.receipts.length === 1 ? 'call' : 'calls'}`}
                 </span>
               </summary>
@@ -667,7 +674,7 @@ export function ConversationTurn({
                   </div>
                 ))
               ) : (
-                <p>No tool calls were recorded for this answer.</p>
+                <p>The Lab recorded no tool calls for this answer.</p>
               )}
             </details>
           </details>

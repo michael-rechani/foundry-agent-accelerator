@@ -149,6 +149,69 @@ class FoundryDiscoveryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "agent_session_id": "session-1", "status": status, "version_indicator": {"agent_version": pinned}})
         self.project.agents.delete_session = AsyncMock()
 
+    async def test_linked_hosted_chat_never_warms_reuses_or_streams_an_unverified_session(self):
+        agent = {"agent": "travel@2", "foundry_target": "foundry:travel@2", "agent_kind": "hosted",
+                 "model": "gpt-4.1-mini", "include_in_auto_route": False}
+        self.hosted_session()
+        self.project.agents.list_versions.side_effect = lambda **_: pages([version("2", "hosted", model=agent["model"])])
+        self.project.agents.get = AsyncMock(return_value={"versions": {"latest": {"version": "2"}}})
+        client = self.project.get_openai_client.return_value
+        response = SimpleNamespace(status="completed", output_text="Verified", model=agent["model"],
+                                   output=[], incomplete_details=None, model_extra={"agent_session_id": "session-1"})
+        client.responses.create = AsyncMock(return_value=response)
+        events = AsyncMock()
+        history = [{"role": "user", "content": "Travel to Berlin?"}, {"role": "assistant", "content": "When?"},
+                   {"role": "user", "content": "In April."}]
+        self.assertEqual(self.gateway.warm_session(agent, "thread"), "skipped")
+        reply = await self.gateway.review(agent, history, thread="thread", on_event=events)
+        self.assertEqual(reply, ("completed", "Verified", []))
+        self.assertIn("Travel to Berlin?", client.responses.create.await_args.kwargs["input"])
+        self.assertIn("In April.", client.responses.create.await_args.kwargs["input"])
+        self.assertEqual(client.responses.create.await_args.kwargs["extra_body"], {"agent_session_id": "session-1"})
+        self.project.agents.delete_session.assert_awaited_once_with("travel", "session-1")
+        events.assert_awaited_once_with({"type": "delta", "text": "Verified"})
+        events.reset_mock()
+        response.model_extra = {}
+        with self.assertRaises(HostedVersionUnverified):
+            await self.gateway.review(agent, history, thread="thread", on_event=events)
+        events.assert_not_awaited()
+        self.assertEqual(self.project.agents.delete_session.await_count, 2)
+        self.assertFalse(self.gateway._sessions)
+        self.project.agents.get.return_value = {"versions": {"latest": {"version": "3"}}}
+        with self.assertRaisesRegex(FoundryDiscoveryError, "foundry_version_unrouted"):
+            await self.gateway.review(agent, "Next", thread="thread")
+        self.assertEqual(self.project.agents.create_session.await_count, 2)
+
+    async def test_linked_prompt_chat_pins_every_turn_and_does_not_follow_latest_or_cached_discovery(self):
+        agent = {"agent": "travel@2", "foundry_target": "foundry:travel@2", "agent_kind": "prompt",
+                 "model": "gpt-4.1-mini", "include_in_auto_route": True}
+        previous, latest = (version(number, model=agent["model"]) for number in ("2", "3"))
+        self.project.agents.list_versions.side_effect = [pages([previous]), pages([latest, previous]), pages([latest])]
+        await self.gateway.list_agent_versions("travel")
+        history = [{"role": "user", "content": "Trip?"}, {"role": "assistant", "content": "When?"},
+                   {"role": "user", "content": "Today"}]
+
+        async def reply():
+            yield SimpleNamespace(type="response.output_text.delta", delta="OK")
+            yield SimpleNamespace(type="response.completed", response=SimpleNamespace(
+                status="completed", output_text="OK", model="gpt-4.1-mini", output=[], incomplete_details=None,
+                usage={"input_tokens": 30, "output_tokens": 10, "total_tokens": 40}))
+
+        client = self.project.get_openai_client.return_value
+        client.responses.create = AsyncMock(return_value=reply())
+        events, usage = AsyncMock(), []
+        result = await self.gateway.review(agent, history, thread="thread", usage=usage, on_event=events)
+        self.assertEqual(result, ("completed", "OK", []))
+        events.assert_awaited_once_with({"type": "delta", "text": "OK"})
+        self.assertEqual(usage[0]["input_tokens"], 30)
+        self.assertNotIn("agent_name", self.project.get_openai_client.call_args.kwargs)
+        client.responses.create.assert_awaited_once_with(
+            input=history, store=False, stream=True, max_output_tokens=4096,
+            extra_body={"agent_reference": {"type": "agent_reference", "name": "travel", "version": "2"}})
+        with self.assertRaisesRegex(FoundryDiscoveryError, "foundry_agent_missing"):
+            await self.gateway.review(agent, "Next")
+        client.responses.create.assert_awaited_once()
+
     async def test_hosted_quick_check_uses_a_session_pinned_to_the_version_and_deletes_it(self):
         self.hosted_session()
         requests = []

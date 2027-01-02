@@ -15,17 +15,20 @@ safety boundaries. For cross-sector mapping and customization rules, see the
 | [Finance & Billing](#finance-and-contract-control) | **Browse agents** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed, `$0.00` remainder), separates `Net 15`/auto-renewal conflicts, routes approvals. |
 | [Document Assistant](#form-field-extraction) | **Browse agents** > **Document Assistant** (Native Foundry Prompt Agent, zero tools) | Cites Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
 | [Purchasing & Orders](#purchasing-and-orders) | **Browse agents** > **Purchasing & Orders** (Hosted, MCP-backed, **Chat** & **Voice**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
+| [From Quick Check to Chat](#from-quick-check-to-chat) | **Chat > Import an agent > Already in Foundry** | Test an older version, open it directly, then show what changes with separate Auto-Route approval. |
 | [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Agents** > **Design** (`/#build`) or **Quick start** (`/#create`) | Test a draft before publishing. Publication requires cost confirmation and operator authorization. Find the resulting agent under **Published** (`/#created`). |
 
-With two or more enabled standalone specialists, **Chat** opens on
+With two or more standalone specialists eligible for routing, **Chat** opens on
 **Auto-Route**. Start with a question or use one of the shortcuts:
 
 - **Try Auto-Route** loads a sample. With Customer Support and Finance &
   Billing enabled, it pairs a stalled export with a billing dispute.
 - **Built-in examples** loads a task for one enabled built-in agent without
   switching off routing. After sending, check which agent actually answered.
-- **Import an agent** opens a supported export in **Design** when available.
-  Review it, then choose **Test draft** or **Try a message**.
+- **Import an agent** > **From a file** opens an instructions-only draft in
+  **Design**. **Already in Foundry** opens the connected project's version
+  picker for a [Quick Check](lab-evaluations.md#add-a-tested-version-to-chat).
+  Neither choice runs a test automatically.
 
 Loading a sample and importing a draft make no model calls. Agree on costs
 before sending a message (even a greeting) or running a test.
@@ -36,8 +39,10 @@ before sending a message (even a greeting) or running a test.
 ## Pre-demo check and access
 
 > [!IMPORTANT]
-> Use supplied example data only. The Lab never connects to live
-> customer systems, Microsoft 365, or external business actions. Without sign-in
+> Use supplied example data only. The supplied demo agents don't act on live
+> customer systems or Microsoft 365. Other Foundry agents can run their own
+> tools. Check which agents are included in Auto-Route before the demo, or
+> select a built-in directly. Without sign-in
 > (`entra_auth_enabled = false`), saved chats are shared across Lab users; with
 > Microsoft Entra ID sign-in (the Terraform default), saved chats and reviews are scoped per
 > signed-in user.
@@ -63,6 +68,62 @@ Key bookmarks: `/#library` (**Browse agents**), `/#chat` (**Chat** > **Conversat
 (**Troubleshoot** — live Foundry/Cosmos/MCP health probes and the architecture
 explorer, also standalone on
 [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/architecture/)).
+
+## From Quick Check to Chat
+
+**Rehearse without Azure.** Follow the [frontend setup](../workbench/frontend/README.md#run-local-checks)
+and run `npm run test:e2e` from `workbench/frontend`. The browser uses a real
+Lab backend with a scripted project. It selects `claims` v2 while v3 is latest,
+asks `What is missing from this claim?` and checks for `claims v2`. The direct
+draft (`Which receipt is missing?`) and the opted-in Auto-Route question
+(`Check this claim receipt.`) both receive `Scripted reply from claims v2.`
+The reply names the version actually requested. The routing decision and
+token counts are simulated, not live evidence.
+
+**Live alternative.** This is separate from the timed demos below. Use a
+private Lab with evaluations enabled, shared storage and an operator who can
+manage Chat. Use synthetic data only: Foundry tracing may capture content
+even when the Lab report omits it. Agree on costs before each live step.
+
+1. **Start in Chat.** With two approved built-ins eligible for Auto-Route,
+   show an editable example without sending it. Replace it with a harmless
+   draft. Open **Import an agent**. **From a file**, when available, reads
+   instructions into Design, not the file's code or connections. Choose
+   **Already in Foundry** to test a deployed version instead.
+2. **Pin an older version.** Choose an approved, priced Prompt agent with
+   no tools and a non-latest **Pinned version**. In **Configure**, enter one
+   question, asked once. Put a phrase unique to that version's expected
+   reply in **Words the answer must contain**, never in the question. If
+   there's no reliable marker, stop and use the rehearsal.
+3. **Review the evidence.** Choose **Continue to Run**. Check the version,
+   estimate, cap and remaining turns. Leave optional scoring and text
+   retention off. Only with approval, **Start Quick Check**. Confirm the
+   version, **Answer contains** pass, reply time and estimated token cost.
+   Stop on a failed check, missing evidence or a partial reply. A pass under
+   **Indicative result** means one reply contained the expected phrase.
+   It doesn't establish correctness or authorize a release.
+4. **Share only with approval.** The operator who ran the check can
+   [add that version to Chat](lab-evaluations.md#add-a-tested-version-to-chat)
+   for everyone in the Lab. Leave **Include in Auto-Route** unchecked.
+   **Open** the version in Chat and show the unsent draft. With approval for
+   a direct turn, send it and check the version and reply marker. Save the
+   sample only with permission for the stated history scope.
+5. **Show routing separately.** Only with permission to receive messages
+   from users who didn't select it, choose **Agents > Browse > Include in
+   Auto-Route** for that version. In a new Auto-Route chat, send one approved
+   task for that specialist. Check **Routed to** and the reply marker. A
+   clarification, fallback or different agent isn't a successful routing demo.
+6. **Hand control back.** In [Browse](lab-conversations.md#choose-which-agents-can-answer-in-chat),
+   **Remove from Auto-Route** keeps direct Chat. **Disable** stops new turns
+   and clears routing consent. Reopen the saved sample if available: it's
+   still readable. **Enable** restores direct Chat only. Leave the demo link
+   disabled unless the operator approved continued use.
+
+**For a comparison**, use two existing [matched Benchmark runs](lab-evaluations.md#compare-selected-runs),
+not the Quick Check. In **Benchmarks > Compare**, choose a baseline and
+candidate, open **Side by side**, pick a test and repeat, then **Copy link**.
+Have an authorized colleague sign in from a fresh browser and confirm the
+same runs, test and repeat. The link grants no access and contains no replies.
 
 <a id="a-short-demonstration"></a>
 

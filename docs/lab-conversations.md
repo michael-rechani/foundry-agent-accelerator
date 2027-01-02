@@ -35,7 +35,7 @@ keep working. Unknown bookmarks (`/#agents`, `/#demos`, `/#reviews`,
 `/#projects`, `/#addons`, and `/#review-...`) fall back gracefully to **Chat**.
 Entering a view never publishes anything or invokes a model.
 
-When at least two standalone specialists are enabled, Chat starts on
+When at least two standalone specialists are eligible for routing, Chat starts on
 **Auto-Route**. Say hello, ask how routing works, or describe a task. You
 don't have to pick an agent. To talk to one directly, choose it in the
 header. To see a sample or bring your own agent, use the
@@ -53,7 +53,7 @@ don't survive a reload.
 | UI label | What it does | Important limits |
 | --- | --- | --- |
 | **Benchmarks** (`/#benchmarks/run`, **Results**, **Compare**, **Trends**) | Set up an evaluation, read scorecards, compare saved runs, and see history. In the sidebar's **Benchmarks** section; unfolding it doesn't leave your page. | When running is disabled, an early notice links to the read-only reference reports in [Experiments](experiments.md). Starting a run is separately gated and cost-capped. |
-| **Agents > Browse** (`/#library`) | Lists built-in and Lab-published agents, with **Auto-Route** when eligible. Choose **Chat** to talk to an agent or **Customize** for an editable copy when available. **More actions** holds examples, **Voice**, and **Evaluate** where supported. Operators can enable or disable Chat for each deployed agent. | Catalog availability isn't measured runtime health. Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically. |
+| **Agents > Browse** (`/#library`) | Lists built-in agents, Lab publications and linked Foundry versions, with **Auto-Route** when eligible. Choose **Chat** to talk to an agent or **Customize** for an editable copy of a built-in. **More actions** holds examples, **Voice**, and **Evaluate** where supported. Operators control Chat availability and routing for linked versions. | Catalog availability isn't measured runtime health. Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically. |
 | **Chat** (`/#chat`) and **Voice Live** (`/#voice`) | **Chat** is a sidebar group with **Conversation** and **Voice Live**. When history is on, the three latest saved chats appear in it. **Chat** and **Voice Live** can also be opened from the library's **Chat** and **Voice** actions, and show a **Chat** \| **Voice Live** switch. | Same limits as the library: samples are never sent automatically. |
 | **Auto-Route** | Selected for new chats when available. It can reply in chat (`clarify`), route to one specialist (`direct`), or coordinate 2–3 in parallel with separate answers and combined receipts (`multi`). | The triage model sees up to 400 characters from your latest message, not the full conversation. Include the task and key details in that message. Triage timeouts or errors fall back to an enabled specialist. |
 | **Agents > Design** (`/#build`) | Describe a task and refine it through conversation. The [Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix) shows revisions, draft testing, bundle import/export, and **Review & publish** when available. | In a connected Lab, messages and tests may incur model costs. **Test draft** runs cases for matched templates; **Try a message** tests prompt-only instructions. Neither publishes. Publication requires authorization and separate cost confirmation. |
@@ -78,12 +78,13 @@ don't survive a reload.
 | **Document Assistant** (`document-intake`) | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`, no container), visible flagship. | Grounded policy/document Q&A and verbatim field extraction with exact citations, explicit blank (`null`) missing values, and zero external tools. |
 | **Purchasing & Orders** (`purchasing-order-assistant`) | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`), visible flagship. | Chat + **Voice Live** purchasing & order checks with local/MCP catalog, quote, and budget math, anti-split-order blocks, 3-quote bid checks, and `UNSENT DRAFT` purchase requests. |
 | Ready created agents | Listed under **Agents** > **Published agents** (`/#created`) and in **Browse agents**. | An operator can enable the ready Hosted or native Foundry Prompt Agent for **Chat**. |
+| Linked Foundry versions | A released Prompt or hosted version from the connected project, listed by name and version in **Browse agents**. | [Add a tested version to Chat](lab-evaluations.md#add-a-tested-version-to-chat) without publishing. **Evaluate** selects that exact version. |
 
 Prebuilt flagship agents and Lab-published agents are distinguished in the
 catalog and under **Developer setup details**, which shows unchanged catalog
 IDs, runtime names, expected tool bindings, and configuration sources (including
-optional coordinator profiles if an operator configures one). If agent creation
-isn't turned on, the Lab offers only the existing prebuilt agents.
+optional coordinator profiles if an operator configures one). Linking an
+existing version requires Chat management permission, not agent creation.
 
 #### Choose which agents can answer in Chat
 
@@ -91,15 +92,21 @@ isn't turned on, the Lab offers only the existing prebuilt agents.
    a ready agent published in the Lab. A private Lab starts with both disabled
    until an operator enables them. A publication becoming ready doesn't enable
    it automatically.
-2. With at least two enabled standalone agents, new chats start on
+2. For a linked version, **Direct Chat only** is the default. Choose
+   **Include in Auto-Route** only if the version may receive messages even
+   when a user doesn't select it. **Remove from Auto-Route** keeps direct Chat
+   available. Neither routing nor its fallback uses a direct-only link.
+3. With at least two eligible standalone agents, new chats start on
    **Auto-Route**. Otherwise, Chat uses the configured default if enabled,
    then the first enabled agent. If none are enabled, Chat explains how to
    get started. An untouched chat follows availability changes; choosing an
    agent or starting a draft keeps that selection. Agents with their own
    tools qualify, but coordinators that delegate to other agents don't.
-3. Choose **Disable for Chat** to remove an agent from the chooser, routing,
-   and fallback for new turns. Previously admitted turns may finish. Saved
-   conversations and the underlying Foundry deployment are unchanged.
+4. Choose **Disable** to remove an agent from the chooser, routing and
+   fallback for new turns. Previously admitted turns may finish. Saved
+   conversations remain readable. Disabling a link clears its routing
+   consent; **Enable** checks the version again and restores direct Chat
+   only. Neither operation changes the Foundry deployment.
 
 The Lab stores the shared settings in the existing Cosmos DB container, scoped
 to its Foundry project, without the 30-day conversation expiry. The existing
@@ -131,7 +138,9 @@ coordinator profile), its heading also shows a short **Asked ...** or
 step shows the time and reported token usage. A confirmed step only shows that
 the expected target was called. It doesn't prove the findings are correct. Check
 response execution details and receipts, because stored receipts aren't
-reverified.
+reverified. **Linked Foundry agents** keep their own tools, which can take
+real actions. The Lab can't verify those calls, even in a combined reply
+with receipts from other specialists. No Lab receipts doesn't mean no tools ran.
 
 ### Starters and guidance
 
@@ -139,7 +148,7 @@ reverified.
 | --- | --- |
 | **Try Auto-Route** | Loads an editable routing example. With two supported built-ins, it combines two tasks so you can see which specialists answer. |
 | **Built-in examples** | Shows an example for each eligible built-in agent. Choosing one fills the message box and keeps **Auto-Route** selected. |
-| **Import an agent** | When Design is available, open a `.agent-bundle.zip` or `.foundry-agent.json` as a draft. You can also drop it on the Auto-Route message box. [Test the draft](agent-creation.md#test-a-draft-before-you-create-it) separately. Import runs no code from the file and publishes nothing. |
+| **Import an agent** | **From a file** opens [an instructions-only draft](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix) in Design. **Already in Foundry** opens [Quick Check](lab-evaluations.md#add-a-tested-version-to-chat) in a private Lab with evaluations enabled. Only available sources appear. Neither choice publishes or sends a message. |
 | **Choose agent** | On the single-agent start screen, opens **Browse agents**. You can also open **Agents > Browse** from the sidebar. |
 | **Load example prompt** | Under **More actions** in Browse, opens a new chat and fills the composer with that agent's sample input without submitting. |
 | **Help me get started** | Asks what to supply and what the selected agent will do. It doesn't explain how to create an agent. |
@@ -226,7 +235,14 @@ trail.
 | Agent session reuse | Up to 25 minutes after the last use, per chat and agent. | Follow-ups in the same chat reuse that chat's Foundry agent session, which skips the cold start of a new sandbox. Each completed turn extends the window. The browser sends a random chat ID, and the Foundry session ID stays in server memory until the window ends or the Lab restarts. A new, reopened, or continued chat starts a new session, and a failed request discards its session and deletes it in Foundry. If the reused session fails before any output appears, the Lab tries the message once more on a new session. Reuse doesn't carry history. The browser still sends the bounded conversation each turn. A reused session stays on the agent version that created it, so a newly deployed version applies to new chats or after the chat has been idle for the window. Locally, set `WORKBENCH_SESSION_REUSE_SECONDS` from 0 to 3600 (default 1500); `0` turns reuse off. Keep it under the session idle timeout the agents are published with (30 minutes). |
 | Agent session warm-up | One background call per chat and agent, up to 10 a minute. | When a chat opens on a Lab hosted agent, or you pick one, the browser asks the Lab to start that chat's Foundry session early. This makes no model call, so it costs no tokens. The first message then skips most of the cold start (about 4 to 5 seconds in our measurements) and uses the ready session. If the session is still starting, the first message waits up to 6 seconds for it. A failed warm-up changes nothing: the first message starts its own session as before. Prompt agents, previews and the Agent Designer are not warmed. Auto-route warms only its fallback agent (the first coordinator, else the first specialist), because the router picks the real agent per question. Each page opens at most 6 warm-ups in 25 minutes. A warm session that you never use expires in Foundry. Warm-up needs private mode and `WORKBENCH_SESSION_REUSE_SECONDS` above 0. Set `WORKBENCH_SESSION_WARM_ENABLED=false` to turn it off. |
 
-If Foundry rejects a hosted follow-up's structured history before any output
+**Linked versions never use warm or reused sessions.** Each turn, including
+an Auto-Route turn, checks the released version again. Prompt agents use a
+versioned reference. Hosted agents need an exclusive route and a fresh pinned
+session; the Lab waits for the response to identify that session before
+displaying text. If verification fails, the Lab doesn't retry on another
+version. The conversation still supplies its bounded history on each turn.
+
+For other hosted agents, if Foundry rejects a follow-up's structured history before any output
 appears, the Lab retries once on a fresh session with the same conversation
 as plain text. It doesn't start a third attempt if the retry also fails.
 

@@ -42,6 +42,12 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
             "request_id": "request", "agent": "customer-support-escalation-agent", "text": "Missing timestamp",
             "elapsed_ms": 1000, "receipts": []}}]}
         self.document = {**self.body, "id": self.identifier, "_etag": '"one"', "title": "Review SUP-1", "updated_at": "now"}
+        def read_item(identifier):
+            if identifier.startswith("agent-availability-"):
+                raise CosmosHttpResponseError(status_code=404)
+            return self.store.get.return_value
+
+        self.store.get.side_effect = read_item
         self.store.get.return_value = self.document
         self.store.create.side_effect = lambda document: {**document, "_etag": '"one"'}
         self.store.replace.side_effect = lambda document, etag: {**document, "_etag": '"two"'}

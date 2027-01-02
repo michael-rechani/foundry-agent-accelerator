@@ -63,11 +63,27 @@ Local preview lets you prepare and edit a setup without calling a model.
 
 ### Split-pane live Agent Canvas and bundle remix
 
-Choose **Import an agent** in Chat or drop an exported `.agent-bundle.zip`
-or `.foundry-agent.json` on the Auto-Route message box or in **Agents >
-Design** (`/#build`). The browser reads the definition locally without
-running uploaded code, calling a model, or publishing. Design asks before
-replacing your work and keeps your Chat messages, draft, and attachment.
+In Chat, choose **Import an agent** > **From a file**. If only file import
+is available, the file picker opens immediately. You can also drop an
+exported `.agent-bundle.zip` or `.foundry-agent.json` on the Auto-Route
+message box or in **Agents > Design** (`/#build`). To test an agent that
+already runs in the connected project, choose **Already in Foundry** instead
+and [Quick Check a released version](lab-evaluations.md#add-a-tested-version-to-chat).
+
+**Instructions only** means the browser reads the definition locally. It
+can show a name, description and tool labels, but it doesn't run the file's
+code or connect its tools, credentials or data sources. A matching Lab template
+can use its own built-in tools when you test. Import itself makes no model
+call and publishes nothing. Third-party packages aren't Lab bundles
+([#1060](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1060)).
+
+The importer uses nonblank `definition.instructions`, otherwise top-level
+`instructions`, from JSON or the ZIP's `manifest.json`. After trimming
+surrounding whitespace, the limit is 4,000 Unicode code points. Longer
+instructions are rejected, not shortened or replaced with a fallback.
+Design asks before replacing existing work. A rejected file leaves the
+current design intact, and your Chat messages, draft and attachment stay in
+this tab.
 
 The **Live Agent Canvas** opens beside the Design conversation for an
 imported or newly drafted blueprint. Collapse it from the header.
@@ -289,15 +305,17 @@ Creation is **disabled by default**. Complete these steps before enabling:
 > [!IMPORTANT]
 > In keyed mode, the operator key travels only over HTTPS in
 > `X-Workbench-Creation-Key` — never to the model, Cosmos, exports, or browser
-> storage. Disabling creation preserves existing ready agents; retain a valid
-> gate (verifier, Entra, or presenter mode) if you still need deletion.
+> storage. Disabling creation preserves existing ready agents. Retain a valid
+> gate (verifier, Entra, or presenter mode) to manage deletion or
+> [shared Chat availability](lab-conversations.md#choose-which-agents-can-answer-in-chat).
 
 ### Private presenter mode (no operator key)
 
-For a trusted single presenter only: **anyone reaching the Lab can create,
-resume, and delete shared agents without a key.** Requires explicit server
-opt-in (`private_presenter_mode = true` alongside `agent_creation_enabled = true`
-and `WORKBENCH_MODE=private`; cannot combine with `entra_auth_enabled = true`).
+For a trusted single presenter only: **anyone reaching the Lab can manage
+shared Chat availability and delete shared agents without a key.** Creating or
+resuming publication also requires `agent_creation_enabled = true`. Presenter
+mode requires explicit server opt-in (`private_presenter_mode = true` and
+`WORKBENCH_MODE=private`; cannot combine with `entra_auth_enabled = true`).
 Cost consent, deletion confirmation, ETags, idempotency, and agent caps still
 apply. Prefer private-only ingress; using presenter mode behind an
 IP-allowlisted Front Door requires separate explicit endpoint/duration approval.
