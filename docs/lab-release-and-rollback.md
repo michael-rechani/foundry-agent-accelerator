@@ -103,9 +103,11 @@ $target = @{
    approved sets and `WORKBENCH_LAB_EVALUATION_CAP_USD` with the prior cap.
    With an existing non-sensitive comparison, copy a link to a specific
    baseline, candidate, case and repeat. Open it in a fresh signed-out browser
-   profile and sign in. Confirm all four selections and the view survive;
-   also confirm expired requests offer sign-in rather than an unreadable
-   response ([#1031](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1031)).
+   profile and sign in. Confirm all four selections and the view survive.
+   In a tab whose session has expired, request a comparison. An empty HTTP 401
+   or a redirect should ask you to sign in again, not report an invalid
+   configuration or a missing comparison. Reopen the copied link to recover
+   the same selection after sign-in ([#1031](https://github.com/michael-rechani/foundry-agent-accelerator/issues/1031)).
    If this cannot be exercised, record **pending**, not passed. No model
    call is necessary.
 

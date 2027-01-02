@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { validAutoRoute } from './auto-route'
 import { validBenchmarkCapabilityFields } from './benchmark-models'
 import {
+  SignInExpiredError,
   validAuthMode,
   validOwner,
   validSignedInUser,
@@ -389,13 +390,17 @@ export function useWorkspaceConfig() {
           document.title = parsed.title
         }
       })
-      .catch(() => {
-        if (active)
-          setError(
-            abort.signal.aborted
-              ? 'Workspace configuration timed out.'
-              : 'Workspace configuration unavailable or invalid.',
-          )
+      .catch((problem) => {
+        if (!active) return
+        if (problem instanceof SignInExpiredError) {
+          setError(problem.message)
+          return
+        }
+        setError(
+          abort.signal.aborted
+            ? 'Workspace configuration timed out.'
+            : 'Workspace configuration unavailable or invalid.',
+        )
       })
       .finally(() => window.clearTimeout(timer))
     return () => {

@@ -4,6 +4,7 @@ import {
   type DependencyHealthSnapshot,
 } from './dependency-health'
 import type { View } from './ChatSidebar'
+import { requiresSignIn } from './entra-access'
 import { requestJson } from './request'
 
 const AUTO_REFRESH_MS = 60_000
@@ -72,7 +73,7 @@ export function useDependencyHealth(view: View, mode?: string) {
         abort.signal,
       )
         .then(({ response, data }) => {
-          if (response.type === 'opaqueredirect' || response.status === 401) {
+          if (requiresSignIn(response)) {
             const next: DependencyHealthSnapshot = {
               checkedAt: Date.now(),
               data: null,

@@ -1,5 +1,12 @@
 export type AuthMode = 'entra' | 'presenter' | 'operator_key'
 
+export class SignInExpiredError extends Error {}
+
+// Easy Auth can return an empty 401 instead of a redirect to sign-in.
+export function requiresSignIn(response: Response): boolean {
+  return response.status === 401 || response.type === 'opaqueredirect'
+}
+
 export type AgentOwner = {
   display_name: string
   principal_name: string

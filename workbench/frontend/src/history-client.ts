@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { SignInExpiredError } from './entra-access.ts'
 import { errorBody, requestJson } from './request.ts'
 
 const historyErrors: Record<string, string> = {
@@ -23,8 +24,6 @@ const ownerHistoryErrors: Record<string, string> = {
 }
 
 function historyFallbackMessage(status: number): string {
-  if (status === 401)
-    return 'Your sign-in session expired. Refresh to sign in and save — your current chat is still here.'
   if (status === 403)
     return 'The Lab security filter or your sign-in blocked saving this chat. Refresh to check your session, or simplify special characters and try again. Your current chat is still here.'
   if (status === 429)
@@ -68,6 +67,10 @@ export function useHistoryClient(
         )
       return data
     } catch (problem) {
+      if (problem instanceof SignInExpiredError)
+        throw new Error(
+          'Your sign-in session expired. Refresh to sign in and save — your current chat is still here.',
+        )
       if (abort.signal.aborted)
         throw new Error(
           ownerScoped

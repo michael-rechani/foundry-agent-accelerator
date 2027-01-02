@@ -24,6 +24,25 @@ test('startup timeout preserves a draft and supports explicit retry', async ({
   expect(state.requests).toHaveLength(0)
 })
 
+test('expired sign-in at startup is not reported as invalid configuration', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page)
+  await page.route(
+    '**/api/config',
+    (route) => route.fulfill({ status: 401, body: '' }),
+    { times: 1 },
+  )
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('sign in again')
+  await expect(
+    page.getByRole('button', { name: 'Send message' }),
+  ).toBeDisabled()
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.locator('.agent-picker')).toContainText(agent.label)
+  expect(state.requests).toHaveLength(0)
+})
+
 for (const startup of ['invalid', 'invalid-guidance', 'failed'] as const) {
   test(`${startup} startup configuration fails closed and recovers`, async ({
     page,
