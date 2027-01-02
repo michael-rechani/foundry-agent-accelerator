@@ -254,6 +254,28 @@ test('draft export includes unsent text and reload warns', async ({ page }) => {
   await expect(editor).toHaveValue('Unsent synthetic draft')
 })
 
+test('an expired save keeps the current conversation and does not retry', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page)
+  await send(page, 'Keep this synthetic chat')
+  let attempts = 0
+  await page.route('**/api/conversations', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    attempts++
+    return route.fulfill({ status: 401, body: '' })
+  })
+  await page.getByRole('button', { name: 'Save to shared history' }).click()
+  await expect(page.getByRole('status')).toContainText(
+    'Refresh to sign in and save — your current chat is still here.',
+  )
+  await expect(page.locator('.user-message')).toContainText(
+    'Keep this synthetic chat',
+  )
+  expect(attempts).toBe(1)
+  expect(state.saves).toHaveLength(0)
+})
+
 test('Entra owner-scoped history uses account-private copy and surfaces sign-in errors', async ({
   page,
 }) => {
