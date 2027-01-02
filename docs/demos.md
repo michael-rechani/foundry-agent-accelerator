@@ -74,10 +74,11 @@ explorer, also standalone on
 **Rehearse without Azure.** Follow the [frontend setup](../workbench/frontend/README.md#run-local-checks)
 and run `npm run test:e2e` from `workbench/frontend`. The browser uses a real
 Lab backend with a scripted project. It selects `claims` v2 while v3 is latest,
-asks `What is missing from this claim?` and checks for `claims v2`. Both a
-direct message and an opted-in Auto-Route message should return `Scripted
-reply from claims v2.` The reply names the version actually requested. The
-routing decision and token counts are simulated, not live evidence.
+asks `What is missing from this claim?` and checks for `claims v2`. The direct
+draft (`Which receipt is missing?`) and the opted-in Auto-Route question
+(`Check this claim receipt.`) both receive `Scripted reply from claims v2.`
+The reply names the version actually requested. The routing decision and
+token counts are simulated, not live evidence.
 
 **Live alternative.** This is separate from the timed demos below. Use a
 private Lab with evaluations enabled, shared storage and an operator who can
@@ -98,9 +99,9 @@ even when the Lab report omits it. Agree on costs before each live step.
    estimate, cap and remaining turns. Leave optional scoring and text
    retention off. Only with approval, **Start Quick Check**. Confirm the
    version, **Answer contains** pass, reply time and estimated token cost.
-   Stop on a failed check, missing evidence or a partial reply. Under
-   **Indicative result**, a pass means the words matched, not that the
-   answer is correct or ready to ship.
+   Stop on a failed check, missing evidence or a partial reply. A pass under
+   **Indicative result** means one reply contained the expected phrase.
+   It doesn't establish correctness or authorize a release.
 4. **Share only with approval.** The operator who ran the check can
    [add that version to Chat](lab-evaluations.md#add-a-tested-version-to-chat)
    for everyone in the Lab. Leave **Include in Auto-Route** unchecked.
