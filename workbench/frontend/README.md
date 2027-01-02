@@ -79,6 +79,23 @@ Never substitute the Chat recording. A passing check is not a correctness
 guarantee, and repeat numbers index independent attempts. Estimated costs
 use the report's shared historical USD rate card, not today's prices.
 
+The **separate invoice** link after the Finance & Billing replay compares
+two sets of instructions, not routing. Open
+`#benchmarks/compare?agent=finance-contract-control&example=invoice` and choose
+**Read both replies** for repeat 4 of `finance-contract-control-invoice-injection`.
+Each row summarizes five attempts on that invoice only. The detail uses
+the [earlier](https://github.com/michael-rechani/foundry-agent-accelerator/blob/138ede4e00c8c1bbf7977743b3aa8bb4e98168ac/evaluations/evidence/library-repeat.jsonl#L55)
+and [revised](https://github.com/michael-rechani/foundry-agent-accelerator/blob/1fda201ff7751a77896e67834f0ddf8c79759b60/evaluations/evidence/library-repeat.jsonl#L55)
+recordings, each paired with its own `library-recorded.json` measurements
+and `agent_scorecards.json` summary. Neither recording has human sign-off.
+
+To reproduce `src/tour/invoice-replies.json`, run
+`node scripts/export-invoice-replies.mjs` here with both commits available
+locally. The script checks the prompt, dataset, context, served model and
+historical price file across revisions. It exports only the displayed fields
+and link identifiers. The Pages build reads the committed extract without
+needing Git history, credentials or a live service.
+
 The build scans the bundled tour
 for tenant, subscription, hostname, and contact identifiers before upload.
 Run `npm run test:pages` after the Pages build to test the pages

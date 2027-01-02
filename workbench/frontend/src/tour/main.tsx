@@ -13,7 +13,13 @@ import { agentIcons, fallbackAgentIcon } from '../agent-icons'
 import { TrendsView } from '../evaluate-report/trends/TrendsView'
 import MarkdownText from '../MarkdownText'
 import { errorBody, requestJson } from '../request'
-import { Comparison, comparePath, SamplePrompt, support } from './Comparison'
+import {
+  Comparison,
+  ComparisonLink,
+  comparePath,
+  SamplePrompt,
+  support,
+} from './Comparison'
 import type { TourAgent, TourAnswer, TourEvaluation } from './recorded-api'
 import '../chat/tokens.css'
 import '../chat/base.css'
@@ -180,15 +186,16 @@ function Chat({
           tabIndex={-1}
         >
           <div className="tour-next">
-            <a
-              className="tour-action tour-primary"
-              href={href(agent.comparison ? comparePath : 'evaluate', agent.id)}
-            >
-              {agent.comparison
-                ? 'Compare two other setups'
-                : 'See saved evaluation'}
-              <ArrowRight size={16} aria-hidden="true" />
-            </a>
+            {agent.comparison ? (
+              <ComparisonLink agentId={agent.id} />
+            ) : (
+              <a
+                className="tour-action tour-primary"
+                href={href('evaluate', agent.id)}
+              >
+                See saved evaluation <ArrowRight size={16} aria-hidden="true" />
+              </a>
+            )}
             <button
               className="tour-action"
               type="button"
@@ -287,12 +294,13 @@ export function Tour() {
   }, [])
   const detail =
     view === comparePath && (query.has('case') || query.has('repeat'))
+  const example = query.get('example')
   useEffect(() => {
     if (view === comparePath && agents) {
       heading.current?.focus({ preventScroll: true })
       window.scrollTo(0, 0)
     }
-  }, [view, detail, agents])
+  }, [view, detail, example, agents])
   function go(next: View, id: string) {
     location.hash = href(next, id)
   }

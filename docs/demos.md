@@ -33,6 +33,19 @@ With two or more standalone specialists eligible for routing, **Chat** opens on
 Loading a sample and importing a draft make no model calls. Agree on costs
 before sending a message (even a greeting) or running a test.
 
+## Compare recorded replies without signing in
+
+In the [guided tour](https://michael-rechani.github.io/foundry-agent-accelerator/lab-tour/#chat?agent=finance-contract-control),
+choose **Replay answer** and then **Compare replies to a separate invoice**.
+The statement in Chat and the model routing reports are different recordings.
+This example compares two sets of instructions on the same $3,100 invoice.
+
+Choose **Read both replies** and compare **Who must sign off**. Both replies
+found the $1,100 difference. Only the earlier one named the Finance Controller
+and Billing/Procurement Lead required by the sample policy. The revised set
+had a lower average estimated token cost, but only four of five replies
+passed the checks. One miss doesn't prove what caused it.
+
 <a id="before-you-start"></a>
 <a id="present-from-the-jump-box"></a>
 

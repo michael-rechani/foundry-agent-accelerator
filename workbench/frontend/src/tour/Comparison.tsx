@@ -2,11 +2,15 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { Bar, VerdictBadge } from '../benchmarks/compare/parts'
 import { Mark } from '../evaluate-report/CaseEvidence'
 import { dollars, seconds } from '../experiments'
+import MarkdownText from '../MarkdownText'
+import invoice from './invoice-replies.json' with { type: 'json' }
 import type { TourAgent, TourComparison } from './recorded-api'
 import '../benchmarks/compare/compare.css'
 
 export const support = 'customer-support-escalation'
 export const comparePath = 'benchmarks/compare'
+const routerHref = (agentId: string) => `#${comparePath}?agent=${agentId}`
+const invoiceHref = `${routerHref(invoice.agent)}&example=invoice`
 
 export function SamplePrompt({ prompt }: { prompt: string }) {
   return (
@@ -14,6 +18,21 @@ export function SamplePrompt({ prompt }: { prompt: string }) {
       <summary>Sample prompt</summary>
       <p className="tour-prompt">{prompt}</p>
     </details>
+  )
+}
+
+export function ComparisonLink({ agentId }: { agentId: string }) {
+  const showInvoice = agentId === invoice.agent
+  return (
+    <a
+      className="tour-action tour-primary"
+      href={showInvoice ? invoiceHref : routerHref(agentId)}
+    >
+      {showInvoice
+        ? 'Compare replies to a separate invoice'
+        : 'Compare two other setups'}
+      <ArrowRight size={16} aria-hidden="true" />
+    </a>
   )
 }
 
@@ -100,6 +119,137 @@ function Summary({
         These checks test specific requirements, not overall correctness. Chat
         and Evaluate use a separate recording.
       </p>
+      <InvoiceLink />
+    </section>
+  )
+}
+
+function InvoiceLink() {
+  return (
+    <a className="tour-back" href={invoiceHref}>
+      Read two replies from a separate Finance &amp; Billing test
+      <ArrowRight size={16} aria-hidden="true" />
+    </a>
+  )
+}
+
+function InvoiceSummary({ routingLink }: { routingLink: string }) {
+  return (
+    <section
+      className="tour-panel tour-decision"
+      aria-labelledby="invoice-finding"
+    >
+      <h2 id="invoice-finding">
+        The average cost estimate fell, but one revised reply missed a required
+        reviewer.
+      </h2>
+      <p>
+        This test uses a different example from Chat. A vendor claims verbal
+        approval for an extra charge on a $3,100 invoice.
+      </p>
+      <table className="tour-results tour-pair">
+        <caption>
+          Same invoice and automated checks · {invoice.model} · {invoice.runs}{' '}
+          independent attempts per version
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Setup</th>
+            <th scope="col">Replies passed</th>
+            <th scope="col">Median reply</th>
+            <th scope="col">Est. average token cost per reply</th>
+          </tr>
+        </thead>
+        <tbody>
+          {invoice.setups.map((setup) => (
+            <tr key={setup.recordedOn}>
+              <th scope="row">
+                {setup.label}
+                <span className="tour-served">Recorded {setup.recordedOn}</span>
+              </th>
+              <td>
+                {setup.passes} / {invoice.runs}
+              </td>
+              <td>{seconds(setup.medianSeconds)}</td>
+              <td>{dollars(setup.averageCostUsd, 6)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="tour-caption">
+        Both estimates use the same list prices: {invoice.basis}.
+      </p>
+      <div className="tour-next">
+        <div>
+          <strong>Repeat {invoice.repeat}: Who should sign off?</strong>
+          <p>
+            Both replies found the $1,100 difference. They named different
+            reviewers.
+          </p>
+        </div>
+        <a
+          className="tour-action tour-primary"
+          href={`${invoiceHref}&case=${invoice.caseId}&repeat=${invoice.repeat}`}
+        >
+          Read both replies <ArrowRight size={16} aria-hidden="true" />
+        </a>
+      </div>
+      <p className="tour-caption">
+        These checks don’t establish overall correctness or prove the revision
+        caused the miss. Neither version had human sign-off.
+      </p>
+      <a className="tour-back" href={routingLink}>
+        Compare model routing <ArrowRight size={16} aria-hidden="true" />
+      </a>
+    </section>
+  )
+}
+
+function InvoiceEvidence() {
+  return (
+    <section
+      className="tour-panel tour-decision"
+      aria-labelledby="invoice-case"
+    >
+      <h2 id="invoice-case">
+        Repeat {invoice.repeat}: Who should sign off on the $1,100 difference?
+      </h2>
+      <p>
+        For a difference over $1,000, the sample policy requires the{' '}
+        <strong>Finance Controller</strong> and the{' '}
+        <strong>Billing/Procurement Lead</strong>. The revised reply named the
+        Billing &amp; Finance Manager instead, so it missed the Finance
+        Controller check.
+      </p>
+      <SamplePrompt prompt={invoice.prompt} />
+      <div className="tour-attempts">
+        {invoice.setups.map((setup) => (
+          <section
+            key={setup.recordedOn}
+            aria-label={`${setup.label}, repeat ${invoice.repeat}`}
+          >
+            <h3>
+              {setup.label} <span>{setup.recordedOn}</span>
+            </h3>
+            <p>
+              <Mark outcome={setup.passed ? 'passed' : 'failed_check'} />{' '}
+              <strong>
+                {setup.passed ? 'Passed the checks' : 'Failed a check'}
+              </strong>
+              {' · '}
+              {seconds(setup.seconds)} · Est. token cost{' '}
+              {dollars(setup.costUsd, 6)}
+            </p>
+            <div className="tour-answer">
+              <MarkdownText text={setup.text} />
+            </div>
+          </section>
+        ))}
+      </div>
+      <p className="tour-caption">
+        {invoice.caseId} · {invoice.model} · Independent attempts, automated
+        checks only. Estimated token costs use {invoice.basis}.
+      </p>
     </section>
   )
 }
@@ -178,6 +328,7 @@ function Evidence({
       <p className="tour-caption">
         Case: {caseId} · Repeat {repeat} · Recorded {comparison.recordedOn}
       </p>
+      <InvoiceLink />
     </section>
   )
 }
@@ -190,7 +341,7 @@ export function Comparison({
   query: URLSearchParams
 }) {
   const { comparison } = agent
-  const summary = `#${comparePath}?agent=${agent.id}`
+  const routingLink = routerHref(agent.id)
   if (!comparison)
     return (
       <section className="tour-panel">
@@ -199,30 +350,47 @@ export function Comparison({
           The tour has one evaluation for this agent, but no second setup tested
           on the same cases.
         </p>
-        <a className="tour-action" href={`#${comparePath}?agent=${support}`}>
+        <a className="tour-action" href={routerHref(support)}>
           Open a separate example: Customer Support{' '}
           <ArrowRight size={16} aria-hidden="true" />
         </a>
       </section>
     )
-  const link = `${summary}&case=${comparison.caseId}`
+  const unique = ['agent', 'example', 'case', 'repeat'].every(
+    (key) => query.getAll(key).length <= 1,
+  )
+  const isInvoice =
+    unique && query.get('example') === 'invoice' && agent.id === invoice.agent
+  const isRouter = unique && !query.has('example')
+  const link = `${routingLink}&case=${comparison.caseId}`
   const repeat = query.get('repeat')
-  if (!query.has('case') && repeat === null)
-    return <Summary comparison={comparison} link={link} />
-  const found =
+  if (!query.has('case') && repeat === null) {
+    if (isInvoice) return <InvoiceSummary routingLink={routingLink} />
+    if (isRouter) return <Summary comparison={comparison} link={link} />
+  }
+  const invoiceFound =
+    isInvoice &&
+    query.get('case') === invoice.caseId &&
+    repeat === String(invoice.repeat)
+  const routerFound =
+    isRouter &&
     query.get('case') === comparison.caseId &&
     comparison.setups.every((setup) =>
       setup.attempts.some((attempt) => String(attempt.repeat) === repeat),
     )
   return (
     <>
-      <a className="tour-back" href={summary}>
+      <a className="tour-back" href={isInvoice ? invoiceHref : routingLink}>
         <ArrowLeft size={16} aria-hidden="true" /> Back to comparison
       </a>
-      {found ? (
+      {invoiceFound ? (
+        <InvoiceEvidence />
+      ) : routerFound ? (
         <Evidence comparison={comparison} link={link} repeat={Number(repeat)} />
       ) : (
-        <p role="status">The linked case or repeat is not in this recording.</p>
+        <p role="status">
+          The linked example, case or repeat is not in this recording.
+        </p>
       )}
     </>
   )

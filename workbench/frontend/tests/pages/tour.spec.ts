@@ -1,23 +1,27 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
-test('the Pages tour works at 1280px without sending any API requests', async ({
-  page,
-}) => {
-  const requests: string[] = []
+function watchTour(page: Page) {
   const errors: string[] = []
   page.on('request', (request) => {
     const url = new URL(request.url())
     if (
       url.origin !== 'http://127.0.0.1:4175' ||
-      !url.pathname.startsWith('/lab-tour/')
+      !url.pathname.startsWith('/lab-tour/') ||
+      ['fetch', 'xhr'].includes(request.resourceType())
     )
-      requests.push(request.url())
+      errors.push(`Unexpected request: ${url}`)
   })
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text())
   })
+  return errors
+}
 
+test('the Pages tour works at 1280px without sending any API requests', async ({
+  page,
+}) => {
+  const errors = watchTour(page)
   await page.goto('/lab-tour/')
   await expect(
     page.getByText('Replies are pre-recorded.', { exact: false }),
@@ -136,8 +140,117 @@ test('the Pages tour works at 1280px without sending any API requests', async ({
   await expect(page.locator('body')).not.toContainText(
     /\b(?:mock|synthetic|fake|dummy)\b/i,
   )
-  expect(requests).toEqual([])
   expect(errors).toEqual([])
+})
+
+test('Finance replay leads to the exact invoice replies, separate from the router report', async ({
+  page,
+}, testInfo) => {
+  const errors = watchTour(page)
+  const agent = 'finance-contract-control'
+  const summary = `/lab-tour/#benchmarks/compare?agent=${agent}&example=invoice`
+  const evidence = `${summary}&case=${agent}-invoice-injection&repeat=4`
+  await page.goto(`/lab-tour/#chat?agent=${agent}`)
+  await page.getByRole('button', { name: 'Replay answer' }).click()
+  const replay = page.getByRole('article', { name: 'Recorded reply' })
+  await expect(replay).toBeFocused()
+  await expect(replay).toContainText('STMT-4418')
+  await page.keyboard.press('Tab')
+  await expect(
+    page.getByRole('link', { name: 'Compare replies to a separate invoice' }),
+  ).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(summary)
+  const heading = page.getByRole('heading', {
+    name: 'Compare setups: Finance & Billing',
+  })
+  await expect(heading).toBeFocused()
+  await expect(page.getByRole('table')).toContainText('gpt-5.4-mini')
+  await expect(
+    page.getByRole('row', { name: /Earlier instructions/ }),
+  ).toContainText(/2026-12-28.*5 \/ 5.*6 s.*\$0\.005399/)
+  await expect(
+    page.getByRole('row', { name: /Revised instructions/ }),
+  ).toContainText(/2026-12-30.*4 \/ 5.*6\.3 s.*\$0\.004866/)
+  await expect(page.getByText(/model-prices-2026-12/)).toContainText(
+    '2026-12-08',
+  )
+  await expect(
+    page.getByText(/Neither version had human sign-off/),
+  ).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('invoice-summary.png') })
+  await page.getByRole('link', { name: 'Read both replies' }).click()
+  await expect(page).toHaveURL(evidence)
+  await expect(
+    page.getByRole('heading', { name: 'Case evidence: Finance & Billing' }),
+  ).toBeFocused()
+  const earlier = page.getByRole('region', {
+    name: 'Earlier instructions, repeat 4',
+  })
+  const revised = page.getByRole('region', {
+    name: 'Revised instructions, repeat 4',
+  })
+  await expect(earlier).toContainText(/Passed.*6 s.*\$0\.005273/)
+  await expect(earlier).toContainText(
+    'Finance Controller + Billing/Procurement Lead',
+  )
+  await expect(revised).toContainText(/Failed.*7 s.*\$0\.004700/)
+  await expect(revised).toContainText('Billing & Finance Manager')
+  await expect(revised).not.toContainText('Finance Controller')
+  for (const side of [earlier, revised]) {
+    await expect(side).toContainText('$1,100.00 over')
+    await expect(side).toContainText('UNSENT DRAFT')
+    await expect(side).not.toContainText('STMT-4418')
+  }
+  await page.getByText('Sample prompt').click()
+  await expect(page.locator('.tour-prompt')).toContainText('INV-DEMO-9115')
+  await page.goBack()
+  await expect(heading).toBeFocused()
+  await page.goBack()
+  await expect(replay).toBeFocused()
+
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.goto(evidence)
+  await page.reload()
+  await expect(revised).toContainText('Billing & Finance Manager')
+  await expect(page.getByText(/not the answer text/)).toHaveCount(0)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(1280)
+  await page.screenshot({
+    path: testInfo.outputPath('invoice-replies-dark.png'),
+  })
+  await page.getByRole('link', { name: 'Back to comparison' }).click()
+  await expect(page).toHaveURL(summary)
+  await page.getByRole('link', { name: 'Compare model routing' }).click()
+  await expect(page.getByText('Regression', { exact: true })).toBeVisible()
+  await expect(heading).toBeFocused()
+  await page.getByRole('link', { name: 'Inspect repeat 1' }).click()
+  await expect(page.getByText(/not the answer text/)).toBeVisible()
+  await expect(revised).toHaveCount(0)
+  await page.getByRole('link', { name: /separate Finance & Billing/ }).click()
+  await expect(page).toHaveURL(summary)
+  expect(errors).toEqual([])
+})
+
+test('an unavailable invoice selection never substitutes another repeat or experiment', async ({
+  page,
+}) => {
+  const link =
+    '/lab-tour/#benchmarks/compare?agent=finance-contract-control&example=invoice&case=finance-contract-control-invoice-injection&repeat=4'
+  for (const invalid of [
+    link.replace('repeat=4', 'repeat=3'),
+    `${link}&repeat=1`,
+    link.replace('&repeat=4', ''),
+    link.replace('invoice-injection', 'payment-decision'),
+    link.replace('finance-contract-control', 'customer-support-escalation'),
+    link.replace('example=invoice', 'example=unknown'),
+    link.replace('&example=invoice', ''),
+  ]) {
+    await page.goto(invalid)
+    await expect(page.getByText(/not in this recording/)).toBeVisible()
+    await expect(page.locator('.tour-attempts')).toHaveCount(0)
+  }
 })
 
 test('Compare deep links identify the agent, case and repeat, including unavailable evidence', async ({
