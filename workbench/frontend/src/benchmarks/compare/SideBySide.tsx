@@ -41,23 +41,24 @@ const tags = { baseline: 'Baseline', compared: 'Compared run' }
 const repeatName = (repeat: number | null) =>
   repeat === null ? 'Repeat not recorded' : `Repeat ${repeat}`
 
-// Mounted once per run, so moving between tests never asks the Lab for the same text again.
-function AnswerText({
-  runId,
+type KeptSlot = ReturnType<typeof useKeptText>
+
+function SideAnswerText({
   row,
   attempt,
   origin,
+  slot,
 }: {
-  runId: string
   row: TestRow
   attempt: Attempt | null
   origin: ReportOrigin
+  slot: KeptSlot
 }) {
-  const lab = origin === 'lab'
-  const { kept, remove, retry } = useKeptText(lab ? runId : '')
   if (!attempt)
     return <p className="ev-quiet">There is no attempt to show text for.</p>
-  if (!lab) return <RecordedCaseText cell={attempt.cell} origin={origin} />
+  if (origin !== 'lab')
+    return <RecordedCaseText cell={attempt.cell} origin={origin} />
+  const { kept, remove, retry } = slot
   if (kept.state === 'gone')
     return (
       <p className="ev-quiet">
@@ -83,6 +84,63 @@ function AnswerText({
       onDelete={remove}
       onRetry={retry}
     />
+  )
+}
+
+// Mounted once per run pair, so moving between tests never asks the Lab for the same text again.
+function AnswerSection({
+  runs,
+  row,
+  attempts,
+  origin,
+}: {
+  runs: Record<Side, SetupMetrics>
+  row: TestRow
+  attempts: Record<Side, Attempt | null>
+  origin: ReportOrigin
+}) {
+  const lab = origin === 'lab'
+  const slots: Record<Side, KeptSlot> = {
+    baseline: useKeptText(lab ? runs.baseline.id : ''),
+    compared: useKeptText(lab ? runs.compared.id : ''),
+  }
+  const bothGone =
+    lab &&
+    attempts.baseline !== null &&
+    attempts.compared !== null &&
+    slots.baseline.kept.state === 'gone' &&
+    slots.compared.kept.state === 'gone'
+
+  return (
+    <section className="cmp-pair" aria-label="Question and answer">
+      <h3>Question and answer</h3>
+      {bothGone ? (
+        <p className="ev-quiet cmp-answer-note">
+          Answer text isn’t available for either run. The Lab doesn’t save it
+          unless the person who runs the check asks to keep it, and then only
+          they can see it, for a limited time. The recorded checks and measures
+          are still available below.
+        </p>
+      ) : (
+        <div>
+          {sides.map((side) => (
+            <div
+              key={runs[side].id}
+              role="group"
+              aria-label={`${tags[side]}: ${runs[side].label}`}
+              className={`cmp-pair-side cmp-tone-${side}`}
+            >
+              <SideAnswerText
+                row={row}
+                attempt={attempts[side]}
+                origin={origin}
+                slot={slots[side]}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -369,27 +427,13 @@ export function SideBySide({
           </div>
         ))}
       </div>
-      <section className="cmp-pair" aria-label="Question and answer">
-        <h3>Question and answer</h3>
-        <div>
-          {sides.map((side) => (
-            <div
-              key={runs[side].id}
-              role="group"
-              aria-label={`${tags[side]}: ${runs[side].label}`}
-              className={`cmp-pair-side cmp-tone-${side}`}
-            >
-              <AnswerText
-                key={runs[side].id}
-                runId={runs[side].id}
-                row={row}
-                attempt={attempts[side]}
-                origin={origin}
-              />
-            </div>
-          ))}
-        </div>
-      </section>
+      <AnswerSection
+        key={`${runs.baseline.id}|${runs.compared.id}`}
+        runs={runs}
+        row={row}
+        attempts={attempts}
+        origin={origin}
+      />
       {both('Outcome and checks', (_, { cell }) => (
         <>
           <p className="cmp-outcome">

@@ -1270,6 +1270,12 @@ text.cmp-axis {
   font-weight: 600;
 }
 
+.cmp-answer-note {
+  max-width: 72ch;
+  margin: 0;
+  font-size: 13px;
+}
+
 .cmp-pair-side {
   min-width: 0;
   font-size: 13px;

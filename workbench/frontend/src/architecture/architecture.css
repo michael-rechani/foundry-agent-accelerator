@@ -1445,10 +1445,10 @@
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  border-radius: 999px;
+  border-radius: 6px;
   border: 1px solid var(--arch-border);
-  background: var(--arch-surface);
-  color: var(--arch-text);
+  background: transparent;
+  color: var(--arch-text-muted);
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -1456,7 +1456,14 @@
   white-space: nowrap;
   transition:
     border-color 0.14s ease,
-    background-color 0.14s ease;
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.arch-walkthrough-icon {
+  flex-shrink: 0;
+  color: var(--arch-text-muted);
+  transition: color 0.14s ease;
 }
 
 .arch-walkthrough-btn:hover {
@@ -1466,6 +1473,7 @@
     var(--arch-health, var(--arch-c-edge)) 10%,
     var(--arch-surface-2)
   );
+  color: var(--arch-text);
 }
 
 .arch-walkthrough-btn.is-selected {
@@ -1475,6 +1483,13 @@
     var(--arch-health, var(--arch-c-edge)) 15%,
     var(--arch-surface)
   );
+  color: var(--arch-text);
+}
+
+.arch-walkthrough-btn:hover .arch-walkthrough-icon,
+.arch-walkthrough-btn.is-selected .arch-walkthrough-icon {
+  color: var(--arch-health, var(--arch-c-edge));
+  fill: currentColor;
 }
 
 .arch-walkthrough-btn:focus-visible,

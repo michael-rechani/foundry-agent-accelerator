@@ -1081,6 +1081,8 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   // Cold empty state shows Guided Walkthrough strip and Open Chat CTA
   const walkthroughBar = page.locator('.arch-walkthrough-bar')
   await expect(walkthroughBar).toBeVisible()
+  await expect(walkthroughBar.locator('.arch-service-dot')).toHaveCount(0)
+  await expect(page.locator('.arch-stat-strip')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: /Open Chat to capture a real trace/ }),
   ).toBeVisible()
