@@ -57,6 +57,7 @@ const token = (page: Page, name: string) =>
   }, name)
 
 const noText = 'Answer text isn’t available for this run.'
+const noTextEither = 'Answer text isn’t available for either run.'
 
 const testRows = (page: Page) => page.locator('.cmp-tests tbody tr')
 
@@ -254,7 +255,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(testRows(page)).toHaveCount(6)
     await fullPage(page, testInfo, `compare-table-${colorScheme}.png`)
     await openTest(page, 'case-1').click()
-    await expect(page.getByText(noText).first()).toBeVisible()
+    await expect(page.getByText(noTextEither)).toHaveCount(1)
     await fullPage(page, testInfo, `compare-side-${colorScheme}.png`)
   })
 
@@ -591,7 +592,12 @@ test('shows both runs of one test and moves between tests and repeats', async ({
   await expect(
     page.getByRole('region', { name: 'Recorded steps' }).getByRole('tree'),
   ).toHaveCount(2)
-  await expect(page.getByText(noText)).toHaveCount(2)
+  await expect(page.getByText(noTextEither)).toHaveCount(1)
+  await expect(
+    page
+      .getByRole('region', { name: 'Question and answer' })
+      .getByRole('group'),
+  ).toHaveCount(0)
 
   await expect(
     page.getByRole('button', { name: 'Previous test' }),

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Play, X } from 'lucide-react'
 import {
   GUIDED_WALKTHROUGHS,
   type SimulatedWalkthrough,
@@ -26,7 +26,7 @@ export function ArchitectureWalkthroughBar({
       }
       aria-label="Guided fault and flow walkthroughs"
     >
-      <span className="arch-walkthrough-label">Walkthroughs</span>
+      <span className="arch-walkthrough-label">Simulate</span>
       <div
         className="arch-walkthrough-list"
         role="group"
@@ -48,9 +48,9 @@ export function ArchitectureWalkthroughBar({
               title={wt.shortSummary}
               onClick={() => onSelectWalkthrough(wt)}
             >
-              <span
-                className="arch-service-dot"
-                data-health={wt.tone}
+              <Play
+                size={10}
+                className="arch-walkthrough-icon"
                 aria-hidden="true"
               />
               <span>{wt.label}</span>

@@ -40,7 +40,6 @@
   --look-edge-c: light-dark(#d3dff2, #ffffff14);
   --look-title-a: light-dark(#0a5fd0, #8fe3ff);
   --look-title-b: light-dark(#6d3df0, #b9a6ff);
-  --look-fill-end: light-dark(#6d3df0, #6b43e6);
   --look-bloom-a: light-dark(#7dd3fc66, #06b6d46b);
   --look-bloom-b: light-dark(#c4b5fd80, #7c3aed70);
   --look-bloom-c: light-dark(#93c5fd66, #2563eb5c);
@@ -80,7 +79,6 @@
   --look-edge-a: light-dark(#6fcabe, #4ff0c899);
   --look-title-a: light-dark(#0a7a6c, #8ff5dd);
   --look-title-b: light-dark(#0a5fd0, #8fc7ff);
-  --look-fill-end: light-dark(#0a5fd0, #1463e0);
   --look-bloom-a: light-dark(#5eead466, #14b8a65c);
   --look-bloom-b: light-dark(#93c5fd80, #0ea5e970);
   --look-bloom-c: light-dark(#86efac59, #05966955);
@@ -329,19 +327,16 @@
 }
 :root[data-look='aurora'] .send-button {
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent-fill), var(--look-fill-end));
-  box-shadow: 0 0 22px -6px var(--accent-glow);
+  background: var(--accent-fill);
+  box-shadow: 0 6px 18px -6px var(--accent-glow);
   transition:
+    background-color 0.18s var(--look-ease),
     transform 0.18s var(--look-ease),
     box-shadow 0.18s var(--look-ease);
 }
 :root[data-look='aurora'] .send-button:hover:not(:disabled) {
-  background: linear-gradient(
-    135deg,
-    var(--accent-fill-hover),
-    var(--look-fill-end)
-  );
-  box-shadow: 0 0 30px -4px var(--accent-glow);
+  background: var(--accent-fill-hover);
+  box-shadow: 0 8px 24px -4px var(--accent-glow);
   transform: translateY(-1px);
 }
 :root[data-look='aurora'] .send-button.stop {
@@ -378,19 +373,29 @@
 :root[data-look='aurora'] .aside-rows dd {
   font-family: var(--mono);
 }
-:root[data-look='aurora'] .creation-primary {
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--accent-fill), var(--look-fill-end));
-  box-shadow: 0 0 24px -8px var(--accent-glow);
+:root[data-look='aurora']
+  :is(
+    .creation-primary,
+    .ev-button-primary,
+    .eval-primary,
+    .benchmark-action,
+    .arch-btn-primary,
+    .voice-btn-primary,
+    #workspace-sidebar nav > .nav-new-chat
+  ) {
+  box-shadow: 0 6px 20px -8px var(--accent-glow);
 }
-:root[data-look='aurora'] .creation-primary:hover:not(:disabled) {
-  border-color: transparent;
-  background: linear-gradient(
-    135deg,
-    var(--accent-fill-hover),
-    var(--look-fill-end)
-  );
-  box-shadow: 0 0 32px -6px var(--accent-glow);
+:root[data-look='aurora']
+  :is(
+    .creation-primary,
+    .ev-button-primary,
+    .eval-primary,
+    .benchmark-action,
+    .arch-btn-primary,
+    .voice-btn-primary,
+    #workspace-sidebar nav > .nav-new-chat
+  ):hover:not(:disabled) {
+  box-shadow: 0 8px 26px -6px var(--accent-glow);
 }
 
 /* ---------- Operations: a telemetry feel ---------- */

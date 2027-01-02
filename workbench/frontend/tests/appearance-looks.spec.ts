@@ -315,6 +315,21 @@ test('template cards stay legible in dark mode for every accent', async ({
   await expect(cards.nth(1)).toHaveAttribute('aria-pressed', 'true')
   await expect(cards.nth(1).locator('.creation-template-check')).toBeVisible()
   await expect(page.locator('.creation-template-check')).toHaveCount(1)
+  const ctaStyles = await page.evaluate(() => {
+    const primary = getComputedStyle(
+      document.querySelector('.creation-primary')!,
+    )
+    const navCta = getComputedStyle(
+      document.querySelector('#workspace-sidebar nav > .nav-new-chat')!,
+    )
+    return {
+      primaryBgImage: primary.backgroundImage,
+      primaryBgColor: primary.backgroundColor,
+      navBgColor: navCta.backgroundColor,
+    }
+  })
+  expect(ctaStyles.primaryBgImage).toBe('none')
+  expect(ctaStyles.primaryBgColor).toBe(ctaStyles.navBgColor)
   await page.evaluate(() => {
     document.querySelector('.creation-workspace')!.scrollTop = 0
     ;(document.activeElement as HTMLElement | null)?.blur()

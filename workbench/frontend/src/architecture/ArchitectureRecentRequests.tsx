@@ -42,42 +42,45 @@ export function ArchitectureRecentRequests({
           {measurements.length === 1 ? 'request' : 'requests'}
         </span>
       </div>
-      <div className="arch-stat-strip">
-        <div className="arch-stat-box">
-          <div className="arch-stat-num">{measurements.length}</div>
-          <div className="arch-stat-lbl">Requests</div>
-        </div>
-        <div className="arch-stat-box">
-          <div
-            className="arch-stat-num"
-            data-health={
-              issueCountThisTab > 0
-                ? measurements.some(
-                    (m) => m.outcome === 'failed' || m.outcome === 'timed-out',
-                  )
-                  ? 'error'
-                  : 'warning'
-                : 'healthy'
-            }
-          >
-            {issueCountThisTab}
+      {measurements.length > 0 && (
+        <div className="arch-stat-strip">
+          <div className="arch-stat-box">
+            <div className="arch-stat-num">{measurements.length}</div>
+            <div className="arch-stat-lbl">Requests</div>
           </div>
-          <div className="arch-stat-lbl">Issues</div>
-        </div>
-        <div className="arch-stat-box">
-          <div className="arch-stat-num">
-            {avgLatencyMs === null ? (
-              <>
-                <span aria-hidden="true">{'\u2014'}</span>
-                <span className="visually-hidden">Not reported</span>
-              </>
-            ) : (
-              `${(avgLatencyMs / 1000).toFixed(1)}s`
-            )}
+          <div className="arch-stat-box">
+            <div
+              className="arch-stat-num"
+              data-health={
+                issueCountThisTab > 0
+                  ? measurements.some(
+                      (m) =>
+                        m.outcome === 'failed' || m.outcome === 'timed-out',
+                    )
+                    ? 'error'
+                    : 'warning'
+                  : 'healthy'
+              }
+            >
+              {issueCountThisTab}
+            </div>
+            <div className="arch-stat-lbl">Issues</div>
           </div>
-          <div className="arch-stat-lbl">Avg time</div>
+          <div className="arch-stat-box">
+            <div className="arch-stat-num">
+              {avgLatencyMs === null ? (
+                <>
+                  <span aria-hidden="true">{'\u2014'}</span>
+                  <span className="visually-hidden">Not reported</span>
+                </>
+              ) : (
+                `${(avgLatencyMs / 1000).toFixed(1)}s`
+              )}
+            </div>
+            <div className="arch-stat-lbl">Avg time</div>
+          </div>
         </div>
-      </div>
+      )}
       {recentRequests.length === 0 ? (
         <div className="arch-trace-empty">
           <p>Send a message in Chat to trace live hops and timings here.</p>
