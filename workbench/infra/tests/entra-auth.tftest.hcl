@@ -148,6 +148,11 @@ run "default_turns_on_sign_in_with_the_app_registration" {
     condition     = azapi_resource.entra_auth[0].body.properties.globalValidation.unauthenticatedClientAction == "RedirectToLoginPage"
     error_message = "By default, a visitor who isn't signed in must be sent to the sign-in page."
   }
+
+  assert {
+    condition     = azapi_resource.entra_auth[0].body.properties.login.preserveUrlFragmentsForLogins == false
+    error_message = "EasyAuth must keep preserveUrlFragmentsForLogins false so expired /api requests do not return an HTTP 200 sign-in page; shared Compare links preserve their route through post_login_redirect_uri instead (#1031)."
+  }
 }
 
 run "sign_in_turned_off_adds_no_auth_settings" {
@@ -215,6 +220,7 @@ run "entra_auth_enabled_configures_easyauth_and_creator_allowlists" {
       azapi_resource.entra_auth[0].body.properties.globalValidation.excludedPaths == ["/healthz"] &&
       azapi_resource.entra_auth[0].body.properties.httpSettings.requireHttps == true &&
       azapi_resource.entra_auth[0].body.properties.httpSettings.forwardProxy.convention == "NoProxy" &&
+      azapi_resource.entra_auth[0].body.properties.login.preserveUrlFragmentsForLogins == false &&
       azapi_resource.entra_auth[0].body.properties.login.tokenStore.enabled == false &&
       azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.enabled == true &&
       azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.registration.clientId == "22222222-2222-2222-2222-222222222222" &&
@@ -222,7 +228,7 @@ run "entra_auth_enabled_configures_easyauth_and_creator_allowlists" {
       azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.registration.openIdIssuer == "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0" &&
       azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.validation.allowedAudiences == ["22222222-2222-2222-2222-222222222222"]
     )
-    error_message = "EasyAuth configuration must require HTTPS Entra sign-in, exclude /healthz probes, disable token store, and validate the configured client ID."
+    error_message = "EasyAuth configuration must require HTTPS Entra sign-in, exclude /healthz probes, keep preserveUrlFragmentsForLogins false, disable token store, and validate the configured client ID."
   }
 
   assert {
